@@ -105,10 +105,11 @@ export const TemplateSuggestions = ({ templates, index, pick }: Suggestions) => 
         <span id="template-suggestions" className="font-medium">
           {t('response-templates', 'Response templates')}
         </span>
-        <span aria-hidden className="flex items-center gap-1">
-          <Kbd>↑↓</Kbd>
-          <Kbd>↵</Kbd>
-          <Kbd>Esc</Kbd>
+        {/* Kbd fades its text, so it takes the full text colour to stay readable. */}
+        <span aria-hidden className="flex items-center gap-1 text-foreground">
+          <Kbd variant="foreground">↑↓</Kbd>
+          <Kbd variant="foreground">↵</Kbd>
+          <Kbd variant="foreground">Esc</Kbd>
         </span>
       </div>
       <ul aria-labelledby="template-suggestions">
