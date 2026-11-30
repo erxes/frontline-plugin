@@ -63,8 +63,7 @@ describe('integrations', () => {
       expect.objectContaining({ id: integration.id, canManage: false }),
     ]);
 
-    const kinds = async () =>
-      (await owner.conversations.counts({})).channels.find(({ id }) => id === channel.id)?.kinds;
+    const kinds = async () => (await owner.conversations.counts({})).kinds;
 
     expect(await kinds()).toEqual([{ kind: 'messenger', unread: 0 }]);
 

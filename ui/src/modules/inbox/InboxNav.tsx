@@ -11,6 +11,7 @@ import type { ComponentType } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
 import { INBOX_PATH } from '~/shared/listPath.ts';
+import { KindIcon, useKindNames } from '~/shared/kinds.tsx';
 import { NavSkeleton } from '~/shared/NavSkeleton.tsx';
 import { Channels } from './ChannelNav.tsx';
 import { Count, FilterLink, NavGroup, usePrefetchInbox } from './navLinks.tsx';
@@ -64,6 +65,32 @@ const Queues = ({ counts }: { counts: Counts }) => {
 };
 
 /**
+ * Each kind of integration in the channels the member sees, such as Messenger or Phone, with what
+ * waits unread in it: its link filters the inbox to that kind, as the old sidebar's integration
+ * filter did.
+ */
+const Kinds = ({ counts }: { counts: Counts }) => {
+  const { t } = useTranslation('frontline');
+  const names = useKindNames();
+
+  if (counts.kinds.length === 0) return null;
+
+  return (
+    <NavGroup id="kinds" label={t('integrations', 'Integrations')}>
+      {counts.kinds.map(({ kind, unread }) => (
+        <FilterLink
+          key={kind}
+          name={names[kind] ?? kind}
+          icon={<KindIcon kind={kind} />}
+          rule={{ path: 'subject.kind', op: 'in', value: [kind] }}
+          count={unread}
+        />
+      ))}
+    </NavGroup>
+  );
+};
+
+/**
  * Inbox in Frontline's sidebar, with the count of what waits unread for the member. It sits in
  * the layout on every page, so it keeps the inbox live for all of them.
  */
@@ -92,7 +119,7 @@ export const InboxNav = () => {
 
 /**
  * The groups under Inbox and Tickets: the member's channels first, their own inbox among them,
- * each a place to work inside, then the work queues across every channel. Each shows how many
+ * each a place to work inside, then the work queues and integration kinds across every channel. Each shows how many
  * conversations wait unread, kept live. A member who can't use the
  * inbox gets none of them, once the API refuses; until the counts come, the groups' outline shows.
  */
@@ -110,6 +137,7 @@ export const InboxGroups = () => {
         personal={counts.channels.find((channel) => channel.personal)}
       />
       <Queues counts={counts} />
+      <Kinds counts={counts} />
     </>
   );
 };

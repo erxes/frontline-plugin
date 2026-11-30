@@ -86,22 +86,69 @@ const CallTickets = ({
 };
 
 /**
- * An internal note on the call's conversation, while the call lasts and after it, until the
- * member closes it, with the call's tickets and a new one named from the note.
+ * A call note's title, with which call it is, since a new call leaves the last one's note open:
+ * open the conversation, or close the note.
+ */
+const NoteHeader = ({
+  conversationId,
+  who,
+  onClose,
+}: {
+  conversationId: string;
+  who: string;
+  onClose: () => void;
+}) => {
+  const { t } = useTranslation('frontline');
+  const { open } = useOpenRecord();
+
+  return (
+    <div className="flex items-center justify-between">
+      <span className="flex min-w-0 flex-col">
+        <span className="text-sm font-medium">{t('call-note', 'Call note')}</span>
+        <span className="truncate text-xs text-muted-foreground tabular-nums">{who}</span>
+      </span>
+      <div className="flex">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label={t('open-conversation', 'Open the conversation')}
+          onClick={() => open({ contentType: CONVERSATION_TYPE, contentId: conversationId })}
+        >
+          <IconExternalLink />
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label={t('close-note', 'Close the note')}
+          onClick={onClose}
+        >
+          <IconX />
+        </Button>
+      </div>
+    </div>
+  );
+};
+
+/**
+ * An internal note on the call's conversation, named by its caller, while the call lasts and
+ * after it, until the member closes it, with the call's tickets and a new one named from the note.
  */
 export const CallNote = ({
   conversationId,
   customerId,
   customerPhone,
+  caller,
   onClose,
 }: {
   conversationId: string;
   customerId: string;
   customerPhone: string;
+  caller: string | null;
   onClose: () => void;
 }) => {
   const { t } = useTranslation('frontline');
-  const { open } = useOpenRecord();
   const [content, setContent] = useState(() => drafts.get(conversationId) ?? '');
 
   const write = (next: string) => {
@@ -122,35 +169,17 @@ export const CallNote = ({
 
   return (
     <form
-      className="flex flex-col gap-2 border-t pt-3"
+      className="flex flex-col gap-2"
       onSubmit={(event) => {
         event.preventDefault();
         save.mutate({ conversationId, content: content.trim(), internal: true });
       }}
     >
-      <div className="flex items-center justify-between">
-        <span className="text-sm font-medium">{t('call-note', 'Call note')}</span>
-        <div className="flex">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label={t('open-conversation', 'Open the conversation')}
-            onClick={() => open({ contentType: CONVERSATION_TYPE, contentId: conversationId })}
-          >
-            <IconExternalLink />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label={t('close-note', 'Close the note')}
-            onClick={onClose}
-          >
-            <IconX />
-          </Button>
-        </div>
-      </div>
+      <NoteHeader
+        conversationId={conversationId}
+        who={caller ? `${caller} · ${customerPhone}` : customerPhone}
+        onClose={onClose}
+      />
       <Textarea
         value={content}
         rows={3}
