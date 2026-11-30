@@ -1,5 +1,5 @@
 import type { AgentBlock } from '@erxes/core-contract';
-import type { z } from 'zod';
+import { z } from 'zod';
 import type { Tx } from '#/db/client.ts';
 import type { StoredFile } from '#/db/table.ts';
 import { PROVIDER_ADAPTERS } from '../integrations/adapters.ts';
@@ -66,7 +66,21 @@ export type Adapter = {
   notesOnly?: boolean;
 };
 
+/**
+ * Conversations brought over from an old inbox whose account isn't connected here: history to read
+ * and take notes on, with no customer at the other end to answer (`import.ts`).
+ */
+export const imported = {
+  kind: 'imported',
+  label: 'Imported history',
+  config: z.object({}),
+  notesOnly: true,
+} satisfies Adapter;
+
 /** Every adapter, by kind. */
 export const ADAPTERS: ReadonlyMap<string, Adapter> = new Map(
-  [messenger, ...PROVIDER_ADAPTERS, ...CALL_ADAPTERS].map((adapter) => [adapter.kind, adapter]),
+  [messenger, ...PROVIDER_ADAPTERS, ...CALL_ADAPTERS, imported].map((adapter) => [
+    adapter.kind,
+    adapter,
+  ]),
 );

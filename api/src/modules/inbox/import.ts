@@ -1,0 +1,246 @@
+import type { PluginMember } from '@erxes/plugin-sdk';
+import { ORPCError } from '@orpc/server';
+import { and, asc, eq, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import { core, PERMISSIONS, refusedByCore } from '#/core.ts';
+import { type Tx, uniqueViolation } from '#/db/client.ts';
+import { CONVERSATION_STATUSES, conversations, integrations, messages } from '#/db/inbox.ts';
+import { channels } from '#/db/schema.ts';
+import { StoredFile } from '#/db/table.ts';
+import { writesWithCore } from '#/orpc.ts';
+import { imported } from './adapters.ts';
+import { Content, Html, writtenText } from './html.ts';
+import { insertIntegration } from './insertIntegration.ts';
+
+const At = z.coerce.date();
+
+/** An id from the old inbox, which the row keeps: importing it again finds the first copy. */
+const OldId = z.string().trim().min(1).max(100);
+
+const ImportedMessage = z.object({
+  id: OldId,
+  /** Who wrote it: the customer, or the team's side (a member, or a bot when `userId` is null). */
+  from: z.enum(['customer', 'team']),
+  /** The member who wrote it, as a core user id; null for a bot or a member no longer here. */
+  userId: z.string().nullable().default(null),
+  content: Content.default(''),
+  /** Rich text, sanitized as a member's (`html.ts`); `content` then becomes its text. */
+  html: Html.optional(),
+  /** Files at the address the old inbox kept them, which the row keeps as it is. */
+  attachments: z.array(StoredFile).max(50).default([]),
+  internal: z.boolean().default(false),
+  createdAt: At,
+});
+
+const ImportedConversation = z.object({
+  id: OldId,
+  channelId: z.string(),
+  /**
+   * The channel's integration the conversation came through, when its account is connected here;
+   * null puts it in the channel's Imported history integration, made the first time.
+   */
+  integrationId: z.string().nullable().default(null),
+  /** A core customer id. */
+  customerId: z.string().min(1),
+  /** A core user id. */
+  assigneeId: z.string().nullable().default(null),
+  status: z.enum(CONVERSATION_STATUSES).default('resolved'),
+  createdAt: At,
+  resolvedAt: At.nullable().default(null),
+  messages: z
+    .array(ImportedMessage)
+    .max(5000)
+    .refine((list) => new Set(list.map((one) => one.id)).size === list.length, {
+      message: 'Each message needs its own id',
+    }),
+});
+
+type ImportedConversation = z.output<typeof ImportedConversation>;
+
+const Imported = z.object({
+  id: z.string(),
+  channelId: z.string(),
+  integrationId: z.string(),
+  messageCount: z.number().int(),
+  /** False when the conversation was imported before: it is returned as it stood. */
+  created: z.boolean(),
+});
+
+/** Whether core knows the customer, asked before the transaction opens. */
+const customerKnown = async (member: PluginMember, input: ImportedConversation) => {
+  try {
+    await core.forOrg(member.orgId).customers.get({ id: input.customerId });
+  } catch (error) {
+    if (refusedByCore(error))
+      throw new ORPCError('BAD_REQUEST', { message: 'Core has no such customer' });
+
+    throw error;
+  }
+};
+
+const lock = (tx: Tx, key: string) =>
+  tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${key}, 0))`);
+
+/**
+ * The integration the conversation goes in: the one named, which must be the channel's, or the
+ * channel's Imported history integration, made the first time.
+ */
+const integrationOf = async (tx: Tx, member: PluginMember, input: ImportedConversation) => {
+  if (input.integrationId) {
+    const [row] = await tx
+      .select({ channelId: integrations.channelId })
+      .from(integrations)
+      .where(eq(integrations.id, input.integrationId));
+
+    if (!row) throw new ORPCError('NOT_FOUND', { message: 'No such integration' });
+
+    if (row.channelId !== input.channelId)
+      throw new ORPCError('BAD_REQUEST', { message: 'That integration is in another channel' });
+
+    return input.integrationId;
+  }
+
+  const [channel] = await tx
+    .select({ id: channels.id })
+    .from(channels)
+    .where(eq(channels.id, input.channelId));
+
+  if (!channel) throw new ORPCError('NOT_FOUND', { message: 'No such channel' });
+
+  await lock(tx, `frontline-import:${member.orgId}:${input.channelId}`);
+
+  const [existing] = await tx
+    .select({ id: integrations.id })
+    .from(integrations)
+    .where(and(eq(integrations.channelId, input.channelId), eq(integrations.kind, imported.kind)))
+    .orderBy(asc(integrations.createdAt), asc(integrations.id))
+    .limit(1);
+
+  if (existing) return existing.id;
+
+  const created = await insertIntegration(tx, member, {
+    channelId: input.channelId,
+    kind: imported.kind,
+    name: imported.label,
+    config: {},
+  });
+
+  return created.id;
+};
+
+const summaryOf = (tx: Tx, id: string) =>
+  tx
+    .select({
+      id: conversations.id,
+      channelId: conversations.channelId,
+      integrationId: conversations.integrationId,
+      messageCount: conversations.messageCount,
+    })
+    .from(conversations)
+    .where(eq(conversations.id, id));
+
+/**
+ * Writes one conversation from an old inbox as it stood: its dates, status, assignee and every
+ * message with who wrote it. Nothing is sent, announced or started: no reply goes out, no event,
+ * notification or automation fires, and no reply clock starts.
+ */
+const importConversation = async (tx: Tx, member: PluginMember, input: ImportedConversation) => {
+  await lock(tx, `frontline-import:${member.orgId}:${input.id}`);
+
+  const [same] = await summaryOf(tx, input.id);
+
+  if (same) return { ...same, created: false };
+
+  const integrationId = await integrationOf(tx, member, input);
+
+  const written = input.messages
+    .map(({ content, html, ...message }) => ({ ...message, ...writtenText({ content, html }) }))
+    .toSorted((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+
+  const shown = written.filter((message) => !message.internal);
+  const last = shown.at(-1);
+  const firstReply = shown.find((message) => message.from === 'team' && message.userId);
+
+  const participantIds = [
+    ...new Set(written.flatMap((message) => (message.from === 'team' && message.userId) || [])),
+  ];
+
+  const lastMessageAt = last?.createdAt ?? input.createdAt;
+
+  const [conversation] = await tx
+    .insert(conversations)
+    .values({
+      id: input.id,
+      orgId: member.orgId,
+      channelId: input.channelId,
+      integrationId,
+      customerId: input.customerId,
+      status: input.status,
+      operator: participantIds.length > 0 || input.assigneeId ? 'person' : 'bot',
+      assigneeId: input.assigneeId,
+      assignedAt: input.assigneeId ? input.createdAt : null,
+      participantIds,
+      mentionedUserIds: [...new Set(written.flatMap((message) => message.mentionedUserIds))],
+      readBy: [...new Set([...participantIds, ...(input.assigneeId ? [input.assigneeId] : [])])],
+      content: last?.content ?? '',
+      messageCount: shown.length,
+      customerRespondedLast: last ? last.from === 'customer' : true,
+      lastMessageAt,
+      firstRespondedAt: firstReply?.createdAt ?? null,
+      firstRespondedBy: firstReply?.userId ?? null,
+      resolvedAt: input.status === 'resolved' ? (input.resolvedAt ?? lastMessageAt) : null,
+      createdAt: input.createdAt,
+      updatedAt: lastMessageAt,
+    })
+    .onConflictDoNothing({ target: conversations.id })
+    .returning({ id: conversations.id });
+
+  // Another organisation's conversation has the id: row-level security hid it above.
+  if (!conversation)
+    throw new ORPCError('CONFLICT', { message: 'A conversation with this id exists already' });
+
+  if (written.length > 0) {
+    try {
+      await tx.insert(messages).values(
+        written.map(({ from, ...message }) => ({
+          ...message,
+          orgId: member.orgId,
+          conversationId: input.id,
+          customerId: from === 'customer' ? input.customerId : null,
+          userId: from === 'team' ? message.userId : null,
+          deliveryStatus: from === 'team' && !message.internal ? ('sent' as const) : null,
+          queuedAt: message.createdAt,
+        })),
+      );
+    } catch (error) {
+      if (uniqueViolation(error))
+        throw new ORPCError('CONFLICT', {
+          message: 'A message with one of these ids exists already',
+        });
+
+      throw error;
+    }
+  }
+
+  return {
+    id: input.id,
+    channelId: input.channelId,
+    integrationId,
+    messageCount: shown.length,
+    created: true,
+  };
+};
+
+const importOne = writesWithCore(
+  PERMISSIONS.conversationImport,
+  ImportedConversation,
+  customerKnown,
+)
+  .route({
+    summary:
+      'Import one conversation from an old inbox with its messages and dates, sending nothing; idempotent by id',
+  })
+  .output(Imported)
+  .handler(({ input, context: { tx, member } }) => importConversation(tx, member, input));
+
+export const importProcedures = { import: importOne };

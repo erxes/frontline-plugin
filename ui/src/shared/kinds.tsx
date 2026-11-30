@@ -13,6 +13,7 @@ import {
   IconBrandInstagram,
   IconBrandMessenger,
   IconBrandTelegram,
+  IconHistory,
   IconMail,
   IconMessageCircle,
   IconPhone,
@@ -34,6 +35,7 @@ export const useKindNames = (): Record<string, string> => {
     mail: t('kind-mail', 'Email'),
     call: t('kind-call', 'Phone'),
     callpro: t('kind-callpro', 'CallPro'),
+    imported: t('kind-imported', 'Imported history'),
   };
 };
 
@@ -60,6 +62,7 @@ const KIND_ICONS: Record<string, KindLook> = {
   mail: { icon: IconMail, tint: 'text-warning-text' },
   call: { icon: IconPhone, tint: 'text-success-text' },
   callpro: { icon: IconPhone, tint: 'text-success-text' },
+  imported: { icon: IconHistory, tint: 'text-muted-foreground' },
 };
 
 /** A person's comments under a page's post, which the Facebook kind also carries. */
@@ -69,12 +72,16 @@ const UNKNOWN: KindLook = { icon: IconPlug, tint: 'text-muted-foreground' };
 
 /**
  * Whether a kind's conversations take internal notes only, as the API's adapter says
- * (`notesOnly` in `api/src/modules/inbox/adapters.ts`): a phone call has no thread to answer in.
+ * (`notesOnly` in `api/src/modules/inbox/adapters.ts`): a phone call has no thread to answer in,
+ * and imported history no customer at the other end.
  */
-export const takesNotesOnly = (kind: string) => kind === 'call' || kind === 'callpro';
+export const takesNotesOnly = (kind: string) => ['call', 'callpro', 'imported'].includes(kind);
 
-/** Whether the customer waits at the other end for the answer, as in a chat; mail and calls don't. */
-export const isChat = (kind: string) => !['mail', 'call', 'callpro'].includes(kind);
+/**
+ * Whether the customer waits at the other end for the answer, as in a chat; mail, calls and
+ * imported history don't.
+ */
+export const isChat = (kind: string) => !['mail', 'call', 'callpro', 'imported'].includes(kind);
 
 /** The outline icon of an integration kind, for a panel row's label; a plug for one the UI doesn't know. */
 export const kindIconOf = (kind: string) => (KIND_ICONS[kind] ?? UNKNOWN).icon;

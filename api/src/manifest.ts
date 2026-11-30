@@ -169,6 +169,11 @@ export const manifest = {
       group: 'Inbox',
     },
     {
+      action: PERMISSIONS.conversationImport,
+      label: 'Import conversation history from an old inbox',
+      group: 'Inbox',
+    },
+    {
       action: PERMISSIONS.integrationView,
       label: 'See connected pages, bots and mailboxes',
       group: 'Integrations',
@@ -200,8 +205,10 @@ export const manifest = {
     {
       key: 'admin',
       label: 'Frontline admin',
-      description: 'Every Frontline permission',
-      permissions: Object.values(PERMISSIONS),
+      description: 'Every Frontline permission but importing conversations, which owners do',
+      permissions: Object.values(PERMISSIONS).filter(
+        (action) => action !== PERMISSIONS.conversationImport,
+      ),
     },
     {
       key: 'user',
