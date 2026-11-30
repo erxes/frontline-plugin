@@ -13,8 +13,8 @@ import { takeOver } from './assign.ts';
 import { addBotMessage, handToPerson } from './operator.ts';
 import { signalConversations } from './shared.ts';
 
-/** The kinds of integration a core agent can't answer: calls, which a person takes notes of. */
-const NOT_FOR_AGENTS = new Set(['call', 'callpro']);
+/** The kinds of integration a core agent can't answer: calls and imported history, which take notes. */
+const NOT_FOR_AGENTS = new Set(['call', 'callpro', 'imported']);
 
 /**
  * The conversation `key` names, locked, while its integration's agent is `agentId` and the bot

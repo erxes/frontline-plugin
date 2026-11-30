@@ -62,6 +62,11 @@ export const PERMISSIONS = {
   inboxView: 'frontline.inbox.view',
   /** Send a channel's active surveys into its conversations. */
   surveySend: 'frontline.survey.send',
+  /**
+   * Bring conversations over from an old inbox as they stood. Owners only: no permission set holds
+   * it.
+   */
+  conversationImport: 'frontline.conversation.import',
   /** Change the custom fields of the conversations you can read. */
   conversationEditFields: 'frontline.conversation.edit_fields',
   /** See the connected pages, bots and mailboxes. */
