@@ -16,6 +16,7 @@ import { useTranslation } from 'react-i18next';
 import { useCallFields } from '@/calls/CallFields.tsx';
 import { useInboxFields } from '@/inbox/InboxFilter.tsx';
 import { conversationTags } from '@/inbox/queries.ts';
+import { kindOf } from '@/tickets/fieldKinds.ts';
 import { useTicketReportFields } from '@/tickets/TicketFilter.tsx';
 import { ticketTags } from '@/tickets/TicketLinks.tsx';
 import { useTicketFields } from '@/tickets/TicketProperties.tsx';
@@ -187,7 +188,10 @@ export const FieldPick = ({
 }) => {
   const { t } = useTranslation('frontline');
 
-  const fields = useTicketFields().map(({ field }) => ({ id: field.id, label: field.label }));
+  // Counting by a member's or relation's value would label the rows with its ids.
+  const fields = useTicketFields()
+    .filter(({ field }) => kindOf(field) !== 'records')
+    .map(({ field }) => ({ id: field.id, label: field.label }));
 
   return (
     <Select
