@@ -5,17 +5,21 @@ import { z } from 'zod';
 import { core, PERMISSIONS, refusedByCore } from '#/core.ts';
 import { type Tx, uniqueViolation } from '#/db/client.ts';
 import { CONVERSATION_STATUSES, conversations, integrations, messages } from '#/db/inbox.ts';
-import { channels } from '#/db/schema.ts';
 import { StoredFile } from '#/db/table.ts';
 import { writesWithCore } from '#/orpc.ts';
+import { channelFor } from '../channels/access.ts';
 import { imported } from './adapters.ts';
 import { Content, Html, writtenText } from './html.ts';
 import { insertIntegration } from './insertIntegration.ts';
+import { signalMembers } from './shared.ts';
 
 const At = z.coerce.date();
 
-/** An id from the old inbox, which the row keeps: importing it again finds the first copy. */
-const OldId = z.string().trim().min(1).max(100);
+/**
+ * An id from the old inbox, which the row keeps: importing it again finds the first copy. Its
+ * characters and length fit a live signal's topic, `conversation.<id>` (`core_live_signal()`).
+ */
+const OldId = z.string().regex(/^[\w.:-]{1,80}$/, 'An id is 1 to 80 letters, digits or ._:-');
 
 const ImportedMessage = z.object({
   id: OldId,
@@ -26,8 +30,11 @@ const ImportedMessage = z.object({
   content: Content.default(''),
   /** Rich text, sanitized as a member's (`html.ts`); `content` then becomes its text. */
   html: Html.optional(),
-  /** Files at the address the old inbox kept them, which the row keeps as it is. */
-  attachments: z.array(StoredFile).max(50).default([]),
+  /** Files at the web address the old inbox kept them, which the row keeps as it is. */
+  attachments: z
+    .array(StoredFile.extend({ url: z.url({ protocol: /^https?$/ }).max(2000) }))
+    .max(50)
+    .default([]),
   internal: z.boolean().default(false),
   createdAt: At,
 });
@@ -46,7 +53,8 @@ const ImportedConversation = z.object({
   assigneeId: z.string().nullable().default(null),
   status: z.enum(CONVERSATION_STATUSES).default('resolved'),
   createdAt: At,
-  resolvedAt: At.nullable().default(null),
+  /** When it was resolved; left out, a resolved one counts its last message. Null keeps none. */
+  resolvedAt: At.nullable().optional(),
   messages: z
     .array(ImportedMessage)
     .max(5000)
@@ -83,7 +91,7 @@ const lock = (tx: Tx, key: string) =>
 
 /**
  * The integration the conversation goes in: the one named, which must be the channel's, or the
- * channel's Imported history integration, made the first time.
+ * channel's oldest Imported history integration, made the first time under the channel's lock.
  */
 const integrationOf = async (tx: Tx, member: PluginMember, input: ImportedConversation) => {
   if (input.integrationId) {
@@ -99,15 +107,6 @@ const integrationOf = async (tx: Tx, member: PluginMember, input: ImportedConver
 
     return input.integrationId;
   }
-
-  const [channel] = await tx
-    .select({ id: channels.id })
-    .from(channels)
-    .where(eq(channels.id, input.channelId));
-
-  if (!channel) throw new ORPCError('NOT_FOUND', { message: 'No such channel' });
-
-  await lock(tx, `frontline-import:${member.orgId}:${input.channelId}`);
 
   const [existing] = await tx
     .select({ id: integrations.id })
@@ -128,6 +127,39 @@ const integrationOf = async (tx: Tx, member: PluginMember, input: ImportedConver
   return created.id;
 };
 
+/** Each id's place among `ids` as the database orders text, which the inbox lists messages by. */
+const idOrder = async (tx: Tx, ids: string[]) => {
+  const { rows } = await tx.execute<{ id: string }>(
+    sql`select id from unnest(${sql.param(ids)}::text[]) as id order by id`,
+  );
+
+  return new Map(rows.map((row, place) => [row.id, place]));
+};
+
+/** The messages with their text and mentions, oldest first, in the order the inbox lists them. */
+const inOrder = async (tx: Tx, list: ImportedConversation['messages']) => {
+  const rank = await idOrder(
+    tx,
+    list.map((message) => message.id),
+  );
+
+  // Oldest first; a tie goes by id, as the inbox lists them newest first by date then id.
+  return list
+    .map(({ content, html, ...message }) => {
+      const text = writtenText({ content, html });
+
+      // Only the team mentions members: a customer's markup names no one.
+      return message.from === 'team'
+        ? { ...message, ...text }
+        : { ...message, ...text, mentionedUserIds: [] };
+    })
+    .toSorted(
+      (a, b) =>
+        a.createdAt.getTime() - b.createdAt.getTime() ||
+        (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0),
+    );
+};
+
 const summaryOf = (tx: Tx, id: string) =>
   tx
     .select({
@@ -142,9 +174,11 @@ const summaryOf = (tx: Tx, id: string) =>
 /**
  * Writes one conversation from an old inbox as it stood: its dates, status, assignee and every
  * message with who wrote it. Nothing is sent, announced or started: no reply goes out, no event,
- * notification or automation fires, and no reply clock starts.
+ * notification or automation fires, and no reply clock starts. Only open inbox screens refresh.
  */
 const importConversation = async (tx: Tx, member: PluginMember, input: ImportedConversation) => {
+  // Locks the channel for the rest of the transaction, so its imports take turns.
+  await channelFor(tx, member, input.channelId, { change: true });
   await lock(tx, `frontline-import:${member.orgId}:${input.id}`);
 
   const [same] = await summaryOf(tx, input.id);
@@ -153,19 +187,19 @@ const importConversation = async (tx: Tx, member: PluginMember, input: ImportedC
 
   const integrationId = await integrationOf(tx, member, input);
 
-  const written = input.messages
-    .map(({ content, html, ...message }) => ({ ...message, ...writtenText({ content, html }) }))
-    .toSorted((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  const written = await inOrder(tx, input.messages);
 
   const shown = written.filter((message) => !message.internal);
   const last = shown.at(-1);
-  const firstReply = shown.find((message) => message.from === 'team' && message.userId);
+  // A bot's reply counts too, with no member to name.
+  const firstReply = shown.find((message) => message.from === 'team');
 
   const participantIds = [
     ...new Set(written.flatMap((message) => (message.from === 'team' && message.userId) || [])),
   ];
 
   const lastMessageAt = last?.createdAt ?? input.createdAt;
+  const resolvedAt = input.resolvedAt === undefined ? lastMessageAt : input.resolvedAt;
 
   const [conversation] = await tx
     .insert(conversations)
@@ -181,14 +215,16 @@ const importConversation = async (tx: Tx, member: PluginMember, input: ImportedC
       assignedAt: input.assigneeId ? input.createdAt : null,
       participantIds,
       mentionedUserIds: [...new Set(written.flatMap((message) => message.mentionedUserIds))],
+      // Past history: the members who worked it read it, so it doesn't show as new to them.
       readBy: [...new Set([...participantIds, ...(input.assigneeId ? [input.assigneeId] : [])])],
       content: last?.content ?? '',
       messageCount: shown.length,
-      customerRespondedLast: last ? last.from === 'customer' : true,
+      // History awaits no answer: it stays out of the Awaiting response queue.
+      customerRespondedLast: false,
       lastMessageAt,
       firstRespondedAt: firstReply?.createdAt ?? null,
       firstRespondedBy: firstReply?.userId ?? null,
-      resolvedAt: input.status === 'resolved' ? (input.resolvedAt ?? lastMessageAt) : null,
+      resolvedAt: input.status === 'resolved' ? resolvedAt : null,
       createdAt: input.createdAt,
       updatedAt: lastMessageAt,
     })
@@ -221,6 +257,8 @@ const importConversation = async (tx: Tx, member: PluginMember, input: ImportedC
       throw error;
     }
   }
+
+  await signalMembers(tx, member.orgId, [input.id]);
 
   return {
     id: input.id,

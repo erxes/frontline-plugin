@@ -124,6 +124,13 @@ const create = writes(PERMISSIONS.channelView)
   .handler(async ({ input, context: { tx, member } }) => {
     await channelFor(tx, member, input.channelId, { change: true });
 
+    const adapter = ADAPTERS.get(input.kind);
+
+    if (adapter?.importOnly)
+      throw new ORPCError('BAD_REQUEST', {
+        message: `${adapter.label} comes in with conversations.import`,
+      });
+
     const config = configOf(input.kind, input.config);
     const account = ThroughAccount.safeParse(config).data;
     const serving = account && (await channelServing(tx, account.accountId, input.channelId));

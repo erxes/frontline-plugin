@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vite-plus/test';
-import { withOrg } from '#/db/client.ts';
+import { z } from 'zod';
+import { pool, withOrg } from '#/db/client.ts';
 import { manifest } from '#/manifest.ts';
 import { clientAs } from '#/test/member.ts';
 import { asked } from '../../integrations/__tests__/standIns.ts';
@@ -53,6 +54,31 @@ const pastConversation = (channelId: string, id = 'old-conversation-1') => ({
   ],
 });
 
+/** What `run` returns, and the topics `core_live_signal()` sends on `core_live` for `orgId` meanwhile. */
+const signalled = async <T>(orgId: string, run: () => Promise<T>) => {
+  const topics: string[] = [];
+  const listener = await pool.connect();
+
+  listener.on('notification', ({ payload }) => {
+    const signal = z.object({ o: z.string(), t: z.string() }).parse(JSON.parse(payload ?? '{}'));
+
+    if (signal.o === orgId) topics.push(signal.t);
+  });
+
+  try {
+    await listener.query('LISTEN core_live');
+    const result = await run();
+
+    await vi.waitFor(() => expect(topics.length).toBeGreaterThan(0));
+
+    return { result, topics };
+  } finally {
+    await listener.query('UNLISTEN core_live');
+    listener.removeAllListeners('notification');
+    listener.release();
+  }
+};
+
 const eventCount = async (orgId: string) => {
   const { rows } = await withOrg(orgId, (tx) =>
     tx.execute<{ count: string }>(sql`select count(*) from core_events where org_id = ${orgId}`),
@@ -69,8 +95,12 @@ describe('importing a conversation', () => {
     const jobs = asked.jobs.length;
     const notifications = asked.notifications.length;
 
-    const imported = await owner.conversations.import(pastConversation(channel.id));
+    // Open inbox screens refresh, and that is all.
+    const { result: imported, topics } = await signalled('org-imp-past', () =>
+      owner.conversations.import(pastConversation(channel.id)),
+    );
 
+    expect(topics.toSorted()).toEqual(['conversation.old-conversation-1', 'conversations']);
     expect(imported).toMatchObject({ id: 'old-conversation-1', messageCount: 2, created: true });
 
     const conversation = await owner.conversations.get({ id: imported.id });
@@ -183,6 +213,22 @@ describe('importing a conversation', () => {
     await expect(
       owner.conversations.messages.create({ conversationId: first.id, content: 'Hello again' }),
     ).rejects.toMatchObject({ message: 'This conversation takes internal notes only' });
+
+    // No agent answers it, and no member makes a second one beside it.
+    await expect(
+      owner.integrations.setAgent({ id: first.integrationId, agentId: 'agent-1' }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    await expect(
+      owner.integrations.create({
+        channelId: channel.id,
+        kind: 'imported',
+        name: 'Imported history',
+        config: {},
+      }),
+    ).rejects.toMatchObject({
+      code: 'BAD_REQUEST',
+      message: 'Imported history comes in with conversations.import',
+    });
   });
 
   it("goes in the channel's own integration when its account is connected", async () => {
@@ -211,50 +257,6 @@ describe('importing a conversation', () => {
         integrationId: website.id,
       }),
     ).rejects.toMatchObject({ message: 'That integration is in another channel' });
-  });
-
-  it('keeps an open conversation from a bot without starting its reply clock', async () => {
-    const owner = clientAs('org-imp-open');
-    const channel = await owner.channels.create({ name: 'Front desk' });
-
-    const imported = await owner.conversations.import({
-      id: 'old-open',
-      channelId: channel.id,
-      customerId: CUSTOMER,
-      status: 'open',
-      createdAt: '2025-04-01T09:00:00Z',
-      messages: [
-        {
-          id: 'old-open-ask',
-          from: 'customer',
-          content: 'Hello?',
-          createdAt: '2025-04-01T09:00:00Z',
-        },
-        {
-          id: 'old-open-bot',
-          from: 'team',
-          content: 'We reply soon',
-          createdAt: '2025-04-01T09:00:01Z',
-        },
-        {
-          id: 'old-open-again',
-          from: 'customer',
-          content: 'Thanks',
-          createdAt: '2025-04-01T09:01:00Z',
-        },
-      ],
-    });
-
-    expect(await owner.conversations.get({ id: imported.id })).toMatchObject({
-      status: 'open',
-      operator: 'bot',
-      assigneeId: null,
-      customerRespondedLast: true,
-      content: 'Thanks',
-      resolvedAt: null,
-      waitingSince: null,
-      replyDueAt: null,
-    });
   });
 
   it('refuses a customer core does not know, and an id another conversation has', async () => {

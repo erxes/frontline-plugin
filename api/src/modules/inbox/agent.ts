@@ -8,13 +8,11 @@ import { type Tx, withOrg } from '#/db/client.ts';
 import { conversations, integrations, messages } from '#/db/inbox.ts';
 import { logger } from '#/logger.ts';
 import { writes } from '#/orpc.ts';
+import { ADAPTERS } from './adapters.ts';
 import { integrationFor } from './integrations.ts';
 import { takeOver } from './assign.ts';
 import { addBotMessage, handToPerson } from './operator.ts';
 import { signalConversations } from './shared.ts';
-
-/** The kinds of integration a core agent can't answer: calls and imported history, which take notes. */
-const NOT_FOR_AGENTS = new Set(['call', 'callpro', 'imported']);
 
 /**
  * The conversation `key` names, locked, while its integration's agent is `agentId` and the bot
@@ -240,9 +238,10 @@ const setAgent = writes(PERMISSIONS.channelView)
   .handler(async ({ input, context: { tx, member } }) => {
     const row = await integrationFor(tx, member, input.id);
 
-    if (NOT_FOR_AGENTS.has(row.kind))
+    // A kind that takes notes only, such as calls, has no one at the other end to answer.
+    if (ADAPTERS.get(row.kind)?.notesOnly)
       throw new ORPCError('BAD_REQUEST', {
-        message: 'An agent answers chats and email, not calls',
+        message: 'An agent answers chats and email, not calls or imported history',
       });
 
     const [saved] = await tx
