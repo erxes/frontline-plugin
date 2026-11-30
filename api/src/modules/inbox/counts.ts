@@ -10,9 +10,8 @@ import { readSql } from './shared.ts';
 /**
  * How many open conversations wait unread by the caller: all they see, and each queue of the
  * inbox's sidebar (assigned to them, mentioning them, unassigned, awaiting a reply), the overdue
- * ones read or not, and in each
- * channel they belong to, by name, and in each kind of active integration the channel has. A queue's
- * link filters the inbox by the same rule.
+ * ones read or not, in each channel they belong to, by name, and in each kind of active
+ * integration among the channels they see. A queue's or kind's link filters the inbox by the same rule.
  */
 const counts = reads(PERMISSIONS.inboxView)
   .route({
@@ -37,10 +36,10 @@ const counts = reads(PERMISSIONS.inboxView)
           /** The caller's personal inbox, which the sidebar shows as My inbox. */
           personal: z.boolean(),
           unread: z.number(),
-          /** The kinds of integration the channel has, such as `messenger`, each with its unread. */
-          kinds: z.array(z.object({ kind: z.string(), unread: z.number() })),
         }),
       ),
+      /** The kinds of active integration in the channels the caller sees, such as `messenger`, each with its unread. */
+      kinds: z.array(z.object({ kind: z.string(), unread: z.number() })),
     }),
   )
   .handler(async ({ context: { tx, member } }) => {
@@ -91,18 +90,15 @@ const counts = reads(PERMISSIONS.inboxView)
       // The caller's personal inbox first, then the team channels.
       .orderBy(sql`${channels.ownerId} is null`, asc(channels.name));
 
+    // The same conversations the inbox lists, so a kind's count matches its filtered list.
     const kinds = await tx
-      .select({
-        channelId: integrations.channelId,
-        kind: integrations.kind,
-        unread: count(conversations.id),
-      })
+      .select({ kind: integrations.kind, unread: count(conversations.id) })
       .from(integrations)
-      .innerJoin(channelMembers, membership(member, integrations.channelId))
+      .leftJoin(channelMembers, membership(member, integrations.channelId))
       .leftJoin(conversations, and(eq(conversations.integrationId, integrations.id), unread))
       // An archived integration leaves the sidebar, as the old one did.
-      .where(eq(integrations.isActive, true))
-      .groupBy(integrations.channelId, integrations.kind)
+      .where(and(seenBy(member, integrations.channelId), eq(integrations.isActive, true)))
+      .groupBy(integrations.kind)
       .orderBy(asc(integrations.kind));
 
     return {
@@ -112,12 +108,8 @@ const counts = reads(PERMISSIONS.inboxView)
       unassigned: queues?.unassigned ?? 0,
       awaitingResponse: queues?.awaitingResponse ?? 0,
       overdue: late?.overdue ?? 0,
-      channels: rows.map((row) => ({
-        ...row,
-        kinds: kinds
-          .filter((kind) => kind.channelId === row.id)
-          .map(({ kind, unread: kindUnread }) => ({ kind, unread: kindUnread })),
-      })),
+      channels: rows,
+      kinds,
     };
   });
 

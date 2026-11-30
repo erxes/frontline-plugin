@@ -8,6 +8,7 @@ import { useComposerFiles } from './ComposerFiles.tsx';
 import { type Mode, ModeBar, Toolbar } from './ComposerBars.tsx';
 import { type Quote, useDraft } from './composerDraft.ts';
 import { cardLook, focusComposer, ReplyEditor } from './ComposerEditor.tsx';
+import { TemplateSuggestions, useTemplateSuggestions } from './TemplateSuggestions.tsx';
 import { useSendShortcut } from './useSendShortcut.ts';
 
 /** The pane's send, which its thread shows while it goes. */
@@ -40,6 +41,13 @@ const tabSwitch =
     onSwitch(next);
   };
 
+/** Runs each key handler in turn, until one takes the key. */
+const firstOf =
+  (...handlers: ((event: KeyboardEvent<HTMLFormElement>) => void)[]) =>
+  (event: KeyboardEvent<HTMLFormElement>) => {
+    for (const handler of handlers) if (!event.defaultPrevented) handler(event);
+  };
+
 /**
  * A template's text as HTML paragraphs, one a line, for one picked from the popover. erxes-ui's
  * editor takes no blocks from outside, so only `/` inside it keeps a template's formatting.
@@ -52,6 +60,46 @@ const paragraphs = (text: string) =>
         `<p>${line.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')}</p>`,
     )
     .join('');
+
+/**
+ * Sends what the composer holds, unless `held`, and empties it at once with `renew`; a send that
+ * fails puts it back. A note answers no message.
+ */
+const submitOf =
+  ({
+    conversation,
+    send,
+    draft,
+    held,
+    renew,
+  }: {
+    conversation: Conversation;
+    send: Send;
+    draft: ReturnType<typeof useDraft>;
+    held: boolean;
+    renew: () => void;
+  }) =>
+  (event?: SubmitEvent<HTMLFormElement>) => {
+    event?.preventDefault();
+
+    if (held) return;
+
+    const { html, attachments, note } = draft;
+    const quote = note ? null : draft.quote;
+
+    draft.clear();
+    renew();
+    focusComposer();
+    send.mutate(
+      { conversationId: conversation.id, html, attachments, internal: note, replyToId: quote?.id },
+      {
+        onError: () => {
+          draft.restore({ html, attachments, quote, note });
+          renew();
+        },
+      },
+    );
+  };
 
 /** The message the reply answers, over the editor, with a button that drops it. */
 const Quoted = ({ quote, onRemove }: { quote: Quote; onRemove: () => void }) => {
@@ -82,7 +130,8 @@ const Quoted = ({ quote, onRemove }: { quote: Quote; onRemove: () => void }) => 
  * The reply box, a card under the thread as wide as it: Reply or Internal note on its top strip,
  * the editor, then one toolbar with Send. A reply goes to the customer; an internal note stays
  * with the team and can mention teammates, and it turns the card yellow and its button to Add
- * note, so it can't pass for a reply. `/` opens the formatting, the channel's response templates
+ * note, so it can't pass for a reply. As the member types a reply, the channel's templates that
+ * match it show over the editor, and Enter on one puts it in place of the text. `/` opens the formatting, the channel's response templates
  * and, in a note, the teammates; `:` the emoji. Enter starts a new paragraph and Shift+Enter a new
  * line; Ctrl or ⌘ with Enter sends, and the cursor stays in the box. Files attach from the
  * paperclip, a paste or a drop, and Send waits for them. What is written stays as the
@@ -107,35 +156,24 @@ export const Composer = ({ conversation, send }: { conversation: Conversation; s
     focusComposer();
   };
 
+  const renew = () => setVersion((count) => count + 1);
+
   const restart = (content: string) => {
     setHtml(content);
-    setVersion((count) => count + 1);
+    renew();
     focusComposer();
   };
 
-  const submit = (event?: SubmitEvent<HTMLFormElement>) => {
-    event?.preventDefault();
-
-    if (held) return;
-
-    // A note answers no message.
-    const quote = note ? null : draft.quote;
-
-    draft.clear();
-    setVersion((count) => count + 1);
-    focusComposer();
-    send.mutate(
-      { conversationId: conversation.id, html, attachments, internal: note, replyToId: quote?.id },
-      {
-        onError: () => {
-          draft.restore({ html, attachments, quote, note });
-          setVersion((count) => count + 1);
-        },
-      },
-    );
-  };
+  const submit = submitOf({ conversation, send, draft, held, renew });
 
   const shortcut = useSendShortcut({ send: submit });
+
+  const suggestions = useTemplateSuggestions({
+    channelId: conversation.channelId,
+    html,
+    enabled: !note,
+    onPick: (content) => restart(paragraphs(editorText(content))),
+  });
 
   return (
     <div className="mx-auto w-full max-w-4xl shrink-0 px-4 pt-2 pb-4">
@@ -143,7 +181,10 @@ export const Composer = ({ conversation, send }: { conversation: Conversation; s
         ref={shortcut}
         data-composer
         onSubmit={submit}
-        onKeyDownCapture={tabSwitch(note, draft.notesOnly, switchTab)}
+        onKeyDownCapture={firstOf(
+          suggestions.onKeyDown,
+          tabSwitch(note, draft.notesOnly, switchTab),
+        )}
         {...files.cardHandlers}
         className={cardLook(note)}
       >
@@ -153,6 +194,7 @@ export const Composer = ({ conversation, send }: { conversation: Conversation; s
           onChange={(value) => switchTab(value === 'note')}
         />
         {!note && draft.quote && <Quoted quote={draft.quote} onRemove={draft.unquote} />}
+        <TemplateSuggestions {...suggestions} />
         <ReplyEditor
           // A new editor per mode names itself for it, and one after each send starts empty.
           key={`${mode}-${version}`}

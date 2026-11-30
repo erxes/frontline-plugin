@@ -127,6 +127,40 @@ test('a member answers with a response template, formats it and attaches files',
   );
 });
 
+test('a reply suggests the templates that match what the member types', async ({
+  page,
+  api,
+  plugin,
+  request,
+}) => {
+  const { template, conversationId } = await askedWithTemplate({ api, request, plugin });
+
+  await page.goto(`${INBOX}?conversationId=${conversationId}`);
+
+  const reply = page.getByRole('textbox', { name: 'Reply' });
+  const suggestions = page.getByRole('list', { name: 'Response templates' });
+
+  // Words from the template's text find it; Esc hides it until the text changes.
+  await reply.click();
+  await page.keyboard.type('five days');
+  await expectAccessible(page, suggestions.getByRole('button', { name: template }));
+  await page.keyboard.press('Escape');
+  await expect(suggestions).toBeHidden();
+
+  // ↓ and Enter put the template in place of what was typed, and it isn't suggested again.
+  await page.keyboard.press('Backspace');
+  await expect(suggestions.getByRole('button', { name: template })).toBeVisible();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(reply).toContainText('Refunds take five days.');
+  await expect(suggestions).toBeHidden();
+
+  // A note gets no suggestions.
+  await page.getByRole('tab', { name: 'Internal note' }).click();
+  await page.keyboard.type('five days');
+  await expect(suggestions).toBeHidden();
+});
+
 test('a note mentions a teammate, who finds it under Mentions and gets no templates without the channel permission', async ({
   page,
   api,

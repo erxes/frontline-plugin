@@ -4,3 +4,5 @@
 @import 'erxes-ui/theme.css' theme(inline);
 @import 'tailwindcss/utilities.css' layer(utilities) source(none);
 @source '.';
+/* The call note's ticket chips. */
+@source '../../inbox/ConversationTickets.tsx';

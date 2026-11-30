@@ -150,17 +150,14 @@ const OnCall = ({
 
 /**
  * The Phone page's phone: the line and whether it's signed in, then the dial pad, or the call
- * with its tools and, once the PBX reports it, its note.
+ * with its tools, then the note of each call talked on, newest first, until the member closes it.
  */
 export const PhonePanel = ({
-  live: { phone, line, lines, pickLine, current, caller, closedNote, closeNote },
+  live: { phone, line, lines, pickLine, current, caller, notes, closeNote },
 }: {
   live: LivePhone;
 }) => {
   const { t } = useTranslation('frontline');
-  // The note comes with the talking, and stays after the call until the member closes it.
-  const talkedTo = !phone.call || phone.call.talking;
-  const note = current && talkedTo && current.id !== closedNote ? current : null;
 
   const statusText: Record<PhoneStatus, string> = {
     connecting: t('phone-connecting', 'Connecting'),
@@ -203,15 +200,17 @@ export const PhonePanel = ({
       ) : (
         <Dialer ready={phone.status === 'ready'} onDial={phone.dial} />
       )}
-      {note && (
-        <CallNote
-          key={note.id}
-          conversationId={note.conversationId}
-          customerId={note.customerId}
-          customerPhone={note.customerPhone}
-          onClose={() => closeNote(note.id)}
-        />
-      )}
+      {notes.map(({ call, caller: name }) => (
+        <div key={call.id} className="border-t pt-3">
+          <CallNote
+            conversationId={call.conversationId}
+            customerId={call.customerId}
+            customerPhone={call.customerPhone}
+            caller={name}
+            onClose={() => closeNote(call.id)}
+          />
+        </div>
+      ))}
     </section>
   );
 };

@@ -199,7 +199,11 @@ export const useSip = (line: Line, audio: RefObject<HTMLAudioElement | null>) =>
         pcConfig: pcConfig(),
       });
     },
-    answer: () => call?.session.answer({ mediaConstraints: AUDIO_ONLY, pcConfig: pcConfig() }),
+    // A second Answer (a double click, or the desktop app too) finds the call already answering.
+    answer: () => {
+      if (call?.session.isInProgress())
+        call.session.answer({ mediaConstraints: AUDIO_ONLY, pcConfig: pcConfig() });
+    },
     hangUp: () => call?.session.terminate(),
     press: (digit: string) => call?.session.sendDTMF(digit),
     toggleMute: () => {
