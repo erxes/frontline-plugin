@@ -64,6 +64,8 @@ export type Adapter = {
   surveys?: boolean;
   /** Its conversations take internal notes only: a phone call has no thread to answer in. */
   notesOnly?: boolean;
+  /** Only `conversations.import` makes its integrations, one per channel; `integrations.create` refuses it. */
+  importOnly?: boolean;
 };
 
 /**
@@ -75,6 +77,7 @@ export const imported = {
   label: 'Imported history',
   config: z.object({}),
   notesOnly: true,
+  importOnly: true,
 } satisfies Adapter;
 
 /** Every adapter, by kind. */

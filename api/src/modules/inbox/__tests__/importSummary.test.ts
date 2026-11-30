@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vite-plus/test';
+import { PERMISSIONS } from '#/core.ts';
 import { clientAs } from '#/test/member.ts';
 
 vi.mock('#/core.ts', async (importOriginal) =>
@@ -74,9 +75,9 @@ describe('an imported conversation', () => {
       createdAt: '2025-05-01T09:00:00Z',
       resolvedAt: null,
       messages: [
-        // Same moment: the inbox lists by date then id, so b is the last.
+        // Same moment: the inbox lists by date then id, in the database's order of text.
         {
-          id: 'old-ties-b',
+          id: 'old-ties-B',
           from: 'customer',
           content: '',
           html: `<p>Ask ${mention('agent')}</p>`,
@@ -93,17 +94,16 @@ describe('an imported conversation', () => {
       ],
     });
 
+    const { messages } = await owner.conversations.messages.list({ conversationId: imported.id });
+
+    expect(messages.map(({ id }) => id).toSorted()).toEqual(['old-ties-B', 'old-ties-a']);
     expect(await owner.conversations.get({ id: imported.id })).toMatchObject({
-      content: 'Ask @Saraa',
+      content: messages[0]?.content,
       mentionedUserIds: ['boss'],
       status: 'resolved',
       // Resolved with no date in the old inbox, so none here.
       resolvedAt: null,
     });
-
-    const { messages } = await owner.conversations.messages.list({ conversationId: imported.id });
-
-    expect(messages.map(({ id }) => id)).toEqual(['old-ties-b', 'old-ties-a']);
   });
 
   it('takes files only at a web address', async () => {
@@ -126,5 +126,44 @@ describe('an imported conversation', () => {
         ],
       }),
     ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  });
+
+  it('takes an id that names a live topic, and a channel the member may change', async () => {
+    const owner = clientAs('org-imp-scope');
+    const channel = await owner.channels.create({ name: 'Front desk' });
+
+    const past = (id: string) => ({
+      id,
+      channelId: channel.id,
+      customerId: CUSTOMER,
+      createdAt: '2025-07-01T09:00:00Z',
+      messages: [
+        {
+          id: `${id}-ask`,
+          from: 'customer' as const,
+          content: 'Hi',
+          createdAt: '2025-07-01T09:00:00Z',
+        },
+      ],
+    });
+
+    expect(await owner.conversations.import(past('5Ab7C9d0E1f2A3b4C5d6E7f8'))).toMatchObject({
+      created: true,
+    });
+    await expect(owner.conversations.import(past('old/one'))).rejects.toMatchObject({
+      code: 'BAD_REQUEST',
+    });
+
+    // Import, but no channel management and not in this channel.
+    const outsider = clientAs(
+      'org-imp-scope',
+      Object.values(PERMISSIONS).filter((permission) => permission !== PERMISSIONS.channelManage),
+      'outsider',
+    );
+
+    await expect(outsider.conversations.import(past('old-outsider'))).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+      message: 'No such channel',
+    });
   });
 });

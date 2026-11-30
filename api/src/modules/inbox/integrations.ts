@@ -21,7 +21,7 @@ import {
   insertIntegration,
   NewIntegration,
 } from './insertIntegration.ts';
-import { ADAPTERS, imported } from './adapters.ts';
+import { ADAPTERS } from './adapters.ts';
 
 /** The row without `org_id`, which the caller already knows. */
 const { orgId, ...integrationColumns } = getTableColumns(integrations);
@@ -124,10 +124,11 @@ const create = writes(PERMISSIONS.channelView)
   .handler(async ({ input, context: { tx, member } }) => {
     await channelFor(tx, member, input.channelId, { change: true });
 
-    // conversations.import makes the one a channel has, under its lock.
-    if (input.kind === imported.kind)
+    const adapter = ADAPTERS.get(input.kind);
+
+    if (adapter?.importOnly)
       throw new ORPCError('BAD_REQUEST', {
-        message: 'Imported history comes in with conversations.import',
+        message: `${adapter.label} comes in with conversations.import`,
       });
 
     const config = configOf(input.kind, input.config);
