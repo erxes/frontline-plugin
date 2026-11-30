@@ -3,6 +3,7 @@ import {
   IconCirclePlus,
   IconCircles,
   IconDots,
+  IconForms,
   IconInbox,
   IconGitBranch,
   IconLayoutKanban,
@@ -102,8 +103,8 @@ const ChannelActions = ({ channel }: { channel: Channel }) => {
 };
 
 /**
- * A channel the member works in, unfolding to its pages: its inbox with what waits unread and its
- * tickets (a link per pipeline when it has several). Its settings are in its menu, as a team's
+ * A channel the member works in, unfolding to its pages: its inbox with what waits unread, its
+ * tickets (a link per pipeline when it has several) and its forms. Its settings are in its menu, as a team's
  * are, and open in Frontline's settings. Inside it, every page shows only its work, so the member
  * always knows which channel they are in.
  */
@@ -118,6 +119,7 @@ const ChannelItem = ({ channel, icon }: { channel: Channel; icon: ReactNode }) =
   const picked = new URLSearchParams(search).get(PIPELINE_PARAM) ?? pipelines[0]?.id;
   const inbox = channelPath(channel.id, 'inbox');
   const tickets = channelPath(channel.id, 'tickets');
+  const forms = channelPath(channel.id, 'forms');
 
   return (
     <Collapsible
@@ -165,6 +167,12 @@ const ChannelItem = ({ channel, icon }: { channel: Channel; icon: ReactNode }) =
               </Sidebar.SubButton>
             </Sidebar.SubItem>
           )}
+          <Sidebar.SubItem>
+            <Sidebar.SubButton isActive={pathname === forms} render={<Link to={forms} />}>
+              <IconForms />
+              <span>{t('forms', 'Forms')}</span>
+            </Sidebar.SubButton>
+          </Sidebar.SubItem>
         </Sidebar.Sub>
       </Collapsible.Panel>
     </Collapsible>

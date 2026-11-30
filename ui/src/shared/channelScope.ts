@@ -2,7 +2,8 @@ import { createContext, use } from 'react';
 import { PLUGIN } from '~/plugin.ts';
 
 /**
- * The channel a page works inside, under `/frontline/channels/:channelId`: its inbox and tickets.
+ * The channel a page works inside, under `/frontline/channels/:channelId`: its inbox, tickets and
+ * forms.
  * Null on the pages that span every channel of the member.
  */
 export const ChannelScope = createContext<string | null>(null);
@@ -10,8 +11,8 @@ export const ChannelScope = createContext<string | null>(null);
 /** The channel the page works inside, or null across every channel. */
 export const useChannelScope = () => use(ChannelScope);
 
-/** A channel's own pages: its inbox and its tickets. */
-type ChannelPage = 'inbox' | 'tickets';
+/** A channel's own pages: its inbox, its tickets and its forms. */
+type ChannelPage = 'inbox' | 'tickets' | 'forms';
 
 /** The address of a channel's `page`. */
 export const channelPath = (channelId: string, page: ChannelPage) =>

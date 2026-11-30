@@ -8,6 +8,7 @@ import { type PageParam, pageOptions, usePaged } from '~/shared/paging.ts';
 import { PLUGIN } from '~/plugin.ts';
 import { useChange, useOptimistic } from '~/shared/hooks.ts';
 import { tagsOf } from '~/shared/reference.ts';
+import { useListParams } from '~/shared/listPath.ts';
 import { useConfirmDelete } from '~/shared/Records.tsx';
 
 /** The organisation's form tags, for the list's tag cell and filter. */
@@ -72,9 +73,9 @@ export const useLoadTypeNames = (): Record<LoadType, string> => {
   };
 };
 
-/** The forms of the member's channels, newest first, a page at a time, narrowed by the filter bar. */
+/** The forms of the member's channels, or of the one the page is inside, newest first, a page at a time, narrowed by the filter bar. */
 export const useForms = () => {
-  const filter = useListFilterParams();
+  const filter = useListParams();
 
   return usePaged(
     useInfiniteQuery(

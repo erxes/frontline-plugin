@@ -217,7 +217,7 @@ const settingsRoutes = (
 );
 
 /**
- * Inside a channel: its inbox and tickets, each page narrowed to the channel. A new channel starts
+ * Inside a channel: its inbox, tickets and forms, each page narrowed to the channel. A new channel starts
  * its pages afresh, with none of the last one's rows.
  */
 const ChannelWorkspace = () => {
@@ -255,6 +255,7 @@ const channelRoutes = (
     <Route index element={<Navigate to="inbox" replace />} />
     <Route path="inbox" element={<InboxPage />} />
     <Route path="tickets" element={<TicketsPage />} />
+    <Route path="forms" element={<FormsPage />} />
   </Route>
 );
 
