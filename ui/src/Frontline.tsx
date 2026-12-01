@@ -71,9 +71,9 @@ const HelpCenterRoutes = lazy(
 
 const InboxPage = lazy(inboxPage);
 
-const MessengerSettingsPage = lazy(
+const MessengerPage = lazy(
   withText(async () => ({
-    default: (await import('@/messenger/MessengerSettingsPage.tsx')).MessengerSettingsPage,
+    default: (await import('@/messenger/MessengerPage.tsx')).MessengerPage,
   })),
 );
 
@@ -275,7 +275,8 @@ export const Frontline = () => (
             path="conversations/:id"
             element={<RecordRoute contentType={CONVERSATION_TYPE} />}
           />
-          <Route path="messengers/:id" element={<MessengerSettingsPage />} />
+          {/* One route, so moving between sections keeps the page and its unsaved settings. */}
+          <Route path="messengers/:id/:section?" element={<MessengerPage />} />
         </Route>
         {channelRoutes}
         <Route path="tickets">

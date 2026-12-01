@@ -101,7 +101,7 @@ export const MessengerPreview = ({ messenger }: { messenger: MessengerSettings }
   return (
     <section
       aria-label={t('messenger-preview', 'Preview')}
-      className="flex shrink-0 flex-col items-center gap-3 self-center xl:sticky xl:top-6 xl:self-start"
+      className="flex min-w-0 flex-col items-center gap-3 xl:sticky xl:top-6 xl:self-start"
     >
       <ToggleGroup
         value={[device]}

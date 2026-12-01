@@ -1,15 +1,11 @@
 import {
-  IconArchive,
-  IconArrowsExchange,
   IconChevronRight,
   IconCircles,
   IconDots,
   IconKey,
   IconLetterCase,
   IconPower,
-  IconRestore,
   IconSettings,
-  IconTrash,
   IconUser,
 } from '@tabler/icons-react';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -23,21 +19,18 @@ import {
   Spinner,
   TextField,
   type TRecordSlotProps,
-  useConfirm,
   useOpenRecord,
 } from 'erxes-ui';
-import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { messengerPath } from '@/messenger/queries.ts';
 import { orpc } from '~/orpc.ts';
 import { CHANNEL_TYPE } from '~/plugin.ts';
 import { ChannelLabel } from '~/shared/ChannelSelect.tsx';
-import { MoveToChannelDialog } from '~/shared/MoveToChannel.tsx';
 import { channelsQuery } from '~/shared/reference.ts';
 import { InfoRow, ReadOnly } from '~/shared/Panel.tsx';
-import { ActionsMenu } from '~/shared/Records.tsx';
 import { useKindNames } from '~/shared/kinds.tsx';
+import { IntegrationMenu } from './IntegrationMenu.tsx';
 import { type Integration, useIntegration, useIntegrationChange } from './queries.ts';
 import { MemberChip } from '~/shared/Person.tsx';
 
@@ -50,72 +43,26 @@ export const IntegrationTitle = ({ contentId }: TRecordSlotProps) => {
   return <span className="truncate">{integration.data?.name ?? integration.error?.message}</span>;
 };
 
-/**
- * The header's menu, for its channel's admins: archiving it, moving it to another channel, or
- * deleting it with its conversations. An archived integration takes no new messages and leaves
- * the inbox's pickers, as the old plugin's did.
- */
+/** The header's menu, for its channel's admins: archive, move or delete the integration. */
 export const IntegrationActions = ({ contentId }: TRecordSlotProps) => {
   const { t } = useTranslation('frontline');
   const integration = useIntegration(contentId).data;
-  const { confirm } = useConfirm();
-  const [moving, setMoving] = useState(false);
-  const change = useIntegrationChange();
-  const remove = useMutation(orpc.integrations.remove.mutationOptions(change));
-  const update = useMutation(orpc.integrations.update.mutationOptions(change));
 
   if (!integration?.canManage) return null;
 
-  const actions = [
-    {
-      value: 'archive',
-      icon: integration.isActive ? <IconArchive /> : <IconRestore />,
-      label: integration.isActive ? t('archive', 'Archive') : t('unarchive', 'Unarchive'),
-      onSelect: () => update.mutate({ id: integration.id, isActive: !integration.isActive }),
-    },
-    {
-      value: 'move',
-      icon: <IconArrowsExchange />,
-      label: t('move-to-channel', 'Move to channel'),
-      onSelect: () => setMoving(true),
-    },
-    {
-      value: 'delete',
-      icon: <IconTrash />,
-      label: t('delete', 'Delete'),
-      onSelect: () =>
-        void confirm({
-          message: t(
-            'delete-integration-confirm',
-            'Delete this integration and its conversations?',
-          ),
-        }).then(() => remove.mutate({ id: contentId })),
-    },
-  ];
-
   return (
-    <>
-      <ActionsMenu
-        trigger={
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={t('integration-menu', 'Integration actions')}
-          >
-            <IconDots />
-          </Button>
-        }
-        actions={actions}
-      />
-      {moving && (
-        <MoveToChannelDialog
-          name={integration.name}
-          channelId={integration.channelId}
-          onMove={(channelId) => update.mutateAsync({ id: integration.id, channelId })}
-          onClose={() => setMoving(false)}
-        />
-      )}
-    </>
+    <IntegrationMenu
+      integration={integration}
+      trigger={
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={t('integration-menu', 'Integration actions')}
+        >
+          <IconDots />
+        </Button>
+      }
+    />
   );
 };
 

@@ -287,6 +287,10 @@ test('a visitor files a ticket from the widget in a pipeline the messenger offer
 
   const key = await addMessenger(page, channel);
 
+  await page
+    .getByRole('navigation', { name: 'Messenger' })
+    .getByRole('link', { name: 'Tickets', exact: true })
+    .click();
   await page.getByRole('checkbox', { name: pipeline }).click();
 
   await page.getByRole('button', { name: 'Save', exact: true }).click();
