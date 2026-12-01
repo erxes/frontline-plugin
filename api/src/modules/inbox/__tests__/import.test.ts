@@ -5,6 +5,7 @@ import { pool, withOrg } from '#/db/client.ts';
 import { manifest } from '#/manifest.ts';
 import { clientAs } from '#/test/member.ts';
 import { asked } from '../../integrations/__tests__/standIns.ts';
+import { CUSTOMER, pastConversation } from './pastConversation.ts';
 
 vi.mock('#/core.ts', async (importOriginal) =>
   (await import('../../integrations/__tests__/standIns.ts')).coreStandIn(await importOriginal()),
@@ -13,46 +14,6 @@ vi.mock('#/core.ts', async (importOriginal) =>
 vi.mock('@erxes/plugin-sdk', async (importOriginal) =>
   (await import('../../integrations/__tests__/standIns.ts')).sdkStandIn(await importOriginal()),
 );
-
-// Core's stand-in knows this customer.
-const CUSTOMER = 'customer-88001122';
-
-/** A past conversation from an old inbox: the customer asked, a member answered, then a note. */
-const pastConversation = (channelId: string, id = 'old-conversation-1') => ({
-  id,
-  channelId,
-  customerId: CUSTOMER,
-  assigneeId: 'agent',
-  status: 'resolved' as const,
-  createdAt: '2025-03-01T09:00:00Z',
-  resolvedAt: '2025-03-01T12:00:00Z',
-  messages: [
-    // Out of order, as an export may list them.
-    {
-      id: `${id}-reply`,
-      from: 'team' as const,
-      userId: 'agent',
-      content: '',
-      html: '<p>We have <strong>two</strong> rooms left</p>',
-      createdAt: '2025-03-01T09:05:00Z',
-    },
-    {
-      id: `${id}-ask`,
-      from: 'customer' as const,
-      content: 'Is a room free on Friday?',
-      attachments: [{ url: 'https://old.example.mn/read-file?key=photo.jpg', name: 'photo.jpg' }],
-      createdAt: '2025-03-01T09:00:00Z',
-    },
-    {
-      id: `${id}-note`,
-      from: 'team' as const,
-      userId: 'agent',
-      content: 'Booked by phone',
-      internal: true,
-      createdAt: '2025-03-01T09:30:00Z',
-    },
-  ],
-});
 
 /** What `run` returns, and the topics `core_live_signal()` sends on `core_live` for `orgId` meanwhile. */
 const signalled = async <T>(orgId: string, run: () => Promise<T>) => {
@@ -101,7 +62,12 @@ describe('importing a conversation', () => {
     );
 
     expect(topics.toSorted()).toEqual(['conversation.old-conversation-1', 'conversations']);
-    expect(imported).toMatchObject({ id: 'old-conversation-1', messageCount: 2, created: true });
+    expect(imported).toMatchObject({
+      id: 'old-conversation-1',
+      messageCount: 2,
+      created: true,
+      refreshed: 0,
+    });
 
     const conversation = await owner.conversations.get({ id: imported.id });
 
@@ -192,7 +158,7 @@ describe('importing a conversation', () => {
       status: 'open',
     });
 
-    expect(again).toEqual({ ...first, created: false });
+    expect(again).toEqual({ ...first, created: false, refreshed: 0 });
     expect((await owner.conversations.get({ id: first.id })).status).toBe('resolved');
     expect(
       (await owner.conversations.messages.list({ conversationId: first.id })).messages,

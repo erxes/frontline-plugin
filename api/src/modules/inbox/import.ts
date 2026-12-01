@@ -5,11 +5,12 @@ import { z } from 'zod';
 import { core, PERMISSIONS, refusedByCore } from '#/core.ts';
 import { type Tx, uniqueViolation } from '#/db/client.ts';
 import { CONVERSATION_STATUSES, conversations, integrations, messages } from '#/db/inbox.ts';
-import { StoredFile } from '#/db/table.ts';
+import { Attachment, StoredFile } from '#/db/table.ts';
 import { writesWithCore } from '#/orpc.ts';
 import { channelFor } from '../channels/access.ts';
 import { imported } from './adapters.ts';
 import { Content, Html, writtenText } from './html.ts';
+import { refreshImported } from './importRefresh.ts';
 import { insertIntegration } from './insertIntegration.ts';
 import { signalMembers } from './shared.ts';
 
@@ -30,9 +31,14 @@ const ImportedMessage = z.object({
   content: Content.default(''),
   /** Rich text, sanitized as a member's (`html.ts`); `content` then becomes its text. */
   html: Html.optional(),
-  /** Files at the web address the old inbox kept them, which the row keeps as it is. */
+  /**
+   * Files at the web address the old inbox kept them, which the row keeps as it is, or copied to
+   * core's storage first (`/core/v1/files/<id>/download`).
+   */
   attachments: z
-    .array(StoredFile.extend({ url: z.url({ protocol: /^https?$/ }).max(2000) }))
+    .array(
+      z.union([Attachment, StoredFile.extend({ url: z.url({ protocol: /^https?$/ }).max(2000) })]),
+    )
     .max(50)
     .default([]),
   internal: z.boolean().default(false),
@@ -55,6 +61,11 @@ const ImportedConversation = z.object({
   createdAt: At,
   /** When it was resolved; left out, a resolved one counts its last message. Null keeps none. */
   resolvedAt: At.nullable().optional(),
+  /**
+   * Imported before, its messages' text and files are written again from these, matched by id:
+   * for an export fixed since. Nothing else about the conversation changes.
+   */
+  refresh: z.boolean().default(false),
   messages: z
     .array(ImportedMessage)
     .max(5000)
@@ -72,6 +83,8 @@ const Imported = z.object({
   messageCount: z.number().int(),
   /** False when the conversation was imported before: it is returned as it stood. */
   created: z.boolean(),
+  /** How many messages `refresh` wrote again; 0 otherwise. */
+  refreshed: z.number().int(),
 });
 
 /** Whether core knows the customer, asked before the transaction opens. */
@@ -171,6 +184,22 @@ const summaryOf = (tx: Tx, id: string) =>
     .from(conversations)
     .where(eq(conversations.id, id));
 
+/** With `refresh`, writes again the messages an earlier import of this conversation wrote. */
+const refreshOf = async (
+  tx: Tx,
+  member: PluginMember,
+  input: ImportedConversation,
+  same: { channelId: string },
+) => {
+  if (!input.refresh) return 0;
+
+  // Only the channel the caller may change is written again.
+  if (same.channelId !== input.channelId)
+    throw new ORPCError('CONFLICT', { message: 'That conversation is in another channel' });
+
+  return refreshImported(tx, member.orgId, input.id, await inOrder(tx, input.messages));
+};
+
 /**
  * Writes one conversation from an old inbox as it stood: its dates, status, assignee and every
  * message with who wrote it. Nothing is sent, announced or started: no reply goes out, no event,
@@ -183,7 +212,7 @@ const importConversation = async (tx: Tx, member: PluginMember, input: ImportedC
 
   const [same] = await summaryOf(tx, input.id);
 
-  if (same) return { ...same, created: false };
+  if (same) return { ...same, created: false, refreshed: await refreshOf(tx, member, input, same) };
 
   const integrationId = await integrationOf(tx, member, input);
 
@@ -266,6 +295,7 @@ const importConversation = async (tx: Tx, member: PluginMember, input: ImportedC
     integrationId,
     messageCount: shown.length,
     created: true,
+    refreshed: 0,
   };
 };
 
@@ -276,7 +306,7 @@ const importOne = writesWithCore(
 )
   .route({
     summary:
-      'Import one conversation from an old inbox with its messages and dates, sending nothing; idempotent by id',
+      'Import one conversation from an old inbox with its messages and dates, sending nothing; idempotent by id, and with refresh its messages are written again',
   })
   .output(Imported)
   .handler(({ input, context: { tx, member } }) => importConversation(tx, member, input));
