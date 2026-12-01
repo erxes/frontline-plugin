@@ -41,8 +41,8 @@ const Env = z.object({
       return /^\d+$/.test(trimmed) ? Number(trimmed) : trimmed;
     }),
   /**
-   * The widgets app that draws forms for visitors. A form link opens
-   * `<WIDGETS_DOMAIN>/forms/<key>/<code>?link=<token>`; without it, automations make no links.
+   * A host of its own for form pages, `<WIDGETS_DOMAIN>/forms/<key>/<code>`; without it, they are
+   * on frontline's own address.
    */
   WIDGETS_DOMAIN: z.url().optional(),
   /** The UI remote's entry; the built UI is served at `/ui` unless this points elsewhere. */

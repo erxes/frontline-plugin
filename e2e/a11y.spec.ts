@@ -22,6 +22,7 @@ import {
   unique,
   visitorOf,
 } from './fixtures.ts';
+import { FORMS, formApiOf } from './formVisitor.ts';
 
 /*
  * Every screen a member reaches, once, with data on it, and the panels and sheets it opens;
@@ -41,7 +42,6 @@ import {
 const SETTINGS = '/frontline/settings';
 const KB = '/frontline/knowledgebase';
 const HELP_CENTERS = '/frontline/help-centers';
-const FORMS = '/frontline/forms';
 const SURVEYS = '/frontline/surveys';
 const HISTORY = '/frontline/calls/history';
 
@@ -274,7 +274,16 @@ test("a form's builder, embed and submissions", async ({ page, api, request }) =
     await expectAccessible(site.shop, site.shop.getByRole('form').getByLabel('Company'));
   }
 
-  const sent = await request.post(url, { data: { answers: { [field.id]: 'Acme' } } });
+  // The form's own page, which its share address opens.
+  {
+    const shared = await page.context().newPage();
+
+    await shared.goto(url);
+    await expectAccessible(shared, shared.getByRole('form').getByLabel('Company'));
+    await shared.close();
+  }
+
+  const sent = await request.post(formApiOf(url), { data: { answers: { [field.id]: 'Acme' } } });
 
   expect(sent.status()).toBe(201);
   await page.goto(`${FORMS}/${formId}/submissions`);

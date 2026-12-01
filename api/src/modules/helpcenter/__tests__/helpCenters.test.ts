@@ -136,13 +136,20 @@ describe('help centers', () => {
     await owner.forms.setStatus({ ids: [old.id], status: 'archived' });
 
     const embed = await owner.forms.embed({ id: demo.id });
+    const script = new URL(embed.scriptUrl);
 
     // An array matches only with as many items, so the archived form is left out.
     await expect(
       (await fetch(`${publicApi.url('')}/help-centers/${center.publicKey}`)).json(),
     ).resolves.toMatchObject({
       forms: [
-        { id: demo.id, name: 'Demo', url: embed.url, scriptUrl: embed.scriptUrl },
+        {
+          id: demo.id,
+          name: 'Demo',
+          // The form's API, beside the embed script `forms.embed` gives.
+          url: `${script.origin}/api/public/${script.searchParams.get('key')}/forms/${demo.code}`,
+          scriptUrl: embed.scriptUrl,
+        },
         { id: quote.id, title: 'Ask', code: quote.code },
       ],
     });
