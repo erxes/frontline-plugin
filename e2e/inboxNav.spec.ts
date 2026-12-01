@@ -196,3 +196,31 @@ test('a member without the inbox permission gets the Inbox link and none of its 
   await expect(page.getByRole('list', { name: 'Work queue' })).toBeHidden();
   await expect(page.getByRole('list', { name: 'Channels' })).toBeHidden();
 });
+
+test('a channel’s empty inbox offers a messenger only until the channel has one', async ({
+  page,
+  api,
+  request,
+}) => {
+  const rpc = await pluginApi(api, request);
+  const { id } = await rpc('channels/create', { name: `Quiet ${unique()}` }, Id);
+  const inbox = `/frontline/channels/${id}/inbox`;
+  const empty = page.getByText('No conversations yet');
+  const add = page.getByRole('button', { name: 'Add messenger' });
+
+  await page.goto(inbox);
+  await expect(empty).toBeVisible();
+  await expect(add).toBeVisible();
+
+  await messengerIn(rpc, {}, id);
+
+  // The button hangs on the channels and integrations, so the check waits for both to load.
+  const loaded = ['/rpc/channels/list', '/rpc/integrations/list'].map((path) =>
+    page.waitForResponse((response) => new URL(response.url()).pathname.endsWith(path)),
+  );
+
+  await page.goto(inbox);
+  await Promise.all(loaded);
+  await expect(empty).toBeVisible();
+  await expect(add).toBeHidden();
+});

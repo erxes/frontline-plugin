@@ -300,8 +300,8 @@ const InboxBody = ({ onConnect }: { onConnect?: () => void }) => {
 /**
  * The inbox: every conversation of the member's channels under core's list bar, on the left,
  * filtered by channel, integration, status, assignee, tags and more, and the open one on the
- * right with its thread and reply box. An empty inbox offers a channel admin a website messenger;
- * otherwise messengers are added from the channel's settings.
+ * right with its thread and reply box. An empty inbox with no messenger yet offers a channel admin
+ * one; otherwise messengers are added from the channel's settings.
  */
 export const InboxPage = () => {
   const { t } = useTranslation('frontline');
@@ -312,11 +312,22 @@ export const InboxPage = () => {
     (channel) => !channelId || channel.id === channelId,
   );
 
-  const canConnect = channels.some((channel) => channel.canManage);
+  const { data: integrations = [], isSuccess: integrationsIn } = useIntegrations();
+
+  // Once the channel, or any channel across the inbox, has a messenger, the empty inbox only waits.
+  // Until the integrations are in, it offers none.
+  const hasMessenger =
+    !integrationsIn ||
+    integrations.some(
+      (integration) =>
+        integration.kind === 'messenger' && (!channelId || integration.channelId === channelId),
+    );
+
+  const canConnect = !hasMessenger && channels.some((channel) => channel.canManage);
   // Inside a channel the messenger joins it; across channels the panel asks which.
   const connect = () => openNew(INTEGRATION_TYPE, channelId ? { channelId } : undefined);
 
-  const mails = (useIntegrations().data ?? []).some(
+  const mails = integrations.some(
     (integration) => integration.kind === 'mail' && integration.isActive,
   );
 
