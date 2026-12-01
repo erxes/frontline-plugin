@@ -44,6 +44,7 @@ import { messageProcedures } from '#/modules/inbox/messages.ts';
 import { availabilityProcedures } from '#/modules/inbox/availability.ts';
 import { handBackProcedures } from '#/modules/inbox/handBack.ts';
 import { importProcedures } from '#/modules/inbox/import.ts';
+import { originProcedures } from '#/modules/imports/origin.ts';
 import { presenceProcedures } from '#/modules/inbox/presence.ts';
 import { conversationPropertyProcedures } from '#/modules/inbox/properties.ts';
 import { reactionProcedures } from '#/modules/inbox/reactions.ts';
@@ -119,6 +120,7 @@ export const router = {
     ...conversationPropertyProcedures,
     messages: { ...messageProcedures, ...reactionProcedures, ...linkPreviewProcedures },
   },
+  imports: originProcedures,
   availability: availabilityProcedures,
   knowledgebase: {
     topics: topicProcedures,

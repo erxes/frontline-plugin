@@ -1,0 +1,108 @@
+import { describe, expect, it, vi } from 'vite-plus/test';
+import { conversationWith, fakeProviders, graphApi, runQueued, serve } from './fakes.ts';
+import { messagingWith, said } from './metaMessaging.ts';
+
+vi.mock('#/core.ts', async (importOriginal) =>
+  (await import('./standIns.ts')).coreStandIn(await importOriginal()),
+);
+
+vi.mock('@erxes/plugin-sdk', async (importOriginal) =>
+  (await import('./standIns.ts')).sdkStandIn(await importOriginal()),
+);
+
+const { connectMeta, deliver } = serve();
+const messaging = messagingWith(deliver);
+
+/** Meta Business Suite's inbox, as an echo of a message the team wrote there names it. */
+const BUSINESS_SUITE = 263_902_037_430_900;
+
+/** The page's own message to `psid`, as Meta echoes it, sent through `app_id`. */
+const echo = (psid: string, mid: string, text: string, appId: number | string) =>
+  said('page-1', psid, mid, { is_echo: true, app_id: appId, text });
+
+describe("the page's own messages", () => {
+  it('keeps a reply the team wrote in Meta Business Suite as the team’s, once, without sending it again', async () => {
+    const calls = fakeProviders(graphApi);
+    const { owner } = await connectMeta('org-fb-echo-a', 'facebook');
+
+    await messaging('page', 'page-1', [said('psid-1', 'page-1', 'm_hi', { text: 'Open today?' })]);
+
+    const id = await conversationWith('org-fb-echo-a', 'psid-1');
+
+    expect(await owner.conversations.get({ id })).toMatchObject({ customerRespondedLast: true });
+
+    const sent = calls.length;
+    const reply = [echo('psid-1', 'm_suite', 'We open at 10', BUSINESS_SUITE)];
+
+    // Meta may deliver it twice.
+    await messaging('page', 'page-1', reply);
+    await messaging('page', 'page-1', reply);
+    await runQueued();
+
+    const { messages } = await owner.conversations.messages.list({ conversationId: id });
+
+    expect(
+      messages.map(({ content, externalId, customerId, userId, deliveryStatus }) => ({
+        content,
+        externalId,
+        customerId: customerId !== null,
+        userId,
+        deliveryStatus,
+      })),
+    ).toEqual([
+      {
+        content: 'We open at 10',
+        externalId: 'm_suite',
+        customerId: false,
+        userId: null,
+        deliveryStatus: 'sent',
+      },
+      {
+        content: 'Open today?',
+        externalId: 'm_hi',
+        customerId: true,
+        userId: null,
+        deliveryStatus: null,
+      },
+    ]);
+    // It answered the customer, and nothing went back to Meta.
+    expect(await owner.conversations.get({ id })).toMatchObject({
+      content: 'We open at 10',
+      customerRespondedLast: false,
+      waitingSince: null,
+    });
+    expect(calls.slice(sent).filter((call) => call.url.pathname.endsWith('/messages'))).toEqual([]);
+  });
+
+  it('leaves out the echo of a reply erxes sent through its own app', async () => {
+    fakeProviders(graphApi);
+    const { owner } = await connectMeta('org-fb-echo-b', 'facebook');
+
+    await messaging('page', 'page-1', [said('psid-1', 'page-1', 'm_hi', { text: 'Hello' })]);
+    await messaging('page', 'page-1', [echo('psid-1', 'm_ours', 'Hi there', 'test-meta-app')]);
+    await runQueued();
+
+    const id = await conversationWith('org-fb-echo-b', 'psid-1');
+    const { messages } = await owner.conversations.messages.list({ conversationId: id });
+
+    expect(messages.map((message) => message.externalId)).toEqual(['m_hi']);
+  });
+
+  it('starts the conversation when the team writes to a customer first', async () => {
+    fakeProviders(graphApi);
+    const { owner } = await connectMeta('org-fb-echo-c', 'facebook');
+
+    await messaging('page', 'page-1', [
+      echo('psid-2', 'm_first', 'Your order is ready', BUSINESS_SUITE),
+    ]);
+    await runQueued();
+
+    const id = await conversationWith('org-fb-echo-c', 'psid-2');
+    const { messages } = await owner.conversations.messages.list({ conversationId: id });
+
+    expect(messages.map(({ content, customerId }) => ({ content, customerId }))).toEqual([
+      { content: 'Your order is ready', customerId: null },
+    ]);
+    expect(await owner.conversations.get({ id })).toMatchObject({ customerRespondedLast: false });
+  });
+});

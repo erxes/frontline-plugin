@@ -11,7 +11,8 @@ import {
 } from '#/db/inbox.ts';
 import { logger } from '#/logger.ts';
 import { submitToAgent } from '../inbox/agent.ts';
-import { customerFor, receiveIn } from '../inbox/receive.ts';
+import { customerFor } from '../inbox/customers.ts';
+import { receiveIn } from '../inbox/receive.ts';
 import { signalConversations, signalMembers } from '../inbox/shared.ts';
 import { FileRefused, storeFile } from '../files.ts';
 import { markRefused } from './accounts.ts';
@@ -213,6 +214,7 @@ export const deliverInbound = async <T extends InboundMessage>(
           attachments,
           providerData: message.providerData,
           event: message.event ?? RECEIVED[row.provider]?.type,
+          fromTeam: message.fromTeam,
         });
 
         await saved?.(tx, message);
