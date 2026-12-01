@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vite-plus/test';
 import { z } from 'zod';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { withOrg } from '#/db/client.ts';
 import {
   channelFor,
@@ -29,7 +29,7 @@ vi.mock('@erxes/plugin-sdk', async (importOriginal) =>
 const messenger = serve('/api/public/messenger');
 const { deliver } = serveWebhooks();
 
-const agent = [PERMISSIONS.inboxView, PERMISSIONS.channelView];
+const agent = [PERMISSIONS.inboxView, PERMISSIONS.inboxAll, PERMISSIONS.channelView];
 
 const Connected = z.looseObject({ token: z.string() });
 

@@ -3,7 +3,7 @@ import { and, desc, eq, getTableColumns, inArray, isNull, sql } from 'drizzle-or
 import { createSelectSchema } from 'drizzle-zod';
 import { simpleParser } from 'mailparser';
 import { z } from 'zod';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import type { Tx } from '#/db/client.ts';
 import { conversations, integrations, messages } from '#/db/inbox.ts';
 import { emailSuppressions } from '#/db/mail.ts';

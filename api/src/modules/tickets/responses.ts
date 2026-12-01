@@ -1,6 +1,7 @@
 import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { PERMISSIONS, TICKET_TIMELINE } from '#/core.ts';
+import { TICKET_TIMELINE } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { forms, formSubmissions } from '#/db/forms.ts';
 import { channelMembers } from '#/db/schema.ts';
 import { reads } from '#/orpc.ts';

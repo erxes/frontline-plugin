@@ -12,12 +12,12 @@ import {
   INBOX_NOTIFICATIONS,
   INTEGRATION_BROKEN,
   JOBS,
-  PERMISSIONS,
   SURVEY_EVENTS,
   SURVEY_TIMELINE,
   TICKET_EVENTS,
   TICKET_TIMELINE,
 } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { AUTOMATION_ACTIONS, AUTOMATION_EVENTS } from '#/automationContract.ts';
 import { OBJECTS } from '#/fields.ts';
 import { MERGE_EVENTS } from '#/modules/contacts/merges.ts';
@@ -117,6 +117,8 @@ export const manifest = {
     {
       action: PERMISSIONS.channelView,
       label: 'Use the channels you belong to',
+      description:
+        'Their tickets, forms, surveys and settings. Their inbox needs the inbox permission.',
       group: 'Frontline',
     },
     {
@@ -158,6 +160,14 @@ export const manifest = {
     {
       action: PERMISSIONS.inboxView,
       label: "Answer the conversations of the channels you're in",
+      description: "Each channel's own inbox. The main inbox needs its own permission.",
+      group: 'Inbox',
+    },
+    {
+      action: PERMISSIONS.inboxAll,
+      label: 'Use the main inbox across all your channels',
+      description:
+        "The top Inbox, its work queues and integration filters. It needs the channels' inbox permission too.",
       group: 'Inbox',
     },
     {
@@ -219,6 +229,7 @@ export const manifest = {
       permissions: [
         PERMISSIONS.channelView,
         PERMISSIONS.inboxView,
+        PERMISSIONS.inboxAll,
         PERMISSIONS.surveySend,
         PERMISSIONS.conversationEditFields,
         PERMISSIONS.kbView,

@@ -20,7 +20,8 @@
     "./conditions": "./src/modules/tickets/conditions.ts",
     "./logic": "./src/modules/forms/logic.ts",
     "./messenger": "./src/modules/messenger/routes.ts",
-    "./messenger/view": "./src/modules/messenger/view.ts"
+    "./messenger/view": "./src/modules/messenger/view.ts",
+    "./permissions": "./src/permissions.ts"
   },
   "scripts": {
     "dev": "node --env-file-if-exists=../.env --import ./src/telemetry.ts --watch-path=src src/main.ts",

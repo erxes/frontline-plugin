@@ -6,7 +6,7 @@ import { find } from 'linkifyjs';
 import { LRUCache } from 'lru-cache';
 import { fetch } from 'undici';
 import { z } from 'zod';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { withOrg } from '#/db/client.ts';
 import { messages } from '#/db/inbox.ts';
 import { logger } from '#/logger.ts';

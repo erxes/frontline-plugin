@@ -4,7 +4,7 @@ import { ORPCError } from '@orpc/server';
 import { and, asc, count, eq, ilike, or, sql } from 'drizzle-orm';
 import { createInsertSchema } from 'drizzle-zod';
 import { z } from 'zod';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import type { Tx } from '#/db/client.ts';
 import { channelMembers } from '#/db/schema.ts';
 import { FieldValuesPatch } from '#/db/table.ts';

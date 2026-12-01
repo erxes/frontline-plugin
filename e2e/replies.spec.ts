@@ -94,7 +94,11 @@ test('a channel member who isn’t its admin reads its reply rules without chang
   page,
   newMember,
 }) => {
-  const member = await newMember(['frontline.channel.view', 'frontline.inbox.view']);
+  const member = await newMember([
+    'frontline.channel.view',
+    'frontline.inbox.view',
+    'frontline.inbox.view_all',
+  ]);
 
   await createChannel(page, member.fullName);
   await openReplies(page);

@@ -3,7 +3,8 @@ import { type ORPCErrorConstructorMap, ORPCError } from '@orpc/server';
 import { and, asc, eq, getTableColumns, ilike, inArray, isNull, or, sql } from 'drizzle-orm';
 import { createSelectSchema } from 'drizzle-zod';
 import { z } from 'zod';
-import { CHANNEL_EVENTS, CHANNEL_REMOVED, PERMISSIONS } from '#/core.ts';
+import { CHANNEL_EVENTS, CHANNEL_REMOVED } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { type Tx, uniqueViolation } from '#/db/client.ts';
 import { forms } from '#/db/forms.ts';
 import {

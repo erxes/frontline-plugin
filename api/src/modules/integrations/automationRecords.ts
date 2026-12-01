@@ -1,7 +1,7 @@
 import type { PluginMember } from '@erxes/plugin-sdk';
 import { ORPCError } from '@orpc/server';
 import { asc, eq } from 'drizzle-orm';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { withOrg } from '#/db/client.ts';
 import { integrations } from '#/db/inbox.ts';
 import { channels } from '#/db/schema.ts';

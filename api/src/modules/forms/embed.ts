@@ -3,7 +3,8 @@ import { and, asc, eq, getTableColumns, sql } from 'drizzle-orm';
 import express, { type Request, type RequestHandler, type Response, Router } from 'express';
 import { z } from 'zod';
 import { config } from '#/config.ts';
-import { FORM_EVENTS, PERMISSIONS } from '#/core.ts';
+import { FORM_EVENTS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { type Tx, uniqueViolation, withOrg } from '#/db/client.ts';
 import {
   FORM_SUBMISSION_LINK_INDEX,

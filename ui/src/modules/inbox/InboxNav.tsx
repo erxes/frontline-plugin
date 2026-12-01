@@ -13,6 +13,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { INBOX_PATH } from '~/shared/listPath.ts';
 import { KindIcon, useKindNames } from '~/shared/kinds.tsx';
 import { NavSkeleton } from '~/shared/NavSkeleton.tsx';
+import { useCan } from '~/shared/permissions.ts';
 import { Channels } from './ChannelNav.tsx';
 import { Count, FilterLink, NavGroup, usePrefetchInbox } from './navLinks.tsx';
 import { type InboxCounts as Counts, useInboxCounts, useInboxSignal } from './queries.ts';
@@ -91,17 +92,14 @@ const Kinds = ({ counts }: { counts: Counts }) => {
 };
 
 /**
- * Inbox in Frontline's sidebar, with the count of what waits unread for the member. It sits in
- * the layout on every page, so it keeps the inbox live for all of them.
+ * The main Inbox in Frontline's sidebar, with the count of what waits unread for the member, for
+ * one who may use it.
  */
 export const InboxNav = () => {
   const { t } = useTranslation('frontline');
   const { pathname } = useLocation();
   const counts = useInboxCounts().data;
   const prefetch = usePrefetchInbox();
-
-  useInboxSignal();
-  useArrivalSound();
 
   return (
     <Sidebar.MenuItem>
@@ -119,12 +117,18 @@ export const InboxNav = () => {
 
 /**
  * The groups under Inbox and Tickets: the member's channels first, their own inbox among them,
- * each a place to work inside, then the work queues and integration kinds across every channel. Each shows how many
- * conversations wait unread, kept live. A member who can't use the
- * inbox gets none of them, once the API refuses; until the counts come, the groups' outline shows.
+ * each a place to work inside, then, for a member who may use the main inbox, the work queues and
+ * integration kinds across every channel. Each shows how many conversations wait unread, kept
+ * live: the layout shows them on every page, so they keep the inbox live for all of them. A member
+ * who can't use the inbox gets none of them, once the API refuses; until the counts come, the
+ * groups' outline shows.
  */
 export const InboxGroups = () => {
   const { data: counts, isPending } = useInboxCounts();
+  const can = useCan();
+
+  useInboxSignal();
+  useArrivalSound();
 
   if (isPending) return <NavSkeleton />;
 
@@ -136,8 +140,12 @@ export const InboxGroups = () => {
         channels={counts.channels.filter((channel) => !channel.personal)}
         personal={counts.channels.find((channel) => channel.personal)}
       />
-      <Queues counts={counts} />
-      <Kinds counts={counts} />
+      {can('inboxAll') && (
+        <>
+          <Queues counts={counts} />
+          <Kinds counts={counts} />
+        </>
+      )}
     </>
   );
 };

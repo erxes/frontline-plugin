@@ -3,7 +3,8 @@ import { ORPCError } from '@orpc/server';
 import { and, count, eq, ilike, inArray, ne, or, sql } from 'drizzle-orm';
 import pLimit from 'p-limit';
 import { z } from 'zod';
-import { chunks, CONVERSATION_EVENTS, core, INBOX_NOTIFICATIONS, PERMISSIONS } from '#/core.ts';
+import { chunks, CONVERSATION_EVENTS, core, INBOX_NOTIFICATIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { withOrg } from '#/db/client.ts';
 import {
   CONVERSATION_STATUSES,
@@ -74,15 +75,24 @@ export const conversationFilter = (member: PluginMember): FilterFields => ({
   'subject.resolvedAt': { type: 'date', expr: conversations.resolvedAt },
 });
 
-const ListInput = z.object({ ...FilterInput, ...PageInput });
+const ListInput = z.object({
+  ...FilterInput,
+  ...PageInput,
+  /** One channel's inbox; without it, the main inbox across every channel. */
+  channelId: z.string().min(1).optional(),
+});
+
+type ListInput = z.infer<typeof ListInput>;
 
 /**
- * The conversations the caller sees under the filter bar, before its search: resolved ones only
- * when it asks for a status. The query joins their integration and `membership`.
+ * The conversations the caller sees under the filter bar, in `channelId`'s inbox when given,
+ * before its search: resolved ones only when it asks for a status. The query joins their
+ * integration and `membership`.
  */
-const shown = (member: PluginMember, filter: z.infer<typeof ListInput>['filter']) =>
+const shown = (member: PluginMember, { filter, channelId }: ListInput) =>
   and(
     seenBy(member, conversations.channelId),
+    channelId ? eq(conversations.channelId, channelId) : undefined,
     filtersBy(filter, 'subject.status') ? undefined : ne(conversations.status, 'resolved'),
     compileFilter(conversationFilter(member), filter, { me: member.userId }),
   );
@@ -92,7 +102,7 @@ const shown = (member: PluginMember, filter: z.infer<typeof ListInput>['filter']
  * time, so past 100 matches it is asked about the customers of the conversations `shown`, by
  * id, ten requests at a time.
  */
-const customersMatching = async (member: PluginMember, input: z.infer<typeof ListInput>) => {
+const customersMatching = async (member: PluginMember, input: ListInput) => {
   const { search } = input;
 
   if (!search) return [];
@@ -108,7 +118,7 @@ const customersMatching = async (member: PluginMember, input: z.infer<typeof Lis
       .from(conversations)
       .innerJoin(integrations, eq(integrations.id, conversations.integrationId))
       .leftJoin(channelMembers, membership(member, conversations.channelId))
-      .where(shown(member, input.filter)),
+      .where(shown(member, input)),
   );
 
   const limit = pLimit(10);
@@ -123,12 +133,25 @@ const customersMatching = async (member: PluginMember, input: z.infer<typeof Lis
 };
 
 /**
+ * The main inbox needs its own permission: without it, a member lists one channel's inbox at a
+ * time. Checked before core is asked about the search.
+ */
+const inboxOf = (member: PluginMember, input: ListInput) => {
+  if (!input.channelId && !member.can(PERMISSIONS.inboxAll))
+    throw new ORPCError('FORBIDDEN', {
+      message: `You need the ${PERMISSIONS.inboxAll} permission for the main inbox`,
+    });
+
+  return customersMatching(member, input);
+};
+
+/**
  * The conversations of the caller's channels, or every channel's for a member who manages them
- * all, latest message first, `limit` at a time, narrowed by the filter bar, and how many match.
+ * all, in one channel's inbox or the main one, latest message first, `limit` at a time, narrowed by the filter bar, and how many match.
  * `search` matches the last message or the customer's name, email or phone; resolved ones show
  * only when the filter asks for a status.
  */
-const list = readsWithCore(PERMISSIONS.inboxView, ListInput, customersMatching)
+const list = readsWithCore(PERMISSIONS.inboxView, ListInput, inboxOf)
   .route({
     summary:
       'List conversations in your channels, latest message first, searched by text or customer, filtered and paged',
@@ -141,7 +164,7 @@ const list = readsWithCore(PERMISSIONS.inboxView, ListInput, customersMatching)
   )
   .handler(async ({ input, context: { tx, member, fromCore: customerIds } }) => {
     const matches = and(
-      shown(member, input.filter),
+      shown(member, input),
       input.search
         ? or(
             ilike(conversations.content, likeText(input.search)),

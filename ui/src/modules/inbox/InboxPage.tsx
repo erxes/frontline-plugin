@@ -249,7 +249,7 @@ const InboxColumns = ({
 };
 
 /** The list's and pane's shape while the first page of conversations loads. */
-const InboxSkeleton = () => {
+export const InboxSkeleton = () => {
   const [openId] = useOpenConversation();
 
   return <InboxColumns showList list={<RowSkeletons />} pane={openId ? <PaneSkeleton /> : null} />;
@@ -298,12 +298,13 @@ const InboxBody = ({ onConnect }: { onConnect?: () => void }) => {
 };
 
 /**
- * The inbox: every conversation of the member's channels under core's list bar, on the left,
+ * The inbox: every conversation of the member's channels, or of the one it is inside, under
+ * core's list bar, on the left,
  * filtered by channel, integration, status, assignee, tags and more, and the open one on the
  * right with its thread and reply box. An empty inbox with no messenger yet offers a channel admin
  * one; otherwise messengers are added from the channel's settings.
  */
-export const InboxPage = () => {
+export const Inbox = () => {
   const { t } = useTranslation('frontline');
   const { openNew } = useOpenRecord();
   const channelId = useChannelScope();

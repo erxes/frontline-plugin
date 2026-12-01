@@ -169,7 +169,7 @@ test('a note mentions a teammate, who finds it under Mentions and gets no templa
   newMember,
 }) => {
   // The teammate answers the inbox but can't read the channel's templates.
-  const teammate = await newMember(['frontline.inbox.view']);
+  const teammate = await newMember(['frontline.inbox.view', 'frontline.inbox.view_all']);
 
   const { template, question, conversationId } = await askedWithTemplate({ api, request, plugin }, [
     teammate.id,

@@ -29,7 +29,6 @@ export const core = createCoreClient({
     }),
 });
 
-/** The actions members can be granted in core's roles. */
 /** `ids`, each once, in lists of 100: core lists at most 100 at a time. */
 export const chunks = (ids: Iterable<string>) => {
   const unique = [...new Set(ids)];
@@ -38,48 +37,6 @@ export const chunks = (ids: Iterable<string>) => {
     unique.slice(at * 100, at * 100 + 100),
   );
 };
-
-export const PERMISSIONS = {
-  /** See the channels you belong to; change the ones you are an admin of. */
-  channelView: 'frontline.channel.view',
-  /** Create channels, and see and change every channel. */
-  channelManage: 'frontline.channel.manage',
-  /** Read every knowledge base topic, category and article. */
-  kbView: 'frontline.knowledgebase.view',
-  /** Create, change and delete topics. */
-  kbTopicManage: 'frontline.knowledgebase_topic.manage',
-  /** Create, change and delete categories. */
-  kbCategoryManage: 'frontline.knowledgebase_category.manage',
-  /** Write, change and delete articles. */
-  kbArticleManage: 'frontline.knowledgebase_article.manage',
-  /** Change the tags and ticket properties every channel shares. */
-  settingsManage: 'frontline.settings.manage',
-  /** See the help centers. */
-  helpCenterView: 'frontline.help_center.view',
-  /** Create, change and delete help centers and connect their domains. */
-  helpCenterManage: 'frontline.help_center.manage',
-  /** Read and answer the conversations of the channels you belong to. */
-  inboxView: 'frontline.inbox.view',
-  /** Send a channel's active surveys into its conversations. */
-  surveySend: 'frontline.survey.send',
-  /**
-   * Bring conversations over from an old inbox as they stood. Owners only: no permission set holds
-   * it.
-   */
-  conversationImport: 'frontline.conversation.import',
-  /** Change the custom fields of the conversations you can read. */
-  conversationEditFields: 'frontline.conversation.edit_fields',
-  /** See the connected pages, bots and mailboxes. */
-  integrationView: 'frontline.integration.view',
-  /** Connect, check and remove pages, bots and mailboxes. */
-  integrationManage: 'frontline.integration.manage',
-  /** See the calls of your channels, and the queues of the PBXs you answer. */
-  callView: 'frontline.call.view',
-  /** Export the tickets and form submissions of your channels in core's Import & export. */
-  recordsExport: 'frontline.records.export',
-  /** Import tickets and form submissions into your channels there. */
-  recordsImport: 'frontline.records.import',
-} as const;
 
 /** The conversation's record type in core: its Activity tab's events and its custom fields. */
 export const CONVERSATION_TIMELINE = 'frontline.conversation';

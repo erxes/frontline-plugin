@@ -14,6 +14,13 @@ export const useChannelScope = () => use(ChannelScope);
 /** A channel's own pages: its inbox, its tickets and its forms. */
 type ChannelPage = 'inbox' | 'tickets' | 'forms';
 
+/** The channel whose pages the address `path` is inside, if any. */
+export const channelOfPath = (path: string) => {
+  const id = /^\/frontline\/channels\/([^/?#]+)/.exec(path)?.[1];
+
+  return id === undefined ? undefined : decodeURIComponent(id);
+};
+
 /** The address of a channel's `page`. */
 export const channelPath = (channelId: string, page: ChannelPage) =>
   `/${PLUGIN}/channels/${encodeURIComponent(channelId)}/${page}`;

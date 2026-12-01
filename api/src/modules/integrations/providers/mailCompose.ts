@@ -1,7 +1,8 @@
 import { ORPCError } from '@orpc/server';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { core, CONVERSATION_EVENTS, PERMISSIONS } from '#/core.ts';
+import { core, CONVERSATION_EVENTS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { conversations, integrations } from '#/db/inbox.ts';
 import { Attachment } from '#/db/table.ts';
 import { readsWithCore, writes } from '#/orpc.ts';

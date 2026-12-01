@@ -3,7 +3,7 @@ import type { CoreCall, PluginMember } from '@erxes/plugin-sdk';
 import { ORPCError } from '@orpc/server';
 import { asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { withOrg } from '#/db/client.ts';
 import { channels } from '#/db/schema.ts';
 import { pipelines, Priority, tickets } from '#/db/tickets.ts';

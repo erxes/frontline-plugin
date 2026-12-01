@@ -323,9 +323,30 @@ test('a member without the inbox permission is refused the inbox', async ({ newM
 
   await page.goto(INBOX);
   await expect(page.getByText('You need the frontline.inbox.view permission')).toBeVisible();
-  // The sidebar keeps its Inbox link; the breadcrumb names the page too.
+  // The sidebar has no Inbox link or work queues for them, and keeps their Tickets.
   const sidebar = page.getByRole('complementary').first();
 
-  await expect(sidebar.getByRole('link', { name: 'Inbox', exact: true })).toBeVisible();
+  await expect(sidebar.getByRole('link', { name: 'Tickets', exact: true })).toBeVisible();
+  await expect(sidebar.getByRole('link', { name: 'Inbox', exact: true })).toBeHidden();
   await expect(page.getByRole('list', { name: 'Work queue' })).toBeHidden();
+});
+
+test("a member without the main inbox works each channel's inbox", async ({ page, newMember }) => {
+  const member = await newMember(['frontline.inbox.view']);
+  const channel = await createChannel(page, member.fullName);
+
+  // The main inbox sends them to their channel's, with no main Inbox link or work queues.
+  await member.page.goto(INBOX);
+  await expect(member.page).toHaveURL(/\/frontline\/channels\/[^/]+\/inbox$/);
+  await expect(member.page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText(channel);
+
+  const sidebar = member.page.getByRole('complementary').first();
+
+  // The channel's own Inbox shows; the main one, at /frontline/inbox, does not.
+  await expect(sidebar.locator(`a[href="${INBOX}"]`)).toBeHidden();
+  await expect(member.page.getByRole('list', { name: 'Work queue' })).toBeHidden();
+  // Without the channels permission, the channel offers its inbox only.
+  await expect(member.page.getByRole('list', { name: 'Channels' })).toContainText(channel);
+  await expect(sidebar.getByRole('link', { name: 'Tickets' })).toBeHidden();
+  await expect(sidebar.getByRole('link', { name: 'Forms' })).toBeHidden();
 });
