@@ -54,7 +54,13 @@ test('calls from a phone line show in the call history as they happen, and open 
   await expect(rowOf(missed)).toBeVisible();
   await expect(rowOf(answered)).toHaveCount(0);
 
-  // The answered call opens in core's side panel, with its fields and its conversation.
+  // The answered call opens in core's side panel, with its fields and its conversation. The tag
+  // exists before the page loads, as the page keeps the tag list it loaded.
+  const tag = `Sale ${unique()}`;
+
+  await (
+    await pluginApi(api, request)
+  )('tags/create', { type: 'call', name: tag }, Id);
   await page.goto(HISTORY);
   await rowOf(answered)
     .getByRole('button', { name: new RegExp(answered) })
@@ -69,11 +75,6 @@ test('calls from a phone line show in the call history as they happen, and open 
   await expect(panel.getByRole('link', { name: 'Open in inbox' })).toBeVisible();
 
   // A call tag picked in the panel shows on the call's row, and the filter narrows to it.
-  const tag = `Sale ${unique()}`;
-
-  await (
-    await pluginApi(api, request)
-  )('tags/create', { type: 'call', name: tag }, Id);
   await panel.getByText('No tags').click();
   await page.getByRole('option', { name: tag, exact: true }).click();
   await page.keyboard.press('Escape');
