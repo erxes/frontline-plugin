@@ -22,7 +22,14 @@ import { channelOfPath, channelPath } from '~/shared/channelScope.ts';
 import { channelTicketsPath, PIPELINE_PARAM } from '~/shared/listPath.ts';
 import { KindIcon, useKindNames } from '~/shared/kinds.tsx';
 import { ChannelActions, ChannelsMenu } from './ChannelMenus.tsx';
-import { Count, NavGroup, useFilterLink, usePrefetchInbox } from './navLinks.tsx';
+import {
+  Count,
+  kindRule,
+  NavGroup,
+  useFilterLink,
+  useIsFilteredBy,
+  usePrefetchInbox,
+} from './navLinks.tsx';
 import type { InboxCounts } from './queries.ts';
 
 /** Up to this many team channels all show; past it, the quiet ones fold behind one row. */
@@ -53,7 +60,7 @@ const useOpenChannelId = () => channelOfPath(useLocation().pathname);
  */
 const KindLink = ({ inbox, kind, unread }: { inbox: string; kind: string; unread: number }) => {
   const names = useKindNames();
-  const { active, to } = useFilterLink(inbox, { path: 'subject.kind', op: 'in', value: [kind] });
+  const { active, to } = useFilterLink(inbox, kindRule(kind));
   const prefetch = usePrefetchInbox();
 
   return (
@@ -87,6 +94,9 @@ const ChannelItem = ({ channel, icon }: { channel: Channel; icon: ReactNode }) =
   const forms = channelPath(channel.id, 'forms');
   const can = useCan();
   const works = can('channelView');
+  // A kind's row marks the page when it filters the inbox, so Inbox doesn't too.
+  const filteredBy = useIsFilteredBy();
+  const kindOn = channel.kinds.some(({ kind }) => filteredBy(kindRule(kind)));
 
   return (
     <Collapsible
@@ -106,7 +116,7 @@ const ChannelItem = ({ channel, icon }: { channel: Channel; icon: ReactNode }) =
         <Sidebar.Sub>
           <Sidebar.SubItem>
             <Sidebar.SubButton
-              isActive={pathname === inbox}
+              isActive={pathname === inbox && !kindOn}
               render={<Link to={inbox} {...prefetch(inbox)} />}
             >
               <IconInbox />

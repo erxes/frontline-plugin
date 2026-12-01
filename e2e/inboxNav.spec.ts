@@ -83,6 +83,7 @@ test('the sidebar’s queues and channels filter the inbox and count what waits 
   await expect(member).toHaveURL(/\/frontline\/channels\/[^/]+\/inbox\?.*kind/);
   await expect(conversations.getByRole('listitem')).toHaveCount(2);
   await expect(messenger).toHaveAttribute('data-active', 'true');
+  await expect(channelInbox).not.toHaveAttribute('data-active', 'true');
   await messenger.click();
   await expect(member).toHaveURL(/\/frontline\/channels\/[^/]+\/inbox$/);
 

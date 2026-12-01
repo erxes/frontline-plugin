@@ -32,11 +32,25 @@ const groupOpen = storedFamily({
 /** The inbox filtered by `rules`, as the filter bar keeps it in the address. */
 const filterOf = (...rules: TConditionRule[]): TConditionGroup => ({ match: 'all', rules });
 
+/** The rule that narrows the inbox to one kind of integration, such as `messenger`. */
+export const kindRule = (kind: string): TConditionRule => ({
+  path: 'subject.kind',
+  op: 'in',
+  value: [kind],
+});
+
 /** The inbox filter in the address, to compare a link's rule with. */
 const useOpenFilter = () => {
   const [{ advanced }] = useQueryStates(listFilterQuery);
 
   return JSON.stringify(advanced);
+};
+
+/** Whether the inbox filter in the address is exactly `rules`. */
+export const useIsFilteredBy = () => {
+  const open = useOpenFilter();
+
+  return (...rules: TConditionRule[]) => open === JSON.stringify(filterOf(...rules));
 };
 
 /** An unread count at the row's end; `beforeAction` leaves room for the row's action button. */
@@ -70,8 +84,8 @@ export const usePrefetchInbox = () => usePrefetch(loadInbox);
  */
 export const useFilterLink = (path: string, ...rules: TConditionRule[]) => {
   const { pathname } = useLocation();
-  const open = useOpenFilter();
-  const active = pathname === path && open === JSON.stringify(filterOf(...rules));
+  const filteredBy = useIsFilteredBy();
+  const active = pathname === path && filteredBy(...rules);
 
   return { active, to: active ? path : listPath(path, ...rules) };
 };
