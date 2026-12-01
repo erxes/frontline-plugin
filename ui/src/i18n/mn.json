@@ -480,6 +480,7 @@
   "form-install": "Суулгах",
   "form-install-code": "Суулгах код",
   "form-install-description": "Маягт харагдах газарт буулгана уу. Нээгдэх хэлбэр: {{loadType}}.",
+  "form-last-answer": "Сүүлийн хариулт",
   "form-load-type": "Харагдах хэлбэр",
   "form-menu": "Маягтын үйлдэл",
   "form-name-placeholder": "Багтаа зориулж маягтаа нэрлэнэ үү",

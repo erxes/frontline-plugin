@@ -201,7 +201,13 @@ describe('form submissions', () => {
 
     expect((await send(url, { [size.id]: 42 })).status).toBe(422);
     expect((await fetch(url, { method: 'POST' })).status).toBe(400);
+    // Nothing sent yet, so no newest submission.
+    await expect(owner.forms.get({ id: form.id })).resolves.toMatchObject({
+      lastSubmittedAt: null,
+      lastSubmittedBy: null,
+    });
 
+    const sentAfter = new Date();
     const created = await send(url, { [size.id]: 'M', [code.id]: 'SAVE', [note.id]: 'hidden' });
 
     expect(created.status).toBe(201);
@@ -214,7 +220,11 @@ describe('form submissions', () => {
       formId: form.id,
       answers: { [size.id]: 'M', [code.id]: 'SAVE' },
     });
-    await expect(owner.forms.get({ id: form.id })).resolves.toMatchObject({ submissionCount: 1 });
+    // The list shows when the newest one came, and from whom: an anonymous visitor here.
+    const listed = (await owner.forms.list({})).forms.find((row) => row.id === form.id);
+
+    expect(listed).toMatchObject({ submissionCount: 1, lastSubmittedBy: null });
+    expect(listed?.lastSubmittedAt?.getTime()).toBeGreaterThanOrEqual(sentAfter.getTime() - 1000);
 
     await expect(
       owner.forms.submissions.update({ id: submissionId, fieldId: size.id, value: 'XL' }),

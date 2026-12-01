@@ -128,6 +128,13 @@ test('an admin builds a form and a visitor sends it from a website and its addre
   // The shop's and the address's answers both count; Gold was refused.
   await page.reload();
   await expect(sections.getByRole('link', { name: /^Submissions/ })).toContainText('2');
+
+  // The forms table shows who sent the newest answer, an anonymous visitor here, and when.
+  await page.goto(FORMS);
+  await page.getByRole('button', { name: 'Display' }).click();
+  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('row', { name: new RegExp(name) })).toContainText(/Visitor.* ago/);
 });
 
 test('an admin narrows, corrects and deletes the answers a form got', async ({
