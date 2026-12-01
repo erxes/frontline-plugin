@@ -55,9 +55,7 @@ const Messaging = z.object({
     })
     .optional(),
   // A tap on a bot's button, persistent menu item, ice breaker or Get Started.
-  postback: z
-    .object({ mid: z.string().optional(), title: z.string(), payload: z.string().optional() })
-    .optional(),
+  postback: z.object({ title: z.string(), payload: z.string().optional() }).optional(),
 });
 
 /** A new comment on a page's post (`feed`) or on an Instagram account's media (`comments`). */
@@ -133,7 +131,8 @@ const fromMessaging = (event: z.infer<typeof Messaging>) => {
     return [
       {
         ...base,
-        messageId: postback.mid ?? `postback:${sender.id}:${event.timestamp}`,
+        // Meta may name the tapped message, the same for every tap on it, so each tap is its moment.
+        messageId: `postback:${sender.id}:${event.timestamp}`,
         text: postback.title,
         attachments: [],
         providerData: { payload: postback.payload ?? null },

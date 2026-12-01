@@ -1,5 +1,5 @@
 import type { OutboundMessage } from '../provider.ts';
-import { blockMessages } from './metaBlocks.ts';
+import { blockText } from './metaBlocks.ts';
 import { metaText } from './metaText.ts';
 
 /**
@@ -12,7 +12,5 @@ export const botText = (
   { markdown = false }: { markdown?: boolean } = {},
 ) =>
   byBot
-    ? [markdown ? text : metaText(text), ...blockMessages(blocks).map((block) => block.fallback)]
-        .filter(Boolean)
-        .join('\n\n')
+    ? [markdown ? text : metaText(text), ...blockText(blocks)].filter(Boolean).join('\n\n')
     : text;

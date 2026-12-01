@@ -14,7 +14,7 @@ import {
   type OutboundReaction,
   type ProviderName,
 } from '../provider.ts';
-import { blockMessages } from './metaBlocks.ts';
+import { blockMessages, blockText, plainText, quickReplies, textMessage } from './metaBlocks.ts';
 import { forgetConnection } from './metaConnection.ts';
 import { graph, Secret } from './metaGraph.ts';
 import { metaText } from './metaText.ts';
@@ -90,16 +90,23 @@ const orElse = async <Target, T>(
 };
 
 /** One message of a reply: a file, or Meta's message fields with the text a block falls back to. */
-type Part = { file: StoredFile } | { message: Record<string, unknown>; fallback?: string };
+type Part =
+  | { file: StoredFile }
+  | { message: Record<string, unknown>; fallback?: string; also?: Record<string, unknown> };
 
 /**
- * Sends the text, then each attachment, then what a core agent showed below its answer, each as
- * a message of its own, as Messenger and Instagram take them (`metaBlocks.ts`). A block Meta
- * refuses in its own form, such as a picture Instagram can't show, goes as text with its link.
+ * Sends the text with its buttons, then each attachment, then what a core agent or an automation
+ * showed with it, each as a message of its own, as Messenger and Instagram take them
+ * (`metaBlocks.ts`); quick replies go with the last of them. A block Meta refuses in its own
+ * form, such as a picture Instagram can't show, goes as text with its link.
  * Each part is recorded as it goes, so an attempt after a failed part sends only what is left
  * and the customer never gets the text twice.
  */
-const sendMessage = async ({ row, secret }: MetaAccount, message: OutboundMessage) => {
+const sendMessage = async (
+  provider: ProviderName,
+  { row, secret }: MetaAccount,
+  message: OutboundMessage,
+) => {
   const late =
     message.replyTo !== null && Date.now() - message.replyTo.createdAt.getTime() > REPLY_WINDOW_MS;
 
@@ -114,11 +121,25 @@ const sendMessage = async ({ row, secret }: MetaAccount, message: OutboundMessag
   const text = message.byBot ? metaText(message.text) : message.text;
 
   // Messenger shows the messages in the order they reach it.
+  const written = textMessage(text, message.blocks, provider);
+
   const parts: Part[] = [
-    ...(text ? [{ message: { text } }] : []),
+    ...(written ? [written] : []),
     ...message.attachments.map((file) => ({ file })),
-    ...blockMessages(message.blocks),
+    ...blockMessages(message.blocks, provider),
   ];
+
+  // Quick replies go with the last message that isn't a file, and stay with its fallback.
+  const replies = quickReplies(message.blocks);
+  const last = parts.findLastIndex((part) => 'message' in part);
+  const lastPart = parts[last];
+
+  if (replies && lastPart && 'message' in lastPart)
+    parts[last] = {
+      message: { ...lastPart.message, quick_replies: replies.quick_replies },
+      ...(lastPart.fallback !== undefined && { fallback: lastPart.fallback }),
+      also: { quick_replies: replies.quick_replies },
+    };
 
   const send = async (part: Part, mid: string | null) => {
     const quote = mid ? { reply_to: { mid } } : {};
@@ -145,7 +166,11 @@ const sendMessage = async ({ row, secret }: MetaAccount, message: OutboundMessag
 
   const shown = (part: Part, mid: string | null) =>
     'message' in part && part.fallback !== undefined
-      ? orElse<Part, string>(part, { message: { text: part.fallback } }, (each) => send(each, mid))
+      ? orElse<Part, string>(
+          part,
+          { message: { text: plainText(part.fallback), ...part.also } },
+          (each) => send(each, mid),
+        )
       : send(part, mid);
 
   // The first one quotes the message the member answers.
@@ -179,7 +204,9 @@ const replyToComment = async (
     throw new Error('Instagram comment replies take text only');
 
   const [file] = message.attachments;
-  const fields = { message: `@[${message.to}] ${message.text}` };
+  // A comment takes no buttons or cards, so they go as lines under the text.
+  const text = [message.text, ...blockText(message.blocks)].filter(Boolean).join('\n\n');
+  const fields = { message: `@[${message.to}] ${text}` };
 
   return orElse(
     picked,
@@ -189,7 +216,7 @@ const replyToComment = async (
         provider === 'instagram'
           ? await graph(`${commentId}/replies`, secret.pageToken, {
               method: 'POST',
-              body: { message: message.text },
+              body: { message: text },
             })
           : await graph(`${commentId}/comments`, secret.pageToken, {
               method: 'POST',
@@ -204,7 +231,7 @@ const sendThrough = (provider: ProviderName) => (account: MetaAccount, message: 
     account,
     postOfThread(message.threadId)
       ? replyToComment(provider, account, message)
-      : sendMessage(account, message),
+      : sendMessage(provider, account, message),
   );
 
 /** The only reaction Messenger and Instagram take from a page. */

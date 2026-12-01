@@ -13,6 +13,7 @@ import {
   TICKET_EVENTS,
 } from '#/core.ts';
 import { TICKET_PRIORITIES } from '#/db/tickets.ts';
+import { MESSAGE, META_REPLY } from '#/sendFields.ts';
 import {
   INTEGRATION_RECORDS,
   type IntegrationRecord,
@@ -265,10 +266,10 @@ export const AUTOMATION_ACTIONS: Actions = [
       { key: 'formId', label: 'Form ID', type: 'text' },
     ],
   },
-  ...Object.values(SEND_ACTIONS).map((action) => ({
+  ...Object.entries(SEND_ACTIONS).map(([kind, action]) => ({
     ...action,
     subject: 'customer' as const,
-    fields: [{ key: 'message', label: 'Message', type: 'longtext' as const, required: true }],
+    fields: kind === 'facebook' || kind === 'instagram' ? META_REPLY : MESSAGE,
     outputs: SENT,
   })),
 ];

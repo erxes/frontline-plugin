@@ -1,4 +1,4 @@
-import type { AgentBlock } from '@erxes/core-contract';
+import type { MessageBlock } from './blocks.ts';
 import { sql } from 'drizzle-orm';
 import {
   boolean,
@@ -191,7 +191,7 @@ export const messages = table(
     html: text(),
     attachments: jsonb().$type<StoredFile[]>().notNull().default([]),
     /** What a core agent showed below its answer: pictures, products, links and payment links. */
-    blocks: jsonb().$type<AgentBlock[]>().notNull().default([]),
+    blocks: jsonb().$type<MessageBlock[]>().notNull().default([]),
     internal: boolean().notNull().default(false),
     /** A core customer id. */
     customerId: text(),

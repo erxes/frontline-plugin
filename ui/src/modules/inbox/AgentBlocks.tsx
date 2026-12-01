@@ -1,9 +1,94 @@
-import { IconCreditCard, IconExternalLink } from '@tabler/icons-react';
+import { IconCreditCard, IconExternalLink, IconPhone } from '@tabler/icons-react';
 import { buttonVariants } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import type { Message } from './queries.ts';
 
 type Block = Message['blocks'][number];
+
+type Button = Extract<Block, { kind: 'buttons' }>['buttons'][number];
+
+/**
+ * A button as the customer saw it: a link or a number opens, a reply button shows the text
+ * that came back when tapped.
+ */
+const ButtonView = ({ button }: { button: Button }) => {
+  const style = buttonVariants({ size: 'sm', variant: 'outline' });
+
+  switch (button.type) {
+    case 'link':
+      return (
+        <a href={button.url} target="_blank" rel="noreferrer" className={style}>
+          <IconExternalLink />
+          {button.title}
+        </a>
+      );
+    case 'call':
+      return (
+        <a href={`tel:${button.phone}`} className={style}>
+          <IconPhone />
+          {button.title}
+        </a>
+      );
+    case 'reply':
+      return (
+        <span className={style} title={button.payload}>
+          {button.title}
+        </span>
+      );
+  }
+};
+
+const Buttons = ({ buttons }: { buttons: Button[] }) => (
+  <div className="flex flex-wrap justify-end gap-1">
+    {buttons.map((button) => (
+      <ButtonView key={`${button.type}:${button.title}`} button={button} />
+    ))}
+  </div>
+);
+
+type Card = Extract<Block, { kind: 'card' }>;
+
+/** A card as Messenger shows it: its picture, its title opening its link, its text and buttons. */
+const CardView = ({ card }: { card: Card }) => (
+  <div className="flex w-64 flex-col overflow-hidden rounded-lg border bg-background text-sm">
+    {card.imageUrl && (
+      <img
+        src={card.imageUrl}
+        alt={card.title}
+        loading="lazy"
+        className="h-36 w-full object-cover"
+      />
+    )}
+    <div className="flex flex-col gap-2 p-3">
+      {card.url ? (
+        <a href={card.url} target="_blank" rel="noreferrer" className="font-medium underline">
+          {card.title}
+        </a>
+      ) : (
+        <span className="font-medium">{card.title}</span>
+      )}
+      {card.text && <span className="whitespace-pre-line text-muted-foreground">{card.text}</span>}
+      {card.buttons.length > 0 && <Buttons buttons={card.buttons} />}
+    </div>
+  </div>
+);
+
+type Reply = Extract<Block, { kind: 'quick_replies' }>['replies'][number];
+
+/** The choices shown above the customer's keyboard; the payload shows on hover. */
+const QuickReplies = ({ replies }: { replies: Reply[] }) => (
+  <div className="flex flex-wrap justify-end gap-1">
+    {replies.map((reply) => (
+      <span
+        key={reply.payload}
+        title={reply.payload}
+        className="rounded-full border px-3 py-1 text-xs"
+      >
+        {reply.title}
+      </span>
+    ))}
+  </div>
+);
 
 const BlockView = ({ block }: { block: Block }) => {
   const { t } = useTranslation('frontline');
@@ -71,10 +156,19 @@ const BlockView = ({ block }: { block: Block }) => {
           {block.amount ? `${block.title} · ${block.amount}` : block.title}
         </a>
       );
+    case 'card':
+      return <CardView card={block} />;
+    case 'buttons':
+      return <Buttons buttons={block.buttons} />;
+    case 'quick_replies':
+      return <QuickReplies replies={block.replies} />;
   }
 };
 
-/** What a core agent showed below its answer, as the customer's messenger shows it. */
+/**
+ * What a core agent or an automation showed below the text, as the customer's messenger shows
+ * it: pictures, products, links, cards, buttons and quick replies.
+ */
 export const AgentBlocks = ({ blocks }: { blocks: Block[] }) =>
   blocks.length > 0 && (
     <ul className="flex flex-col items-end gap-2">

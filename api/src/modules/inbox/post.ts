@@ -47,7 +47,7 @@ export const postMessage = async (
     Message,
     'content' | 'attachments' | 'internal' | 'mentionedUserIds' | 'replyToId'
   > &
-    Partial<Pick<Message, 'id' | 'html' | 'surveyId' | 'providerData'>>,
+    Partial<Pick<Message, 'id' | 'html' | 'surveyId' | 'providerData' | 'blocks'>>,
 ) => {
   const [integration] = await tx
     .select({ kind: integrations.kind })
