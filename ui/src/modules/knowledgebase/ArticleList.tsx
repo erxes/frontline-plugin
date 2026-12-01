@@ -3,7 +3,13 @@ import { Button, RecordList, type RecordListGroup } from 'erxes-ui';
 import { RowDate } from '~/shared/List.tsx';
 import { useTranslation } from 'react-i18next';
 import { ActionsMenu } from '~/shared/Records.tsx';
-import { ArticleTitle, CategoryPicker, useArticleActions } from './ArticleCells.tsx';
+import {
+  ArticleTitle,
+  CategoryPicker,
+  StatusIcon,
+  StatusRowPicker,
+  useArticleActions,
+} from './ArticleCells.tsx';
 import { ARTICLE_STATUSES, type Article, useStatusNames } from './useKnowledgeBase.ts';
 import { MemberLine } from '~/shared/Person.tsx';
 
@@ -29,9 +35,10 @@ const RowMenu = ({ article }: { article: Article }) => {
   );
 };
 
-/** One article: its title, category, author, when it last changed, and its menu. */
+/** One article: its status, title, category, author, when it last changed, and its menu. */
 const ArticleRow = ({ article, topicId }: { article: Article; topicId: string }) => (
   <div className="flex min-w-0 flex-1 items-center gap-3 text-xs">
+    <StatusRowPicker article={article} />
     <span className="flex min-w-0 flex-1">
       <ArticleTitle article={article} />
     </span>
@@ -57,7 +64,9 @@ export const ArticleList = ({ articles, topicId }: { articles: Article[]; topicI
   const groups: RecordListGroup<Article>[] = ARTICLE_STATUSES.flatMap((status) => {
     const rows = byStatus.get(status) ?? [];
 
-    return rows.length === 0 ? [] : [{ id: status, label: statuses[status], rows }];
+    return rows.length === 0
+      ? []
+      : [{ id: status, label: statuses[status], icon: <StatusIcon status={status} />, rows }];
   });
 
   return (
