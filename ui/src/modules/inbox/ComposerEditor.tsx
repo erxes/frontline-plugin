@@ -3,7 +3,7 @@ import { Button, cn, Editor, IconTip, Kbd } from 'erxes-ui';
 import { atom, useAtomValue } from 'jotai';
 import type { ComponentProps } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useSlashItems } from './slashItems.tsx';
+import { useMentionItems, useSlashItems } from './slashItems.tsx';
 
 /** Puts the cursor in the editor inside `root`, on the next frame, once a new one has mounted. */
 export const focusEditorIn = (root: string) =>
@@ -90,7 +90,7 @@ export const CardEditor = ({
   </div>
 );
 
-/** The reply box's editor, named and hinted for its mode; `/` also lists templates or teammates. */
+/** The reply box's editor, named and hinted for its mode; `/` also lists templates, `@` in a note teammates. */
 export const ReplyEditor = ({
   note,
   initialContent,
@@ -103,7 +103,8 @@ export const ReplyEditor = ({
   onChange: (html: string) => void;
 }) => {
   const { t } = useTranslation('frontline');
-  const slashItems = useSlashItems({ channelId, note });
+  const slashItems = useSlashItems({ channelId });
+  const mentionItems = useMentionItems(note);
 
   return (
     <CardEditor
@@ -111,13 +112,14 @@ export const ReplyEditor = ({
       label={note ? t('internal-note', 'Internal note') : t('reply', 'Reply')}
       placeholder={
         note
-          ? t('note-placeholder', 'Write a note. Type / to mention a teammate, : for emoji.')
+          ? t('note-placeholder', 'Write a note. Type @ to mention a teammate, : for emoji.')
           : t('reply-placeholder', 'Write a reply. Type / for templates, : for emoji.')
       }
       initialContent={initialContent}
       isHTML
       slashMenuOnTop
       additionalSlashMenuItems={slashItems}
+      mentionItems={mentionItems}
       onChange={onChange}
     />
   );

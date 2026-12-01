@@ -191,13 +191,13 @@ test('a note mentions a teammate, who finds it under Mentions and gets no templa
   await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeHidden();
   await expect(card).not.toHaveCSS('background-color', replyTint);
 
-  // It mentions the teammate through `/` and their name, and Ctrl or ⌘ with Enter adds it.
+  // It mentions the teammate through `@` and their name, and Ctrl or ⌘ with Enter adds it.
   const note = page.getByRole('textbox', { name: 'Internal note' });
 
   await expect(note).toBeVisible();
 
   await note.click();
-  await page.keyboard.type(`Please check /${teammate.fullName}`);
+  await page.keyboard.type(`Please check @${teammate.fullName}`);
   await page.getByRole('button', { name: teammate.fullName, exact: true }).click();
   await expect(note).toContainText(`@${teammate.fullName}`);
   await page.keyboard.press('ControlOrMeta+Enter');
