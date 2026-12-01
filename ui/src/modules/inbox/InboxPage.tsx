@@ -312,13 +312,16 @@ export const InboxPage = () => {
     (channel) => !channelId || channel.id === channelId,
   );
 
-  const integrations = useIntegrations().data ?? [];
+  const { data: integrations = [], isSuccess: integrationsIn } = useIntegrations();
 
   // Once the channel, or any channel across the inbox, has a messenger, the empty inbox only waits.
-  const hasMessenger = integrations.some(
-    (integration) =>
-      integration.kind === 'messenger' && (!channelId || integration.channelId === channelId),
-  );
+  // Until the integrations are in, it offers none.
+  const hasMessenger =
+    !integrationsIn ||
+    integrations.some(
+      (integration) =>
+        integration.kind === 'messenger' && (!channelId || integration.channelId === channelId),
+    );
 
   const canConnect = !hasMessenger && channels.some((channel) => channel.canManage);
   // Inside a channel the messenger joins it; across channels the panel asks which.

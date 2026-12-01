@@ -213,7 +213,14 @@ test('a channel’s empty inbox offers a messenger only until the channel has on
   await expect(add).toBeVisible();
 
   await messengerIn(rpc, {}, id);
+
+  // The button hangs on the channels and integrations, so the check waits for both to load.
+  const loaded = ['/rpc/channels/list', '/rpc/integrations/list'].map((path) =>
+    page.waitForResponse((response) => new URL(response.url()).pathname.endsWith(path)),
+  );
+
   await page.goto(inbox);
+  await Promise.all(loaded);
   await expect(empty).toBeVisible();
   await expect(add).toBeHidden();
 });
