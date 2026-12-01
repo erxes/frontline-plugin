@@ -14,7 +14,8 @@ import { reads, writes } from '#/orpc.ts';
 import { membership, seenBy } from '../channels/access.ts';
 import { compileFilter, type FilterFields } from '@erxes/plugin-sdk/filter';
 import { FilterInput, likeText } from '../filter.ts';
-import { queueRecording } from '../integrations/providers/call/record.ts';
+import { queueRecording, signalCalls } from '../integrations/providers/call/record.ts';
+import { assertTags } from '../tags/tags.ts';
 import { firstPageCount, orderOf, PageInput, PageOutput } from '../paging.ts';
 
 const { orgId: _orgId, ...callColumns } = getTableColumns(calls);
@@ -68,6 +69,7 @@ export const CALL_FILTER: FilterFields = {
   'subject.answeredBy': { type: 'member', expr: calls.answeredBy },
   'subject.startedAt': { type: 'date', expr: calls.startedAt },
   'subject.durationSec': { type: 'number', expr: calls.durationSec },
+  'subject.tagIds': { type: 'tags', expr: calls.tagIds },
 };
 
 export const callOrder = orderOf(calls, calls.startedAt);
@@ -106,10 +108,10 @@ const list = reads(PERMISSIONS.callView)
   });
 
 /**
- * Whether a call with this customer is the caller's to know of: one of their channels', one they
- * answered, or one on their extension, as the softphone's current call is.
+ * The calls that are the member's to know of: their channels', one they answered, or one on their
+ * extension, as the softphone's current call is.
  */
-export const hasCallWith = async (tx: Tx, member: PluginMember, customerId: string) => {
+const theirCall = (tx: Tx, member: PluginMember) => {
   const onTheirPhone = exists(
     tx
       .select({ id: callOperators.id })
@@ -123,14 +125,17 @@ export const hasCallWith = async (tx: Tx, member: PluginMember, customerId: stri
       ),
   );
 
-  const theirs = or(
+  return or(
     seenBy(member, conversations.channelId),
     eq(calls.answeredBy, member.userId),
     onTheirPhone,
   );
+};
 
+/** Whether a call with this customer is the member's to know of (`theirCall`). */
+export const hasCallWith = async (tx: Tx, member: PluginMember, customerId: string) => {
   const [row] = await callRows(tx, member)
-    .where(and(eq(calls.customerId, customerId), theirs))
+    .where(and(eq(calls.customerId, customerId), theirCall(tx, member)))
     .limit(1);
 
   return Boolean(row);
@@ -179,4 +184,27 @@ const fetchRecording = writes(PERMISSIONS.callView)
     return row;
   });
 
-export const callListProcedures = { list, get, fetchRecording };
+/**
+ * Replaces the call's tags with the given call tags, on a call that is the member's to know of
+ * (`theirCall`), so the operator on it tags it from their phone; tells every open call list.
+ */
+const setTags = writes(PERMISSIONS.callView)
+  .route({ summary: 'Replace the tags of a call of yours with the given call tags' })
+  .input(z.object({ id: z.string(), tagIds: z.array(z.string()).max(50) }))
+  .output(Call)
+  .handler(async ({ input, context: { tx, member } }) => {
+    const theirs = and(eq(calls.id, input.id), theirCall(tx, member));
+    const [found] = await callRows(tx, member).where(theirs);
+
+    if (!found) throw new ORPCError('NOT_FOUND', { message: 'No such call' });
+
+    const tagIds = [...new Set(input.tagIds)];
+
+    await assertTags(tx, 'call', tagIds);
+    await tx.update(calls).set({ tagIds }).where(eq(calls.id, input.id));
+    await signalCalls(tx, member.orgId);
+
+    return { ...found, tagIds };
+  });
+
+export const callListProcedures = { list, get, fetchRecording, setTags };

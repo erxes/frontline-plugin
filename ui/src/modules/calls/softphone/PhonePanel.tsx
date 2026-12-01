@@ -203,6 +203,8 @@ export const PhonePanel = ({
       {notes.map(({ call, caller: name }) => (
         <div key={call.id} className="border-t pt-3">
           <CallNote
+            callId={call.id}
+            tagIds={call.tagIds}
             conversationId={call.conversationId}
             customerId={call.customerId}
             customerPhone={call.customerPhone}

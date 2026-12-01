@@ -184,7 +184,7 @@ const transfer = writesWithCore(
 
 /**
  * The caller's latest call that is ringing or on, by the member or their extension, with the
- * conversation its notes go to. Null until the PBX reports it.
+ * conversation its notes go to and its tags. Null until the PBX reports it.
  */
 const current = reads(PERMISSIONS.callView)
   .route({
@@ -199,6 +199,7 @@ const current = reads(PERMISSIONS.callView)
         conversationId: z.string(),
         customerId: z.string(),
         customerPhone: z.string(),
+        tagIds: z.array(z.string()),
       })
       .nullable(),
   )
@@ -211,6 +212,7 @@ const current = reads(PERMISSIONS.callView)
         conversationId: calls.conversationId,
         customerId: calls.customerId,
         customerPhone: calls.customerPhone,
+        tagIds: calls.tagIds,
       })
       .from(calls)
       .where(

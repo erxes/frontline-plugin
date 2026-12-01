@@ -40,7 +40,7 @@ type Tag = InferClientOutputs<Client>['tags']['get'];
 
 type TagType = Tag['type'];
 
-const TAG_TYPES: TagType[] = ['ticket', 'conversation', 'form'];
+const TAG_TYPES: TagType[] = ['ticket', 'conversation', 'form', 'call'];
 
 /** What each kind of tag labels, as the page names it. */
 const useTagTypeNames = (): Record<TagType, string> => {
@@ -50,6 +50,7 @@ const useTagTypeNames = (): Record<TagType, string> => {
     ticket: t('tickets', 'Tickets'),
     conversation: t('conversations', 'Conversations'),
     form: t('forms', 'Forms'),
+    call: t('calls', 'Calls'),
   };
 };
 

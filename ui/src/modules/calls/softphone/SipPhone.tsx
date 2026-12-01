@@ -116,6 +116,8 @@ const CallNotes = ({ notes, onClose }: { notes: NotedCall[]; onClose: (id: strin
       {notes.map(({ call, caller }) => (
         <div key={call.id} className="rounded-lg border bg-background p-3 shadow-lg">
           <CallNote
+            callId={call.id}
+            tagIds={call.tagIds}
             conversationId={call.conversationId}
             customerId={call.customerId}
             customerPhone={call.customerPhone}

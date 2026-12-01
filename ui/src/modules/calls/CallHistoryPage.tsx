@@ -19,9 +19,16 @@ import { CALL_TYPE } from '~/plugin.ts';
 import { ListEmpty, ListError } from '~/shared/List.tsx';
 import { TextCell } from '~/shared/Records.tsx';
 import { column as columnOf, DateCell, PagedRows } from '~/shared/Table.tsx';
-import { CALL_ICONS, CallStatus, DirectionIcon, queueLabel, useCallFields } from './CallFields.tsx';
+import {
+  CALL_ICONS,
+  CallStatus,
+  CallTags,
+  DirectionIcon,
+  queueLabel,
+  useCallFields,
+} from './CallFields.tsx';
 import { CallsHeader } from './CallsHeader.tsx';
-import { type Call, durationText, useCalls } from './queries.ts';
+import { type Call, callTags, durationText, useCalls } from './queries.ts';
 
 const LIST = 'frontline-calls';
 
@@ -58,7 +65,7 @@ export const CallName = ({ call }: { call: Call }) => {
   );
 };
 
-/** Who called or was called, where it went, who answered and for how long. */
+/** Who called or was called, where it went, who answered, for how long and its tags. */
 const useColumns = (): RecordTableColumnDef<Call>[] => {
   const { t } = useTranslation('frontline');
 
@@ -90,6 +97,7 @@ const useColumns = (): RecordTableColumnDef<Call>[] => {
     column('startedAt', t('started-at', 'Started at'), CALL_ICONS.startedAt, 140, (call) => (
       <DateCell date={call.startedAt} />
     )),
+    column('tagIds', t('tags', 'Tags'), CALL_ICONS.tagIds, 200, (call) => <CallTags call={call} />),
   ];
 };
 
@@ -109,7 +117,13 @@ export const CallHistoryPage = () => {
     <PageContainer>
       <CallsHeader levels={[{ label: t('call-history', 'Call history') }]} />
       <ViewBar allLabel={t('all-calls', 'All calls')}>
-        <ListFilter id={LIST} fields={fields} members={memberQueries} totalCount={totalCount} />
+        <ListFilter
+          id={LIST}
+          fields={fields}
+          members={memberQueries}
+          tags={callTags}
+          totalCount={totalCount}
+        />
       </ViewBar>
       {error ? (
         <ListError error={error} />

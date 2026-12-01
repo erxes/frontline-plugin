@@ -20,7 +20,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { conversationPath } from '~/plugin.ts';
 import { ActionsMenu } from '~/shared/Records.tsx';
-import { CALL_ICONS, CallStatus, queueLabel, useDirectionNames } from './CallFields.tsx';
+import { CALL_ICONS, CallStatus, CallTags, queueLabel, useDirectionNames } from './CallFields.tsx';
 import { RecordingPlayer } from './RecordingPlayer.tsx';
 import { type Call, durationText, useCall, useFetchRecording } from './queries.ts';
 import { InfoRow, PanelSkeleton } from '~/shared/Panel.tsx';
@@ -112,6 +112,9 @@ const Fields = ({ call }: { call: Call }) => {
       <InfoRow icon={CALL_ICONS.durationSec} label={t('duration', 'Duration')}>
         {durationText(call.durationSec)}
       </InfoRow>
+      <PanelField icon={CALL_ICONS.tagIds} label={t('tags', 'Tags')} cell={false}>
+        <CallTags call={call} />
+      </PanelField>
       <PanelField icon={IconMessage} label={t('conversation', 'Conversation')} cell={false}>
         <Link
           to={conversationPath(call.conversationId)}

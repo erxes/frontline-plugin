@@ -1,4 +1,10 @@
-import { IconArrowForwardUp, IconExternalLink, IconPlus, IconX } from '@tabler/icons-react';
+import {
+  IconArrowForwardUp,
+  IconExternalLink,
+  IconPlus,
+  IconTag,
+  IconX,
+} from '@tabler/icons-react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Button, Select, Textarea, toast, useOpenRecord } from 'erxes-ui';
 import { useState } from 'react';
@@ -6,7 +12,9 @@ import { useTranslation } from 'react-i18next';
 import { orpc } from '~/orpc.ts';
 import { nameOf, TicketChips } from '@/inbox/ConversationTickets.tsx';
 import { CONVERSATION_TYPE, TICKET_TYPE } from '~/plugin.ts';
+import { TagsField } from '~/shared/Pickers.tsx';
 import { choicesQuery } from '~/shared/reference.ts';
+import { callTags, useSetCallTags } from '@/calls/queries.ts';
 
 const failed = (error: Error) => toast({ variant: 'destructive', title: error.message });
 
@@ -52,6 +60,35 @@ export const Transfer = ({ accountId, onDone }: { accountId: string; onDone: () 
 
 /** Each conversation's unsaved note, so leaving the Phone page mid-call keeps it. */
 const drafts = new Map<string, string>();
+
+/** Each call's tags as the member last picked them, so a closed and reopened phone shows them. */
+const pickedTags = new Map<string, string[]>();
+
+/**
+ * The call's tags, saved as they are picked. The phone's call is in no list the save writes into,
+ * so the picker reads what the member picked.
+ */
+const NoteTags = ({ callId, tagIds }: { callId: string; tagIds: string[] }) => {
+  const [picked, setPicked] = useState(() => pickedTags.get(callId) ?? tagIds);
+  const save = useSetCallTags();
+
+  return (
+    <div className="flex items-center gap-2">
+      <IconTag className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+      <div className="min-w-0 flex-1">
+        <TagsField
+          tags={callTags}
+          value={picked}
+          onChange={(next) => {
+            pickedTags.set(callId, next);
+            setPicked(next);
+            save.mutate({ id: callId, tagIds: next });
+          }}
+        />
+      </div>
+    </div>
+  );
+};
 
 /** The call's tickets, then Create ticket, drafted in core's panel; nothing without a pipeline. */
 const CallTickets = ({
@@ -133,15 +170,20 @@ const NoteHeader = ({
 
 /**
  * An internal note on the call's conversation, named by its caller, while the call lasts and
- * after it, until the member closes it, with the call's tickets and a new one named from the note.
+ * after it, until the member closes it, with the call's tags, its tickets and a new one named from
+ * the note.
  */
 export const CallNote = ({
+  callId,
+  tagIds,
   conversationId,
   customerId,
   customerPhone,
   caller,
   onClose,
 }: {
+  callId: string;
+  tagIds: string[];
   conversationId: string;
   customerId: string;
   customerPhone: string;
@@ -190,6 +232,7 @@ export const CallNote = ({
       <Button type="submit" variant="secondary" disabled={!content.trim() || save.isPending}>
         {t('save-note', 'Save note')}
       </Button>
+      <NoteTags callId={callId} tagIds={tagIds} />
       <CallTickets
         conversationId={conversationId}
         customerId={customerId}

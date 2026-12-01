@@ -4,6 +4,8 @@ import {
   expect,
   expectPage,
   filterBy,
+  Id,
+  pluginApi,
   recordPanel,
   recordPath,
   test,
@@ -17,6 +19,7 @@ const CALLBACKS = '/frontline/calls/callbacks';
 test('calls from a phone line show in the call history as they happen, and open in the side panel', async ({
   page,
   api,
+  request,
 }) => {
   const answered = `9911${String(Date.now()).slice(-4)}`;
   const missed = `8800${String(Date.now()).slice(-4)}`;
@@ -64,6 +67,24 @@ test('calls from a phone line show in the call history as they happen, and open 
   await expect(panel).toContainText('Incoming');
   await expect(panel).toContainText('No recording');
   await expect(panel.getByRole('link', { name: 'Open in inbox' })).toBeVisible();
+
+  // A call tag picked in the panel shows on the call's row, and the filter narrows to it.
+  const tag = `Sale ${unique()}`;
+
+  await (
+    await pluginApi(api, request)
+  )('tags/create', { type: 'call', name: tag }, Id);
+  await panel.getByText('No tags').click();
+  await page.getByRole('option', { name: tag, exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(rowOf(answered)).toContainText(tag);
+  await filterBy(page, 'Tags', tag);
+  await expect(rowOf(answered)).toBeVisible();
+  await expect(rowOf(missed)).toHaveCount(0);
+  await rowOf(answered)
+    .getByRole('button', { name: new RegExp(answered) })
+    .first()
+    .click();
 
   await panel.getByRole('link', { name: 'Open in inbox' }).click();
   await expect(page).toHaveURL(/\/frontline\/inbox\?conversationId=/);
