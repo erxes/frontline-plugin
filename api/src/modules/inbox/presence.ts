@@ -1,7 +1,7 @@
 import { eq, getTableColumns } from 'drizzle-orm';
 import { createSelectSchema } from 'drizzle-zod';
 import { z } from 'zod';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { BrowserInfo, visitors } from '#/db/messenger.ts';
 import { reads, writes } from '#/orpc.ts';
 import { conversationById, notifyVisitors } from './shared.ts';

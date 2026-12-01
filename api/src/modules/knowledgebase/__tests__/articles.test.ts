@@ -1,6 +1,6 @@
 import { setTimeout } from 'node:timers/promises';
 import { describe, expect, it } from 'vite-plus/test';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { serve } from '#/test/http.ts';
 import { clientAs } from '#/test/member.ts';
 import { tokenOf } from '../../messenger/session.ts';

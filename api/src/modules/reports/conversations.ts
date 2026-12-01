@@ -12,7 +12,7 @@ import {
   sql,
 } from 'drizzle-orm';
 import { z } from 'zod';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import type { Tx } from '#/db/client.ts';
 import { conversations, conversationTags, integrations, messages } from '#/db/inbox.ts';
 import { channelMembers } from '#/db/schema.ts';

@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm';
 import { z } from 'zod';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import type { Tx } from '#/db/client.ts';
 import { CONVERSATION_OPERATORS, conversations, integrations, messages } from '#/db/inbox.ts';
 import { writes } from '#/orpc.ts';

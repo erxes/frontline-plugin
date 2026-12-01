@@ -1,6 +1,6 @@
 import { and, count, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { conversations, integrations, messages } from '#/db/inbox.ts';
 import { channelMembers } from '#/db/schema.ts';
 import { compileFilter } from '@erxes/plugin-sdk/filter';

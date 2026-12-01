@@ -3,7 +3,7 @@ import { ORPCError } from '@orpc/server';
 import { and, count, eq, getTableColumns, ilike, inArray, or, sql } from 'drizzle-orm';
 import { createSelectSchema } from 'drizzle-zod';
 import { z } from 'zod';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import type { Tx } from '#/db/client.ts';
 import { channelMembers, responseTemplates } from '#/db/schema.ts';
 import { reads, writes } from '#/orpc.ts';

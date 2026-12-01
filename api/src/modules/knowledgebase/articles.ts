@@ -2,7 +2,7 @@ import { ORPCError } from '@orpc/server';
 import { and, count, eq, getTableColumns, ilike, inArray, lte, or, sql } from 'drizzle-orm';
 import { createSelectSchema } from 'drizzle-zod';
 import { z } from 'zod';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { type Tx, withOrg } from '#/db/client.ts';
 import { KB_ARTICLE_STATUSES, kbArticles, kbCategories } from '#/db/schema.ts';
 import { Attachment, StoredFile } from '#/db/table.ts';

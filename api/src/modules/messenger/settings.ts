@@ -1,6 +1,6 @@
 import { ORPCError } from '@orpc/server';
 import { z } from 'zod';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { reads, writes } from '#/orpc.ts';
 import { integrationById, integrationFor } from '../inbox/integrations.ts';
 import { widgetScript } from '../public.ts';

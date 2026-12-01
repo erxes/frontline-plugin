@@ -2,7 +2,7 @@ import { PluginTransfers } from '@erxes/core-contract';
 import { verifyCoreTransfer } from '@erxes/plugin-sdk';
 import express from 'express';
 import { signedByCore } from '#/config.ts';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { logger } from '#/logger.ts';
 import { fail, verifiedBy } from '../fail.ts';
 import { exportSubmissions, importSubmissions, SUBMISSION_COLUMNS } from './submissions.ts';

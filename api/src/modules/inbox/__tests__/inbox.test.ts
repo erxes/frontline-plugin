@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vite-plus/test';
 import { z } from 'zod';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { pool, withOrg } from '#/db/client.ts';
 import { asked } from '#/modules/integrations/__tests__/standIns.ts';
 import { serve } from '#/test/http.ts';
@@ -17,7 +17,7 @@ vi.mock('#/core.ts', async (importOriginal) =>
 
 const { post, get, url } = serve('/api/public/messenger');
 
-const agent = [PERMISSIONS.inboxView, PERMISSIONS.channelView];
+const agent = [PERMISSIONS.inboxView, PERMISSIONS.inboxAll, PERMISSIONS.channelView];
 
 /** An organisation's owner, a channel with `teammate` in it and its messenger, and a visitor's token. */
 const setUp = async (orgId: string) => {

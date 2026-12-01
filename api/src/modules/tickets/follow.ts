@@ -1,6 +1,6 @@
 import { eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { tickets } from '#/db/tickets.ts';
 import { writes } from '#/orpc.ts';
 import { changeEvents, publish, snapshot } from './events.ts';

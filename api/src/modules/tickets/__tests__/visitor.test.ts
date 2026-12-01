@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vite-plus/test';
 import { z } from 'zod';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { serve } from '#/test/http.ts';
 import { coreTicketFields } from '#/test/coreUnits.ts';
 import { clientAs } from '#/test/member.ts';
@@ -149,7 +149,13 @@ describe("a messenger visitor's tickets", () => {
     const pipeline = await owner.pipelines.create({ channelId: channel.id, name: 'Main' });
     const sales = await owner.channels.create({ name: 'Sales', memberIds: ['teammate'] });
     const leads = await owner.pipelines.create({ channelId: sales.id, name: 'Leads' });
-    const teammate = clientAs(orgId, [PERMISSIONS.channelView, PERMISSIONS.inboxView], 'teammate');
+
+    const teammate = clientAs(
+      orgId,
+      [PERMISSIONS.channelView, PERMISSIONS.inboxView, PERMISSIONS.inboxAll],
+      'teammate',
+    );
+
     // In the conversation's channel, but without the inbox.
     const clerk = clientAs(orgId, [PERMISSIONS.channelView], 'clerk');
 

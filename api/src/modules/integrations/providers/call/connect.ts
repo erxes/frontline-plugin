@@ -6,7 +6,7 @@ import { z } from 'zod';
 import type { PluginMember } from '@erxes/plugin-sdk';
 import { config } from '#/config.ts';
 import { logger } from '#/logger.ts';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { type Tx, withOrg } from '#/db/client.ts';
 import { callOperators, callQueues } from '#/db/calls.ts';
 import { integrationAccounts } from '#/db/integrations.ts';

@@ -3,7 +3,7 @@ import { ORPCError } from '@orpc/server';
 import { asc, eq } from 'drizzle-orm';
 import { createSelectSchema } from 'drizzle-zod';
 import { z } from 'zod';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { REPORT_PERIODS, REPORT_SECTIONS, REPORT_VISUALS, reportCharts } from '#/db/reports.ts';
 import { reads, writes } from '#/orpc.ts';
 

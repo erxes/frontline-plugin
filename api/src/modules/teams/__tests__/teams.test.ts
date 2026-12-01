@@ -1,6 +1,6 @@
 import type * as Sdk from '@erxes/plugin-sdk';
 import { describe, expect, it, vi } from 'vite-plus/test';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { withOrg } from '#/db/client.ts';
 import { teamMembers, teams } from '#/db/teams.ts';
 import { coreUnits } from '#/test/coreUnits.ts';

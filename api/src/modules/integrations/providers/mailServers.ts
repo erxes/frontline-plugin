@@ -1,6 +1,6 @@
 import { Resolver } from 'node:dns/promises';
 import { z } from 'zod';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { readsWithCore } from '#/orpc.ts';
 
 const SERVICES = ['google', 'microsoft', 'yahoo', 'apple', 'zoho', 'yandex'] as const;

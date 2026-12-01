@@ -36,7 +36,8 @@ import { useChoices } from '@/tickets/queries.ts';
 import { orpc } from '~/orpc.ts';
 import { CHANNEL_TYPE, PLUGIN } from '~/plugin.ts';
 import { useChange } from '~/shared/hooks.ts';
-import { channelPath, channelSettingsPath } from '~/shared/channelScope.ts';
+import { useCan } from '~/shared/permissions.ts';
+import { channelOfPath, channelPath, channelSettingsPath } from '~/shared/channelScope.ts';
 import { channelTicketsPath, PIPELINE_PARAM } from '~/shared/listPath.ts';
 import { Count, NavGroup, usePrefetchInbox } from './navLinks.tsx';
 import type { InboxCounts } from './queries.ts';
@@ -60,7 +61,7 @@ const channelOpen = storedFamily({
 });
 
 /** The channel the open page is inside, from the address. */
-const useOpenChannelId = () => /^\/frontline\/channels\/([^/]+)/.exec(useLocation().pathname)?.[1];
+const useOpenChannelId = () => channelOfPath(useLocation().pathname);
 
 /** A channel's menu: its settings, and each of their sections straight away. */
 const ChannelActions = ({ channel }: { channel: Channel }) => {
@@ -112,7 +113,7 @@ const ChannelItem = ({ channel, icon }: { channel: Channel; icon: ReactNode }) =
   const { t } = useTranslation('frontline');
   const { pathname, search } = useLocation();
   const [toggled, setToggled] = useAtom(channelOpen(channel.id));
-  const inside = useOpenChannelId() === encodeURIComponent(channel.id);
+  const inside = useOpenChannelId() === channel.id;
   const open = toggled ?? inside;
   const prefetch = usePrefetchInbox();
   const pipelines = useChoices().pipelines.filter((pipeline) => pipeline.channelId === channel.id);
@@ -120,6 +121,8 @@ const ChannelItem = ({ channel, icon }: { channel: Channel; icon: ReactNode }) =
   const inbox = channelPath(channel.id, 'inbox');
   const tickets = channelPath(channel.id, 'tickets');
   const forms = channelPath(channel.id, 'forms');
+  const can = useCan();
+  const works = can('channelView');
 
   return (
     <Collapsible
@@ -134,7 +137,7 @@ const ChannelItem = ({ channel, icon }: { channel: Channel; icon: ReactNode }) =
         {!open && <Count count={channel.unread} beforeAction />}
         <IconCaretRightFilled className="size-3 shrink-0 text-accent-foreground transition-transform group-data-open/channel:rotate-90" />
       </Collapsible.Trigger>
-      <ChannelActions channel={channel} />
+      {works && <ChannelActions channel={channel} />}
       <Collapsible.Panel>
         <Sidebar.Sub>
           <Sidebar.SubItem>
@@ -147,7 +150,7 @@ const ChannelItem = ({ channel, icon }: { channel: Channel; icon: ReactNode }) =
               <Count count={channel.unread} />
             </Sidebar.SubButton>
           </Sidebar.SubItem>
-          {pipelines.length > 1 ? (
+          {!works ? null : pipelines.length > 1 ? (
             pipelines.map((pipeline) => (
               <Sidebar.SubItem key={pipeline.id}>
                 <Sidebar.SubButton
@@ -167,12 +170,14 @@ const ChannelItem = ({ channel, icon }: { channel: Channel; icon: ReactNode }) =
               </Sidebar.SubButton>
             </Sidebar.SubItem>
           )}
-          <Sidebar.SubItem>
-            <Sidebar.SubButton isActive={pathname === forms} render={<Link to={forms} />}>
-              <IconForms />
-              <span>{t('forms', 'Forms')}</span>
-            </Sidebar.SubButton>
-          </Sidebar.SubItem>
+          {works && (
+            <Sidebar.SubItem>
+              <Sidebar.SubButton isActive={pathname === forms} render={<Link to={forms} />}>
+                <IconForms />
+                <span>{t('forms', 'Forms')}</span>
+              </Sidebar.SubButton>
+            </Sidebar.SubItem>
+          )}
         </Sidebar.Sub>
       </Collapsible.Panel>
     </Collapsible>
@@ -187,6 +192,7 @@ const ChannelsMenu = ({ hasPersonal }: { hasPersonal: boolean }) => {
   const { t } = useTranslation('frontline');
   const navigate = useNavigate();
   const { openNew } = useOpenRecord();
+  const can = useCan();
 
   const personal = useMutation(
     orpc.channels.personal.mutationOptions(
@@ -207,10 +213,12 @@ const ChannelsMenu = ({ hasPersonal }: { hasPersonal: boolean }) => {
         <IconPlus />
       </DropdownMenu.Trigger>
       <DropdownMenu.Content side="right" align="start" className="w-56">
-        <DropdownMenu.Item onClick={() => openNew(CHANNEL_TYPE)}>
-          <IconCirclePlus />
-          {t('new-channel', 'New channel')}
-        </DropdownMenu.Item>
+        {can('channelManage') && (
+          <DropdownMenu.Item onClick={() => openNew(CHANNEL_TYPE)}>
+            <IconCirclePlus />
+            {t('new-channel', 'New channel')}
+          </DropdownMenu.Item>
+        )}
         {!hasPersonal && (
           <DropdownMenu.Item
             disabled={personal.isPending}
@@ -244,8 +252,9 @@ export const Channels = ({ channels, personal }: { channels: Channel[]; personal
   const [expanded, setExpanded] = useState(false);
   const [search, setSearch] = useState('');
   const openId = useOpenChannelId();
+  const works = useCan()('channelView');
 
-  const isOpen = (channel: Channel) => openId === encodeURIComponent(channel.id);
+  const isOpen = (channel: Channel) => openId === channel.id;
   const query = search.trim().toLowerCase();
   const busy = channels.filter((channel) => channel.unread > 0 || isOpen(channel));
 
@@ -273,7 +282,7 @@ export const Channels = ({ channels, personal }: { channels: Channel[]; personal
     <NavGroup
       id="team"
       label={t('channels', 'Channels')}
-      action={<ChannelsMenu hasPersonal={Boolean(personal)} />}
+      action={works && <ChannelsMenu hasPersonal={Boolean(personal)} />}
     >
       {personal && <ChannelItem channel={personal} icon={<IconUser />} />}
       {channels.length > FILTER_FROM && (

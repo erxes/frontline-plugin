@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it, vi } from 'vite-plus/test';
 import type * as CoreModule from '#/core.ts';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { withOrg } from '#/db/client.ts';
 import { insertIntegration } from '#/modules/inbox/insertIntegration.ts';
 import { serve } from '#/test/http.ts';

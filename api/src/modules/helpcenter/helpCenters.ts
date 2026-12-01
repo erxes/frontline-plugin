@@ -4,7 +4,7 @@ import { and, count, eq, getTableColumns, ilike, inArray, sql } from 'drizzle-or
 import { createInsertSchema, createSelectSchema, createUpdateSchema } from 'drizzle-zod';
 import { z } from 'zod';
 import { config } from '#/config.ts';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import type { Tx } from '#/db/client.ts';
 import {
   DomainRecord,

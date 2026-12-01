@@ -12,7 +12,12 @@ import {
 } from './fixtures.ts';
 
 // A daily agent: the inbox, their channels, and core's team list to assign from.
-const MEMBER = ['frontline.inbox.view', 'frontline.channel.view', 'team.view'];
+const MEMBER = [
+  'frontline.inbox.view',
+  'frontline.inbox.view_all',
+  'frontline.channel.view',
+  'team.view',
+];
 
 test('the sidebar’s queues and channels filter the inbox and count what waits unread, live', async ({
   page,
