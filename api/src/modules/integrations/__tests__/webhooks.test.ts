@@ -123,7 +123,7 @@ describe('meta', () => {
     const conversationId = conversation?.id ?? '';
     const { messages } = await owner.conversations.messages.list({ conversationId });
 
-    // Newest first, and no echo of the page's own message. Meta's links expire, so the files are
+    // Newest first, and no echo of the reply frontline sent through its own app. Meta's links expire, so the files are
     // copied to core, named as their links name them.
     expect(messages.map(({ content, attachments }) => ({ content, attachments }))).toEqual([
       {

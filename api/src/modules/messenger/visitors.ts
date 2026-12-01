@@ -8,7 +8,7 @@ import { type Tx, withOrg } from '#/db/client.ts';
 import { conversations } from '#/db/inbox.ts';
 import { type BrowserInfo, visitors } from '#/db/messenger.ts';
 import { logger } from '#/logger.ts';
-import { customerFor } from '../inbox/receive.ts';
+import { customerFor } from '../inbox/customers.ts';
 import { messenger } from './adapter.ts';
 import type { Identity } from './identity.ts';
 import type { Visitor } from './session.ts';

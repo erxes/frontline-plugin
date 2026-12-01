@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { core } from '#/core.ts';
 import { type Tx, withOrg } from '#/db/client.ts';
 import { messengerSecrets } from '#/db/messenger.ts';
-import { customerFor } from '../inbox/receive.ts';
+import { customerFor } from '../inbox/customers.ts';
 import { openSecret, sameText, sealSecret } from '../integrations/secrets.ts';
 import { messenger } from './adapter.ts';
 

@@ -15,8 +15,8 @@ export const FACEBOOK = 'facebook';
  */
 export const FACEBOOK_SETTINGS = `/settings/integrations/${FACEBOOK}`;
 
-/** Each connection's app secret, by connection id; null for one core no longer gives. */
-type Known = { appSecret: string | null };
+/** Each connection's Meta app and its secret, by connection id; null for one core no longer gives. */
+type Known = { appId: string | null; appSecret: string | null };
 
 /** How long a connection's app secret is kept: core audits every `credentials` read. */
 const KEEP_MS = 60 * 60_000;
@@ -29,16 +29,18 @@ const appSecrets = new LRUCache<string, Known, string>({
   ttl: KEEP_MS,
   fetchMethod: async (connectionId, _stale, { context: orgId, options }) => {
     try {
-      const { appSecret } = await core.forOrg(orgId).integrations.credentials({ id: connectionId });
+      const { appId, appSecret } = await core
+        .forOrg(orgId)
+        .integrations.credentials({ id: connectionId });
 
-      return { appSecret };
+      return { appId, appSecret };
     } catch (error) {
       if (!refusedByCore(error)) throw error;
 
       // Removed, turned off or no longer approved: its pages' deliveries take the install's only.
       options.ttl = REFUSED_MS;
 
-      return { appSecret: null };
+      return { appId: null, appSecret: null };
     }
   },
 });
@@ -50,7 +52,7 @@ const appSecrets = new LRUCache<string, Known, string>({
 export const credentialsOf = async (orgId: string, connectionId: string) => {
   const credentials = await core.forOrg(orgId).integrations.credentials({ id: connectionId });
 
-  appSecrets.set(connectionId, { appSecret: credentials.appSecret });
+  appSecrets.set(connectionId, { appId: credentials.appId, appSecret: credentials.appSecret });
 
   return credentials;
 };
@@ -68,16 +70,20 @@ export const forgetConnection = (connectionId: string | null) => {
  * forwards, and the app the account's core connection signed in through, the organisation's own
  * or the same one.
  */
-export const metaSecretsOf = async ({
-  orgId,
-  connectionId,
-}: Pick<AccountRow, 'orgId' | 'connectionId'>) => {
-  const own = connectionId
-    ? (await appSecrets.fetch(connectionId, { context: orgId }))?.appSecret
-    : null;
+export const metaSecretsOf = async (row: Pick<AccountRow, 'orgId' | 'connectionId'>) =>
+  [config.meta.appSecret, (await connectionApp(row))?.appSecret].filter(
+    (secret) => typeof secret === 'string',
+  );
 
-  return [config.meta.appSecret, own].filter((secret) => typeof secret === 'string');
-};
+/** The Meta apps erxes sends an account's replies through: the install's and its connection's. */
+export const metaAppIdsOf = async (row: Pick<AccountRow, 'orgId' | 'connectionId'>) =>
+  new Set(
+    [config.meta.appId, (await connectionApp(row))?.appId].filter((id) => typeof id === 'string'),
+  );
+
+/** The app the account's core connection signed in through, if core still gives it. */
+const connectionApp = async ({ orgId, connectionId }: Pick<AccountRow, 'orgId' | 'connectionId'>) =>
+  connectionId ? appSecrets.fetch(connectionId, { context: orgId }) : undefined;
 
 /** Whether Meta's address check names the install's verify token (`META_VERIFY_TOKEN`). */
 export const knownVerifyToken = (token: string) =>
