@@ -1,3 +1,4 @@
+import { ORPCError } from '@orpc/server';
 import { eq } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vite-plus/test';
 import { withOrg } from '#/db/client.ts';
@@ -32,24 +33,11 @@ vi.mock('#/core.ts', async (importOriginal) => {
       ...actual.core,
       forOrg: () => ({
         activities: {
-          list: async (query: {
-            targetType: string;
-            targetId: string;
-            actorId: string;
-            from: string;
-            to: string;
-          }) => ({
-            data: timeline.lines.filter(
-              (line) =>
-                line.targetType === query.targetType &&
-                line.targetId === query.targetId &&
-                line.actorId === query.actorId &&
-                line.occurredAt >= new Date(query.from) &&
-                line.occurredAt <= new Date(query.to),
-            ),
-            pageInfo: { hasNextPage: false, endCursor: null },
-          }),
+          // Core removes only this plugin's lines, and says NOT_FOUND for one already gone.
           remove: async ({ id }: { id: string }) => {
+            if (!timeline.lines.some((line) => line.id === id && line.source === 'frontline'))
+              throw new ORPCError('NOT_FOUND');
+
             timeline.lines = timeline.lines.filter((line) => line.id !== id);
 
             return { removed: true };
@@ -122,6 +110,8 @@ describe('giving imported records their old creator and time', () => {
         id: channel.id,
         createdAt: '2026-05-22T04:56:57.000Z',
         createdBy: 'old-admin',
+        // What the script found as a member: the loader's line.
+        replaces: ['made'],
         history: [
           {
             key: 'members',

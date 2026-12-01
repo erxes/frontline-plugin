@@ -83,6 +83,11 @@ const Origin = z.object({
   createdAt: z.coerce.date(),
   /** The member who made it in the old system, as a core user id; null when they aren't here. */
   createdBy: z.string().min(1).nullable(),
+  /**
+   * The import's own lines on its timeline and its customer's, which the caller found as a member
+   * (core doesn't let a plugin read timelines). Core removes only lines this plugin wrote.
+   */
+  replaces: z.array(z.string().min(1)).max(50).default([]),
   /** Older lines of its timeline, for a kind that has one. */
   history: z
     .array(HistoryEntry)
@@ -96,12 +101,6 @@ const Origin = z.object({
 const Input = z.object({ records: z.array(Origin).min(1).max(20) });
 
 type Origin = z.infer<typeof Origin>;
-
-/**
- * How long after the row's creation the loader's own lines can be: they share its transaction,
- * so a minute is plenty, and a line a member added later is never in it.
- */
-const LOAD_WINDOW_MS = 60_000;
 
 /**
  * A timeline line this procedure made, so a rerun adds nothing: `created` for the record's own
@@ -166,80 +165,42 @@ const addOldLines = async (
   return made.reduce((sum, count) => sum + count, 0);
 };
 
-/**
- * Takes the loader's lines off the record's timeline (and their twins on the customer's), then
- * puts its old history there at the old times. Runs before the row changes: its current
- * `createdAt` is when the loader made it, which tells the loader's lines from later ones.
- */
+/** A line already gone, from an earlier run, is fine. */
+const removeLine = async (client: Activities, id: string): Promise<number> => {
+  try {
+    await client.remove({ id });
+
+    return 1;
+  } catch (error) {
+    if (error instanceof ORPCError && error.code === 'NOT_FOUND') return 0;
+    throw error;
+  }
+};
+
+/** Takes the import's lines off the record's timeline, then puts its old history there. */
 const rewriteTimeline = async (member: PluginMember, origin: Origin) => {
   const kind: Kind = KINDS[origin.kind];
 
   const [row] = await withOrg(member.orgId, (tx) =>
     tx
-      .select({
-        label: kind.label,
-        createdAt: kind.table.createdAt,
-        customerId: kind.customer ?? sql<null>`null`,
-      })
+      .select({ label: kind.label, customerId: kind.customer ?? sql<null>`null` })
       .from(kind.table)
       .where(eq(kind.table.id, origin.id)),
   );
 
   if (!row) throw new ORPCError('NOT_FOUND', { message: `No ${origin.kind} ${origin.id}` });
 
-  const record = z
-    .object({ label: z.string(), createdAt: z.date(), customerId: z.string().nullable() })
-    .parse(row);
+  const record = z.object({ label: z.string(), customerId: z.string().nullable() }).parse(row);
 
   const { timeline } = kind;
 
   if (!timeline) return { removed: 0, added: 0 };
 
   const client = core.forOrg(member.orgId).activities;
-  const targetType = timeline.type;
-  const loadedAt = record.createdAt.getTime();
-
-  // The loader's lines on a timeline: by the importing member, within a minute of the row.
-  const loaderLines = async (
-    target: { targetType: string; targetId: string },
-    cursor?: string,
-  ): Promise<Awaited<ReturnType<Activities['list']>>['data']> => {
-    const { data, pageInfo } = await client.list({
-      ...target,
-      source: PLUGIN,
-      actorId: member.userId,
-      from: new Date(loadedAt - LOAD_WINDOW_MS).toISOString(),
-      to: new Date(loadedAt + LOAD_WINDOW_MS).toISOString(),
-      limit: 100,
-      ...(cursor ? { cursor } : {}),
-    });
-
-    const rest =
-      pageInfo.hasNextPage && pageInfo.endCursor
-        ? await loaderLines(target, pageInfo.endCursor)
-        : [];
-
-    return [...data, ...rest].filter(
-      (entry) =>
-        entry.entityType === targetType &&
-        entry.entityId === origin.id &&
-        entry.data.imported !== true,
-    );
-  };
-
-  const loaders = [
-    ...(await loaderLines({ targetType, targetId: origin.id })),
-    // The same events reached the ticket's customer's timeline too.
-    ...(record.customerId
-      ? await loaderLines({ targetType: 'customer', targetId: record.customerId })
-      : []),
-  ];
-
-  await inOrder(loaders, async (entry) => client.remove({ id: entry.id }));
-
+  const removed = await inOrder(origin.replaces, async (id) => removeLine(client, id));
   const added = await addOldLines(client, origin, record, timeline);
 
-  return { removed: loaders.length, added };
+  return { removed: removed.reduce((sum, count) => sum + count, 0), added };
 };
 
 const rewriteTimelines = async (member: PluginMember, input: z.infer<typeof Input>) => {

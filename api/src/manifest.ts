@@ -87,6 +87,8 @@ export const manifest = {
     'files:write',
     'units:read',
     'units:write',
+    // Records brought from an old system get their old timeline lines (`modules/imports/origin.ts`).
+    'activities:write',
   ],
   // Facebook pages and Instagram accounts connect through the organisation's Facebook connection
   // in core, which the owner approves like a scope (`providers/metaConnect.ts`).
