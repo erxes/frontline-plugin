@@ -7,7 +7,7 @@ import { Attachment } from '#/db/table.ts';
 import { readsWithCore, writes } from '#/orpc.ts';
 import { channelFor } from '#/modules/channels/access.ts';
 import { postMessage } from '#/modules/inbox/post.ts';
-import { customerFor } from '#/modules/inbox/receive.ts';
+import { customerFor } from '#/modules/inbox/customers.ts';
 import { publishConversationEvents } from '#/modules/inbox/shared.ts';
 import { accountRow } from '../store.ts';
 import { type MailData, newMessageId } from './mail.ts';

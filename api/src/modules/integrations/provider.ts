@@ -39,6 +39,11 @@ export interface InboundMessage {
    * has one: not a tap on a button, a quick reply, a file alone or a comment on a post.
    */
   forAgent?: boolean;
+  /**
+   * The team's own message to the customer, written outside erxes (such as Meta Business Suite):
+   * kept as already sent, ending the customer's wait, and not heard as the customer's.
+   */
+  fromTeam?: boolean;
   /** Runs in the transaction that keeps the message when it is new, with the row it got. */
   kept?: (tx: Tx, message: { id: string; orgId: string }) => Promise<unknown>;
 }

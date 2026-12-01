@@ -13,7 +13,7 @@ import type {
 } from '../provider.ts';
 import { sameText } from '../secrets.ts';
 import { accountOf, metaKey } from '../store.ts';
-import { knownVerifyToken, metaSecretsOf } from './metaConnection.ts';
+import { knownVerifyToken, metaAppIdsOf, metaSecretsOf } from './metaConnection.ts';
 import { copiesOf } from './metaFiles.ts';
 
 /** How the external id of a comment thread starts, which the reports count apart from chats. */
@@ -32,12 +32,15 @@ const File = z.object({ url: z.string(), title: z.string(), sticker_id: z.number
 /** One Messenger or Instagram messaging event, the parts the inbox reads. */
 const Messaging = z.object({
   sender: z.object({ id: z.string() }),
+  recipient: z.object({ id: z.string() }).optional(),
   timestamp: z.number(),
   message: z
     .object({
       mid: z.string(),
       text: z.string().optional(),
       is_echo: z.boolean().optional(),
+      /** On an echo: the app that sent the page's message. */
+      app_id: z.coerce.string().optional(),
       is_deleted: z.boolean().optional(),
       quick_reply: z.object({ payload: z.string() }).optional(),
       reply_to: z
@@ -122,7 +125,7 @@ const filesOf = (attachments: z.infer<typeof Messaging>['message'] = { mid: '' }
  * text goes to the integration's agent: a postback or a quick reply belongs to the page's bot and
  * the automations that answer it.
  */
-const fromMessaging = (event: z.infer<typeof Messaging>) => {
+const fromMessaging = (event: z.infer<typeof Messaging>, ownApps: Set<string>) => {
   const { message, postback, sender } = event;
   const author = { externalId: sender.id };
   const base = { threadId: sender.id, author };
@@ -139,8 +142,29 @@ const fromMessaging = (event: z.infer<typeof Messaging>) => {
       },
     ];
 
-  // An echo is the page's own message, a reply frontline or Meta's app sent.
-  if (!message || message.is_echo || message.is_deleted) return [];
+  if (!message || message.is_deleted) return [];
+
+  // An echo is the page's own message. Frontline keeps the replies it sends itself; one the team
+  // wrote elsewhere, such as in Meta Business Suite, joins the customer's conversation as theirs.
+  if (message.is_echo) {
+    const customer = event.recipient?.id;
+
+    if (!customer || (message.app_id !== undefined && ownApps.has(message.app_id))) return [];
+
+    const attachments = filesOf(message);
+
+    return [
+      {
+        threadId: customer,
+        messageId: message.mid,
+        author: { externalId: customer },
+        text: message.text ?? '',
+        attachments,
+        kept: copiesOf(attachments),
+        fromTeam: true,
+      },
+    ];
+  }
 
   const story = message.reply_to?.story;
 
@@ -290,11 +314,13 @@ export const metaWebhook: WebhookSource = {
       return [];
     });
 
+    const ownApps = await metaAppIdsOf(row);
+
     return {
       messages: parsed.flatMap((event) =>
         'change' in event
           ? fromChange(row.provider, row.externalId, event.change)
-          : fromMessaging(event),
+          : fromMessaging(event, ownApps),
       ),
       reactions: parsed.flatMap((event): InboundReaction[] =>
         'reaction' in event && event.reaction
