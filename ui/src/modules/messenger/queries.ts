@@ -12,9 +12,26 @@ export type MessengerForm = MessengerSettings['config'];
 export const useMessengerSettings = (id: string) =>
   useQuery(orpc.integrations.messenger.settings.queryOptions({ input: { id } }));
 
-/** The settings page of messenger `id`. */
-export const messengerPath = (id: string) =>
-  `/${PLUGIN}/inbox/messengers/${encodeURIComponent(id)}`;
+/** A messenger page's sections, one address each; all but Install edit its settings. */
+export const MESSENGER_SECTIONS = [
+  'install',
+  'greeting',
+  'appearance',
+  'availability',
+  'behaviour',
+  'bot',
+  'faq',
+  'tickets',
+] as const;
+
+export type MessengerSection = (typeof MESSENGER_SECTIONS)[number];
+
+/** The sections that edit the settings, beside the preview. */
+export type SettingsSection = Exclude<MessengerSection, 'install'>;
+
+/** The page of messenger `id`, open at `section`; it opens on Install. */
+export const messengerPath = (id: string, section: MessengerSection = 'install') =>
+  `/${PLUGIN}/inbox/messengers/${encodeURIComponent(id)}${section === 'install' ? '' : `/${section}`}`;
 
 /**
  * Ready-made colour pairs for the launcher and header, as the old messenger offered them. Each

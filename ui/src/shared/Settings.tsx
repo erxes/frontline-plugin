@@ -134,20 +134,26 @@ export const DangerCard = ({
   </Card>
 );
 
-/** Whether a click on `link` would take the app to another page of its own. */
-const leavesPage = (link: HTMLAnchorElement) =>
+/** Whether `pathname` is `page` or one of its sections. */
+const isWithin = (pathname: string, page: string | undefined) =>
+  page !== undefined && (pathname === page || pathname.startsWith(`${page}/`));
+
+/** Whether a click on `link` would take the app to another page of its own, outside `within`. */
+const leavesPage = (link: HTMLAnchorElement, within: string | undefined) =>
   link.origin === window.location.origin &&
   (!link.target || link.target === '_self') &&
   !link.hasAttribute('download') &&
+  !isWithin(link.pathname, within) &&
   `${link.pathname}${link.search}` !== `${window.location.pathname}${window.location.search}`;
 
 /**
  * While `dirty`, leaving asks first: a reload or closed tab through the browser's prompt, and a
- * click on a link to another page, core's or the plugin's, through core's confirm. Core's web runs
+ * click on a link to another page, core's or the plugin's, through core's confirm. Links under
+ * `within`, a page whose sections share one form, keep the form and don't ask. Core's web runs
  * a plain `BrowserRouter`, so react-router's `useBlocker` isn't there to stop Back or a page change
  * through `navigate()`, such as core's top bar (erxes/erxes#10802).
  */
-const useLeaveGuard = (dirty: boolean) => {
+const useLeaveGuard = (dirty: boolean, within: string | undefined) => {
   const { t } = useTranslation('frontline');
   const { confirm } = useConfirm();
   const navigate = useNavigate();
@@ -167,7 +173,7 @@ const useLeaveGuard = (dirty: boolean) => {
         event.ctrlKey ||
         event.shiftKey ||
         event.altKey ||
-        !leavesPage(link)
+        !leavesPage(link, within)
       )
         return;
 
@@ -190,25 +196,28 @@ const useLeaveGuard = (dirty: boolean) => {
       window.removeEventListener('beforeunload', warn);
       document.removeEventListener('click', ask, true);
     };
-  }, [dirty, confirm, navigate, t]);
+  }, [dirty, within, confirm, navigate, t]);
 };
 
 /**
  * The bar at the foot of a settings page's one form: Discard, on once it changed, and Save. While
- * the form has changes, leaving the page asks first.
+ * the form has changes, leaving the page asks first; moving between the sections under `within`
+ * doesn't.
  */
 export const SaveBar = ({
   dirty,
   saving,
   onDiscard,
+  within,
 }: {
   dirty: boolean;
   saving: boolean;
   onDiscard: () => void;
+  within?: string;
 }) => {
   const { t } = useTranslation('frontline');
 
-  useLeaveGuard(dirty);
+  useLeaveGuard(dirty, within);
 
   return (
     <div className="sticky bottom-0 flex justify-end gap-2 border-t bg-background/95 py-3 backdrop-blur">

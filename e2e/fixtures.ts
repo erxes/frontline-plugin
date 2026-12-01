@@ -356,7 +356,7 @@ export const moveByKeys = async (handle: Locator, key: string, item: string, to:
 };
 
 /**
- * Adds a website messenger to `channel` from the inbox's header, which opens its settings page,
+ * Adds a website messenger to `channel` from the inbox's header, which opens its page on Install,
  * and returns its key.
  */
 export const addMessenger = async (page: Page, channel: string) => {
@@ -371,7 +371,7 @@ export const addMessenger = async (page: Page, channel: string) => {
   await panel.getByRole('button', { name: 'Add messenger' }).click();
   await expect(page).toHaveURL(/\/frontline\/inbox\/messengers\/[\w-]+$/);
 
-  // The key is 32 random bytes, base64url, in the Install card's script line.
+  // The key is 32 random bytes, base64url, in the Install section's script line.
   const install = page.getByLabel('Messenger install code');
 
   await expect(install).toContainText('/widget/messenger.js?key=');
