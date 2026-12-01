@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { AgentBlock } from '@erxes/core-contract';
 import type { PluginMember } from '@erxes/plugin-sdk';
 import { ORPCError } from '@orpc/server';
 import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm';
@@ -7,6 +6,7 @@ import { alias } from 'drizzle-orm/pg-core';
 import { createSelectSchema } from 'drizzle-zod';
 import { z } from 'zod';
 import { core, INBOX_NOTIFICATIONS, PERMISSIONS } from '#/core.ts';
+import { MessageBlock } from '#/db/blocks.ts';
 import type { Tx } from '#/db/client.ts';
 import { messages } from '#/db/inbox.ts';
 import { channelMembers, channels } from '#/db/schema.ts';
@@ -31,7 +31,7 @@ import {
 
 export const Message = createSelectSchema(messages, {
   attachments: () => z.array(StoredFile),
-  blocks: () => z.array(AgentBlock),
+  blocks: () => z.array(MessageBlock),
 }).omit({ orgId: true, providerData: true });
 
 /** The message `id` of a conversation the caller sees, locked, or NOT_FOUND. */

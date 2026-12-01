@@ -1,4 +1,4 @@
-import type { AgentBlock } from '@erxes/core-contract';
+import type { MessageBlock } from '#/db/blocks.ts';
 import type { z } from 'zod';
 import type { Tx } from '#/db/client.ts';
 import type { integrationAccounts, PROVIDERS } from '#/db/integrations.ts';
@@ -95,8 +95,11 @@ export interface OutboundMessage {
   /** The member's rich text, for a provider that sends HTML; the others send `text`. */
   html: string | null;
   attachments: StoredFile[];
-  /** What a core agent showed below its answer; a provider without a form for them leaves them out. */
-  blocks: AgentBlock[];
+  /**
+   * What a core agent or an automation showed with the text; a provider without a form for them
+   * sends them as text.
+   */
+  blocks: MessageBlock[];
   /** What the provider's own code stored on this message, such as a new mail's subject. */
   providerData: Record<string, unknown> | null;
   /**
