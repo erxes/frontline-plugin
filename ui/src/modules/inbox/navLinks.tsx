@@ -64,13 +64,16 @@ const loadInbox = (queryClient: QueryClient, to: string) =>
 /** Loads the inbox a sidebar link leads to as the member points at it: `{...prefetch(to)}`. */
 export const usePrefetchInbox = () => usePrefetch(loadInbox);
 
-/** Whether the inbox shows `rules` now, and the link that turns them on, or off when they are. */
-const useFilterLink = (...rules: TConditionRule[]) => {
+/**
+ * Whether the inbox at `path` shows `rules` now, and the link that turns them on, or off when
+ * they are.
+ */
+export const useFilterLink = (path: string, ...rules: TConditionRule[]) => {
   const { pathname } = useLocation();
   const open = useOpenFilter();
-  const active = pathname === INBOX_PATH && open === JSON.stringify(filterOf(...rules));
+  const active = pathname === path && open === JSON.stringify(filterOf(...rules));
 
-  return { active, to: active ? INBOX_PATH : listPath(INBOX_PATH, ...rules) };
+  return { active, to: active ? path : listPath(path, ...rules) };
 };
 
 /**
@@ -93,7 +96,7 @@ export const FilterLink = ({
   action?: ReactNode;
   children?: ReactNode;
 }) => {
-  const { active, to } = useFilterLink(rule);
+  const { active, to } = useFilterLink(INBOX_PATH, rule);
   const prefetch = usePrefetchInbox();
 
   return (

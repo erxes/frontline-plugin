@@ -125,10 +125,15 @@ const readCounts = (counts: Counts, conversation: Conversation): Counts => ({
     ? less(counts.awaitingResponse)
     : counts.awaitingResponse,
   channels: counts.channels.map((channel) =>
-    channel.id === conversation.channelId ? { ...channel, unread: less(channel.unread) } : channel,
-  ),
-  kinds: counts.kinds.map((kind) =>
-    kind.kind === conversation.kind ? { ...kind, unread: less(kind.unread) } : kind,
+    channel.id === conversation.channelId
+      ? {
+          ...channel,
+          unread: less(channel.unread),
+          kinds: channel.kinds.map((kind) =>
+            kind.kind === conversation.kind ? { ...kind, unread: less(kind.unread) } : kind,
+          ),
+        }
+      : channel,
   ),
 });
 
