@@ -1,9 +1,18 @@
-import { IconCopy, IconTrash } from '@tabler/icons-react';
+import {
+  type Icon,
+  IconArchive,
+  IconCircleCheck,
+  IconCircleDashed,
+  IconClock,
+  IconCopy,
+  IconTrash,
+} from '@tabler/icons-react';
 import { useMutation } from '@tanstack/react-query';
 import { Badge, buttonVariants, Select, toast } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { orpc } from '~/orpc.ts';
+import { RowPicker } from '~/shared/Pickers.tsx';
 import type { RowAction } from '~/shared/Records.tsx';
 import { CategorySelect } from './CategoryTree.tsx';
 import { useDeleteArticles } from './useKbDeletes.ts';
@@ -26,6 +35,27 @@ const badges = {
   publish: 'success',
   archived: 'muted',
 } as const satisfies Record<ArticleStatus, string>;
+
+const icons = {
+  draft: IconCircleDashed,
+  scheduled: IconClock,
+  publish: IconCircleCheck,
+  archived: IconArchive,
+} as const satisfies Record<ArticleStatus, Icon>;
+
+const tones = {
+  draft: 'text-muted-foreground',
+  scheduled: 'text-info-text',
+  publish: 'text-success-text',
+  archived: 'text-muted-foreground',
+} as const satisfies Record<ArticleStatus, string>;
+
+/** The status as its icon, for a list row and its group. */
+export const StatusIcon = ({ status }: { status: ArticleStatus }) => {
+  const StatusGlyph = icons[status];
+
+  return <StatusGlyph aria-hidden className={`size-4 shrink-0 ${tones[status]}`} />;
+};
 
 /** The status as a badge. */
 export const StatusBadge = ({ status }: { status: ArticleStatus }) => (
@@ -112,6 +142,35 @@ export const StatusPicker = ({ article }: { article: ArticleRef }) => {
         ))}
       </Select.Content>
     </Select>
+  );
+};
+
+/**
+ * A list row's status as its icon, which article managers change in place, as a task's on
+ * Operation's rows; the row then moves to that status's group. Scheduling needs a time, so it is
+ * set in the article's page and offered here only to an article already scheduled.
+ */
+export const StatusRowPicker = ({ article }: { article: ArticleRef }) => {
+  const { t } = useTranslation('frontline');
+  const statuses = useStatusNames();
+  const can = useKbAccess();
+  const update = useMutation(orpc.knowledgebase.articles.update.mutationOptions(useKbChange()));
+
+  return (
+    <RowPicker
+      label={t('kb-status-of', 'Status of {{title}}', { title: article.title })}
+      iconOnly
+      disabled={!can.articles}
+      value={article.status}
+      onChange={(status) => update.mutate({ id: article.id, status })}
+      options={ARTICLE_STATUSES.filter(
+        (status) => status !== 'scheduled' || article.status === 'scheduled',
+      ).map((status) => ({
+        value: status,
+        label: statuses[status],
+        icon: <StatusIcon status={status} />,
+      }))}
+    />
   );
 };
 

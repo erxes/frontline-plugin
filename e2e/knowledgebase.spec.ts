@@ -3,6 +3,7 @@ import {
   confirmDelete,
   expect,
   expectPage,
+  pick,
   recordPath,
   recordPanel,
   test,
@@ -118,6 +119,10 @@ test('a manager duplicates and deletes an article, then sets up and deletes its 
   await page.goto(articles);
   await newArticle(page, 'Refunds');
   await page.goto(articles);
+
+  // The row's status icon changes it in place, as on Operation's task rows.
+  await pick(page, page.getByRole('button', { name: 'Status of Refunds' }), 'Published');
+  await expect(page.getByRole('button', { name: 'Status of Refunds: Published' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Actions for Refunds' }).click();
   await page.getByRole('option', { name: 'Duplicate' }).click();
