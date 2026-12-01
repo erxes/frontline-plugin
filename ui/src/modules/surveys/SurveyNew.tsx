@@ -10,12 +10,13 @@ import {
 } from 'erxes-ui';
 import { type SubmitEvent, useId } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router-dom';
 import { z } from 'zod';
 import { orpc } from '~/orpc.ts';
 import { ChannelRow, useNewRecordChannel } from '~/shared/ChannelSelect.tsx';
 import { draftsOf, useDiscard, useDraft } from '~/shared/drafts.ts';
 import { TextRow } from '~/shared/TextRow.tsx';
-import { useSurveyChange } from './useSurveys.ts';
+import { surveyPath, useSurveyChange } from './useSurveys.ts';
 
 /** The new survey being written, kept until it is created or thrown away. */
 const surveyDrafts = draftsOf(
@@ -75,10 +76,12 @@ const QuestionRows = ({ draft, save }: { draft: Draft; save: Save }) => {
 
 /**
  * A new survey in core's side panel: its channel, title, and its first question with the options
- * visitors pick from. Nothing saves until Save; more questions are added on its builder page.
+ * visitors pick from. Nothing saves until Save; the survey then opens on its own page, at its
+ * questions, where more are added.
  */
-export const SurveyNew = ({ defaults, onCreated, onCancel }: TRecordDraftProps) => {
+export const SurveyNew = ({ defaults, onCancel }: TRecordDraftProps) => {
   const { t } = useTranslation('frontline');
+  const navigate = useNavigate();
 
   const draft = useDraft(surveyDrafts, 'new', {
     channelId: textOf(defaults.channelId),
@@ -98,7 +101,7 @@ export const SurveyNew = ({ defaults, onCreated, onCancel }: TRecordDraftProps) 
       onSuccess: (survey) => {
         draft.clear();
         onSuccess();
-        onCreated(survey.id);
+        void navigate(surveyPath(survey.id));
       },
     }),
   );

@@ -101,8 +101,8 @@ const useFields = (): TListFilterField[] => {
 
 /**
  * The surveys of the member's channels under core's list bar, grouped by status or as a table
- * (the Display menu), newest first and a page at a time. A survey opens in core's side panel, and
- * New survey drafts one there.
+ * (the Display menu), newest first and a page at a time. A survey opens on its own page; New
+ * survey drafts one in core's side panel.
  */
 export const SurveysPage = () => {
   const { t } = useTranslation('frontline');

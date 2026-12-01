@@ -1,12 +1,12 @@
 import { IconChecklist } from '@tabler/icons-react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Button, DropdownMenu, IconTip, useOpenRecord } from 'erxes-ui';
+import { Button, buttonVariants, DropdownMenu, IconTip } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
 import { orpc } from '~/orpc.ts';
 import { sendableSurveysQuery } from '~/shared/reference.ts';
-import { SURVEY_TYPE } from '~/plugin.ts';
 import { useMessageChange } from '@/inbox/changes.ts';
-import { useSurvey } from './useSurveys.ts';
+import { surveyPath, useSurvey } from './useSurveys.ts';
 
 /**
  * The composer's survey button: posts one of the channel's active surveys into the conversation
@@ -46,19 +46,17 @@ export const SendSurvey = ({ conversationId }: { conversationId: string }) => {
   );
 };
 
-/** Under a sent survey's message: its title and votes so far, opening the survey. */
+/** Under a sent survey's message: its title and votes so far, opening the survey's results. */
 export const SentSurvey = ({ surveyId }: { surveyId: string }) => {
   const { t } = useTranslation('frontline');
-  const { open } = useOpenRecord();
   const survey = useSurvey(surveyId).data;
 
   if (!survey) return null;
 
   return (
-    <Button
-      variant="outline"
-      size="sm"
-      onClick={() => open({ contentType: SURVEY_TYPE, contentId: survey.id })}
+    <Link
+      to={surveyPath(survey.id, 'results')}
+      className={buttonVariants({ variant: 'outline', size: 'sm' })}
     >
       <IconChecklist />
       {survey.title}{' '}
@@ -69,6 +67,6 @@ export const SentSurvey = ({ surveyId }: { surveyId: string }) => {
           count: survey.voteCount,
         })}
       </span>
-    </Button>
+    </Link>
   );
 };

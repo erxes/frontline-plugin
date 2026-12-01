@@ -1,13 +1,23 @@
-import { IconArchive, IconCheck, IconRestore, IconTrash, IconX } from '@tabler/icons-react';
-import { Badge, Button, useOpenRecord } from 'erxes-ui';
+import {
+  IconArchive,
+  IconChartBar,
+  IconCheck,
+  IconListCheck,
+  IconRestore,
+  IconSettings,
+  IconTrash,
+  IconX,
+} from '@tabler/icons-react';
+import { Badge, buttonVariants } from 'erxes-ui';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { SURVEY_TYPE } from '~/plugin.ts';
+import { Link, useNavigate } from 'react-router-dom';
 import type { RowAction } from '~/shared/Records.tsx';
 import {
   MOVES,
   type Survey,
   type SurveyStatus,
+  surveyPath,
   useDeleteSurveys,
   useSetSurveyStatus,
   useStatusNames,
@@ -25,20 +35,15 @@ export const StatusBadge = ({ status }: { status: SurveyStatus }) => (
   <Badge variant={badges[status]}>{useStatusNames()[status]}</Badge>
 );
 
-/** The title opens the survey in core's side panel. */
-export const SurveyTitle = ({ survey }: { survey: Pick<Survey, 'id' | 'title'> }) => {
-  const { open } = useOpenRecord();
-
-  return (
-    <Button
-      variant="ghost"
-      className="min-w-0 justify-start"
-      onClick={() => open({ contentType: SURVEY_TYPE, contentId: survey.id })}
-    >
-      <span className="truncate">{survey.title}</span>
-    </Button>
-  );
-};
+/** The title opens the survey's own page. */
+export const SurveyTitle = ({ survey }: { survey: Pick<Survey, 'id' | 'title'> }) => (
+  <Link
+    to={surveyPath(survey.id)}
+    className={buttonVariants({ variant: 'ghost', className: 'min-w-0 justify-start' })}
+  >
+    <span className="truncate">{survey.title}</span>
+  </Link>
+);
 
 /** What a move to each status is called and drawn with. */
 const useMoveLabels = (): Record<SurveyStatus, { label: string; icon: ReactNode }> => {
@@ -53,20 +58,44 @@ const useMoveLabels = (): Record<SurveyStatus, { label: string; icon: ReactNode 
 };
 
 /**
- * What a channel admin does with a survey: approve or reject a request, archive or reactivate it,
- * and delete it. Others get nothing.
+ * What a member does with a survey: open its questions, settings or results, and for its channel's
+ * admins approve or reject a request, archive or reactivate it, and delete it, then `onDeleted`.
  */
 export const useSurveyActions = (
   survey: Pick<Survey, 'id' | 'status' | 'canManage'>,
+  onDeleted?: () => void,
 ): RowAction[] => {
   const { t } = useTranslation('frontline');
+  const navigate = useNavigate();
   const labels = useMoveLabels();
   const setStatus = useSetSurveyStatus();
   const { deleteSurveys } = useDeleteSurveys();
 
-  if (!survey.canManage) return [];
+  const pages: RowAction[] = [
+    {
+      value: 'questions',
+      icon: <IconListCheck />,
+      label: t('survey-questions', 'Questions'),
+      onSelect: () => void navigate(surveyPath(survey.id)),
+    },
+    {
+      value: 'settings',
+      icon: <IconSettings />,
+      label: t('settings', 'Settings'),
+      onSelect: () => void navigate(surveyPath(survey.id, 'settings')),
+    },
+    {
+      value: 'results',
+      icon: <IconChartBar />,
+      label: t('survey-results', 'Results'),
+      onSelect: () => void navigate(surveyPath(survey.id, 'results')),
+    },
+  ];
+
+  if (!survey.canManage) return pages;
 
   return [
+    ...pages,
     ...MOVES[survey.status].map((status) => ({
       value: status,
       icon:
@@ -81,7 +110,7 @@ export const useSurveyActions = (
       value: 'delete',
       icon: <IconTrash />,
       label: t('delete', 'Delete'),
-      onSelect: () => void deleteSurveys([survey.id]),
+      onSelect: () => void deleteSurveys([survey.id], onDeleted),
     },
   ];
 };

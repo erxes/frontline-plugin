@@ -17,7 +17,10 @@ import {
 
 const SURVEYS = '/frontline/surveys';
 
-/** Drafts a survey in `channel` with one question and its options, and creates it. */
+/**
+ * Drafts a survey in `channel` with one question and its options and creates it, which opens its
+ * page, then goes back to the list.
+ */
 const newSurvey = async (page: Page, channel: string, title: string) => {
   const panel = recordPanel(page);
 
@@ -33,27 +36,30 @@ const newSurvey = async (page: Page, channel: string, title: string) => {
   }
 
   await panel.getByRole('button', { name: 'Create survey' }).click();
-  await expect(panel.getByRole('button', { name: `Title ${title}`, exact: true })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`${SURVEYS}/[^/?]+$`));
+  await expect(page.getByRole('navigation', { name: 'Survey' }).getByText(title)).toBeVisible();
+  await page.goto(SURVEYS);
+  // The pointer, left where Create survey was, would hover a row of the list.
+  await page.mouse.move(0, 0);
 };
 
-test('an admin writes a survey, edits its questions and reads its results, which a member only reads', async ({
+test('an admin writes a survey and edits its questions on its page, which a member only reads', async ({
   page,
   newMember,
 }) => {
   const teammate = await newMember(['frontline.channel.view']);
   const channel = await openChannelPipelines(page, teammate.fullName);
-  const panel = recordPanel(page);
   const title = `After the call ${unique()}`;
   const pipeline = await createPipeline(page);
 
   await newSurvey(page, channel, title);
-  await expect(
-    page.getByRole('region', { name: 'Active' }).getByRole('button', { name: title, exact: true }),
-  ).toBeVisible();
 
-  // Its builder adds and edits questions in place, beside the survey as a voter reads it.
-  await panel.getByRole('link', { name: /^Questions/ }).click();
-  await expect(page).toHaveURL(/\/builder$/);
+  // The list's title opens the survey's page, at its questions, beside the survey as a voter reads it.
+  await page
+    .getByRole('region', { name: 'Active' })
+    .getByRole('link', { name: title, exact: true })
+    .click();
+  await expect(page).toHaveURL(new RegExp(`${SURVEYS}/[^/?]+$`));
 
   const first = page.getByRole('region', { name: 'How did we do?', exact: true });
   const added = page.getByRole('region', { name: 'Would you call again?', exact: true });
@@ -91,38 +97,41 @@ test('an admin writes a survey, edits its questions and reads its results, which
     'true',
   );
   await expect(preview.getByRole('radio', { name: 'Great' })).toBeVisible();
+  await expect(
+    page.getByRole('navigation', { name: 'Survey' }).getByRole('link', { name: /^Questions/ }),
+  ).toContainText('2');
 
-  await page.goto(SURVEYS);
-  await page.getByRole('button', { name: title, exact: true }).click();
-  await panel.getByRole('tab', { name: 'Results' }).click();
-  const results = panel.getByRole('tabpanel', { name: 'Results' });
-
-  await expect(results.getByText('0 voters')).toBeVisible();
-  await expect(results.getByText('Great', { exact: true })).toBeVisible();
-
-  await panel.getByRole('tab', { name: 'Activity' }).click();
-  await expect(panel.getByText(`Created ${title}`)).toBeVisible();
-  // One entry each for the added question, its wording, the ticket rule and the move.
-  await expect(panel.getByText('Changed questions')).toHaveCount(4);
+  // One Activity entry each for the added question, its wording, the ticket rule and the move.
+  await page
+    .getByRole('navigation', { name: 'Survey' })
+    .getByRole('link', { name: 'Activity' })
+    .click();
+  await expect(page.getByText(`Created ${title}`)).toBeVisible();
+  await expect(page.getByText('Changed questions')).toHaveCount(4);
 
   // The filter bar narrows by question, and the filter lives in the address.
+  await page.goto(SURVEYS);
   await page.getByRole('button', { name: 'Filter', exact: true }).click();
   await page.getByRole('option', { name: 'Question', exact: true }).click();
   await page.getByRole('textbox', { name: 'Value' }).fill('call again');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/subject\.question/);
   await page.reload();
-  await expect(page.getByRole('button', { name: title, exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: title, exact: true })).toBeVisible();
 
-  // A channel member sees the survey and its results, but can't change it.
+  // A channel member opens the survey and its sections, but can't change it.
   await teammate.page.goto(SURVEYS);
-  await expect(teammate.page.getByRole('button', { name: title, exact: true })).toBeVisible();
-  await expect(teammate.page.getByRole('button', { name: `Actions for ${title}` })).toBeHidden();
   await expect(teammate.page.getByRole('button', { name: 'New survey' })).toBeHidden();
-  await teammate.page.getByRole('button', { name: title, exact: true }).click();
+  await teammate.page.getByRole('button', { name: `Actions for ${title}` }).click();
+  await expect(teammate.page.getByRole('option', { name: 'Results' })).toBeVisible();
+  await expect(teammate.page.getByRole('option', { name: 'Delete' })).toBeHidden();
+  await teammate.page.keyboard.press('Escape');
+  await teammate.page.getByRole('link', { name: title, exact: true }).click();
   await expect(
-    recordPanel(teammate.page).getByRole('button', { name: `Title ${title}`, exact: true }),
-  ).toBeDisabled();
+    teammate.page.getByRole('region', { name: 'How did we do?', exact: true }),
+  ).toBeVisible();
+  await expect(teammate.page.getByRole('button', { name: 'Add question' })).toBeHidden();
+  await expect(teammate.page.getByRole('button', { name: 'Survey actions' })).toBeHidden();
 });
 
 test('an admin archives, reactivates and deletes surveys', async ({ page }) => {
@@ -155,14 +164,12 @@ test('an admin archives, reactivates and deletes surveys', async ({ page }) => {
   await page.getByRole('button', { name: `Actions for ${title}` }).click();
   await page.getByRole('option', { name: 'Archive' }).click();
   await expect(
-    page
-      .getByRole('region', { name: 'Archived' })
-      .getByRole('button', { name: title, exact: true }),
+    page.getByRole('region', { name: 'Archived' }).getByRole('link', { name: title, exact: true }),
   ).toBeVisible();
   await page.getByRole('button', { name: `Actions for ${title}` }).click();
   await page.getByRole('option', { name: 'Activate' }).click();
   await expect(
-    page.getByRole('region', { name: 'Active' }).getByRole('button', { name: title, exact: true }),
+    page.getByRole('region', { name: 'Active' }).getByRole('link', { name: title, exact: true }),
   ).toBeVisible();
 
   // Narrowed to its channel, the table's bar deletes it.
@@ -212,7 +219,7 @@ test('a member sends a survey into a messenger conversation and the visitor vote
   const thread = page.getByRole('list', { name: 'Messages' });
 
   // A survey's card in the thread.
-  await expectAccessible(page, thread.getByRole('button', { name: `${title} 0 votes` }));
+  await expectAccessible(page, thread.getByRole('link', { name: `${title} 0 votes` }));
 
   // The widget shows the ballot; the visitor votes, then changes the vote.
   const ballot = widget.getByRole('form', { name: title });
@@ -225,9 +232,13 @@ test('a member sends a survey into a messenger conversation and the visitor vote
   await ballot.getByRole('button', { name: 'Change vote' }).click();
   await expect(ballot.getByRole('status')).toBeVisible();
 
-  // One visitor, one vote, however often they change it.
+  // One visitor, one vote, however often they change it; the card opens the survey's results.
   await page.reload();
-  await expect(thread.getByRole('button', { name: `${title} 1 vote` })).toBeVisible();
+  await thread.getByRole('link', { name: `${title} 1 vote` }).click();
+  await expect(page).toHaveURL(new RegExp(`${SURVEYS}/[^/?]+/results$`));
+  await expect(
+    page.getByRole('navigation', { name: 'Survey' }).getByRole('link', { name: /^Results/ }),
+  ).toContainText('1');
 });
 
 test('a member without frontline permissions is refused the surveys', async ({ newMember }) => {

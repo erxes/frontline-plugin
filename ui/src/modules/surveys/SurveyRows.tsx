@@ -30,9 +30,6 @@ import { MemberLine } from '~/shared/Person.tsx';
 
 const RowMenu = ({ survey }: { survey: Survey }) => {
   const { t } = useTranslation('frontline');
-  const actions = useSurveyActions(survey);
-
-  if (actions.length === 0) return null;
 
   return (
     <ActionsMenu
@@ -45,7 +42,7 @@ const RowMenu = ({ survey }: { survey: Survey }) => {
           <IconDots />
         </Button>
       }
-      actions={actions}
+      actions={useSurveyActions(survey)}
     />
   );
 };
@@ -106,14 +103,11 @@ const column = columnOf<Survey>;
 
 const MoreCell = ({ survey }: { survey: Survey }) => {
   const { t } = useTranslation('frontline');
-  const actions = useSurveyActions(survey);
-
-  if (actions.length === 0) return null;
 
   return (
     <RowActions
       label={t('survey-actions', 'Actions for {{title}}', { title: survey.title })}
-      actions={actions}
+      actions={useSurveyActions(survey)}
     />
   );
 };
