@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { CHANNEL_TIMELINE, core, FORM_TIMELINE, PERMISSIONS, TICKET_TIMELINE } from '#/core.ts';
 import { PLUGIN } from '#/config.ts';
 import { withOrg } from '#/db/client.ts';
+import { inOrder } from '#/modules/integrations/provider.ts';
 import { forms } from '#/db/forms.ts';
 import { helpCenters } from '#/db/helpcenter.ts';
 import { channels, kbCategories, kbTopics, responseTemplates } from '#/db/schema.ts';
@@ -83,7 +84,13 @@ const Origin = z.object({
   /** The member who made it in the old system, as a core user id; null when they aren't here. */
   createdBy: z.string().min(1).nullable(),
   /** Older lines of its timeline, for a kind that has one. */
-  history: z.array(HistoryEntry).max(20).default([]),
+  history: z
+    .array(HistoryEntry)
+    .max(20)
+    .default([])
+    .refine((lines) => new Set(lines.map((line) => line.key)).size === lines.length, {
+      message: 'Each history line needs its own key',
+    }),
 });
 
 const Input = z.object({ records: z.array(Origin).min(1).max(20) });
@@ -96,7 +103,10 @@ type Origin = z.infer<typeof Origin>;
  */
 const LOAD_WINDOW_MS = 60_000;
 
-/** A timeline line this procedure made: rerunning it replaces nothing else. */
+/**
+ * A timeline line this procedure made, so a rerun adds nothing: `created` for the record's own
+ * line, `history:<key>` for an older one, so the two never collide.
+ */
 const originKey = (id: string, key: string) => `origin:${id}:${key}`;
 
 type Activities = ReturnType<(typeof core)['forOrg']>['activities'];
@@ -118,43 +128,42 @@ const addOldLines = async (
       occurredAt: origin.createdAt,
       userId: origin.createdBy,
     },
-    ...origin.history,
+    ...origin.history.map((line) => ({ ...line, key: `history:${line.key}` })),
   ];
 
-  const made = await Promise.all(
-    lines.map(async (line) => {
-      const entry = {
-        type: `${targetType}.${line.type}`,
-        summary: line.summary,
-        data: { imported: true },
-        link: timeline.link(origin.id),
-        occurredAt: line.occurredAt.toISOString(),
-        entityType: targetType,
-        entityId: origin.id,
-        ...(line.userId ? { actorUserId: line.userId } : {}),
-      };
+  // One line at a time: a full batch is a few hundred calls, too many to send to core at once.
+  const made = await inOrder(lines, async (line) => {
+    const entry = {
+      type: `${targetType}.${line.type}`,
+      summary: line.summary,
+      data: { imported: true },
+      link: timeline.link(origin.id),
+      occurredAt: line.occurredAt.toISOString(),
+      entityType: targetType,
+      entityId: origin.id,
+      ...(line.userId ? { actorUserId: line.userId } : {}),
+    };
 
-      const [own] = await Promise.all([
-        client.create({
+    const own = await client.create({
+      ...entry,
+      targetType,
+      targetId: origin.id,
+      dedupeKey: originKey(origin.id, line.key),
+    });
+
+    const theirs = record.customerId
+      ? await client.create({
           ...entry,
-          targetType,
-          targetId: origin.id,
-          dedupeKey: originKey(origin.id, line.key),
-        }),
-        record.customerId &&
-          client.create({
-            ...entry,
-            targetType: 'customer',
-            targetId: record.customerId,
-            dedupeKey: originKey(origin.id, `${line.key}:customer`),
-          }),
-      ]);
+          targetType: 'customer',
+          targetId: record.customerId,
+          dedupeKey: originKey(origin.id, `${line.key}:customer`),
+        })
+      : { created: false };
 
-      return own.created;
-    }),
-  );
+    return Number(own.created) + Number(theirs.created);
+  });
 
-  return made.filter(Boolean).length;
+  return made.reduce((sum, count) => sum + count, 0);
 };
 
 /**
@@ -191,17 +200,26 @@ const rewriteTimeline = async (member: PluginMember, origin: Origin) => {
   const loadedAt = record.createdAt.getTime();
 
   // The loader's lines on a timeline: by the importing member, within a minute of the row.
-  const loaderLines = async (target: { targetType: string; targetId: string }) => {
-    const { data } = await client.list({
+  const loaderLines = async (
+    target: { targetType: string; targetId: string },
+    cursor?: string,
+  ): Promise<Awaited<ReturnType<Activities['list']>>['data']> => {
+    const { data, pageInfo } = await client.list({
       ...target,
       source: PLUGIN,
       actorId: member.userId,
       from: new Date(loadedAt - LOAD_WINDOW_MS).toISOString(),
       to: new Date(loadedAt + LOAD_WINDOW_MS).toISOString(),
       limit: 100,
+      ...(cursor ? { cursor } : {}),
     });
 
-    return data.filter(
+    const rest =
+      pageInfo.hasNextPage && pageInfo.endCursor
+        ? await loaderLines(target, pageInfo.endCursor)
+        : [];
+
+    return [...data, ...rest].filter(
       (entry) =>
         entry.entityType === targetType &&
         entry.entityId === origin.id &&
@@ -217,7 +235,7 @@ const rewriteTimeline = async (member: PluginMember, origin: Origin) => {
       : []),
   ];
 
-  await Promise.all(loaders.map(async (entry) => client.remove({ id: entry.id })));
+  await inOrder(loaders, async (entry) => client.remove({ id: entry.id }));
 
   const added = await addOldLines(client, origin, record, timeline);
 
@@ -225,9 +243,7 @@ const rewriteTimeline = async (member: PluginMember, origin: Origin) => {
 };
 
 const rewriteTimelines = async (member: PluginMember, input: z.infer<typeof Input>) => {
-  const done = await Promise.all(
-    input.records.map(async (origin) => rewriteTimeline(member, origin)),
-  );
+  const done = await inOrder(input.records, async (origin) => rewriteTimeline(member, origin));
 
   return {
     removed: done.reduce((sum, one) => sum + one.removed, 0),

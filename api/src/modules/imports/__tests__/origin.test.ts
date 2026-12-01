@@ -144,6 +144,7 @@ describe('giving imported records their old creator and time', () => {
       ['Added Saraa', null],
     ]);
     expect(timeline.lines[1]?.occurredAt.toISOString()).toBe('2026-05-22T04:56:57.000Z');
+    expect(timeline.lines[2]?.occurredAt.toISOString()).toBe('2026-05-23T00:00:00.000Z');
 
     const [row] = await withOrg(orgId, (tx) =>
       tx
