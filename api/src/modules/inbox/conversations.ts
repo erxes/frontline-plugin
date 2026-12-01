@@ -1,18 +1,10 @@
 import type { PluginMember } from '@erxes/plugin-sdk';
-import { ORPCError } from '@orpc/server';
 import { and, count, eq, ilike, inArray, ne, or, sql } from 'drizzle-orm';
 import pLimit from 'p-limit';
 import { z } from 'zod';
 import { chunks, CONVERSATION_EVENTS, core, INBOX_NOTIFICATIONS, PERMISSIONS } from '#/core.ts';
 import { withOrg } from '#/db/client.ts';
-import {
-  CONVERSATION_STATUSES,
-  conversations,
-  conversationTags,
-  integrations,
-  messages,
-} from '#/db/inbox.ts';
-import { tags } from '#/db/tags.ts';
+import { CONVERSATION_STATUSES, conversations, integrations, messages } from '#/db/inbox.ts';
 import { channelMembers } from '#/db/schema.ts';
 import { reads, readsWithCore, writes } from '#/orpc.ts';
 import { membership, seenBy } from '../channels/access.ts';
@@ -31,8 +23,8 @@ import {
   Ids,
   publishConversationEvents,
   readSql,
+  replaceConversationTags,
   signalConversations,
-  signalMembers,
   tagIdsOf,
 } from './shared.ts';
 
@@ -309,31 +301,7 @@ const setTags = writes(PERMISSIONS.inboxView)
     const { ids } = input;
 
     await conversationsFor(tx, member, ids);
-
-    const tagIds = [...new Set(input.tagIds)];
-
-    if (tagIds.length > 0) {
-      const found = await tx
-        .select({ id: tags.id })
-        .from(tags)
-        .where(and(inArray(tags.id, tagIds), eq(tags.type, 'conversation')));
-
-      if (found.length !== tagIds.length)
-        throw new ORPCError('BAD_REQUEST', { message: 'Pick conversation tags' });
-    }
-
-    await tx.delete(conversationTags).where(inArray(conversationTags.conversationId, ids));
-
-    if (tagIds.length > 0)
-      await tx
-        .insert(conversationTags)
-        .values(
-          ids.flatMap((conversationId) =>
-            tagIds.map((tagId) => ({ orgId: member.orgId, conversationId, tagId })),
-          ),
-        );
-
-    await signalMembers(tx, member.orgId, ids);
+    await replaceConversationTags(tx, member.orgId, ids, input.tagIds);
 
     return conversationRows(tx, member).where(inArray(conversations.id, ids));
   });

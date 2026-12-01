@@ -15,27 +15,33 @@ import { membership, seenBy } from '../channels/access.ts';
 import { compileFilter, type FilterFields } from '@erxes/plugin-sdk/filter';
 import { FilterInput, likeText } from '../filter.ts';
 import { queueRecording, signalCalls } from '../integrations/providers/call/record.ts';
-import { assertTags } from '../tags/tags.ts';
+import { replaceConversationTags, tagIdsOf } from '../inbox/shared.ts';
 import { firstPageCount, orderOf, PageInput, PageOutput } from '../paging.ts';
 
 const { orgId: _orgId, ...callColumns } = getTableColumns(calls);
 
-/** The row's columns, with the line it came through and its queue's name. */
+/** The row's columns, with the line it came through, its queue's name and its conversation's tags. */
 export const callFields = {
   ...callColumns,
   accountName: integrationAccounts.name,
   provider: integrationAccounts.provider,
   queueName: callQueues.name,
+  tagIds: tagIdsOf,
 };
 
-/** The row, with the line it came through. */
+/** The row, with the line it came through and its conversation's tags. */
 export const Call = createSelectSchema(calls, {
   direction: z.enum(CALL_DIRECTIONS),
   status: z.enum(CALL_STATUSES),
   recording: () => StoredFile.nullable(),
 })
   .omit({ orgId: true })
-  .extend({ accountName: z.string(), provider: z.string(), queueName: z.string().nullable() });
+  .extend({
+    accountName: z.string(),
+    provider: z.string(),
+    queueName: z.string().nullable(),
+    tagIds: z.array(z.string()),
+  });
 
 /**
  * Calls as the caller sees them: their channels', or every channel's for one who manages all. Each
@@ -69,7 +75,7 @@ export const CALL_FILTER: FilterFields = {
   'subject.answeredBy': { type: 'member', expr: calls.answeredBy },
   'subject.startedAt': { type: 'date', expr: calls.startedAt },
   'subject.durationSec': { type: 'number', expr: calls.durationSec },
-  'subject.tagIds': { type: 'tags', expr: calls.tagIds },
+  'subject.tagIds': { type: 'tags', expr: tagIdsOf },
 };
 
 export const callOrder = orderOf(calls, calls.startedAt);
@@ -185,11 +191,14 @@ const fetchRecording = writes(PERMISSIONS.callView)
   });
 
 /**
- * Replaces the call's tags with the given call tags, on a call that is the member's to know of
- * (`theirCall`), so the operator on it tags it from their phone; tells every open call list.
+ * Replaces the tags of the call's conversation with the given conversation tags, on a call that
+ * is the member's to know of (`theirCall`), so the operator on it tags it from their phone; tells
+ * every open call list and the members who see the conversation.
  */
 const setTags = writes(PERMISSIONS.callView)
-  .route({ summary: 'Replace the tags of a call of yours with the given call tags' })
+  .route({
+    summary: "Replace the tags of a call of yours, its conversation's, with conversation tags",
+  })
   .input(z.object({ id: z.string(), tagIds: z.array(z.string()).max(50) }))
   .output(Call)
   .handler(async ({ input, context: { tx, member } }) => {
@@ -198,13 +207,12 @@ const setTags = writes(PERMISSIONS.callView)
 
     if (!found) throw new ORPCError('NOT_FOUND', { message: 'No such call' });
 
-    const tagIds = [...new Set(input.tagIds)];
-
-    await assertTags(tx, 'call', tagIds);
-    await tx.update(calls).set({ tagIds }).where(eq(calls.id, input.id));
+    await replaceConversationTags(tx, member.orgId, [found.conversationId], input.tagIds);
     await signalCalls(tx, member.orgId);
 
-    return { ...found, tagIds };
+    const [tagged] = await callRows(tx, member).where(theirs);
+
+    return tagged ?? found;
   });
 
 export const callListProcedures = { list, get, fetchRecording, setTags };

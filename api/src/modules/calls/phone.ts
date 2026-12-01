@@ -5,12 +5,14 @@ import { z } from 'zod';
 import { core, PERMISSIONS } from '#/core.ts';
 import { type Tx, withOrg } from '#/db/client.ts';
 import { callOperators, calls } from '#/db/calls.ts';
+import { conversations } from '#/db/inbox.ts';
 import { integrationAccounts } from '#/db/integrations.ts';
 import { reads, readsWithCore, writesWithCore } from '#/orpc.ts';
 import { call, pbxOf } from '../integrations/providers/call/call.ts';
 import { EXTENSION } from '../integrations/providers/call/lines.ts';
 import { pbxAction, pbxFailed } from '../integrations/providers/call/pbx.ts';
 import { openSecret } from '../integrations/secrets.ts';
+import { tagIdsOf } from '../inbox/shared.ts';
 import { hasCallWith } from './calls.ts';
 import { IceServer, turnIceServers } from './turn.ts';
 
@@ -184,7 +186,7 @@ const transfer = writesWithCore(
 
 /**
  * The caller's latest call that is ringing or on, by the member or their extension, with the
- * conversation its notes go to and its tags. Null until the PBX reports it.
+ * conversation its notes go to and that conversation's tags. Null until the PBX reports it.
  */
 const current = reads(PERMISSIONS.callView)
   .route({
@@ -212,9 +214,10 @@ const current = reads(PERMISSIONS.callView)
         conversationId: calls.conversationId,
         customerId: calls.customerId,
         customerPhone: calls.customerPhone,
-        tagIds: calls.tagIds,
+        tagIds: tagIdsOf,
       })
       .from(calls)
+      .innerJoin(conversations, eq(conversations.id, calls.conversationId))
       .where(
         and(
           eq(calls.accountId, input.accountId),

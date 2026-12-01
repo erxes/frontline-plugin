@@ -28,7 +28,8 @@ import {
   useCallFields,
 } from './CallFields.tsx';
 import { CallsHeader } from './CallsHeader.tsx';
-import { type Call, callTags, durationText, useCalls } from './queries.ts';
+import { conversationTags } from '@/inbox/queries.ts';
+import { type Call, durationText, useCalls } from './queries.ts';
 
 const LIST = 'frontline-calls';
 
@@ -121,7 +122,7 @@ export const CallHistoryPage = () => {
           id={LIST}
           fields={fields}
           members={memberQueries}
-          tags={callTags}
+          tags={conversationTags}
           totalCount={totalCount}
         />
       </ViewBar>

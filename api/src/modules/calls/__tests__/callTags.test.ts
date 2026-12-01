@@ -14,7 +14,7 @@ vi.mock('@erxes/plugin-sdk', async (importOriginal) =>
 const { connectPbx } = pbxServer();
 
 describe('call tags', () => {
-  it('tags a call with call tags, filters by them, and drops a deleted tag', async () => {
+  it("tags a call's conversation, filters by its tags, and drops a deleted tag", async () => {
     fakePbx();
     const { owner, post } = await connectPbx('org-call-t');
 
@@ -22,8 +22,8 @@ describe('call tags', () => {
 
     const [call] = (await owner.calls.list({})).calls;
     const id = call?.id ?? '';
-    const sale = await owner.tags.create({ type: 'call', name: 'Sale' });
-    const complaint = await owner.tags.create({ type: 'call', name: 'Complaint' });
+    const sale = await owner.tags.create({ type: 'conversation', name: 'Sale' });
+    const complaint = await owner.tags.create({ type: 'conversation', name: 'Complaint' });
     const ticketTag = await owner.tags.create({ type: 'ticket', name: 'Sale' });
 
     expect(call?.tagIds).toEqual([]);
@@ -32,7 +32,13 @@ describe('call tags', () => {
     });
     await expect(
       owner.calls.setTags({ id, tagIds: [sale.id, complaint.id, sale.id] }),
-    ).resolves.toMatchObject({ tagIds: [sale.id, complaint.id] });
+    ).resolves.toMatchObject({ tagIds: [sale.id, complaint.id].toSorted() });
+    // The call's tags are its conversation's, both ways.
+    expect((await owner.conversations.get({ id: call?.conversationId ?? '' })).tagIds).toEqual(
+      [sale.id, complaint.id].toSorted(),
+    );
+    await owner.conversations.setTags({ ids: [call?.conversationId ?? ''], tagIds: [sale.id] });
+    expect((await owner.calls.get({ id })).tagIds).toEqual([sale.id]);
 
     const tagged = (tagId: string) =>
       owner.calls.list({
@@ -47,7 +53,7 @@ describe('call tags', () => {
     await owner.tags.remove({ ids: [sale.id] });
 
     expect((await tagged(sale.id)).totalCount).toBe(0);
-    expect((await owner.calls.get({ id })).tagIds).toEqual([complaint.id]);
+    expect((await owner.calls.get({ id })).tagIds).toEqual([]);
     await expect(clientAs('org-call-b').calls.setTags({ id, tagIds: [] })).rejects.toMatchObject({
       code: 'NOT_FOUND',
     });
@@ -64,7 +70,7 @@ describe('call tags', () => {
       operators: [{ userId: 'user-saraa', extension: '1002', sipPassword: 'sip-1002' }],
     });
 
-    const sale = await owner.tags.create({ type: 'call', name: 'Sale' });
+    const sale = await owner.tags.create({ type: 'conversation', name: 'Sale' });
     const live = { uniqueid: '1763173333.8', callType: 'incoming', callerIdNum: '88003344' };
 
     expect(await post('event', JSON.stringify({ ...live, type: 'ringing' }))).toBe(200);

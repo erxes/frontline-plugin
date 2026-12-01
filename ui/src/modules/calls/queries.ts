@@ -12,7 +12,6 @@ import { orpc } from '~/orpc.ts';
 import { type PageParam, pageOptions, usePaged } from '~/shared/paging.ts';
 import { PLUGIN } from '~/plugin.ts';
 import { useChange, useOptimistic } from '~/shared/hooks.ts';
-import { tagsOf } from '~/shared/reference.ts';
 
 type Outputs = InferClientOutputs<Client>['calls'];
 
@@ -123,20 +122,17 @@ export const useCall = (id: string) => {
   return useQuery(orpc.calls.get.queryOptions({ input: { id } }));
 };
 
-/** The organisation's call tags, as the pickers and the filter take them. */
-export const callTags = tagsOf('call');
-
 /**
- * Replaces a call's tags, one save at a time in the order they were picked. The history and the
- * call show them at once, so a second tag picked before the first saves keeps both; a refusal
- * puts them back.
+ * Replaces a call's tags, its conversation's, one save at a time in the order they were picked.
+ * The history and the call show them at once, so a second tag picked before the first saves keeps
+ * both; a refusal puts them back. The inbox refetches the conversation's.
  */
 export const useSetCallTags = () =>
   useMutation(
     orpc.calls.setTags.mutationOptions({
       scope: { id: 'frontline-call-tags' },
       ...useOptimistic(
-        [orpc.calls.list.key(), orpc.calls.get.key()],
+        [orpc.calls.list.key(), orpc.calls.get.key(), orpc.conversations.key()],
         (queryClient, { id, tagIds }: InferClientInputs<Client>['calls']['setTags']) => {
           const apply = (call: Call): Call => (call.id === id ? { ...call, tagIds } : call);
 

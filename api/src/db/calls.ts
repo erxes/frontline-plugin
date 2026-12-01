@@ -171,11 +171,6 @@ export const calls = table(
     recording: jsonb().$type<StoredFile>(),
     /** The PBX's name for the recording, until it is fetched. */
     recordingFile: text(),
-    /** `frontline_tags` of type `call`; deleting a tag takes it off every call. */
-    tagIds: text()
-      .array()
-      .notNull()
-      .default(sql`'{}'`),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp({ withTimezone: true })
       .notNull()
@@ -198,7 +193,6 @@ export const calls = table(
     index('frontline_calls_org_started_idx').on(t.orgId, t.startedAt, t.id),
     index('frontline_calls_org_customer_idx').on(t.orgId, t.customerId),
     index('frontline_calls_org_conversation_idx').on(t.orgId, t.conversationId),
-    index('frontline_calls_tag_ids_idx').using('gin', t.tagIds),
     // The list's search matches the phone number anywhere in it.
     index('frontline_calls_customer_phone_trgm_idx').using(
       'gin',

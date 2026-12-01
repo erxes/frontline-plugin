@@ -14,7 +14,8 @@ import { nameOf, TicketChips } from '@/inbox/ConversationTickets.tsx';
 import { CONVERSATION_TYPE, TICKET_TYPE } from '~/plugin.ts';
 import { TagsField } from '~/shared/Pickers.tsx';
 import { choicesQuery } from '~/shared/reference.ts';
-import { callTags, useSetCallTags } from '@/calls/queries.ts';
+import { useSetCallTags } from '@/calls/queries.ts';
+import { conversationTags } from '@/inbox/queries.ts';
 
 const failed = (error: Error) => toast({ variant: 'destructive', title: error.message });
 
@@ -77,7 +78,7 @@ const NoteTags = ({ callId, tagIds }: { callId: string; tagIds: string[] }) => {
       <IconTag className="size-4 shrink-0 text-muted-foreground" aria-hidden />
       <div className="min-w-0 flex-1">
         <TagsField
-          tags={callTags}
+          tags={conversationTags}
           value={picked}
           onChange={(next) => {
             pickedTags.set(callId, next);

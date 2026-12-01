@@ -5,7 +5,6 @@ import { z } from 'zod';
 import { PERMISSIONS } from '#/core.ts';
 import { type Tx, uniqueViolation } from '#/db/client.ts';
 import { TAG_NAME_INDEX, TAG_TYPES, tags } from '#/db/tags.ts';
-import { calls } from '#/db/calls.ts';
 import { forms } from '#/db/forms.ts';
 import { tickets } from '#/db/tickets.ts';
 import { reads, writes } from '#/orpc.ts';
@@ -70,14 +69,14 @@ const TAG_FILTER: FilterFields = {
  * The tags of one type, or every type for the settings page, by name, narrowed by the filter
  * bar, as core's `tags.list` gives them so erxes-ui's tag pickers and filters take the query. A
  * member who reads channels, works the inbox or sees calls reads them, since each tags what they
- * see.
+ * see: a call's tags are its conversation's.
  */
 const TAG_READERS = [PERMISSIONS.channelView, PERMISSIONS.inboxView, PERMISSIONS.callView];
 
 const list = reads(TAG_READERS)
   .route({
     summary:
-      'List tags of one type (ticket, conversation, form or call) or all, by name, searched and filtered',
+      'List tags of one type (ticket, conversation or form) or all, by name, searched and filtered',
   })
   .input(z.object({ type: z.enum(TAG_TYPES).optional(), ...FilterInput }))
   .output(z.object({ data: z.array(Tag) }))
@@ -138,9 +137,9 @@ const update = writes(PERMISSIONS.settingsManage)
     return tagById(tx, id);
   });
 
-/** Deletes the tags and takes them off every ticket, form and call, in one transaction. */
+/** Deletes the tags and takes them off every ticket and form, in one transaction. */
 const remove = writes(PERMISSIONS.settingsManage)
-  .route({ summary: 'Delete tags and take them off every ticket, form and call' })
+  .route({ summary: 'Delete tags and take them off every ticket and form' })
   .input(z.object({ ids: z.array(z.string()).min(1).max(500) }))
   .output(z.object({ ids: z.array(z.string()) }))
   .handler(async ({ input, context: { tx } }) => {
@@ -152,7 +151,7 @@ const remove = writes(PERMISSIONS.settingsManage)
     const ids = removed.map((row) => row.id);
 
     if (ids.length > 0)
-      await inOrder([tickets, forms, calls], (tagged) =>
+      await inOrder([tickets, forms], (tagged) =>
         tx
           .update(tagged)
           .set({

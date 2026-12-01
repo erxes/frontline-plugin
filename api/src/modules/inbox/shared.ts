@@ -19,6 +19,7 @@ type ConversationStatus = (typeof CONVERSATION_STATUSES)[number];
 import { channelMembers, channels } from '#/db/schema.ts';
 import { membership, seenBy } from '../channels/access.ts';
 import { publishEvents } from '../events.ts';
+import { assertTags } from '../tags/tags.ts';
 
 /** The row without `org_id`, which the caller already knows. */
 // The field values load with the record's Fields tab, not with every row.
@@ -229,6 +230,31 @@ const memberSignals = (orgId: string, ids: string[]) =>
  */
 export const signalMembers = async (tx: Tx, orgId: string, ids: string[]) => {
   await send(tx, memberSignals(orgId, ids));
+};
+
+/**
+ * Replaces each conversation's tags with the given conversation tags, once each, and tells the
+ * members who see them. A call's tags are its conversation's.
+ */
+export const replaceConversationTags = async (
+  tx: Tx,
+  orgId: string,
+  ids: string[],
+  picked: string[],
+) => {
+  const tagIds = [...new Set(picked)];
+
+  await assertTags(tx, 'conversation', tagIds);
+  await tx.delete(conversationTags).where(inArray(conversationTags.conversationId, ids));
+
+  if (tagIds.length > 0)
+    await tx
+      .insert(conversationTags)
+      .values(
+        ids.flatMap((conversationId) => tagIds.map((tagId) => ({ orgId, conversationId, tagId }))),
+      );
+
+  await signalMembers(tx, orgId, ids);
 };
 
 /**

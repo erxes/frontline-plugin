@@ -14,7 +14,8 @@ import {
 } from '@tabler/icons-react';
 import { Badge, type BadgeProps, type TListFilterField } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
-import { type Call, callTags, useSetCallTags } from './queries.ts';
+import { conversationTags } from '@/inbox/queries.ts';
+import { type Call, useSetCallTags } from './queries.ts';
 import { TagsField } from '~/shared/Pickers.tsx';
 import { useChannelField } from '~/shared/channelField.ts';
 
@@ -70,13 +71,13 @@ export const DirectionIcon = ({ direction }: { direction: Call['direction'] }) =
   return <Icon className="size-4 shrink-0" aria-label={useDirectionNames()[direction]} />;
 };
 
-/** The call's tags, picked in place. */
+/** The call's tags, its conversation's, picked in place. */
 export const CallTags = ({ call }: { call: Call }) => {
   const setTags = useSetCallTags();
 
   return (
     <TagsField
-      tags={callTags}
+      tags={conversationTags}
       value={call.tagIds}
       onChange={(tagIds) => setTags.mutate({ id: call.id, tagIds })}
     />
