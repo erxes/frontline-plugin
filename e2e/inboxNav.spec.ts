@@ -191,13 +191,14 @@ test('Channels lists the member’s own inbox first; quiet channels fold, a filt
   await expect(member).toHaveURL(/\/frontline\/settings\/channels$/);
 });
 
-test('a member without the inbox permission gets the Inbox link and none of its groups', async ({
+test('a member without the inbox permission gets neither the Inbox link nor its groups', async ({
   newMember,
 }) => {
   const { page } = await newMember(['frontline.channel.view']);
 
   await page.goto('/frontline/tickets');
-  await expect(page.getByRole('link', { name: 'Inbox', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Tickets', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Inbox', exact: true })).toBeHidden();
   await expect(page.getByRole('list', { name: 'Work queue' })).toBeHidden();
   await expect(page.getByRole('list', { name: 'Channels' })).toBeHidden();
 });

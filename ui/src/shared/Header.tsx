@@ -4,18 +4,29 @@ import { AppBreadcrumb, type Crumb, IconComponent, PageHeader } from 'erxes-ui';
 import type { ReactNode } from 'react';
 import { channelPath, useChannelScope } from './channelScope.ts';
 import { orpc } from '~/orpc.ts';
+import { useCan } from './permissions.ts';
 
 /**
  * The channel the page is inside, read on its own: the member's personal inbox is one too, though
- * the list of channels leaves it out.
+ * the list of channels leaves it out. A member who works only its inbox reads its name and icon
+ * from the inbox's counts.
  */
 const useScopedChannel = () => {
   const channelId = useChannelScope();
+  const can = useCan();
+  const reads = can('channelView');
 
-  return useQuery({
+  const own = useQuery({
     ...orpc.channels.get.queryOptions({ input: { id: channelId ?? '' } }),
-    enabled: Boolean(channelId),
+    enabled: Boolean(channelId) && reads,
   }).data;
+
+  const counted = useQuery({
+    ...orpc.conversations.counts.queryOptions({ input: {}, retry: false }),
+    enabled: Boolean(channelId) && !reads && can('inboxView'),
+  }).data?.channels.find((channel) => channel.id === channelId);
+
+  return own ?? counted;
 };
 
 /** The icon of the channel the page is inside, as the member picked it. */
