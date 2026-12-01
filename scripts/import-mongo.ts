@@ -78,8 +78,13 @@ const skipped: string[] = [];
 /** The copy of core's units: rows copied here must reach core before the next sync. */
 const UNITS_TO_CORE = 'UPDATE frontline_unit_sync SET adopted_at = NULL';
 
+/** Every submission with a customer is a conversation, its answers shown (migration 0053). */
+const FORM_CONVERSATIONS = 'SELECT frontline_form_conversations()';
+
 /** What rows copied into a table leave stale, and the statement that brings it up to date. */
 const AFTER_COPY: Record<string, string> = {
+  frontline_form_submissions: FORM_CONVERSATIONS,
+  frontline_form_answers: FORM_CONVERSATIONS,
   frontline_teams: UNITS_TO_CORE,
   frontline_team_members: UNITS_TO_CORE,
   // A conversation keeps the members its messages mention.

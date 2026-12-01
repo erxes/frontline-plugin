@@ -262,7 +262,7 @@ export const AgentTab = ({ contentId }: TRecordSlotProps) => {
   if (takesNotesOnly(integration.data.kind))
     return (
       <p className="p-3 text-sm text-muted-foreground">
-        {t('bot-agent-kinds', 'An agent answers chats and email, not calls.')}
+        {t('bot-agent-kinds', 'An agent answers chats and email, not calls or forms.')}
       </p>
     );
 
