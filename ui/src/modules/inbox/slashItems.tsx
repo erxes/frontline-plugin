@@ -41,37 +41,37 @@ const insertTemplate = (editor: ComposerEditor, content: string) => {
   if (last) editor.setTextCursorPosition(last, 'end');
 };
 
-/**
- * What the composer's slash menu adds to erxes-ui's formatting: the channel's response templates,
- * and in a note, the teammates to mention. Typing `/` and a name narrows them.
- */
-export const useSlashItems = ({ channelId, note }: { channelId: string; note: boolean }) => {
+/** The composer's slash menu adds the channel's response templates; typing `/` and a name narrows them. */
+export const useSlashItems = ({ channelId }: { channelId: string }) => {
   const { t } = useTranslation('frontline');
 
   const templates = useQuery(templatesQuery(channelId)).data?.templates ?? [];
 
-  const members = useQuery({ ...memberQueries.team, enabled: note }).data?.data ?? [];
-
-  return (editor: ComposerEditor) => [
-    ...templates.map((template) => ({
+  return (editor: ComposerEditor) =>
+    templates.map((template) => ({
       title: template.name,
       subtext: editorText(template.content).slice(0, 80),
       group: t('response-templates', 'Response templates'),
       icon: <IconTemplate size={18} />,
       onItemClick: () => insertTemplate(editor, template.content),
-    })),
-    ...(note
-      ? members.map((member) => ({
-          title: memberName(member),
-          group: t('mention-teammate', 'Mention a teammate'),
-          icon: <IconAt size={18} />,
-          onItemClick: () => {
-            editor.insertInlineContent([
-              { type: 'mention', props: { _id: member.id, fullName: memberName(member) } },
-              ' ',
-            ]);
-          },
-        }))
-      : []),
-  ];
+    }));
+};
+
+/** In a note, the teammates `@` lists; typing a name narrows them and picking one mentions them. */
+export const useMentionItems = (note: boolean) => {
+  const members = useQuery({ ...memberQueries.team, enabled: note }).data?.data ?? [];
+
+  if (!note) return undefined;
+
+  return (editor: ComposerEditor) =>
+    members.map((member) => ({
+      title: memberName(member),
+      icon: <IconAt size={18} />,
+      onItemClick: () => {
+        editor.insertInlineContent([
+          { type: 'mention', props: { _id: member.id, fullName: memberName(member) } },
+          ' ',
+        ]);
+      },
+    }));
 };
