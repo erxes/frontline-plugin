@@ -2,13 +2,16 @@ import type { MessageBlock, ReplyButton } from '#/db/blocks.ts';
 import type { ProviderName } from '../provider.ts';
 
 /** The most characters Meta shows in a card's title or subtitle. */
-const CARD_TEXT = 80;
+export const CARD_TEXT = 80;
 
 /** The most characters Meta takes in a button template's text. */
-const BUTTON_TEXT = 640;
+export const BUTTON_TEXT = 640;
 
 /** The most characters Meta shows on a button or a quick reply. */
-const BUTTON_TITLE = 20;
+export const BUTTON_TITLE = 20;
+
+/** The most characters Meta takes in a text message. */
+const MESSAGE_TEXT = 2000;
 
 /**
  * One message that shows blocks on Messenger or Instagram, in Meta's own form, and the text with
@@ -26,6 +29,23 @@ type Card = Extract<MessageBlock, { kind: 'card' }>;
 /** `text` cut to `max` characters, ending in an ellipsis when it was longer. */
 const clip = (text: string, max: number) =>
   text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
+
+/** A fallback as Meta takes it: within a text message's length. */
+export const plainText = (text: string) => clip(text, MESSAGE_TEXT);
+
+/**
+ * `text` with `lines` under it, within `max` characters. The text is cut first, so the lines,
+ * such as a number Instagram can't show as a button, stay whole.
+ */
+const withLines = (text: string, lines: string[], max: number) => {
+  const tail = lines.join('\n');
+
+  if (!tail) return clip(text, max);
+
+  const room = max - tail.length - 1;
+
+  return text && room > 1 ? `${clip(text, room)}\n${tail}` : clip(tail, max);
+};
 
 const template = (payload: Record<string, unknown>) => ({
   attachment: { type: 'template', payload },
@@ -101,9 +121,11 @@ const productCarousel = (products: Product[]): BlockMessage => ({
     .join('\n\n'),
 });
 
-/** A card's text: its title, its text and, for a provider without buttons, its buttons. */
+/** A card's text: its title, text, picture, link and its buttons as lines. */
 const cardText = (card: Card) =>
-  [card.title, card.text, card.url, ...card.buttons.map(buttonLine)].filter(Boolean).join('\n');
+  [card.title, card.text, card.imageUrl, card.url, ...card.buttons.map(buttonLine)]
+    .filter(Boolean)
+    .join('\n');
 
 /**
  * The cards as one generic template, a carousel: each with its picture, title, text and up to
@@ -114,13 +136,13 @@ const cardCarousel = (provider: ProviderName, cards: Card[]): BlockMessage => ({
   message: template({
     template_type: 'generic',
     elements: cards.map((card) => {
-      const subtitle = [card.text, ...callLines(provider, card.buttons)].filter(Boolean).join('\n');
+      const subtitle = withLines(card.text ?? '', callLines(provider, card.buttons), CARD_TEXT);
 
       const buttons = card.buttons.flatMap((button) => metaButton(provider, button));
 
       return {
         title: clip(card.title, CARD_TEXT),
-        ...(subtitle && { subtitle: clip(subtitle, CARD_TEXT) }),
+        ...(subtitle && { subtitle }),
         ...(card.imageUrl && { image_url: card.imageUrl }),
         ...(card.url && { default_action: { type: 'web_url', url: card.url } }),
         ...(buttons.length && { buttons }),
@@ -200,7 +222,7 @@ export const textMessage = (
   return {
     message: template({
       template_type: 'button',
-      text: clip(withCalls, BUTTON_TEXT),
+      text: withLines(text, callLines(provider, buttons), BUTTON_TEXT),
       buttons: shown,
     }),
     fallback,

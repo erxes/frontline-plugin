@@ -9,14 +9,21 @@ import { type Tx, withOrg } from '#/db/client.ts';
 import { conversations, integrations } from '#/db/inbox.ts';
 import { logger } from '#/logger.ts';
 import { postMessage } from '../inbox/post.ts';
+import { BUTTON_TEXT, BUTTON_TITLE, CARD_TEXT } from './providers/metaBlocks.ts';
 
 /** A field core may leave out or send empty. */
 const blank = (value: unknown) => value === undefined || value === null || value === '';
 
-/** A `key_values` field: each button's text and what tapping it does, in the order written. */
+/**
+ * A `key_values` field: each button's text and what tapping it does, in the order written. A
+ * title Meta would cut is refused, so the inbox shows what the customer saw.
+ */
 const Choices = z.preprocess(
   (value) => (blank(value) ? {} : value),
-  z.record(z.string(), z.union([z.string(), z.number()]).transform(String)),
+  z.record(
+    z.string().trim().min(1).max(BUTTON_TITLE),
+    z.union([z.string(), z.number()]).transform(String),
+  ),
 );
 
 /** A `json` field, which core sends as the value or, typed by hand, as its text. */
@@ -36,8 +43,8 @@ const json = <T extends z.ZodType>(schema: T) =>
   }, schema);
 
 const CardInput = z.object({
-  title: z.string(),
-  text: z.string().nullish(),
+  title: z.string().trim().max(CARD_TEXT),
+  text: z.string().trim().max(CARD_TEXT).nullish(),
   imageUrl: z.string().nullish(),
   url: z.string().nullish(),
   buttons: Choices.optional(),
@@ -46,7 +53,7 @@ const CardInput = z.object({
 /** What core POSTs for a step: its filled-in fields and the run's trigger event and subject. */
 const Call = z.object({
   input: z.object({
-    message: z.string().trim().max(10_000).default(''),
+    message: z.preprocess((value) => (blank(value) ? '' : value), z.string().trim().max(10_000)),
     imageUrl: z.string().trim().nullish(),
     buttons: Choices.optional(),
     quickReplies: Choices.optional(),
@@ -130,6 +137,11 @@ const blocksOf = (input: z.infer<typeof Call>['input']) => {
   if (!input.message && shown.some((block) => block.kind === 'buttons'))
     throw new ORPCError('BAD_REQUEST', { message: 'Buttons go under a message: write one' });
 
+  if (input.message.length > BUTTON_TEXT && shown.some((block) => block.kind === 'buttons'))
+    throw new ORPCError('BAD_REQUEST', {
+      message: `A message with buttons takes ${BUTTON_TEXT} characters at most`,
+    });
+
   return shown;
 };
 
@@ -183,7 +195,12 @@ export const sendKindOf = (type: string) => KINDS.get(type);
  * idempotency `key`, which names the message, so a retry adds nothing.
  */
 export const sendMessage = async (call: CoreCall, kind: string, body: unknown, key: string) => {
-  const { input, context } = Call.parse(body);
+  const parsed = Call.safeParse(body);
+
+  if (!parsed.success)
+    throw new ORPCError('BAD_REQUEST', { message: z.prettifyError(parsed.error) });
+
+  const { input, context } = parsed.data;
   const blocks = blocksOf(input);
 
   const sent = await withOrg(call.orgId, async (tx) => {

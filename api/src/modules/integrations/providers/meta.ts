@@ -14,7 +14,7 @@ import {
   type OutboundReaction,
   type ProviderName,
 } from '../provider.ts';
-import { blockMessages, quickReplies, textMessage } from './metaBlocks.ts';
+import { blockMessages, blockText, plainText, quickReplies, textMessage } from './metaBlocks.ts';
 import { forgetConnection } from './metaConnection.ts';
 import { graph, Secret } from './metaGraph.ts';
 import { metaText } from './metaText.ts';
@@ -166,8 +166,10 @@ const sendMessage = async (
 
   const shown = (part: Part, mid: string | null) =>
     'message' in part && part.fallback !== undefined
-      ? orElse<Part, string>(part, { message: { text: part.fallback, ...part.also } }, (each) =>
-          send(each, mid),
+      ? orElse<Part, string>(
+          part,
+          { message: { text: plainText(part.fallback), ...part.also } },
+          (each) => send(each, mid),
         )
       : send(part, mid);
 
@@ -202,7 +204,9 @@ const replyToComment = async (
     throw new Error('Instagram comment replies take text only');
 
   const [file] = message.attachments;
-  const fields = { message: `@[${message.to}] ${message.text}` };
+  // A comment takes no buttons or cards, so they go as lines under the text.
+  const text = [message.text, ...blockText(message.blocks)].filter(Boolean).join('\n\n');
+  const fields = { message: `@[${message.to}] ${text}` };
 
   return orElse(
     picked,
@@ -212,7 +216,7 @@ const replyToComment = async (
         provider === 'instagram'
           ? await graph(`${commentId}/replies`, secret.pageToken, {
               method: 'POST',
-              body: { message: message.text },
+              body: { message: text },
             })
           : await graph(`${commentId}/comments`, secret.pageToken, {
               method: 'POST',
