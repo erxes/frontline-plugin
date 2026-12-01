@@ -1,4 +1,7 @@
+import { eq } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vite-plus/test';
+import { withOrg } from '#/db/client.ts';
+import { conversations, messages as messageRows } from '#/db/inbox.ts';
 import { clientAs } from '#/test/member.ts';
 import { pastConversation } from './pastConversation.ts';
 
@@ -86,5 +89,91 @@ describe('importing a conversation again with refresh', () => {
     expect(messages.find((message) => message.id === 'old-edit-reply')?.content).toBe(
       'Two rooms, sorry',
     );
+  });
+  it('refuses to refresh a conversation that is in another channel', async () => {
+    const owner = clientAs('org-imp-elsewhere');
+    const desk = await owner.channels.create({ name: 'Front desk' });
+    const spa = await owner.channels.create({ name: 'Spa' });
+    const past = pastConversation(desk.id, 'old-elsewhere');
+
+    await owner.conversations.import(past);
+
+    await expect(
+      owner.conversations.import({ ...past, channelId: spa.id, refresh: true }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+  });
+
+  it('keeps a message written here since, though its id is sent', async () => {
+    const owner = clientAs('org-imp-native');
+    const channel = await owner.channels.create({ name: 'Front desk' });
+    const past = pastConversation(channel.id, 'old-native');
+
+    await owner.conversations.import(past);
+
+    const written = await owner.conversations.messages.create({
+      conversationId: 'old-native',
+      content: 'We kept a room for you',
+      internal: true,
+    });
+
+    const again = await owner.conversations.import({
+      ...past,
+      refresh: true,
+      messages: [
+        ...past.messages,
+        {
+          id: written.id,
+          from: 'team',
+          html: '<p>Not this</p>',
+          createdAt: '2024-05-01T09:10:00Z',
+        },
+      ],
+    });
+
+    expect(again.refreshed).toBe(3);
+
+    const { messages } = await owner.conversations.messages.list({ conversationId: 'old-native' });
+
+    expect(messages.find((message) => message.id === written.id)?.content).toBe(
+      'We kept a room for you',
+    );
+  });
+
+  it('adds the members a refreshed message names to the mentions', async () => {
+    const orgId = 'org-imp-mention';
+    const owner = clientAs(orgId);
+    const channel = await owner.channels.create({ name: 'Front desk' });
+    const past = pastConversation(channel.id, 'old-mention');
+
+    const mention =
+      '<span data-inline-content-type="mention" data-_id="saraa" data-full-name="Saraa">@Saraa</span>';
+
+    await owner.conversations.import(past);
+    await owner.conversations.import({
+      ...past,
+      refresh: true,
+      messages: past.messages.map((message) =>
+        message.id === 'old-mention-reply'
+          ? { ...message, html: `<p>Ask ${mention}</p>` }
+          : message,
+      ),
+    });
+
+    const [row] = await withOrg(orgId, (tx) =>
+      tx
+        .select({ mentioned: conversations.mentionedUserIds })
+        .from(conversations)
+        .where(eq(conversations.id, 'old-mention')),
+    );
+
+    const [reply] = await withOrg(orgId, (tx) =>
+      tx
+        .select({ mentioned: messageRows.mentionedUserIds })
+        .from(messageRows)
+        .where(eq(messageRows.id, 'old-mention-reply')),
+    );
+
+    expect(row?.mentioned).toEqual(['saraa']);
+    expect(reply?.mentioned).toEqual(['saraa']);
   });
 });

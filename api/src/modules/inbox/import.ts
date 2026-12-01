@@ -184,6 +184,22 @@ const summaryOf = (tx: Tx, id: string) =>
     .from(conversations)
     .where(eq(conversations.id, id));
 
+/** With `refresh`, writes again the messages an earlier import of this conversation wrote. */
+const refreshOf = async (
+  tx: Tx,
+  member: PluginMember,
+  input: ImportedConversation,
+  same: { channelId: string },
+) => {
+  if (!input.refresh) return 0;
+
+  // Only the channel the caller may change is written again.
+  if (same.channelId !== input.channelId)
+    throw new ORPCError('CONFLICT', { message: 'That conversation is in another channel' });
+
+  return refreshImported(tx, member.orgId, input.id, await inOrder(tx, input.messages));
+};
+
 /**
  * Writes one conversation from an old inbox as it stood: its dates, status, assignee and every
  * message with who wrote it. Nothing is sent, announced or started: no reply goes out, no event,
@@ -196,12 +212,7 @@ const importConversation = async (tx: Tx, member: PluginMember, input: ImportedC
 
   const [same] = await summaryOf(tx, input.id);
 
-  if (same) {
-    const written = input.refresh ? await inOrder(tx, input.messages) : [];
-    const refreshed = await refreshImported(tx, member.orgId, input.id, written);
-
-    return { ...same, created: false, refreshed };
-  }
+  if (same) return { ...same, created: false, refreshed: await refreshOf(tx, member, input, same) };
 
   const integrationId = await integrationOf(tx, member, input);
 
