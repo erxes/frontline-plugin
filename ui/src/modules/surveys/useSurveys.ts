@@ -60,18 +60,11 @@ export const useSurveys = () => {
   );
 };
 
-export const useSurvey = (id: string) => useQuery(orpc.surveys.get.queryOptions({ input: { id } }));
+export const useSurvey = (id: string) =>
+  useQuery(orpc.surveys.get.queryOptions({ input: { id }, enabled: Boolean(id) }));
 
 /** Refetches every survey query after a change, and shows a refusal. */
 export const useSurveyChange = () => useChange(orpc.surveys.key());
-
-/** Saves one change to a survey at a time, refetching the lists after it. */
-export const useEditSurvey = (id: string) => {
-  const update = useMutation(orpc.surveys.update.mutationOptions(useSurveyChange()));
-
-  return (fields: Omit<Parameters<typeof update.mutate>[0], 'id'>) =>
-    update.mutate({ id, ...fields });
-};
 
 /**
  * Saves the survey's questions as a whole, shown at once so a drag or a typed option doesn't wait
@@ -90,9 +83,17 @@ export const useSaveSteps = (id: string) => {
   return update.mutate;
 };
 
-/** Where a survey's questions are built, beside their preview. */
-export const surveyBuilderPath = (id: string) =>
-  `/${PLUGIN}/surveys/${encodeURIComponent(id)}/builder`;
+/** Where the surveys live. */
+export const SURVEYS_PATH = `/${PLUGIN}/surveys`;
+
+/** A survey page's sections, one address each; its questions are the page's own. */
+export const SURVEY_SECTIONS = ['questions', 'settings', 'results', 'activity'] as const;
+
+export type SurveySection = (typeof SURVEY_SECTIONS)[number];
+
+/** A survey's own page, open at `section`. */
+export const surveyPath = (id: string, section: SurveySection = 'questions') =>
+  `${SURVEYS_PATH}/${encodeURIComponent(id)}${section === 'questions' ? '' : `/${section}`}`;
 
 /** Moves surveys to a status, all of them or none. */
 export const useSetSurveyStatus = () =>

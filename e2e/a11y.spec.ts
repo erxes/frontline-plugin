@@ -203,23 +203,26 @@ test("a survey's draft and the survey it saves", async ({ page, api, request }) 
 
   await expectAccessible(page, question);
   await panel.getByRole('button', { name: 'Create survey' }).click();
-  await expectAccessible(page, active.getByRole('button', { name: title, exact: true }));
+  // The survey opens on its own page, at its questions beside the preview.
+  await expectAccessible(page, page.getByRole('region', { name: 'How did we do?', exact: true }));
+  await page.goto(SURVEYS);
+  await expectAccessible(page, active.getByRole('link', { name: title, exact: true }));
 });
 
-test("a survey's results and questions", async ({ page, api, request }) => {
+test("a survey's settings, results and activity", async ({ page, api, request }) => {
   const rpc = await pluginApi(api, request);
   const { id: channelId } = await rpc('channels/create', { name: `Support ${unique()}` }, Id);
   const options = [{ text: 'Great' }, { text: 'Poor' }];
   const steps = [{ question: 'How did we do?', options }];
-  const survey = await rpc('surveys/create', { channelId, title: unique(), steps }, Id);
-  const panel = recordPanel(page);
+  const title = unique();
+  const survey = await rpc('surveys/create', { channelId, title, steps }, Id);
 
-  await page.goto(recordPath(SURVEYS, 'frontline:survey', survey.id));
-  await panel.getByRole('tab', { name: 'Results' }).click();
-  await expectAccessible(page, panel.getByRole('tabpanel').getByText('0 voters'));
-  await panel.getByRole('tab', { name: 'Detail' }).click();
-  await panel.getByRole('link', { name: /^Questions/ }).click();
-  await expectAccessible(page, page.getByRole('region', { name: 'How did we do?', exact: true }));
+  await page.goto(`${SURVEYS}/${survey.id}/settings`);
+  await expectAccessible(page, page.getByRole('spinbutton', { name: 'Open for (hours)' }));
+  await page.goto(`${SURVEYS}/${survey.id}/results`);
+  await expectAccessible(page, page.getByText('0 voters'));
+  await page.goto(`${SURVEYS}/${survey.id}/activity`);
+  await expectAccessible(page, page.getByText(`Created ${title}`));
 });
 
 test("a form's draft, and the settings of the form it saves", async ({ page, api, request }) => {

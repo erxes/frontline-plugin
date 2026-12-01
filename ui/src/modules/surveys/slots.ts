@@ -1,14 +1,8 @@
-// The slots surveys fill in core's side panel (`ui/src/config.tsx`), in one module so they load
-// together.
-import { SurveyActions, SurveyDetail, SurveyTitleSlot } from './SurveyPanel.tsx';
-import { SurveyNew } from './SurveyNew.tsx';
-import { SurveyResults } from './SurveyResults.tsx';
+// The slots `frontline:survey` fills in core's side panel (`ui/src/config.tsx`), loaded together.
+export { SurveyNew as New } from './SurveyNew.tsx';
 
-export const SurveySlots = {
-  Title: SurveyTitleSlot,
-  Actions: SurveyActions,
-  Detail: SurveyDetail,
-  New: SurveyNew,
-};
-
-export { SurveyResults };
+export {
+  SurveyActions as Actions,
+  SurveyDetail as Detail,
+  SurveyTitleSlot as Title,
+} from './SurveyPanel.tsx';

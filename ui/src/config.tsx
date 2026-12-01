@@ -2,7 +2,6 @@ import {
   IconArticle,
   IconBook,
   IconBox,
-  IconChartBar,
   IconChecklist,
   IconCircles,
   IconFolder,
@@ -59,7 +58,6 @@ const ticketComments = withText(() => import('@/ticketComments/TicketComments.ts
 const helpCenter = withText(() => import('@/helpcenter/slots.ts'));
 const kb = withText(() => import('@/knowledgebase/slots.ts'));
 const forms = withText(() => import('@/forms/slots.ts'));
-const surveys = withText(() => import('@/surveys/slots.ts'));
 const integration = withText(() => import('@/inbox/slots.ts'));
 const conversationRelations = withText(() => import('@/inbox/ConversationRelations.tsx'));
 
@@ -196,15 +194,7 @@ export const CONFIG: IUIConfig = {
       title: 'Survey',
       icon: IconChecklist,
       detailPath: pageOf('surveys'),
-      ...slots(async () => (await surveys()).SurveySlots),
-      tabs: [
-        {
-          value: 'results',
-          label: 'Results',
-          icon: IconChartBar,
-          component: lazy(async () => ({ default: (await surveys()).SurveyResults })),
-        },
-      ],
+      ...slots(() => import('@/surveys/slots.ts')),
       activity: `${PLUGIN}.survey`,
     },
     {

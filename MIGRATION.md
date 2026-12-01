@@ -270,7 +270,7 @@ Procedures replace the 337 GraphQL types.
 
 ### Shared UI
 
-- [x] `useSidePanel` (68 files). Core's side panel: `CONFIG.recordTypes` in `ui/src/config.tsx` fills its slots, and erxes-ui's `useOpenRecord` opens a record (`ui/src/modules/surveys/SurveyCells.tsx`)
+- [x] `useSidePanel` (68 files). Core's side panel: `CONFIG.recordTypes` in `ui/src/config.tsx` fills its slots, and erxes-ui's `useOpenRecord` opens a record (`ui/src/modules/tickets/TicketCells.tsx`)
 - [x] `currentUserState` (30 files). The API reads the member from the session (`context.member` in `api/src/orpc.ts`), so no page holds the user
 - [x] `MembersInline` (23 files). erxes-ui's `MemberInline` with `memberQueries` (`ui/src/modules/surveys/SurveyRows.tsx`)
 - [x] `generateAutomationElementId` (19 files). Core draws automation forms from `manifest.actions` and their `fields`, and triggers from `manifest.events` (`api/src/core.ts`)
@@ -290,7 +290,7 @@ Procedures replace the 337 GraphQL types.
 - [x] `ActivityLogs` (9 files). Core's Activity tab, named by `activity` on the ticket, form and survey record types in `ui/src/config.tsx` and fed by `manifest.timelines` (`api/src/core.ts`)
 - [x] `AutomationRemoteEntryWrapper` (9 files). Core draws automation forms from `manifest.actions` and their `fields`, and triggers from `manifest.events` (`api/src/core.ts`)
 - [x] `PanelFormLayout` (9 files). erxes-ui's `PanelFormLayout` and `PanelFormRow` (`ui/src/modules/tickets/TicketNew.tsx`)
-- [x] `RecordSidePanel` (9 files). Core's side panel: `CONFIG.recordTypes` in `ui/src/config.tsx` fills its slots, and erxes-ui's `useOpenRecord` opens a record (`ui/src/modules/surveys/SurveyCells.tsx`)
+- [x] `RecordSidePanel` (9 files). Core's side panel: `CONFIG.recordTypes` in `ui/src/config.tsx` fills its slots, and erxes-ui's `useOpenRecord` opens a record (`ui/src/modules/tickets/TicketCells.tsx`)
 - [x] `SelectBrand` (9 files). **drop**: the new core has no brands (the "Client portal procedures (`cp*`), brands and segments" row in DECISIONS.md)
 - [x] `getSidePanelRecordPath` (8 files). Each record type's `detailPath` in `ui/src/config.tsx`, opened with erxes-ui's `useOpenRecord`
 - [x] `IUser` (8 files). `memberQueries` from `@erxes/core-contract/client`, read by `MemberInline` and `SelectMember` (`ui/src/modules/tickets/TicketNew.tsx`)
@@ -1280,7 +1280,7 @@ Procedures replace the 337 GraphQL types.
   - calls: channel: `channelAdd`, `channelAddMembers`, `channelMoveResources`, `channelRemove`, `channelRemoveMember`, `channelUpdate`, `channelUpdateMember`, `getChannel`, `getChannelMembers`, `getChannels`, `getMyChannels`, `getPersonalChannel`; inbox: `conversationsTotalCount`, `integrations`; survey: `surveyAdd`, `surveyDetail`, `surveyEdit`, `surveyList`, `surveyRemove`, `surveySendToConversation`, `surveyToggleStatus`, `surveyTotalCount`; ticket: `createPipeline`, `getAccessibleTicketStatuses`, `getTicketPipelines`, `getTicketStatus`, `getTicketStatusesByType`, `getTicketStatusesChoicesPipeline`
   - ui-modules: `ICustomerInline`, `SelectBrands`
   - keeps: useQueryState "channelId" · useQueryState "queryKey || 'channelId'" · atomWithStorage "SURVEY_STORAGE_KEYS.STEP" · atomWithStorage "SURVEY_STORAGE_KEYS.GENERAL" · atomWithStorage "SURVEY_STORAGE_KEYS.CONTENT" · atomWithStorage "SURVEY_STORAGE_KEYS.CONFIRMATION" · atomWithStorage "SURVEY_STORAGE_KEYS.SETTED_DETAIL" · useQueryState "pipeline"
-- [x] `/frontline/:id/surveys/:surveyId` (SurveyDetailPage) → the survey's side panel (`ui/src/modules/surveys/SurveyPanel.tsx`) with Questions and Results tabs, at `/frontline/surveys/:id` expanded. Decision: edits save in place, with no wizard `frontline_ui/src/modules/channels/components/settings/Settings.tsx:239`
+- [x] `/frontline/:id/surveys/:surveyId` (SurveyDetailPage) → the survey's page (`ui/src/modules/surveys/SurveyPage.tsx`) at `/frontline/surveys/:id`: Questions beside a live preview, Settings, Results and Activity. Decision: questions save as they are edited, with no wizard; the settings save once; the old `/builder` address leads to Questions `frontline_ui/src/modules/channels/components/settings/Settings.tsx:239`
   - files: 63, 2 only here: `modules/survey/components/SurveyEdit.tsx`, `pages/SurveyDetailPage.tsx`
   - calls: channel: `channelAdd`, `channelAddMembers`, `channelMoveResources`, `channelRemove`, `channelRemoveMember`, `channelUpdate`, `channelUpdateMember`, `getChannel`, `getChannelMembers`, `getChannels`, `getMyChannels`, `getPersonalChannel`; inbox: `conversationsTotalCount`, `integrations`; survey: `surveyAdd`, `surveyDetail`, `surveyEdit`, `surveyList`, `surveyRemove`, `surveySendToConversation`, `surveyToggleStatus`, `surveyTotalCount`; ticket: `createPipeline`, `getAccessibleTicketStatuses`, `getTicketPipelines`, `getTicketStatus`, `getTicketStatusesByType`, `getTicketStatusesChoicesPipeline`
   - ui-modules: `ICustomerInline`, `SelectBrands`
@@ -1288,7 +1288,7 @@ Procedures replace the 337 GraphQL types.
 - [x] `/frontline/surveys` (SurveysView) → `ui/src/modules/surveys/SurveysPage.tsx` with core's ViewBar `frontline_ui/src/modules/FrontlineMain.tsx:155`
   - files: 4, 2 only here: `modules/survey/components/survey-page/SurveyPageHeader.tsx`, `modules/survey/components/survey-page/SurveyView.tsx`
   - ui-modules: `createFavoriteBreadcrumb`, `PageHeader`
-- [x] `/frontline/surveys` (Surveys) → `ui/src/modules/surveys/SurveysPage.tsx`, grouped by status or a table, with core's filter bar; results are the survey's Results tab `frontline_ui/src/modules/FrontlineMain.tsx:156`
+- [x] `/frontline/surveys` (Surveys) → `ui/src/modules/surveys/SurveysPage.tsx`, grouped by status or a table, with core's filter bar; results are the Results section of the survey's page `frontline_ui/src/modules/FrontlineMain.tsx:156`
   - files: 42, 2 only here: `modules/survey/components/survey-results/SurveyResultsBoard.tsx`, `pages/SurveysIndexPage.tsx`
   - calls: channel: `channelAdd`, `channelAddMembers`, `channelMoveResources`, `channelRemove`, `channelRemoveMember`, `channelUpdate`, `channelUpdateMember`, `getChannel`, `getChannelMembers`, `getChannels`, `getMyChannels`, `getPersonalChannel`; inbox: `conversationsTotalCount`, `integrations`; survey: `surveyAdd`, `surveyDetail`, `surveyEdit`, `surveyList`, `surveyRemove`, `surveySendToConversation`, `surveyToggleStatus`, `surveyTotalCount`
   - keeps: toast "resources-moved-to-channel" · useQueryState "status" · useQueryState "channelId" · useQueryState "queryKey || 'channelId'" · useConfirm · confirm "confirm-delete-surveys" · toast "Survey removed" · toast "Survey approved" · confirm "confirm-delete-survey-title" · useMultiQueryState "['status', 'searchValue']" · toast "Survey rejected" · useMultiQueryState "['status', 'searchValue', 'channelId']" · fetchMore "{ variables: { cursor: direction === EnumCursorDirection.BAC" · atomWithStorage "surveyView"

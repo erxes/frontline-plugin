@@ -12,7 +12,6 @@ import {
   PIPELINE_TYPE,
   PLUGIN,
   RESPONSE_TEMPLATE_TYPE,
-  SURVEY_TYPE,
   TICKET_TYPE,
 } from '~/plugin.ts';
 import { FrontlineLayout, SettingsLayout } from './Layout.tsx';
@@ -107,10 +106,8 @@ const SurveysPage = lazy(
   withText(async () => ({ default: (await import('@/surveys/SurveysPage.tsx')).SurveysPage })),
 );
 
-const SurveyBuilderPage = lazy(
-  withText(async () => ({
-    default: (await import('@/surveys/SurveyBuilderPage.tsx')).SurveyBuilderPage,
-  })),
+const SurveyPage = lazy(
+  withText(async () => ({ default: (await import('@/surveys/SurveyPage.tsx')).SurveyPage })),
 );
 
 /**
@@ -300,8 +297,10 @@ export const Frontline = () => (
         </Route>
         <Route path="surveys">
           <Route index element={<SurveysPage />} />
-          <Route path=":id" element={<RecordRoute contentType={SURVEY_TYPE} />} />
-          <Route path=":id/builder" element={<SurveyBuilderPage />} />
+          <Route path=":id" element={<SurveyPage />} />
+          {/* The builder had its own address; it is the page's Questions now. */}
+          <Route path=":id/builder" element={<Redirect path="surveys" />} />
+          <Route path=":id/:section" element={<SurveyPage />} />
         </Route>
         <Route path="reports">
           <Route index element={<ReportsPage section="conversations" />} />

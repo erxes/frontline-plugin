@@ -1,17 +1,23 @@
 import { useQuery } from '@tanstack/react-query';
-import type { TRecordSlotProps } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { orpc } from '~/orpc.ts';
-import { WithSurvey } from './SurveyPanel.tsx';
 import type { Survey } from './useSurveys.ts';
 
-const Results = ({ survey }: { survey: Survey }) => {
+/** How many voted, and each option's share, question by question. */
+export const SurveyResults = ({ survey }: { survey: Survey }) => {
   const { t } = useTranslation('frontline');
   const results = useQuery(orpc.surveys.results.queryOptions({ input: { id: survey.id } }));
   const voters = results.data?.voterCount ?? 0;
 
+  if (results.error)
+    return (
+      <p role="alert" className="text-sm text-destructive-text">
+        {results.error.message}
+      </p>
+    );
+
   return (
-    <div className="flex flex-col gap-3 p-3">
+    <div className="flex flex-col gap-3">
       <p className="text-sm text-muted-foreground">
         {t('survey-voter-count', { defaultValue: '{{count}} voters', count: voters })}
       </p>
@@ -41,8 +47,3 @@ const Results = ({ survey }: { survey: Survey }) => {
     </div>
   );
 };
-
-/** The Results tab: how many voted, and each option's share. */
-export const SurveyResults = ({ contentId }: TRecordSlotProps) => (
-  <WithSurvey contentId={contentId} render={(survey) => <Results survey={survey} />} />
-);
