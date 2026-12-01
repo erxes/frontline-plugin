@@ -342,7 +342,8 @@ test("a member without the main inbox works each channel's inbox", async ({ page
 
   const sidebar = member.page.getByRole('complementary').first();
 
-  await expect(sidebar.getByRole('link', { name: 'Inbox', exact: true })).toBeHidden();
+  // The channel's own Inbox shows; the main one, at /frontline/inbox, does not.
+  await expect(sidebar.locator(`a[href="${INBOX}"]`)).toBeHidden();
   await expect(member.page.getByRole('list', { name: 'Work queue' })).toBeHidden();
   // Without the channels permission, the channel offers its inbox only.
   await expect(member.page.getByRole('list', { name: 'Channels' })).toContainText(channel);
