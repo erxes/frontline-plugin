@@ -38,10 +38,12 @@ const BlockView = ({ block }: { block: Block }) => {
           {block.amount ? `${block.title} · ${block.amount}` : block.title}
         </a>
       );
-    // Only Messenger and Instagram replies carry these (`automationContract.ts`).
+    // Only Messenger and Instagram replies carry these (`automationContract.ts`), and only a
+    // form's conversation a form.
     case 'card':
     case 'buttons':
     case 'quick_replies':
+    case 'form':
       return null;
   }
 };

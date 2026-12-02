@@ -8,6 +8,7 @@ import { formAnswers, formFields, forms, formSubmissions } from '#/db/forms.ts';
 import { channelMembers } from '#/db/schema.ts';
 import { askedMember, membership } from '../channels/access.ts';
 import { FILE_FIELDS, typeError } from '../forms/answers.ts';
+import { pastConversations } from '../forms/conversations.ts';
 import { answered, SUBMISSION_FILTER, submissionRows } from '../forms/submissions.ts';
 import { orderOf } from '../paging.ts';
 import { customersOf, namesOf } from './people.ts';
@@ -150,8 +151,9 @@ const answersOf = (cell: string, fields: Field[]) =>
 /**
  * Adds a submission for each row to a form in the member's channels, by name or id, with its
  * answers, typed and checked as the form checks a visitor's, customer (by email, made in core
- * when it has none, not in a check) and date. It fires no automation, as an old answer
- * shouldn't send mail today. Submissions are only added: a row whose ID the member already
+ * when it has none, not in a check) and date, and its resolved conversation in the form's channel
+ * (`pastConversations`). It fires no automation, as an old answer shouldn't send mail today.
+ * Submissions are only added: a row whose ID the member already
  * has is skipped, so an export imports again without doubling.
  */
 export const importSubmissions = async (request: ImportRequest) => {
@@ -215,6 +217,8 @@ export const importSubmissions = async (request: ImportRequest) => {
           value,
         })),
       );
+
+    await pastConversations(tx, [saved.id]);
 
     return { action: 'create', recordId: saved.id };
   });

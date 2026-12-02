@@ -1,13 +1,14 @@
 import { randomBytes } from 'node:crypto';
 import type { PluginMember } from '@erxes/plugin-sdk';
 import { ORPCError } from '@orpc/server';
-import { and, eq, or, sql } from 'drizzle-orm';
+import { and, asc, eq, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Tx } from '#/db/client.ts';
 import { integrations } from '#/db/inbox.ts';
 import { publicKeys } from '#/db/public.ts';
 import { channels } from '#/db/schema.ts';
 import { Title } from '../fields.ts';
+import type { Adapter } from './adapters.ts';
 
 /** What a public key opens when it names an integration. */
 export const INTEGRATION_KEY = 'integration';
@@ -44,6 +45,40 @@ export const insertIntegration = async (
   });
 
   return created;
+};
+
+/**
+ * The channel's integration of a kind Frontline makes itself (`managed` in `adapters.ts`): its
+ * oldest, or a new one by `by`, made under a lock on the channel and kind so two first
+ * conversations make one.
+ */
+export const managedIntegration = async (
+  tx: Tx,
+  by: Pick<PluginMember, 'orgId' | 'userId'>,
+  channelId: string,
+  adapter: Pick<Adapter, 'kind' | 'label'>,
+) => {
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${`frontline-managed:${channelId}:${adapter.kind}`}, 0))`,
+  );
+
+  const [existing] = await tx
+    .select({ id: integrations.id, isActive: integrations.isActive })
+    .from(integrations)
+    .where(and(eq(integrations.channelId, channelId), eq(integrations.kind, adapter.kind)))
+    .orderBy(asc(integrations.createdAt), asc(integrations.id))
+    .limit(1);
+
+  if (existing) return existing;
+
+  const created = await insertIntegration(tx, by, {
+    channelId,
+    kind: adapter.kind,
+    name: adapter.label,
+    config: {},
+  });
+
+  return { id: created.id, isActive: true };
 };
 
 /**

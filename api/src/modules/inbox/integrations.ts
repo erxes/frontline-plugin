@@ -126,9 +126,9 @@ const create = writes(PERMISSIONS.channelView)
 
     const adapter = ADAPTERS.get(input.kind);
 
-    if (adapter?.importOnly)
+    if (adapter?.managed)
       throw new ORPCError('BAD_REQUEST', {
-        message: `${adapter.label} comes in with conversations.import`,
+        message: `Frontline makes each channel's ${adapter.label} integration itself`,
       });
 
     const config = configOf(input.kind, input.config);

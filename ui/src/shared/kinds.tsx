@@ -13,6 +13,7 @@ import {
   IconBrandInstagram,
   IconBrandMessenger,
   IconBrandTelegram,
+  IconForms,
   IconHistory,
   IconMail,
   IconMessageCircle,
@@ -36,6 +37,7 @@ export const useKindNames = (): Record<string, string> => {
     call: t('kind-call', 'Phone'),
     callpro: t('kind-callpro', 'CallPro'),
     imported: t('kind-imported', 'Imported history'),
+    form: t('kind-form', 'Form'),
   };
 };
 
@@ -63,6 +65,7 @@ const KIND_ICONS: Record<string, KindLook> = {
   call: { icon: IconPhone, tint: 'text-success-text' },
   callpro: { icon: IconPhone, tint: 'text-success-text' },
   imported: { icon: IconHistory, tint: 'text-muted-foreground' },
+  form: { icon: IconForms, tint: 'text-info-text' },
 };
 
 /** A person's comments under a page's post, which the Facebook kind also carries. */
@@ -72,16 +75,18 @@ const UNKNOWN: KindLook = { icon: IconPlug, tint: 'text-muted-foreground' };
 
 /**
  * Whether a kind's conversations take internal notes only, as the API's adapter says
- * (`notesOnly` in `api/src/modules/inbox/adapters.ts`): a phone call has no thread to answer in,
- * and imported history no customer at the other end.
+ * (`notesOnly` in `api/src/modules/inbox/adapters.ts`): a phone call or a form submission has no
+ * thread to answer in, and imported history no customer at the other end.
  */
-export const takesNotesOnly = (kind: string) => ['call', 'callpro', 'imported'].includes(kind);
+export const takesNotesOnly = (kind: string) =>
+  ['call', 'callpro', 'imported', 'form'].includes(kind);
 
 /**
- * Whether the customer waits at the other end for the answer, as in a chat; mail, calls and
- * imported history don't.
+ * Whether the customer waits at the other end for the answer, as in a chat; mail, calls, forms
+ * and imported history don't.
  */
-export const isChat = (kind: string) => !['mail', 'call', 'callpro', 'imported'].includes(kind);
+export const isChat = (kind: string) =>
+  !['mail', 'call', 'callpro', 'imported', 'form'].includes(kind);
 
 /** The outline icon of an integration kind, for a panel row's label; a plug for one the UI doesn't know. */
 export const kindIconOf = (kind: string) => (KIND_ICONS[kind] ?? UNKNOWN).icon;
