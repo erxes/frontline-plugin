@@ -27,9 +27,11 @@ const submit = async (
   formId: string,
   answers: Record<string, unknown>,
 ) => {
+  // The embed gives the form's page, `/forms/:key/:code`; its answers go to the public API.
   const { url } = await owner.forms.embed({ id: formId });
+  const [, , key, code] = new URL(url).pathname.split('/');
 
-  return api.post(new URL(url).pathname, { answers });
+  return api.post(`/api/public/${key}/forms/${code}`, { answers });
 };
 
 describe('form conversations', () => {
@@ -119,8 +121,10 @@ describe('form conversations', () => {
     ]);
     expect(new Set(both.map((conversation) => conversation.integrationId)).size).toBe(1);
 
-    // The sidebar counts the kind, and its filter finds them beside other kinds.
-    expect((await owner.conversations.counts({})).kinds).toContainEqual(
+    // The sidebar counts the kind under the channel, and its filter finds them beside other kinds.
+    const counts = await owner.conversations.counts({});
+
+    expect(counts.channels.find((one) => one.id === channel.id)?.kinds).toContainEqual(
       expect.objectContaining({ kind: 'form' }),
     );
     await expect(

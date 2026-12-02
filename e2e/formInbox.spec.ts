@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { expect, expectAccessible, filterBy, Id, pluginApi, test, unique } from './fixtures.ts';
-import { answer } from './formVisitor.ts';
+import { answer, formApiOf } from './formVisitor.ts';
 
 test('a submission shows in its channel’s inbox as a Form conversation that takes notes only', async ({
   page,
@@ -29,7 +29,9 @@ test('a submission shows in its channel’s inbox as a Form conversation that ta
 
   const address = `lead-${unique()}@example.com`;
 
-  expect(await answer(request, url, { [email.id]: address, [topic.id]: 'Refund' })).toBe(201);
+  expect(await answer(request, formApiOf(url), { [email.id]: address, [topic.id]: 'Refund' })).toBe(
+    201,
+  );
 
   // The channel's inbox lists it by the form's name, through the channel's Forms integration,
   // and the kind filter finds it.
