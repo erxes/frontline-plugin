@@ -92,7 +92,7 @@ export const MN = {
   'Search our answers to common questions.': 'Хариултаа өөрөө хайж олоорой.',
   Send: 'Илгээх',
   'Send ticket': 'Тикет илгээх',
-  'Send us a message': 'Бидэнд бичих',
+  'Send us a message': 'Бидэнрүү бичих',
   'Sending…': 'Илгээж байна…',
   'Some answers need fixing': 'Зарим хариултыг засна уу',
   'Something went wrong': 'Алдаа гарлаа',
