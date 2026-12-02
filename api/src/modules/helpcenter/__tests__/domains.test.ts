@@ -60,6 +60,7 @@ vi.mock('#/config.ts', async (importOriginal) => {
     ...actual,
     config: {
       ...config,
+      helpCenterCnameSuffix: 'cname.erxes.test',
       cloudflare: {
         apiToken: 'token',
         zoneId: 'zone',
@@ -85,6 +86,9 @@ describe('help center domains on a custom origin', () => {
 
   it('registers a domain with the custom origin, so the zone fallback origin never serves it', async () => {
     const { owner, center } = await publishedSite('org-hcd-a');
+
+    // The CNAME target has its own suffix; the site keeps HELPCENTER_DOMAIN_SUFFIX.
+    expect(center.cnameTarget).toBe(`${center.publicKey}.cname.erxes.test`);
 
     cf.target = center.cnameTarget;
 

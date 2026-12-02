@@ -65,8 +65,13 @@ const Env = z.object({
    * isn't the zone's fallback origin: each domain is registered with it as its custom origin.
    */
   CLOUDFLARE_CUSTOM_ORIGIN: z.string().min(1).optional(),
-  /** A member's domain CNAMEs to `<help center key>.<suffix>`. */
+  /** A help center's site opens at `<help center key>.<suffix>`. */
   HELPCENTER_DOMAIN_SUFFIX: z.string().min(1).default('helpcenter.erxes.io'),
+  /**
+   * A member's domain CNAMEs to `<help center key>.<suffix>`: a proxied wildcard in the Cloudflare
+   * zone. Unset, it is `HELPCENTER_DOMAIN_SUFFIX`.
+   */
+  HELPCENTER_CNAME_SUFFIX: z.string().min(1).optional(),
   /**
    * Encrypts page tokens, bot tokens and mail passwords at rest: 32 random bytes in base64
    * (`openssl rand -base64 32`). Changing it makes every stored secret unreadable.
@@ -167,6 +172,7 @@ export const config = {
         }
       : null,
   helpCenterDomainSuffix: env.HELPCENTER_DOMAIN_SUFFIX,
+  helpCenterCnameSuffix: env.HELPCENTER_CNAME_SUFFIX ?? env.HELPCENTER_DOMAIN_SUFFIX,
   secretsKey: Buffer.from(env.SECRETS_KEY, 'base64'),
   /** The softphones' Cloudflare TURN key, or null when none is set. */
   turn:

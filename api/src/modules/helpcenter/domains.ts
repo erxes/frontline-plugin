@@ -39,8 +39,8 @@ const cloudflare =
  */
 const customOrigin = config.cloudflare?.customOrigin ?? null;
 
-/** Where a help center's domain points: `<its key>.<HELPCENTER_DOMAIN_SUFFIX>`. */
-export const cnameTarget = (publicKey: string) => `${publicKey}.${config.helpCenterDomainSuffix}`;
+/** Where a help center's domain points: `<its key>.<HELPCENTER_CNAME_SUFFIX>`. */
+export const cnameTarget = (publicKey: string) => `${publicKey}.${config.helpCenterCnameSuffix}`;
 
 export const domainsAvailable = () => cloudflare !== null;
 
