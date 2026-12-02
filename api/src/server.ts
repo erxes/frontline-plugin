@@ -228,8 +228,8 @@ export const createApp = () => {
   // A help center's site: at its own host first, then at `/help/<key>` on frontline's address.
   app.use(siteByHost);
   app.use(siteByKey());
-  // A form link's page, `/forms/<key>/<code>?link=<token>` on the widgets domain (WIDGETS_DOMAIN),
-  // or any other host frontline serves that no help center opened.
+  // A form's own page, `/forms/<key>/<code>`, with `?link=<token>` for a one-answer link: on the
+  // widgets domain (WIDGETS_DOMAIN), or any other host frontline serves that no help center opened.
   app.get('/forms/:key/:code', formLinkPage);
   // Providers post webhooks signed out, from their own servers.
   app.use('/api/public/webhooks', webhookRoutes());

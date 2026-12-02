@@ -27,7 +27,7 @@ import {
   type Uploaded,
   uploadOf,
 } from '../files.ts';
-import { keyOfOrganization, organizationOfKey, widgetScript } from '../public.ts';
+import { formPageUrl, keyOfOrganization, organizationOfKey, widgetScript } from '../public.ts';
 import { countView } from '../views.ts';
 import { type Answer, checkAnswers, FILE_FIELDS, VisitorAnswers } from './answers.ts';
 import { customerOfSubmission } from './customers.ts';
@@ -57,7 +57,7 @@ const embed = writes(PERMISSIONS.channelView)
 
     return {
       code: form.code,
-      url: urlOf(key, form.code),
+      url: formPageUrl(key, form.code),
       scriptUrl: widgetScript('form', { key, code: form.code }),
     };
   });

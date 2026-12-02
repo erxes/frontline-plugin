@@ -4,10 +4,10 @@ import { clientAs } from '#/test/member.ts';
 
 const app = serve('');
 
-/** The link page's address on this test server, from the embed address `forms.embed` gives. */
+/** The link page's address on this test server, from the page address `forms.embed` gives. */
 const pageOf = async (client: ReturnType<typeof clientAs>, id: string) => {
   const { url } = await client.forms.embed({ id });
-  const [, , , key, , code] = new URL(url).pathname.split('/');
+  const [, , key, code] = new URL(url).pathname.split('/');
 
   return { key, code, page: app.url(`/forms/${key}/${code}`) };
 };

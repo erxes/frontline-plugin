@@ -42,11 +42,12 @@ afterAll(() => {
   server.close();
 });
 
-/** The embed's address on this test server: the path `forms.embed` gives, under `base`. */
+/** The embed's API address on this test server, for the key and code of the page `forms.embed` gives. */
 const embedOf = async (client: ReturnType<typeof clientAs>, id: string) => {
   const { url } = await client.forms.embed({ id });
+  const [, , key, code] = new URL(url).pathname.split('/');
 
-  return `${base}${new URL(url).pathname}`;
+  return `${base}/api/public/${key}/forms/${code}`;
 };
 
 const send = (url: string, answers: Record<string, unknown>) =>

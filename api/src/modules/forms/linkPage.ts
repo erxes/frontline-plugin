@@ -93,7 +93,7 @@ export const formLinkPage = async (req: Request, res: Response) => {
         found.form.languageCode ?? 'en',
         html`<div data-frontline-form="${route.code}"></div>
           <noscript><p>Enable JavaScript to answer this form.</p></noscript>
-          <script type="module" src="/widget/form.js?${query}"></script>`,
+          <script type="module" src="../../widget/form.js?${query}"></script>`,
       ),
     );
   } catch (error) {

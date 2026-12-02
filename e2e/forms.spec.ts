@@ -13,7 +13,7 @@ import {
   test,
   unique,
 } from './fixtures.ts';
-import { answer, FORMS, sendAsVisitor } from './formVisitor.ts';
+import { answer, FORMS, formApiOf, sendAsVisitor } from './formVisitor.ts';
 
 /** Opens `select` and picks `option` in it. */
 const pick = async (page: Page, select: Locator, option: string) => {
@@ -140,7 +140,8 @@ test('an admin narrows, corrects and deletes the answers a form got', async ({
   const channel = await rpc('channels/create', { name: `Support ${unique()}` }, Id);
   const form = await rpc('forms/create', { channelId: channel.id, name: unique() }, Id);
   // Where the form takes submissions.
-  const { url } = await rpc('forms/embed', { id: form.id }, z.object({ url: z.string() }));
+  const embed = await rpc('forms/embed', { id: form.id }, z.object({ url: z.string() }));
+  const url = formApiOf(embed.url);
 
   const plan = await rpc(
     'forms/fields/add',
