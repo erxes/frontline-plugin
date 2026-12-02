@@ -60,6 +60,11 @@ const Env = z.object({
   /** Help centers on members' own domains: Cloudflare for SaaS, off unless both are set. */
   CLOUDFLARE_CUSTOMHOST_API_TOKEN: z.string().min(1).optional(),
   CLOUDFLARE_ZONE_ID: z.string().min(1).optional(),
+  /**
+   * The proxied hostname in the Cloudflare zone that members' domains are served from, when it
+   * isn't the zone's fallback origin: each domain is registered with it as its custom origin.
+   */
+  CLOUDFLARE_CUSTOM_ORIGIN: z.string().min(1).optional(),
   /** A member's domain CNAMEs to `<help center key>.<suffix>`. */
   HELPCENTER_DOMAIN_SUFFIX: z.string().min(1).default('helpcenter.erxes.io'),
   /**
@@ -155,7 +160,11 @@ export const config = {
   tracing: Boolean(env.OTEL_EXPORTER_OTLP_ENDPOINT),
   cloudflare:
     env.CLOUDFLARE_CUSTOMHOST_API_TOKEN && env.CLOUDFLARE_ZONE_ID
-      ? { apiToken: env.CLOUDFLARE_CUSTOMHOST_API_TOKEN, zoneId: env.CLOUDFLARE_ZONE_ID }
+      ? {
+          apiToken: env.CLOUDFLARE_CUSTOMHOST_API_TOKEN,
+          zoneId: env.CLOUDFLARE_ZONE_ID,
+          customOrigin: env.CLOUDFLARE_CUSTOM_ORIGIN ?? null,
+        }
       : null,
   helpCenterDomainSuffix: env.HELPCENTER_DOMAIN_SUFFIX,
   secretsKey: Buffer.from(env.SECRETS_KEY, 'base64'),
