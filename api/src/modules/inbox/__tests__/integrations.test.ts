@@ -67,7 +67,10 @@ describe('integrations', () => {
       expect.objectContaining({ id: integration.id, canManage: false }),
     ]);
 
-    const kinds = async () => (await owner.conversations.counts({})).kinds;
+    // The channel's integration kinds, as the sidebar lists them under it.
+    const kinds = async () =>
+      (await teammate.conversations.counts({})).channels.find((row) => row.id === channel.id)
+        ?.kinds;
 
     expect(await kinds()).toEqual([{ kind: 'messenger', unread: 0 }]);
 

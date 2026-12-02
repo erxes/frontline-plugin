@@ -24,6 +24,7 @@ import { channelSettingsPath } from '~/shared/channelScope.ts';
 import { AppHeader } from '~/shared/Header.tsx';
 import { CHANNEL_ICON } from '~/shared/icons.ts';
 import { ListError } from '~/shared/List.tsx';
+import { ChannelForms } from './ChannelForms.tsx';
 import { ChannelIntegrationList } from './ChannelIntegrations.tsx';
 import { ChannelKindPage } from './ChannelKindPage.tsx';
 import { ChannelReplies } from './ChannelReplies.tsx';
@@ -45,6 +46,7 @@ const SECTIONS = [
   'pipelines',
   'members',
   'templates',
+  'forms',
 ] as const;
 
 type Section = (typeof SECTIONS)[number];
@@ -60,6 +62,7 @@ const useSectionNames = (): Record<Section, string> => {
     pipelines: t('pipelines', 'Pipelines'),
     members: t('members', 'Members'),
     templates: t('templates', 'Templates'),
+    forms: t('forms', 'Forms'),
   };
 };
 
@@ -268,6 +271,12 @@ const SectionBody = ({ section, channel }: { section: Section; channel: Channel 
       return (
         <Frame>
           <ChannelTemplatesTab contentType={CHANNEL_TYPE} contentId={channel.id} />
+        </Frame>
+      );
+    case 'forms':
+      return (
+        <Frame>
+          <ChannelForms channel={channel} />
         </Frame>
       );
   }

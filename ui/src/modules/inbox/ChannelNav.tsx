@@ -1,45 +1,34 @@
 import {
   IconCaretRightFilled,
-  IconCirclePlus,
   IconCircles,
-  IconDots,
-  IconForms,
   IconInbox,
-  IconGitBranch,
   IconLayoutKanban,
-  IconMessageReply,
   IconMinus,
-  IconPlugConnected,
   IconPlus,
-  IconSettings,
   IconTicket,
   IconUser,
-  IconUsers,
 } from '@tabler/icons-react';
-import {
-  Button,
-  Collapsible,
-  DropdownMenu,
-  IconComponent,
-  Sidebar,
-  storedFamily,
-  useOpenRecord,
-} from 'erxes-ui';
-import { useMutation } from '@tanstack/react-query';
+import { Button, Collapsible, IconComponent, Sidebar, storedFamily } from 'erxes-ui';
 import { useAtom } from 'jotai';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { z } from 'zod';
-import { CHANNELS_PATH } from '@/channels/useChannels.ts';
 import { useChoices } from '@/tickets/queries.ts';
-import { orpc } from '~/orpc.ts';
-import { CHANNEL_TYPE, PLUGIN } from '~/plugin.ts';
-import { useChange } from '~/shared/hooks.ts';
+import { PLUGIN } from '~/plugin.ts';
 import { useCan } from '~/shared/permissions.ts';
-import { channelOfPath, channelPath, channelSettingsPath } from '~/shared/channelScope.ts';
+import { channelOfPath, channelPath } from '~/shared/channelScope.ts';
 import { channelTicketsPath, PIPELINE_PARAM } from '~/shared/listPath.ts';
-import { Count, NavGroup, usePrefetchInbox } from './navLinks.tsx';
+import { KindIcon, useKindNames } from '~/shared/kinds.tsx';
+import { ChannelActions, ChannelsMenu } from './ChannelMenus.tsx';
+import {
+  Count,
+  kindRule,
+  NavGroup,
+  useFilterLink,
+  useIsFilteredBy,
+  usePrefetchInbox,
+} from './navLinks.tsx';
 import type { InboxCounts } from './queries.ts';
 
 /** Up to this many team channels all show; past it, the quiet ones fold behind one row. */
@@ -63,49 +52,30 @@ const channelOpen = storedFamily({
 /** The channel the open page is inside, from the address. */
 const useOpenChannelId = () => channelOfPath(useLocation().pathname);
 
-/** A channel's menu: its settings, and each of their sections straight away. */
-const ChannelActions = ({ channel }: { channel: Channel }) => {
-  const { t } = useTranslation('frontline');
-  const navigate = useNavigate();
-
-  const sections = [
-    { section: undefined, label: t('channel-settings', 'Channel settings'), icon: IconSettings },
-    { section: 'integrations', label: t('integrations', 'Integrations'), icon: IconPlugConnected },
-    { section: 'pipelines', label: t('pipelines', 'Pipelines'), icon: IconGitBranch },
-    { section: 'members', label: t('members', 'Members'), icon: IconUsers },
-    { section: 'templates', label: t('templates', 'Templates'), icon: IconMessageReply },
-  ];
+/**
+ * One kind of integration in a channel, such as Messenger or Phone, with what waits unread in it:
+ * its link filters the channel's inbox to that kind, or clears the filter when it is on, as the old
+ * sidebar's rows under each channel did.
+ */
+const KindLink = ({ inbox, kind, unread }: { inbox: string; kind: string; unread: number }) => {
+  const names = useKindNames();
+  const { active, to } = useFilterLink(inbox, kindRule(kind));
+  const prefetch = usePrefetchInbox();
 
   return (
-    <DropdownMenu>
-      <DropdownMenu.Trigger
-        render={
-          <Sidebar.MenuAction
-            showOnHover
-            aria-label={t('channel-actions-of', '{{name}} actions', { name: channel.name })}
-          />
-        }
-      >
-        <IconDots />
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Content side="right" align="start" className="w-56">
-        {sections.map(({ section, label, icon: Icon }) => (
-          <DropdownMenu.Item
-            key={label}
-            onClick={() => void navigate(channelSettingsPath(channel.id, section))}
-          >
-            <Icon />
-            {label}
-          </DropdownMenu.Item>
-        ))}
-      </DropdownMenu.Content>
-    </DropdownMenu>
+    <Sidebar.SubItem>
+      <Sidebar.SubButton isActive={active} render={<Link to={to} {...prefetch(to)} />}>
+        <KindIcon kind={kind} />
+        <span className="min-w-0 flex-1 truncate">{names[kind] ?? kind}</span>
+        <Count count={unread} />
+      </Sidebar.SubButton>
+    </Sidebar.SubItem>
   );
 };
 
 /**
- * A channel the member works in, unfolding to its pages: its inbox with what waits unread, its
- * tickets (a link per pipeline when it has several) and its forms. Its settings are in its menu, as a team's
+ * A channel the member works in, unfolding to its pages: its inbox with what waits unread, a row
+ * per kind of integration in it, its tickets (a link per pipeline when it has several) and its forms. Its settings are in its menu, as a team's
  * are, and open in Frontline's settings. Inside it, every page shows only its work, so the member
  * always knows which channel they are in.
  */
@@ -120,9 +90,11 @@ const ChannelItem = ({ channel, icon }: { channel: Channel; icon: ReactNode }) =
   const picked = new URLSearchParams(search).get(PIPELINE_PARAM) ?? pipelines[0]?.id;
   const inbox = channelPath(channel.id, 'inbox');
   const tickets = channelPath(channel.id, 'tickets');
-  const forms = channelPath(channel.id, 'forms');
   const can = useCan();
   const works = can('channelView');
+  // A kind's row marks the page when it filters the inbox, so Inbox doesn't too.
+  const filteredBy = useIsFilteredBy();
+  const kindOn = channel.kinds.some(({ kind }) => filteredBy(kindRule(kind)));
 
   return (
     <Collapsible
@@ -142,7 +114,7 @@ const ChannelItem = ({ channel, icon }: { channel: Channel; icon: ReactNode }) =
         <Sidebar.Sub>
           <Sidebar.SubItem>
             <Sidebar.SubButton
-              isActive={pathname === inbox}
+              isActive={pathname === inbox && !kindOn}
               render={<Link to={inbox} {...prefetch(inbox)} />}
             >
               <IconInbox />
@@ -150,6 +122,9 @@ const ChannelItem = ({ channel, icon }: { channel: Channel; icon: ReactNode }) =
               <Count count={channel.unread} />
             </Sidebar.SubButton>
           </Sidebar.SubItem>
+          {channel.kinds.map(({ kind, unread }) => (
+            <KindLink key={kind} inbox={inbox} kind={kind} unread={unread} />
+          ))}
           {!works ? null : pipelines.length > 1 ? (
             pipelines.map((pipeline) => (
               <Sidebar.SubItem key={pipeline.id}>
@@ -170,74 +145,9 @@ const ChannelItem = ({ channel, icon }: { channel: Channel; icon: ReactNode }) =
               </Sidebar.SubButton>
             </Sidebar.SubItem>
           )}
-          {works && (
-            <Sidebar.SubItem>
-              <Sidebar.SubButton isActive={pathname === forms} render={<Link to={forms} />}>
-                <IconForms />
-                <span>{t('forms', 'Forms')}</span>
-              </Sidebar.SubButton>
-            </Sidebar.SubItem>
-          )}
         </Sidebar.Sub>
       </Collapsible.Panel>
     </Collapsible>
-  );
-};
-
-/**
- * The Channels group's menu: a new channel, the member's own inbox when they have none yet, and
- * the list of every channel to manage them.
- */
-const ChannelsMenu = ({ hasPersonal }: { hasPersonal: boolean }) => {
-  const { t } = useTranslation('frontline');
-  const navigate = useNavigate();
-  const { openNew } = useOpenRecord();
-  const can = useCan();
-
-  const personal = useMutation(
-    orpc.channels.personal.mutationOptions(
-      useChange(orpc.conversations.counts.key(), orpc.channels.key()),
-    ),
-  );
-
-  return (
-    <DropdownMenu>
-      <DropdownMenu.Trigger
-        render={
-          <Sidebar.GroupAction
-            aria-label={t('channel-menu', 'Channel actions')}
-            title={t('channel-menu', 'Channel actions')}
-          />
-        }
-      >
-        <IconPlus />
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Content side="right" align="start" className="w-56">
-        {can('channelManage') && (
-          <DropdownMenu.Item onClick={() => openNew(CHANNEL_TYPE)}>
-            <IconCirclePlus />
-            {t('new-channel', 'New channel')}
-          </DropdownMenu.Item>
-        )}
-        {!hasPersonal && (
-          <DropdownMenu.Item
-            disabled={personal.isPending}
-            onClick={() =>
-              personal.mutate(undefined, {
-                onSuccess: (channel) => void navigate(channelSettingsPath(channel.id)),
-              })
-            }
-          >
-            <IconUser />
-            {t('create-my-inbox', 'Create my inbox')}
-          </DropdownMenu.Item>
-        )}
-        <DropdownMenu.Item onClick={() => void navigate(CHANNELS_PATH)}>
-          <IconSettings />
-          {t('manage-channels', 'Manage channels')}
-        </DropdownMenu.Item>
-      </DropdownMenu.Content>
-    </DropdownMenu>
   );
 };
 

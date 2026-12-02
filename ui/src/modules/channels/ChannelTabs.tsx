@@ -59,7 +59,7 @@ const WithChannel = ({
 };
 
 /** A tab's top row: what it lists, and its one action, such as Create pipeline. */
-const TabBar = ({ label, children }: { label: string; children?: ReactNode }) => (
+export const TabBar = ({ label, children }: { label: string; children?: ReactNode }) => (
   <div className="flex min-h-11 items-center justify-between gap-2 border-b px-4 py-2">
     <span className="text-xs font-medium text-accent-foreground">{label}</span>
     <span className="flex items-center gap-1">{children}</span>
@@ -67,12 +67,12 @@ const TabBar = ({ label, children }: { label: string; children?: ReactNode }) =>
 );
 
 /** A tab with nothing in it yet: what would be here. */
-const TabEmpty = ({ children }: { children: string }) => (
+export const TabEmpty = ({ children }: { children: string }) => (
   <p className="px-4 py-6 text-center text-xs text-muted-foreground">{children}</p>
 );
 
 /** A link to the full page of what a tab lists, for its filters and bulk actions. */
-const FullPageLink = ({ to, label }: { to: string; label: string }) => {
+export const FullPageLink = ({ to, label }: { to: string; label: string }) => {
   const { t } = useTranslation('frontline');
 
   return (
