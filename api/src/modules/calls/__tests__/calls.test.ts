@@ -291,9 +291,11 @@ describe('calls through a PBX', () => {
     const current = await saraa.calls.phone.current({ accountId: account.id });
 
     expect(current).toMatchObject({ customerPhone: '88001122' });
-    // The phone shows the caller by core's name; one core no longer has stays a number.
+    // The phone shows the caller by core's name, with the calls with them Saraa knows of; one core
+    // no longer has stays a number.
     expect(await saraa.calls.phone.caller({ customerId: current?.customerId ?? '' })).toEqual({
       name: 'Dulam Dorj',
+      calls: 1,
     });
     await expect(
       saraa.calls.phone.caller({ customerId: 'customer-of-no-call' }),

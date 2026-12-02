@@ -1,4 +1,5 @@
 import type { PluginMember } from '@erxes/plugin-sdk';
+import { ORPCError } from '@orpc/server';
 import { and, count, eq, ilike, inArray, ne, or, sql } from 'drizzle-orm';
 import pLimit from 'p-limit';
 import { z } from 'zod';

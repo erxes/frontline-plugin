@@ -138,13 +138,16 @@ const theirCall = (tx: Tx, member: PluginMember) => {
   );
 };
 
-/** Whether a call with this customer is the member's to know of (`theirCall`). */
-export const hasCallWith = async (tx: Tx, member: PluginMember, customerId: string) => {
-  const [row] = await callRows(tx, member)
-    .where(and(eq(calls.customerId, customerId), theirCall(tx, member)))
-    .limit(1);
+/** How many calls with this customer are the member's to know of (`theirCall`). */
+export const callCountWith = async (tx: Tx, member: PluginMember, customerId: string) => {
+  const [total] = await tx
+    .select({ value: count() })
+    .from(calls)
+    .innerJoin(conversations, eq(conversations.id, calls.conversationId))
+    .leftJoin(channelMembers, membership(member, conversations.channelId))
+    .where(and(eq(calls.customerId, customerId), theirCall(tx, member)));
 
-  return Boolean(row);
+  return total?.value ?? 0;
 };
 
 const callById = async (tx: Tx, member: PluginMember, id: string) => {

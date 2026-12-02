@@ -31,13 +31,15 @@ import { PLUGIN, TICKET_FIELDS } from '~/plugin.ts';
 const ROOT = `/${PLUGIN}`;
 const SETTINGS = `${ROOT}/settings`;
 
-// The inbox's count, queues and channels and the ticket pipelines load with the API client, after
-// the page module.
+// The inbox's count, queues and channels, the ticket pipelines and the calls' counts load with
+// the API client, after the page module.
 const InboxNav = lazy(async () => ({ default: (await import('@/nav.ts')).InboxNav }));
 
 const InboxGroups = lazy(async () => ({ default: (await import('@/nav.ts')).InboxGroups }));
 
 const TicketsNav = lazy(async () => ({ default: (await import('@/nav.ts')).TicketsNav }));
+
+const CallCounts = lazy(async () => ({ default: (await import('@/nav.ts')).CallCounts }));
 
 /** The open page, with a placeholder while a lazy one loads. */
 const Page = () => (
@@ -144,7 +146,9 @@ const FrontlineSidebar = () => {
           <Sidebar.Menu aria-label={t('tools', 'Tools')}>
             <Links items={MODULES} />
             <ReportsGroup />
-            <CallsGroup />
+            <Suspense fallback={<CallsGroup />}>
+              <CallCounts>{(counts) => <CallsGroup counts={counts} />}</CallCounts>
+            </Suspense>
           </Sidebar.Menu>
         </Sidebar.GroupContent>
       </Sidebar.Group>

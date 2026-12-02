@@ -3,18 +3,20 @@ import {
   IconDialpad,
   IconMicrophone,
   IconMicrophoneOff,
+  IconNotes,
   IconPhone,
   IconPhoneOff,
   IconPlayerPause,
   IconPlayerPlay,
 } from '@tabler/icons-react';
-import { Button, Select, cn } from 'erxes-ui';
+import { Badge, type BadgeProps, Button, Empty, Select, cn } from 'erxes-ui';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { durationText } from '@/calls/queries.ts';
 import { PersonAvatar } from '~/shared/Person.tsx';
 import { CallerContext } from './CallerContext.tsx';
-import { CallNote, Transfer } from './CallTools.tsx';
+import { CallNote } from './CallNote.tsx';
+import { Transfer } from './CallTools.tsx';
 import type { CurrentCall } from './current.ts';
 import { DialPad, Dialer } from './DialPad.tsx';
 import type { LivePhone } from './live.ts';
@@ -93,7 +95,8 @@ const OnCall = ({
   return (
     <div className="flex flex-col gap-4">
       <OnCallHeading call={call} caller={caller} />
-      {current && <CallerContext call={current} />}
+      {/* Before the pickup; once talking, the call's note beside the phone shows the customer. */}
+      {current && !call.talking && <CallerContext call={current} />}
       {call.talking ? (
         <div className="grid grid-cols-4 gap-1">
           <Button
@@ -149,8 +152,65 @@ const OnCall = ({
 };
 
 /**
- * The Phone page's phone: the line and whether it's signed in, then the dial pad, or the call
- * with its tools, then the note of each call talked on, newest first, until the member closes it.
+ * Where the phone is in a call's life, as one badge: signing in, ready, offline, ringing,
+ * calling, talking or on hold. The PBX's own events drive each, through the SIP session.
+ */
+const PhoneState = ({ phone }: { phone: Phone }) => {
+  const { t } = useTranslation('frontline');
+  const { call, status } = phone;
+
+  const [variant, text]: [BadgeProps['variant'], string] = call
+    ? !call.talking
+      ? [
+          'info',
+          call.direction === 'incoming'
+            ? t('incoming-call', 'Incoming call')
+            : t('calling', 'Calling'),
+        ]
+      : call.held
+        ? ['warning', t('on-hold', 'On hold')]
+        : ['success', t('on-call', 'On a call')]
+    : status === 'ready'
+      ? ['success', t('phone-ready', 'Ready')]
+      : status === 'connecting'
+        ? ['warning', t('phone-connecting', 'Connecting')]
+        : ['destructive', t('phone-offline', 'Offline')];
+
+  return (
+    <Badge variant={variant} className="shrink-0" aria-live="polite">
+      {text}
+    </Badge>
+  );
+};
+
+/** The right column with no call note open: what shows there once a call is on. */
+const NoNote = () => {
+  const { t } = useTranslation('frontline');
+
+  return (
+    <div className="rounded-lg border border-dashed lg:col-span-3">
+      <Empty>
+        <Empty.Header>
+          <Empty.Media>
+            <IconNotes />
+          </Empty.Media>
+          <Empty.Title>{t('no-call-note', 'No call on')}</Empty.Title>
+          <Empty.Description>
+            {t(
+              'no-call-note-description',
+              'Once a call is on, the caller, your note, tags and tickets show here.',
+            )}
+          </Empty.Description>
+        </Empty.Header>
+      </Empty>
+    </div>
+  );
+};
+
+/**
+ * The Phone page: the phone on the left, its line and where it is in the call, then the dial pad
+ * or the call with its tools; on the right the note of each call talked on, newest first, until
+ * the member closes it. On a narrow screen the notes go under the phone.
  */
 export const PhonePanel = ({
   live: { phone, line, lines, pickLine, current, caller, notes, closeNote },
@@ -159,60 +219,59 @@ export const PhonePanel = ({
 }) => {
   const { t } = useTranslation('frontline');
 
-  const statusText: Record<PhoneStatus, string> = {
-    connecting: t('phone-connecting', 'Connecting'),
-    ready: t('phone-ready', 'Ready'),
-    offline: t('phone-offline', 'Offline'),
-  };
-
   const lineName = ({ name, extension }: Line) =>
     t('phone-line-name', '{{name}}, ext. {{extension}}', { name, extension });
 
   return (
-    <section
-      aria-label={t('softphone', 'Phone')}
-      className="mx-auto mt-8 flex w-full max-w-md flex-col gap-4 rounded-lg border bg-background p-5"
-    >
-      <div className="flex items-center justify-between gap-2">
-        {lines.length > 1 ? (
-          <Select value={line.accountId} onValueChange={(next) => next && pickLine(next)}>
-            <Select.Trigger aria-label={t('phone-line', 'Line')}>
-              <Select.Value>{() => lineName(line)}</Select.Value>
-            </Select.Trigger>
-            <Select.Content>
-              {lines.map((other) => (
-                <Select.Item key={other.accountId} value={other.accountId}>
-                  {lineName(other)}
-                </Select.Item>
-              ))}
-            </Select.Content>
-          </Select>
-        ) : (
-          <p className="text-sm font-medium">{lineName(line)}</p>
-        )}
-        <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <StatusDot status={phone.status} />
-          {statusText[phone.status]}
-        </span>
-      </div>
-      {phone.call ? (
-        <OnCall phone={phone} call={phone.call} line={line} caller={caller} current={current} />
-      ) : (
-        <Dialer ready={phone.status === 'ready'} onDial={phone.dial} />
-      )}
-      {notes.map(({ call, caller: name }) => (
-        <div key={call.id} className="border-t pt-3">
-          <CallNote
-            callId={call.id}
-            tagIds={call.tagIds}
-            conversationId={call.conversationId}
-            customerId={call.customerId}
-            customerPhone={call.customerPhone}
-            caller={name}
-            onClose={() => closeNote(call.id)}
-          />
+    <div className="mx-auto grid w-full max-w-5xl gap-4 p-4 lg:grid-cols-5 lg:items-start">
+      <section
+        aria-label={t('softphone', 'Phone')}
+        className="flex min-w-0 flex-col gap-4 rounded-lg border bg-background p-5 lg:col-span-2"
+      >
+        <div className="flex items-center justify-between gap-2">
+          {lines.length > 1 ? (
+            <Select value={line.accountId} onValueChange={(next) => next && pickLine(next)}>
+              <Select.Trigger aria-label={t('phone-line', 'Line')}>
+                <Select.Value>{() => lineName(line)}</Select.Value>
+              </Select.Trigger>
+              <Select.Content>
+                {lines.map((other) => (
+                  <Select.Item key={other.accountId} value={other.accountId}>
+                    {lineName(other)}
+                  </Select.Item>
+                ))}
+              </Select.Content>
+            </Select>
+          ) : (
+            <p className="min-w-0 truncate text-sm font-medium">{lineName(line)}</p>
+          )}
+          <PhoneState phone={phone} />
         </div>
-      ))}
-    </section>
+        {phone.call ? (
+          <OnCall phone={phone} call={phone.call} line={line} caller={caller} current={current} />
+        ) : (
+          <Dialer status={phone.status} onDial={phone.dial} />
+        )}
+      </section>
+      {notes.length === 0 ? (
+        <NoNote />
+      ) : (
+        <div className="flex min-w-0 flex-col gap-4 lg:col-span-3">
+          {notes.map(({ call, caller: name }) => (
+            <div key={call.id} className="rounded-lg border bg-background p-5">
+              <CallNote
+                callId={call.id}
+                tagIds={call.tagIds}
+                conversationId={call.conversationId}
+                customerId={call.customerId}
+                customerPhone={call.customerPhone}
+                caller={name}
+                onClose={() => closeNote(call.id)}
+              />
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
   );
 };

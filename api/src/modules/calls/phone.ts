@@ -14,7 +14,7 @@ import { EXTENSION } from '../integrations/providers/call/lines.ts';
 import { pbxAction, pbxFailed } from '../integrations/providers/call/pbx.ts';
 import { openSecret } from '../integrations/secrets.ts';
 import { tagIdsOf } from '../inbox/shared.ts';
-import { hasCallWith } from './calls.ts';
+import { callCountWith } from './calls.ts';
 import { IceServer, turnIceServers } from './turn.ts';
 
 /**
@@ -251,21 +251,27 @@ const customerName = async (member: PluginMember, { customerId }: { customerId: 
   return /\p{L}/u.test(name) ? name : null;
 };
 
-/** Who is on a call, by name, for a phone that shows only the number: a call the caller sees. */
+/**
+ * Who is on a call, for a phone that shows only the number: their name, and how many calls with
+ * them the member may know of, this one too. Only for a customer of a call the member sees.
+ */
 const caller = readsWithCore(
   PERMISSIONS.callView,
   z.object({ customerId: z.string() }),
   customerName,
 )
   .route({
-    summary: "Get the name of a customer you have a call with; null when it's only a number",
+    summary:
+      "Get the name of a customer you have a call with, null when it's only a number, and your calls with them",
   })
-  .output(z.object({ name: z.string().nullable() }))
+  .output(z.object({ name: z.string().nullable(), calls: z.number() }))
   .handler(async ({ input, context: { tx, member, fromCore } }) => {
-    if (!(await hasCallWith(tx, member, input.customerId)))
+    const callCount = await callCountWith(tx, member, input.customerId);
+
+    if (callCount === 0)
       throw new ORPCError('NOT_FOUND', { message: 'No call of yours is with this customer' });
 
-    return { name: fromCore };
+    return { name: fromCore, calls: callCount };
   });
 
 export const phoneProcedures = { lines, iceServers, extensions, transfer, current, caller };
