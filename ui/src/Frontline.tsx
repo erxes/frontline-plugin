@@ -157,8 +157,6 @@ const settingsRoutes = (
       {/* A channel's settings, as a team's are in Operation: its sections beside the sidebar. */}
       <Route path=":id" element={<ChannelSettingsPage />} />
       <Route path=":id/:section" element={<ChannelSettingsPage />} />
-      {/* Its own route, so the old forms links below don't take it. */}
-      <Route path=":id/forms" element={<ChannelSettingsPage />} />
       <Route path=":id/integrations/:kind" element={<ChannelSettingsPage />} />
       {/* A section's whole list, filtered and paged, where its Manage link leads. */}
       <Route path=":id/members/all" element={<ChannelMembersPage />} />
@@ -173,9 +171,7 @@ const settingsRoutes = (
         path=":id/pipelines/:pipelineId/*"
         element={<Redirect path="settings/pipelines" param="pipelineId" />}
       />
-      {[':id/forms/*', ':id/forms/create'].map((path) => (
-        <Route key={path} path={path} element={<Navigate to={`/${PLUGIN}/forms`} replace />} />
-      ))}
+      <Route path=":id/forms/create" element={<Navigate to={`/${PLUGIN}/forms`} replace />} />
       <Route path=":id/forms/:formId" element={<Redirect path="forms" param="formId" />} />
       <Route
         path=":id/forms/submissions/:formId"
