@@ -435,3 +435,424 @@ button.fl-card {
   width: 100%;
   text-align: left;
 }
+
+/* ---- The look: glass panels over the messenger's colour, layered shadows, soft motion ---- */
+/* Tokens on top of the base: a tint of the ink for lines and fills, the colour's glow. */
+.fl {
+  --fl-glass: color-mix(in srgb, var(--fl-page) 92%, transparent);
+  --fl-edge: color-mix(in srgb, var(--fl-ink) 10%, transparent);
+  --fl-fill: color-mix(in srgb, var(--fl-ink) 5%, transparent);
+  --fl-fill-strong: color-mix(in srgb, var(--fl-ink) 9%, transparent);
+  --fl-glow: color-mix(in srgb, var(--fl-color) 45%, transparent);
+  --fl-ring: color-mix(in srgb, var(--fl-color) 28%, transparent);
+  --fl-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.fl-launcher {
+  background:
+    radial-gradient(circle at 30% 25%, rgb(255 255 255 / 0.35), transparent 55%), var(--fl-color);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.25),
+    0 10px 30px -8px var(--fl-glow),
+    0 4px 12px rgb(0 0 0 / 0.18);
+  transition:
+    transform 200ms var(--fl-ease),
+    box-shadow 200ms var(--fl-ease);
+}
+
+.fl-launcher:hover {
+  transform: translateY(-2px) scale(1.04);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.25),
+    0 14px 36px -8px var(--fl-glow),
+    0 6px 16px rgb(0 0 0 / 0.2);
+}
+
+.fl-launcher:active {
+  transform: scale(0.96);
+}
+
+.fl-panel {
+  bottom: 92px;
+  border: 1px solid var(--fl-edge);
+  border-radius: 22px;
+  background: var(--fl-glass);
+  backdrop-filter: blur(28px) saturate(1.6);
+  -webkit-backdrop-filter: blur(28px) saturate(1.6);
+  box-shadow:
+    0 2px 6px rgb(0 0 0 / 0.04),
+    0 28px 70px -18px rgb(0 0 0 / 0.38),
+    0 0 90px -30px var(--fl-glow);
+  transform-origin: bottom right;
+  animation: fl-pop 260ms var(--fl-ease);
+}
+
+@media (max-width: 480px) {
+  .fl-panel {
+    border: 0;
+    border-radius: 0;
+    animation-name: fl-rise;
+  }
+}
+
+@keyframes fl-pop {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.96);
+  }
+}
+
+@keyframes fl-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+.fl-close {
+  top: 14px;
+  right: 14px;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.14);
+  backdrop-filter: blur(8px);
+  transition: background 160ms var(--fl-ease);
+}
+
+.fl-close:hover {
+  background: rgb(255 255 255 / 0.26);
+}
+
+/* The hero: the colour lit from the top left, a soft glow, and an edge that melts into the panel. */
+.fl-hero,
+.fl-hero-glossy .fl-hero,
+.fl-hero-aurora .fl-hero,
+.fl-hero-mesh .fl-hero {
+  position: relative;
+  padding: 30px 24px 64px;
+  background:
+    radial-gradient(120% 90% at 0% 0%, rgb(255 255 255 / 0.28), transparent 55%),
+    radial-gradient(80% 80% at 100% 10%, rgb(255 255 255 / 0.12), transparent 60%),
+    linear-gradient(160deg, var(--fl-color), color-mix(in srgb, var(--fl-color) 70%, #000));
+}
+
+.fl-hero-flat .fl-hero {
+  background: var(--fl-color);
+}
+
+/* The hero's last stretch fades into the panel, so the cards over it have no hard edge behind. */
+.fl-hero {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 48px), transparent);
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 48px), transparent);
+}
+
+.fl-hero h2 {
+  font-size: 24px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.fl-hero p {
+  font-size: 14px;
+  line-height: 1.5;
+  opacity: 0.85;
+}
+
+.fl-avatar {
+  border-color: rgb(255 255 255 / 0.5);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.2);
+}
+
+/* The status as a frosted pill, its dot breathing while the team is online. */
+.fl-status {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  overflow: hidden;
+  padding: 3px 10px;
+  border: 1px solid rgb(255 255 255 / 0.2);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.14);
+  font-size: 12px;
+  font-weight: 500;
+  opacity: 1;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.fl-status::before {
+  flex: none;
+}
+
+.fl-status.fl-online::before {
+  box-shadow: 0 0 0 0 rgb(34 197 94 / 0.6);
+  animation: fl-breathe 2.4s ease-out infinite;
+}
+
+@keyframes fl-breathe {
+  70% {
+    box-shadow: 0 0 0 6px rgb(34 197 94 / 0);
+  }
+}
+
+.fl-body {
+  gap: 10px;
+  margin-top: -40px;
+  padding: 0 14px 18px;
+}
+
+/* Cards: glass on glass, a hairline edge and a lift on hover. */
+.fl-card {
+  position: relative;
+  gap: 6px;
+  padding: 16px;
+  border: 1px solid var(--fl-edge);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--fl-page) 72%, transparent);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 0.05),
+    0 10px 28px -16px rgb(0 0 0 / 0.25);
+  animation: fl-rise 320ms var(--fl-ease) both;
+  transition:
+    transform 180ms var(--fl-ease),
+    border-color 180ms var(--fl-ease),
+    box-shadow 180ms var(--fl-ease);
+}
+
+.fl-body > :nth-child(2) {
+  animation-delay: 40ms;
+}
+
+.fl-body > :nth-child(3) {
+  animation-delay: 80ms;
+}
+
+.fl-body > :nth-child(n + 4) {
+  animation-delay: 120ms;
+}
+
+button.fl-card:hover,
+a.fl-card:hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--fl-color) 40%, var(--fl-edge));
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 0.05),
+    0 16px 34px -16px rgb(0 0 0 / 0.3),
+    0 0 0 3px var(--fl-ring);
+}
+
+.fl-card h3 {
+  margin-bottom: 2px;
+  color: var(--fl-muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.fl-app strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.fl-app span {
+  font-size: 13px;
+}
+
+/* Rows: no rules between them, a soft fill under the pointer. */
+.fl-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 -6px;
+}
+
+.fl-list button {
+  padding: 10px;
+  border: 0;
+  border-radius: 10px;
+  transition: background 140ms var(--fl-ease);
+}
+
+.fl-list button:hover {
+  background: var(--fl-fill);
+}
+
+.fl-primary {
+  min-height: 44px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.16), transparent), var(--fl-color);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.2),
+    0 8px 20px -8px var(--fl-glow);
+  transition:
+    transform 140ms var(--fl-ease),
+    filter 140ms var(--fl-ease);
+}
+
+.fl-primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.fl-primary:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.fl-hours div {
+  padding: 4px 0;
+  font-size: 13px;
+}
+
+.fl-hours dd {
+  font-variant-numeric: tabular-nums;
+}
+
+.fl-links a {
+  border-color: var(--fl-edge);
+  background: var(--fl-fill);
+  transition: border-color 140ms var(--fl-ease);
+}
+
+.fl-links a:hover {
+  border-color: var(--fl-color);
+}
+
+/* The conversation's bar: the hero's colour, the status pill under the name. */
+.fl-bar {
+  gap: 10px;
+  padding: 12px 60px 12px 12px;
+  background:
+    radial-gradient(120% 140% at 0% 0%, rgb(255 255 255 / 0.22), transparent 55%),
+    linear-gradient(160deg, var(--fl-color), color-mix(in srgb, var(--fl-color) 75%, #000));
+  box-shadow: 0 1px 0 rgb(0 0 0 / 0.08);
+}
+
+.fl-bar div {
+  flex: 1;
+  gap: 4px;
+  min-width: 0;
+}
+
+.fl-bar strong {
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.fl-bar .fl-status {
+  align-self: flex-start;
+  padding: 2px 8px;
+  font-size: 11px;
+}
+
+.fl-bar .fl-icon-button {
+  border-radius: 999px;
+}
+
+.fl-messages {
+  gap: 10px;
+  padding: 18px 14px;
+}
+
+.fl-message {
+  animation: fl-rise 220ms var(--fl-ease);
+}
+
+.fl-bubble {
+  padding: 9px 14px;
+  border: 1px solid var(--fl-edge);
+  border-radius: 18px 18px 18px 6px;
+  background: var(--fl-fill);
+  line-height: 1.5;
+}
+
+.fl-mine .fl-bubble {
+  border-color: transparent;
+  border-radius: 18px 18px 6px 18px;
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.14), transparent), var(--fl-color);
+  box-shadow: 0 8px 20px -10px var(--fl-glow);
+}
+
+.fl-message time {
+  margin: 4px 6px 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.fl-menu a,
+.fl-menu button {
+  border-color: color-mix(in srgb, var(--fl-color) 50%, transparent);
+  background: color-mix(in srgb, var(--fl-color) 8%, transparent);
+  transition: background 140ms var(--fl-ease);
+}
+
+.fl-menu a:hover,
+.fl-menu button:hover {
+  background: color-mix(in srgb, var(--fl-color) 16%, transparent);
+}
+
+/* The composer: a soft field with a ring on focus, the send button filled once there is text. */
+.fl-composer,
+.fl-identify {
+  padding: 12px 14px 14px;
+  border-top: 1px solid var(--fl-edge);
+  background: color-mix(in srgb, var(--fl-page) 60%, transparent);
+}
+
+.fl-identify input,
+.fl-compose-row textarea {
+  padding: 10px 14px;
+  border: 1px solid var(--fl-edge);
+  border-radius: 14px;
+  background: var(--fl-fill);
+  transition:
+    border-color 140ms var(--fl-ease),
+    box-shadow 140ms var(--fl-ease);
+}
+
+.fl-identify input:focus,
+.fl-compose-row textarea:focus {
+  border-color: var(--fl-color);
+  outline: none;
+  box-shadow: 0 0 0 4px var(--fl-ring);
+}
+
+.fl-compose-row {
+  gap: 6px;
+}
+
+.fl-compose-row .fl-icon-button {
+  border-radius: 999px;
+}
+
+.fl-send:not(:disabled) {
+  background: var(--fl-color);
+  color: var(--fl-text);
+  box-shadow: 0 6px 16px -6px var(--fl-glow);
+}
+
+.fl-send:not(:disabled):hover {
+  filter: brightness(1.08);
+  background: var(--fl-color);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fl-panel,
+  .fl-card,
+  .fl-message,
+  .fl-status.fl-online::before {
+    animation: none;
+  }
+
+  .fl-launcher,
+  .fl-card,
+  .fl-primary {
+    transition: none;
+  }
+}
