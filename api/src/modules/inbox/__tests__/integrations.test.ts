@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vite-plus/test';
 import { z } from 'zod';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { withOrg } from '#/db/client.ts';
 import { conversations, integrations, messages } from '#/db/inbox.ts';
 import { serve } from '#/test/http.ts';
@@ -33,7 +33,11 @@ const setUp = async (orgId: string) => {
 
   return {
     owner,
-    teammate: clientAs(orgId, [PERMISSIONS.inboxView, PERMISSIONS.channelView], 'teammate'),
+    teammate: clientAs(
+      orgId,
+      [PERMISSIONS.inboxView, PERMISSIONS.inboxAll, PERMISSIONS.channelView],
+      'teammate',
+    ),
     channel,
     integration,
     token: Connected.parse(connected.body).token,
@@ -63,7 +67,10 @@ describe('integrations', () => {
       expect.objectContaining({ id: integration.id, canManage: false }),
     ]);
 
-    const kinds = async () => (await owner.conversations.counts({})).kinds;
+    // The channel's integration kinds, as the sidebar lists them under it.
+    const kinds = async () =>
+      (await teammate.conversations.counts({})).channels.find((row) => row.id === channel.id)
+        ?.kinds;
 
     expect(await kinds()).toEqual([{ kind: 'messenger', unread: 0 }]);
 

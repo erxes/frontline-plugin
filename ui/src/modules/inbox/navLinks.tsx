@@ -32,11 +32,25 @@ const groupOpen = storedFamily({
 /** The inbox filtered by `rules`, as the filter bar keeps it in the address. */
 const filterOf = (...rules: TConditionRule[]): TConditionGroup => ({ match: 'all', rules });
 
+/** The rule that narrows the inbox to one kind of integration, such as `messenger`. */
+export const kindRule = (kind: string): TConditionRule => ({
+  path: 'subject.kind',
+  op: 'in',
+  value: [kind],
+});
+
 /** The inbox filter in the address, to compare a link's rule with. */
 const useOpenFilter = () => {
   const [{ advanced }] = useQueryStates(listFilterQuery);
 
   return JSON.stringify(advanced);
+};
+
+/** Whether the inbox filter in the address is exactly `rules`. */
+export const useIsFilteredBy = () => {
+  const open = useOpenFilter();
+
+  return (...rules: TConditionRule[]) => open === JSON.stringify(filterOf(...rules));
 };
 
 /** An unread count at the row's end; `beforeAction` leaves room for the row's action button. */
@@ -64,13 +78,16 @@ const loadInbox = (queryClient: QueryClient, to: string) =>
 /** Loads the inbox a sidebar link leads to as the member points at it: `{...prefetch(to)}`. */
 export const usePrefetchInbox = () => usePrefetch(loadInbox);
 
-/** Whether the inbox shows `rules` now, and the link that turns them on, or off when they are. */
-const useFilterLink = (...rules: TConditionRule[]) => {
+/**
+ * Whether the inbox at `path` shows `rules` now, and the link that turns them on, or off when
+ * they are.
+ */
+export const useFilterLink = (path: string, ...rules: TConditionRule[]) => {
   const { pathname } = useLocation();
-  const open = useOpenFilter();
-  const active = pathname === INBOX_PATH && open === JSON.stringify(filterOf(...rules));
+  const filteredBy = useIsFilteredBy();
+  const active = pathname === path && filteredBy(...rules);
 
-  return { active, to: active ? INBOX_PATH : listPath(INBOX_PATH, ...rules) };
+  return { active, to: active ? path : listPath(path, ...rules) };
 };
 
 /**
@@ -93,7 +110,7 @@ export const FilterLink = ({
   action?: ReactNode;
   children?: ReactNode;
 }) => {
-  const { active, to } = useFilterLink(rule);
+  const { active, to } = useFilterLink(INBOX_PATH, rule);
   const prefetch = usePrefetchInbox();
 
   return (

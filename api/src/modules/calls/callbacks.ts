@@ -1,7 +1,7 @@
 import { and, count, eq, inArray, sql } from 'drizzle-orm';
 import { alias, type PgColumn } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { callQueues, calls } from '#/db/calls.ts';
 import { integrationAccounts } from '#/db/integrations.ts';
 import { conversations } from '#/db/inbox.ts';

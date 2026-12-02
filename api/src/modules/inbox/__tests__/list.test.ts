@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vite-plus/test';
 import { z } from 'zod';
 import type * as CoreModule from '#/core.ts';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { serve } from '#/test/http.ts';
 import { clientAs } from '#/test/member.ts';
 
@@ -90,7 +90,13 @@ const rule = (path: string, op: string, value?: unknown) =>
 /** An owner, a channel with `teammate` in it and its messenger, and a visitor who wrote `contents`. */
 const setUp = async (orgId: string, contents: string[]) => {
   const owner = clientAs(orgId);
-  const teammate = clientAs(orgId, [PERMISSIONS.inboxView, PERMISSIONS.channelView], 'teammate');
+
+  const teammate = clientAs(
+    orgId,
+    [PERMISSIONS.inboxView, PERMISSIONS.inboxAll, PERMISSIONS.channelView],
+    'teammate',
+  );
+
   const channel = await owner.channels.create({ name: 'Support', memberIds: ['teammate'] });
 
   const integration = await owner.integrations.create({
@@ -129,16 +135,16 @@ describe('inbox list', () => {
           icon: null,
           personal: false,
           unread: 2,
+          kinds: [{ kind: 'messenger', unread: 2 }],
         },
       ],
-      kinds: [{ kind: 'messenger', unread: 2 }],
     });
 
     // Their personal inbox comes first, flagged, so the sidebar shows it as My inbox.
     const mine = await teammate.channels.personal();
 
     expect((await teammate.conversations.counts({})).channels).toEqual([
-      { id: mine.id, name: 'Personal inbox', icon: null, personal: true, unread: 0 },
+      { id: mine.id, name: 'Personal inbox', icon: null, personal: true, unread: 0, kinds: [] },
       expect.objectContaining({ id: channel.id, personal: false, unread: 2 }),
     ]);
 
@@ -182,6 +188,33 @@ describe('inbox list', () => {
       unread: 0,
       channels: [],
     });
+  });
+
+  it("lists one channel's inbox without the main inbox permission, and refuses the main one", async () => {
+    const { owner, channel, ids } = await setUp('org-ib-main', ['Hello']);
+    const other = await owner.channels.create({ name: 'Sales', memberIds: ['agent'] });
+
+    await owner.channels.addMembers({ id: channel.id, userIds: ['agent'] });
+
+    const agent = clientAs('org-ib-main', [PERMISSIONS.inboxView], 'agent');
+
+    await expect(agent.conversations.list({})).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+      message: `You need the ${PERMISSIONS.inboxAll} permission for the main inbox`,
+    });
+
+    const inChannel = await agent.conversations.list({ channelId: channel.id });
+
+    expect(inChannel.conversations.map((row) => row.id)).toEqual(ids);
+    expect((await agent.conversations.list({ channelId: other.id })).conversations).toEqual([]);
+    // A channel they are not in lists nothing.
+    expect(
+      (
+        await clientAs('org-ib-main', [PERMISSIONS.inboxView], 'stranger').conversations.list({
+          channelId: channel.id,
+        })
+      ).conversations,
+    ).toEqual([]);
   });
 
   it('tags conversations together and filters by tag', async () => {

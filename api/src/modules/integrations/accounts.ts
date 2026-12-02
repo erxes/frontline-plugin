@@ -1,7 +1,8 @@
 import { ORPCError } from '@orpc/server';
 import { eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { INTEGRATION_BROKEN, PERMISSIONS } from '#/core.ts';
+import { INTEGRATION_BROKEN } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { withOrg } from '#/db/client.ts';
 import { integrationAccounts, PROVIDERS } from '#/db/integrations.ts';
 import { logger } from '#/logger.ts';

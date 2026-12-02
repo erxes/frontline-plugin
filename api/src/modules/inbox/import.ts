@@ -1,8 +1,9 @@
 import type { PluginMember } from '@erxes/plugin-sdk';
 import { ORPCError } from '@orpc/server';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { core, PERMISSIONS, refusedByCore } from '#/core.ts';
+import { core, refusedByCore } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { type Tx, uniqueViolation } from '#/db/client.ts';
 import { CONVERSATION_STATUSES, conversations, integrations, messages } from '#/db/inbox.ts';
 import { Attachment, StoredFile } from '#/db/table.ts';
@@ -11,7 +12,7 @@ import { channelFor } from '../channels/access.ts';
 import { imported } from './adapters.ts';
 import { Content, Html, writtenText } from './html.ts';
 import { refreshImported } from './importRefresh.ts';
-import { insertIntegration } from './insertIntegration.ts';
+import { managedIntegration } from './insertIntegration.ts';
 import { signalMembers } from './shared.ts';
 
 const At = z.coerce.date();
@@ -104,7 +105,8 @@ const lock = (tx: Tx, key: string) =>
 
 /**
  * The integration the conversation goes in: the one named, which must be the channel's, or the
- * channel's oldest Imported history integration, made the first time under the channel's lock.
+ * channel's Imported history integration. An old form's conversation moves on to the channel's
+ * Forms integration once its submission is copied (`frontline_form_conversations()`).
  */
 const integrationOf = async (tx: Tx, member: PluginMember, input: ImportedConversation) => {
   if (input.integrationId) {
@@ -121,23 +123,9 @@ const integrationOf = async (tx: Tx, member: PluginMember, input: ImportedConver
     return input.integrationId;
   }
 
-  const [existing] = await tx
-    .select({ id: integrations.id })
-    .from(integrations)
-    .where(and(eq(integrations.channelId, input.channelId), eq(integrations.kind, imported.kind)))
-    .orderBy(asc(integrations.createdAt), asc(integrations.id))
-    .limit(1);
+  const managed = await managedIntegration(tx, member, input.channelId, imported);
 
-  if (existing) return existing.id;
-
-  const created = await insertIntegration(tx, member, {
-    channelId: input.channelId,
-    kind: imported.kind,
-    name: imported.label,
-    config: {},
-  });
-
-  return created.id;
+  return managed.id;
 };
 
 /** Each id's place among `ids` as the database orders text, which the inbox lists messages by. */

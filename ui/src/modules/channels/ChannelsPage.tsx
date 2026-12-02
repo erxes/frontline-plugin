@@ -34,7 +34,7 @@ import { FORMS_PATH } from '@/forms/useForms.ts';
 import { MemberLine, PersonAvatar } from '~/shared/Person.tsx';
 import { CHANNEL_TYPE } from '~/plugin.ts';
 import { channelPath, channelSettingsPath } from '~/shared/channelScope.ts';
-import { listPath } from '~/shared/listPath.ts';
+import { channelRule, listPath } from '~/shared/listPath.ts';
 import { orpc } from '~/orpc.ts';
 import { FRESH_MS } from '~/shared/reference.ts';
 import { useQuery } from '@tanstack/react-query';
@@ -149,10 +149,7 @@ const useColumns = (): RecordTableColumnDef<Channel>[] => {
       />
     )),
     column('formCount', t('forms', 'Forms'), IconForms, 100, (channel) => (
-      <CountCell
-        to={listPath(FORMS_PATH, { path: 'subject.channelId', op: 'in', value: [channel.id] })}
-        count={channel.formCount}
-      />
+      <CountCell to={listPath(FORMS_PATH, channelRule(channel.id))} count={channel.formCount} />
     )),
     column(
       'templateCount',

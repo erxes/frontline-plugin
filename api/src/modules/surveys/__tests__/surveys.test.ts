@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vite-plus/test';
 import { z } from 'zod';
 import type * as CoreModule from '#/core.ts';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { serve } from '#/test/http.ts';
 import { clientAs } from '#/test/member.ts';
 
@@ -147,7 +147,12 @@ describe('surveys', () => {
   it('sends a survey to a messenger visitor, takes their vote and opens its ticket', async () => {
     const owner = clientAs('org-sv-send');
     const channel = await owner.channels.create({ name: 'Support', memberIds: ['teammate'] });
-    const teammate = clientAs('org-sv-send', [PERMISSIONS.inboxView, ...agent], 'teammate');
+
+    const teammate = clientAs(
+      'org-sv-send',
+      [PERMISSIONS.inboxView, PERMISSIONS.inboxAll, ...agent],
+      'teammate',
+    );
 
     const { publicKey } = await owner.integrations.create({
       channelId: channel.id,

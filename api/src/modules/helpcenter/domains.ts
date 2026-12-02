@@ -33,8 +33,14 @@ const cloudflare =
   config.cloudflare &&
   new Cloudflare({ apiToken: config.cloudflare.apiToken, timeout: config.outboundMs });
 
-/** Where a help center's domain points: `<its key>.<HELPCENTER_DOMAIN_SUFFIX>`. */
-export const cnameTarget = (publicKey: string) => `${publicKey}.${config.helpCenterDomainSuffix}`;
+/**
+ * Where Cloudflare sends a domain's visitors when the zone's fallback origin serves something
+ * else, such as another erxes stack sharing the zone; null for the fallback origin.
+ */
+const customOrigin = config.cloudflare?.customOrigin ?? null;
+
+/** Where a help center's domain points: `<its key>.<HELPCENTER_CNAME_SUFFIX>`. */
+export const cnameTarget = (publicKey: string) => `${publicKey}.${config.helpCenterCnameSuffix}`;
 
 export const domainsAvailable = () => cloudflare !== null;
 
@@ -169,6 +175,7 @@ const createHostname = async (hostname: string, target: string): Promise<Hostnam
       zone_id,
       hostname,
       ssl: { method: 'txt', type: 'dv', settings: { min_tls_version: '1.2' } },
+      ...(customOrigin && { custom_origin_server: customOrigin }),
     });
 
   return create().catch(async (error: unknown) => {
@@ -191,17 +198,31 @@ const createHostname = async (hostname: string, target: string): Promise<Hostnam
   });
 };
 
+/**
+ * A hostname registered before `CLOUDFLARE_CUSTOM_ORIGIN` was set, or with another origin, moved
+ * onto it: without it Cloudflare sends the visitors to the zone's fallback origin.
+ */
+const onCustomOrigin = async (found: Hostname): Promise<Hostname> => {
+  if (!customOrigin || found.custom_origin_server === customOrigin) return found;
+
+  const { cf, zone_id } = client();
+
+  return cf.customHostnames.edit(found.id, { zone_id, custom_origin_server: customOrigin });
+};
+
 /** Cloudflare's hostname, registered again when it was removed on Cloudflare's side. */
 const readHostname = async (hostname: string, cloudflareId: string | null, target: string) => {
   const { cf, zone_id } = client();
 
   if (!cloudflareId) return createHostname(hostname, target);
 
-  return cf.customHostnames.get(cloudflareId, { zone_id }).catch((error: unknown) => {
-    if (error instanceof NotFoundError) return createHostname(hostname, target);
+  const found = await cf.customHostnames.get(cloudflareId, { zone_id }).catch((error: unknown) => {
+    if (error instanceof NotFoundError) return null;
 
     throw error;
   });
+
+  return found ? onCustomOrigin(found) : createHostname(hostname, target);
 };
 
 const checkUntil = () => new Date(Date.now() + CHECK_DAYS * 24 * 60 * 60 * 1000);

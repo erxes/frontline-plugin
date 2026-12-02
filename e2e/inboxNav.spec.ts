@@ -12,7 +12,12 @@ import {
 } from './fixtures.ts';
 
 // A daily agent: the inbox, their channels, and core's team list to assign from.
-const MEMBER = ['frontline.inbox.view', 'frontline.channel.view', 'team.view'];
+const MEMBER = [
+  'frontline.inbox.view',
+  'frontline.inbox.view_all',
+  'frontline.channel.view',
+  'team.view',
+];
 
 test('the sidebar’s queues and channels filter the inbox and count what waits unread, live', async ({
   page,
@@ -60,6 +65,27 @@ test('the sidebar’s queues and channels filter the inbox and count what waits 
   await expect(member.getByRole('navigation', { name: 'Breadcrumb' })).toContainText(channel);
   await expect(conversations.getByRole('listitem')).toHaveCount(2);
   await expect(channelInbox).toHaveAttribute('data-active', 'true');
+
+  // The work queues come first, above the channels, as the old sidebar had them.
+  const [queuesBox, channelsBox] = await Promise.all([
+    queues.boundingBox(),
+    channels.boundingBox(),
+  ]);
+
+  expect(queuesBox?.y ?? Infinity).toBeLessThan(channelsBox?.y ?? 0);
+
+  // Under its inbox, a row per kind of integration in the channel filters its inbox to that
+  // kind; a second click clears it.
+  const messenger = channels.getByRole('link', { name: /^Messenger/ });
+
+  await expect(messenger.getByLabel('2 unread')).toBeVisible();
+  await messenger.click();
+  await expect(member).toHaveURL(/\/frontline\/channels\/[^/]+\/inbox\?.*kind/);
+  await expect(conversations.getByRole('listitem')).toHaveCount(2);
+  await expect(messenger).toHaveAttribute('data-active', 'true');
+  await expect(channelInbox).not.toHaveAttribute('data-active', 'true');
+  await messenger.click();
+  await expect(member).toHaveURL(/\/frontline\/channels\/[^/]+\/inbox$/);
 
   // A new conversation waits in Unassigned and Awaiting response.
   await queues.getByRole('link', { name: /^Unassigned/ }).click();
@@ -186,13 +212,17 @@ test('Channels lists the member’s own inbox first; quiet channels fold, a filt
   await expect(member).toHaveURL(/\/frontline\/settings\/channels$/);
 });
 
-test('a member without the inbox permission gets the Inbox link and none of its groups', async ({
+test('a member without the inbox permission gets neither the Inbox link nor its groups', async ({
   newMember,
 }) => {
   const { page } = await newMember(['frontline.channel.view']);
 
   await page.goto('/frontline/tickets');
-  await expect(page.getByRole('link', { name: 'Inbox', exact: true })).toBeVisible();
+
+  const sidebar = page.getByRole('complementary').first();
+
+  await expect(sidebar.getByRole('link', { name: 'Tickets', exact: true })).toBeVisible();
+  await expect(sidebar.getByRole('link', { name: 'Inbox', exact: true })).toBeHidden();
   await expect(page.getByRole('list', { name: 'Work queue' })).toBeHidden();
   await expect(page.getByRole('list', { name: 'Channels' })).toBeHidden();
 });

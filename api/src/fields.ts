@@ -1,5 +1,6 @@
 import type { PluginManifest } from '@erxes/core-contract';
-import { CONVERSATION_TIMELINE, PERMISSIONS, TICKET_TIMELINE } from '#/core.ts';
+import { CONVERSATION_TIMELINE, TICKET_TIMELINE } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { PRIORITY_NAMES } from '#/db/tickets.ts';
 
 /**

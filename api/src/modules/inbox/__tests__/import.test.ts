@@ -193,7 +193,7 @@ describe('importing a conversation', () => {
       }),
     ).rejects.toMatchObject({
       code: 'BAD_REQUEST',
-      message: 'Imported history comes in with conversations.import',
+      message: "Frontline makes each channel's Imported history integration itself",
     });
   });
 

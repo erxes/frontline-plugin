@@ -1,6 +1,6 @@
 import { ORPCError } from '@orpc/server';
 import { z } from 'zod';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { writesWithCore } from '#/orpc.ts';
 import { Account, Into, intoChannel, saveAccount } from '../store.ts';
 import { checkMail, pullMail, ServerInput } from './mail.ts';

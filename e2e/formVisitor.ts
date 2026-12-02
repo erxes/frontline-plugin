@@ -7,6 +7,14 @@ export const FORMS = '/frontline/forms';
 /** What the public address gives a visitor: the fields, by id. */
 const Shown = z.object({ fields: z.array(z.object({ id: z.string(), label: z.string() })) });
 
+/** Where the widget on a form's page `/forms/<key>/<code>` reads the form and sends answers. */
+export const formApiOf = (pageUrl: string) => {
+  const { origin, pathname } = new URL(pageUrl);
+  const [, , key, code] = pathname.split('/');
+
+  return `${origin}/api/public/${key}/forms/${code}`;
+};
+
 /** Sends `answers` to a form's public address `url`, as its widget does, and gives the status. */
 export const answer = async (
   request: APIRequestContext,
@@ -28,7 +36,16 @@ export const sendAsVisitor = async (page: Page, request: APIRequestContext, name
     .click();
 
   const installCode = (await page.getByLabel('Install code').textContent()) ?? '';
-  const url = (await page.getByText(/\/api\/public\//).textContent()) ?? '';
+  const url = (await page.getByText(/\/forms\/[^/]+\/[^/]+$/).textContent()) ?? '';
+
+  // The address the Install page gives to share opens the form on a page of its own.
+  {
+    const shared = await page.context().newPage();
+
+    await shared.goto(url);
+    await expect(shared.getByRole('form', { name: 'Book a demo' })).toBeVisible();
+    await shared.close();
+  }
 
   {
     await using site = await openShop(page.context(), installCode);
@@ -48,11 +65,12 @@ export const sendAsVisitor = async (page: Page, request: APIRequestContext, name
     await expect(site.shop.getByRole('heading', { name: 'Thank you' })).toBeVisible();
   }
 
-  const shown = await request.get(url);
+  const api = formApiOf(url);
+  const shown = await request.get(api);
   const { fields } = Shown.parse(await shown.json());
   const idOf = (label: string) => fields.find((field) => field.label === label)?.id ?? '';
 
   expect(shown.status()).toBe(200);
-  expect(await answer(request, url, { [idOf('Plan')]: 'Free', [idOf('Seats')]: 9 })).toBe(201);
-  expect(await answer(request, url, { [idOf('Plan')]: 'Gold' })).toBe(422);
+  expect(await answer(request, api, { [idOf('Plan')]: 'Free', [idOf('Seats')]: 9 })).toBe(201);
+  expect(await answer(request, api, { [idOf('Plan')]: 'Gold' })).toBe(422);
 };

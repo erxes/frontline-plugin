@@ -31,10 +31,12 @@ export const MAX_CARDS = 10;
 export const MAX_QUICK_REPLIES = 13;
 
 /**
- * What a message shows besides its text and files: a core agent's blocks (`AgentBlock`), and
- * what an automation's reply on Messenger or Instagram shows. A `card` has a picture, a title
- * and its own buttons, and cards in a row go as one carousel; `buttons` go under the message's
- * text; `quick_replies` are choices the customer taps instead of typing, gone once one is tapped.
+ * What a message shows besides its text and files: a core agent's blocks (`AgentBlock`), what an
+ * automation's reply on Messenger or Instagram shows, and a form submission's answers. A `card`
+ * has a picture, a title and its own buttons, and cards in a row go as one carousel; `buttons` go
+ * under the message's text; `quick_replies` are choices the customer taps instead of typing, gone
+ * once one is tapped; `form` is the form's title and each question's label with its answer, as
+ * the visitor sent them.
  */
 export const MessageBlock = z.discriminatedUnion('kind', [
   ...AgentBlock.options,
@@ -53,6 +55,11 @@ export const MessageBlock = z.discriminatedUnion('kind', [
       .array(z.object({ title: Title, payload: z.string().trim().min(1).max(1000) }))
       .min(1)
       .max(MAX_QUICK_REPLIES),
+  }),
+  z.object({
+    kind: z.literal('form'),
+    title: z.string(),
+    answers: z.array(z.object({ label: z.string(), value: z.unknown() })),
   }),
 ]);
 

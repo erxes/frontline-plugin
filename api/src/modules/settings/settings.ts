@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { reads } from '#/orpc.ts';
 
 /** What the member may do on the settings pages: tags and ticket properties. */

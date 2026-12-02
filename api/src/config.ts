@@ -41,8 +41,8 @@ const Env = z.object({
       return /^\d+$/.test(trimmed) ? Number(trimmed) : trimmed;
     }),
   /**
-   * The widgets app that draws forms for visitors. A form link opens
-   * `<WIDGETS_DOMAIN>/forms/<key>/<code>?link=<token>`; without it, automations make no links.
+   * A host of its own for form pages, `<WIDGETS_DOMAIN>/forms/<key>/<code>`; without it, they are
+   * on frontline's own address.
    */
   WIDGETS_DOMAIN: z.url().optional(),
   /** The UI remote's entry; the built UI is served at `/ui` unless this points elsewhere. */
@@ -60,8 +60,18 @@ const Env = z.object({
   /** Help centers on members' own domains: Cloudflare for SaaS, off unless both are set. */
   CLOUDFLARE_CUSTOMHOST_API_TOKEN: z.string().min(1).optional(),
   CLOUDFLARE_ZONE_ID: z.string().min(1).optional(),
-  /** A member's domain CNAMEs to `<help center key>.<suffix>`. */
+  /**
+   * The proxied hostname in the Cloudflare zone that members' domains are served from, when it
+   * isn't the zone's fallback origin: each domain is registered with it as its custom origin.
+   */
+  CLOUDFLARE_CUSTOM_ORIGIN: z.string().min(1).optional(),
+  /** A help center's site opens at `<help center key>.<suffix>`. */
   HELPCENTER_DOMAIN_SUFFIX: z.string().min(1).default('helpcenter.erxes.io'),
+  /**
+   * A member's domain CNAMEs to `<help center key>.<suffix>`: a proxied wildcard in the Cloudflare
+   * zone. Unset, it is `HELPCENTER_DOMAIN_SUFFIX`.
+   */
+  HELPCENTER_CNAME_SUFFIX: z.string().min(1).optional(),
   /**
    * Encrypts page tokens, bot tokens and mail passwords at rest: 32 random bytes in base64
    * (`openssl rand -base64 32`). Changing it makes every stored secret unreadable.
@@ -155,9 +165,14 @@ export const config = {
   tracing: Boolean(env.OTEL_EXPORTER_OTLP_ENDPOINT),
   cloudflare:
     env.CLOUDFLARE_CUSTOMHOST_API_TOKEN && env.CLOUDFLARE_ZONE_ID
-      ? { apiToken: env.CLOUDFLARE_CUSTOMHOST_API_TOKEN, zoneId: env.CLOUDFLARE_ZONE_ID }
+      ? {
+          apiToken: env.CLOUDFLARE_CUSTOMHOST_API_TOKEN,
+          zoneId: env.CLOUDFLARE_ZONE_ID,
+          customOrigin: env.CLOUDFLARE_CUSTOM_ORIGIN ?? null,
+        }
       : null,
   helpCenterDomainSuffix: env.HELPCENTER_DOMAIN_SUFFIX,
+  helpCenterCnameSuffix: env.HELPCENTER_CNAME_SUFFIX ?? env.HELPCENTER_DOMAIN_SUFFIX,
   secretsKey: Buffer.from(env.SECRETS_KEY, 'base64'),
   /** The softphones' Cloudflare TURN key, or null when none is set. */
   turn:

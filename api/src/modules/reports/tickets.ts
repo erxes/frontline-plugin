@@ -2,7 +2,7 @@ import type { PluginMember } from '@erxes/plugin-sdk';
 import type { FilterFields } from '@erxes/plugin-sdk/filter';
 import { and, type Column, count, desc, eq, inArray, lt, type SQL, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import type { Tx } from '#/db/client.ts';
 import { channelMembers } from '#/db/schema.ts';
 import { tags } from '#/db/tags.ts';

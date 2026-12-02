@@ -53,7 +53,10 @@ export const ModeBar = ({
           <IconEyeOff aria-hidden className="size-3.5 shrink-0" />
           <span className="truncate">
             {notesOnly
-              ? t('notes-only-hint', 'A call takes notes only. Only your team sees them.')
+              ? t(
+                  'notes-only-hint',
+                  'This conversation takes notes only. Only your team sees them.',
+                )
               : t('note-hint', 'Only your team sees notes.')}
           </span>
         </span>

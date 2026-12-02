@@ -1,7 +1,8 @@
 import { ORPCError } from '@orpc/server';
 import { and, count, countDistinct, eq, ilike, inArray, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { PERMISSIONS, SURVEY_EVENTS } from '#/core.ts';
+import { SURVEY_EVENTS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { channelMembers } from '#/db/schema.ts';
 import { SurveyStep, surveys, surveyVotes } from '#/db/surveys.ts';
 import { reads, writes } from '#/orpc.ts';

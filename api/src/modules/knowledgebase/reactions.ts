@@ -2,7 +2,7 @@ import { ORPCError } from '@orpc/server';
 import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { PLUGIN } from '#/config.ts';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import type { Tx } from '#/db/client.ts';
 import { kbArticleReactions, kbArticles, kbCategories } from '#/db/schema.ts';
 import { reads } from '#/orpc.ts';

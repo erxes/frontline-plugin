@@ -1,5 +1,5 @@
 import type { PluginManifest } from '@erxes/core-contract';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { PRIORITY_NAMES } from '#/db/tickets.ts';
 
 /**

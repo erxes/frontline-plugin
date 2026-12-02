@@ -20,6 +20,7 @@ import { parseAsString, useQueryState } from 'nuqs';
 import { useEffect, useRef, useState } from 'react';
 import { orpc } from '~/orpc.ts';
 import { PLUGIN } from '~/plugin.ts';
+import { channelOfPath, useChannelScope } from '~/shared/channelScope.ts';
 import { useChange } from '~/shared/hooks.ts';
 import { type FilterParams, listParamsOf, useListParams } from '~/shared/listPath.ts';
 import { type PageParam, pageOptions, usePaged } from '~/shared/paging.ts';
@@ -157,10 +158,13 @@ const usePageCustomers = (pages: ListPage[]) => {
   });
 };
 
-/** The conversations under the filter bar's `params`, latest message first, a page at a time. */
-const conversationsOptions = (params: FilterParams) =>
+/**
+ * The conversations under the filter bar's `params`, in `channelId`'s inbox or the main one,
+ * latest message first, a page at a time.
+ */
+const conversationsOptions = (params: FilterParams, channelId: string | undefined) =>
   orpc.conversations.list.infiniteOptions({
-    input: ({ cursor }: PageParam) => ({ ...params, cursor }),
+    input: ({ cursor }: PageParam) => ({ ...params, channelId, cursor }),
     ...pageOptions,
     staleTime: FRESH_MS,
   });
@@ -172,7 +176,10 @@ const rowsOf = (page: ListPage) => page.conversations;
  * suspends until the first page is in; a new filter keeps the old rows until the new ones are.
  */
 export const useConversations = () => {
-  const query = usePaged(useSuspenseInfiniteQuery(conversationsOptions(useListParams())), rowsOf);
+  const query = usePaged(
+    useSuspenseInfiniteQuery(conversationsOptions(useListParams(), useChannelScope() ?? undefined)),
+    rowsOf,
+  );
 
   return { ...query, customers: usePageCustomers(query.data.pages) };
 };
@@ -183,7 +190,7 @@ export const useConversations = () => {
  */
 export const useRewindConversations = () => {
   const queryClient = useQueryClient();
-  const { queryKey } = conversationsOptions(useListParams());
+  const { queryKey } = conversationsOptions(useListParams(), useChannelScope() ?? undefined);
 
   return () => queryClient.resetQueries({ queryKey });
 };
@@ -193,8 +200,13 @@ export const useRewindConversations = () => {
  * suspends on, without asking it again.
  */
 export const useConversationCount = () =>
-  usePaged(useInfiniteQuery({ ...conversationsOptions(useListParams()), enabled: false }), rowsOf)
-    .totalCount;
+  usePaged(
+    useInfiniteQuery({
+      ...conversationsOptions(useListParams(), useChannelScope() ?? undefined),
+      enabled: false,
+    }),
+    rowsOf,
+  ).totalCount;
 
 /**
  * Loads the inbox at `to` before it opens: the first page of its conversations and their
@@ -202,7 +214,7 @@ export const useConversationCount = () =>
  */
 export const prefetchInbox = async (queryClient: QueryClient, to: string) => {
   const [list] = await Promise.all([
-    queryClient.infiniteQuery(conversationsOptions(listParamsOf(to).params)),
+    queryClient.infiniteQuery(conversationsOptions(listParamsOf(to).params, channelOfPath(to))),
     queryClient.query(channelsQuery),
     queryClient.query(integrationsQuery),
   ]);

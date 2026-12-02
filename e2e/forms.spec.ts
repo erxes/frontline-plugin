@@ -13,7 +13,14 @@ import {
   test,
   unique,
 } from './fixtures.ts';
-import { answer, FORMS, sendAsVisitor } from './formVisitor.ts';
+import { answer, FORMS, formApiOf, sendAsVisitor } from './formVisitor.ts';
+
+/** Picks the list's display in its Display menu. */
+const display = async (page: Page, name: 'List' | 'Table') => {
+  await page.getByRole('button', { name: 'Display' }).click();
+  await page.getByRole('button', { name, exact: true }).click();
+  await page.keyboard.press('Escape');
+};
 
 /** Opens `select` and picks `option` in it. */
 const pick = async (page: Page, select: Locator, option: string) => {
@@ -128,6 +135,11 @@ test('an admin builds a form and a visitor sends it from a website and its addre
   // The shop's and the address's answers both count; Gold was refused.
   await page.reload();
   await expect(sections.getByRole('link', { name: /^Submissions/ })).toContainText('2');
+
+  // The forms table shows who sent the newest answer, an anonymous visitor here, and when.
+  await page.goto(FORMS);
+  await display(page, 'Table');
+  await expect(page.getByRole('row', { name: new RegExp(name) })).toContainText(/Visitor.* ago/);
 });
 
 test('an admin narrows, corrects and deletes the answers a form got', async ({
@@ -140,7 +152,8 @@ test('an admin narrows, corrects and deletes the answers a form got', async ({
   const channel = await rpc('channels/create', { name: `Support ${unique()}` }, Id);
   const form = await rpc('forms/create', { channelId: channel.id, name: unique() }, Id);
   // Where the form takes submissions.
-  const { url } = await rpc('forms/embed', { id: form.id }, z.object({ url: z.string() }));
+  const embed = await rpc('forms/embed', { id: form.id }, z.object({ url: z.string() }));
+  const url = formApiOf(embed.url);
 
   const plan = await rpc(
     'forms/fields/add',
@@ -319,9 +332,7 @@ test('an admin drafts, duplicates, archives and deletes forms', async ({ page })
 
   // Narrowed to its channel, the table's bar deletes both.
   await filterBy(page, 'Channel', channel);
-  await page.getByRole('button', { name: 'Display' }).click();
-  await page.getByRole('button', { name: 'Table', exact: true }).click();
-  await page.keyboard.press('Escape');
+  await display(page, 'Table');
   await page.getByRole('checkbox', { name: 'Select all rows' }).click();
   await page.getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(page.getByRole('alertdialog')).toContainText(
@@ -329,8 +340,7 @@ test('an admin drafts, duplicates, archives and deletes forms', async ({ page })
   );
   await confirmDelete(page);
   await expect(page.getByText('No results found')).toBeVisible();
-  await page.getByRole('button', { name: 'Display' }).click();
-  await page.getByRole('button', { name: 'List', exact: true }).click();
+  await display(page, 'List');
 });
 
 test('an admin tags a form and narrows the forms by its tag', async ({ page }) => {
@@ -350,9 +360,7 @@ test('an admin tags a form and narrows the forms by its tag', async ({ page }) =
   await newForm(page, channel, name);
   await page.keyboard.press('Escape');
 
-  await page.getByRole('button', { name: 'Display' }).click();
-  await page.getByRole('button', { name: 'Table', exact: true }).click();
-  await page.keyboard.press('Escape');
+  await display(page, 'Table');
   const row = page.getByRole('row', { name: new RegExp(name) });
 
   await row.getByText('No tags').click();
@@ -366,8 +374,7 @@ test('an admin tags a form and narrows the forms by its tag', async ({ page }) =
   await filterBy(page, 'Tags', tag);
   await expect(page.getByRole('row', { name: new RegExp(name) })).toBeVisible();
   await expect(page.getByRole('row')).toHaveCount(2);
-  await page.getByRole('button', { name: 'Display' }).click();
-  await page.getByRole('button', { name: 'List', exact: true }).click();
+  await display(page, 'List');
 });
 
 test('a member without frontline permissions is refused the forms', async ({ newMember }) => {

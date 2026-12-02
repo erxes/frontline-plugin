@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vite-plus/test';
 import { z } from 'zod';
 import { config } from '#/config.ts';
 import type * as CoreModule from '#/core.ts';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { createApp } from '#/server.ts';
 import { clientAs } from '#/test/member.ts';
 import { fakeCoreSessions } from '#/test/session.ts';

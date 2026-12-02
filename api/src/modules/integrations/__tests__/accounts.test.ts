@@ -2,7 +2,8 @@ import type * as DiscordWs from '@discordjs/ws';
 import { WebSocketShardEvents } from '@discordjs/ws';
 import { sql } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vite-plus/test';
-import { INTEGRATION_BROKEN, JOBS, PERMISSIONS } from '#/core.ts';
+import { INTEGRATION_BROKEN, JOBS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { withOrg } from '#/db/client.ts';
 import { clientAs } from '#/test/member.ts';
 import {

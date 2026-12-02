@@ -21,8 +21,8 @@ test('a member finds a customer by email, then tags, resolves and assigns their 
   request,
   newMember,
 }) => {
-  const teammate = await newMember(['frontline.inbox.view']);
-  const outsider = await newMember(['frontline.inbox.view']);
+  const teammate = await newMember(['frontline.inbox.view', 'frontline.inbox.view_all']);
+  const outsider = await newMember(['frontline.inbox.view', 'frontline.inbox.view_all']);
   const channel = await createChannel(page, teammate.fullName);
   const suffix = unique();
   const name = `Grace ${suffix}`;

@@ -1,5 +1,5 @@
 import { describe, expect, it, onTestFinished, vi } from 'vite-plus/test';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { clientAs } from '#/test/member.ts';
 import { fakeProviders } from '../../integrations/__tests__/fakes.ts';
 import { fakePbx, PBX, pbxServer, relayed } from './pbx.ts';

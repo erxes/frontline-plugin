@@ -3,6 +3,7 @@ import {
   IconPlugConnected,
   IconCircles,
   IconClockHour4,
+  IconForms,
   IconGitBranch,
   IconMessageReply,
   IconUsers,
@@ -54,6 +55,7 @@ const useSections = (
       icon: IconMessageReply,
       count: channel.templateCount,
     },
+    { section: 'forms', label: t('forms', 'Forms'), icon: IconForms, count: channel.formCount },
   ];
 };
 
@@ -159,7 +161,7 @@ const ChannelHead = ({ channel }: { channel: Channel }) => {
 
 /**
  * A channel's settings column, as old erxes laid it out: the channel itself, opening its general
- * settings; its reply rules; its members, pipelines and response templates with how many; then each kind of
+ * settings; its reply rules; its members, pipelines, response templates and forms with how many; then each kind of
  * integration, those bringing it conversations first with how many, then the rest it could add,
  * and how many of them it uses.
  */

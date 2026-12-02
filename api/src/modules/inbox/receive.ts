@@ -2,6 +2,7 @@ import { ORPCError } from '@orpc/server';
 import { and, eq, sql } from 'drizzle-orm';
 import { PLUGIN } from '#/config.ts';
 import { CONVERSATION_EVENTS, MESSAGE_RECEIVED_EVENT } from '#/core.ts';
+import type { MessageBlock } from '#/db/blocks.ts';
 import { type Tx, withOrg } from '#/db/client.ts';
 import { conversations, integrations, messages } from '#/db/inbox.ts';
 import { channels, ReplyPolicy } from '#/db/schema.ts';
@@ -46,6 +47,8 @@ export type Incoming = {
   externalId?: string;
   content: string;
   attachments?: StoredFile[];
+  /** What the message shows besides its text, such as a form's answers. */
+  blocks?: MessageBlock[];
   /** What only the adapter reads back, such as a mail's subject. */
   providerData?: Record<string, unknown>;
   /** The provider's id for the message this one answers, if the conversation has it. */
@@ -250,6 +253,7 @@ export const receiveIn = async (tx: Tx, orgId: string, incoming: Incoming) => {
       customerId: incoming.customerId,
       content: incoming.content,
       attachments: incoming.attachments ?? [],
+      blocks: incoming.blocks ?? [],
       externalId: incoming.externalId,
       providerData: incoming.providerData,
       replyToId,

@@ -2,7 +2,7 @@ import { type ORPCErrorConstructorMap, ORPCError } from '@orpc/server';
 import { and, asc, eq, getTableColumns, ilike, inArray, sql } from 'drizzle-orm';
 import { createInsertSchema, createSelectSchema, createUpdateSchema } from 'drizzle-zod';
 import { z } from 'zod';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { type Tx, uniqueViolation } from '#/db/client.ts';
 import { TAG_NAME_INDEX, TAG_TYPES, tags } from '#/db/tags.ts';
 import { forms } from '#/db/forms.ts';

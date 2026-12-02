@@ -1,6 +1,7 @@
-import { IconCreditCard, IconExternalLink, IconPhone } from '@tabler/icons-react';
-import { buttonVariants } from 'erxes-ui';
+import { IconCreditCard, IconExternalLink, IconForms, IconPhone } from '@tabler/icons-react';
+import { buttonVariants, cn } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
+import { useAnswerText } from '@/forms/answers.ts';
 import type { Message } from './queries.ts';
 
 type Block = Message['blocks'][number];
@@ -72,6 +73,33 @@ const CardView = ({ card }: { card: Card }) => (
     </div>
   </div>
 );
+
+type FormAnswers = Extract<Block, { kind: 'form' }>;
+
+/** A form submission as the old inbox showed it: the form's title, then each question and answer. */
+const FormCard = ({ form }: { form: FormAnswers }) => {
+  const answerText = useAnswerText();
+
+  return (
+    <section
+      aria-label={form.title}
+      className="flex w-80 max-w-full flex-col overflow-hidden rounded-lg border bg-background text-sm"
+    >
+      <h3 className="flex items-center gap-2 border-b px-3 py-2 font-medium">
+        <IconForms aria-hidden className="size-4 shrink-0 text-info-text" />
+        {form.title}
+      </h3>
+      <dl className="flex flex-col gap-2 p-3">
+        {form.answers.map((answer) => (
+          <div key={JSON.stringify(answer)} className="flex flex-col gap-0.5">
+            <dt className="text-xs text-muted-foreground">{answer.label}</dt>
+            <dd className="whitespace-pre-line break-words">{answerText(answer.value)}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+};
 
 type Reply = Extract<Block, { kind: 'quick_replies' }>['replies'][number];
 
@@ -162,19 +190,25 @@ const BlockView = ({ block }: { block: Block }) => {
       return <Buttons buttons={block.buttons} />;
     case 'quick_replies':
       return <QuickReplies replies={block.replies} />;
+    case 'form':
+      return <FormCard form={block} />;
   }
 };
 
 /**
  * What a core agent or an automation showed below the text, as the customer's messenger shows
- * it: pictures, products, links, cards, buttons and quick replies.
+ * it: pictures, products, links, cards, buttons and quick replies; and the answers of a form the
+ * customer sent, on the customer's side.
  */
 export const AgentBlocks = ({ blocks }: { blocks: Block[] }) =>
   blocks.length > 0 && (
     <ul className="flex flex-col items-end gap-2">
       {blocks.map((block) => (
         // Core sends each block once, so its content is its key.
-        <li key={JSON.stringify(block)} className="flex">
+        <li
+          key={JSON.stringify(block)}
+          className={cn('flex', block.kind === 'form' && 'self-start')}
+        >
           <BlockView block={block} />
         </li>
       ))}

@@ -27,7 +27,7 @@ test('a member makes a ticket from the open conversation, which shows it and whi
   newMember,
 }) => {
   // The teammate answers the inbox but can't file tickets.
-  const teammate = await newMember(['frontline.inbox.view']);
+  const teammate = await newMember(['frontline.inbox.view', 'frontline.inbox.view_all']);
   const channel = await openChannelPipelines(page, teammate.fullName);
   const pipeline = await createPipeline(page);
   const panel = recordPanel(page);

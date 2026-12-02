@@ -64,8 +64,11 @@ export type Adapter = {
   surveys?: boolean;
   /** Its conversations take internal notes only: a phone call has no thread to answer in. */
   notesOnly?: boolean;
-  /** Only `conversations.import` makes its integrations, one per channel; `integrations.create` refuses it. */
-  importOnly?: boolean;
+  /**
+   * Frontline makes its integrations itself, one per channel (`managedIntegration`), the first
+   * time a conversation needs one; `integrations.create` refuses it.
+   */
+  managed?: boolean;
 };
 
 /**
@@ -77,12 +80,24 @@ export const imported = {
   label: 'Imported history',
   config: z.object({}),
   notesOnly: true,
-  importOnly: true,
+  managed: true,
+} satisfies Adapter;
+
+/**
+ * A form's submissions, each a conversation of the form's channel showing the answers
+ * (`forms/conversations.ts`). The visitor left no thread to answer in, so it takes notes only.
+ */
+export const formAdapter = {
+  kind: 'form',
+  label: 'Forms',
+  config: z.object({}),
+  notesOnly: true,
+  managed: true,
 } satisfies Adapter;
 
 /** Every adapter, by kind. */
 export const ADAPTERS: ReadonlyMap<string, Adapter> = new Map(
-  [messenger, ...PROVIDER_ADAPTERS, ...CALL_ADAPTERS, imported].map((adapter) => [
+  [messenger, ...PROVIDER_ADAPTERS, ...CALL_ADAPTERS, imported, formAdapter].map((adapter) => [
     adapter.kind,
     adapter,
   ]),

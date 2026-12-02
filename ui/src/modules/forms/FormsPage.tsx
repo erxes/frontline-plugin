@@ -23,7 +23,6 @@ import {
 import { useTranslation } from 'react-i18next';
 import { FORM_TYPE } from '~/plugin.ts';
 import { useManagedChannels } from '~/shared/ChannelSelect.tsx';
-import { useChannelScope } from '~/shared/channelScope.ts';
 import { ArchiveButtons } from '~/shared/ArchiveButtons.tsx';
 import { AppHeader } from '~/shared/Header.tsx';
 import { CreateButton, ListEmpty, ListError, LoadPage } from '~/shared/List.tsx';
@@ -121,7 +120,7 @@ const useFields = (): TListFilterField[] => {
 };
 
 /**
- * The forms of the member's channels, or of the one the page is inside, under core's list bar, grouped by status or as a table (the
+ * The forms of the member's channels, under core's list bar, grouped by status or as a table (the
  * Display menu), newest first and a page at a time. A form opens in core's side panel, and New
  * form drafts one there.
  */
@@ -129,15 +128,14 @@ export const FormsPage = () => {
   const { t } = useTranslation('frontline');
   const { openNew } = useOpenRecord();
   const [display] = useListDisplay(LIST, DISPLAYS);
-  const channelId = useChannelScope();
-  const canCreate = useManagedChannels().some((channel) => !channelId || channel.id === channelId);
+  const canCreate = useManagedChannels().length > 0;
 
   const list = useForms();
   const { rows: forms, totalCount, isPending, error } = list;
 
   const manage = forms.some((form) => form.canManage);
-  // Inside a channel the form joins it; across channels the panel asks which.
-  const create = () => openNew(FORM_TYPE, channelId ? { channelId } : {});
+  // The panel asks which channel the form joins.
+  const create = () => openNew(FORM_TYPE, {});
 
   return (
     <PageContainer>
