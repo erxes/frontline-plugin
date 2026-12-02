@@ -1,7 +1,6 @@
 import {
   IconCaretRightFilled,
   IconCircles,
-  IconForms,
   IconInbox,
   IconLayoutKanban,
   IconMinus,
@@ -91,7 +90,6 @@ const ChannelItem = ({ channel, icon }: { channel: Channel; icon: ReactNode }) =
   const picked = new URLSearchParams(search).get(PIPELINE_PARAM) ?? pipelines[0]?.id;
   const inbox = channelPath(channel.id, 'inbox');
   const tickets = channelPath(channel.id, 'tickets');
-  const forms = channelPath(channel.id, 'forms');
   const can = useCan();
   const works = can('channelView');
   // A kind's row marks the page when it filters the inbox, so Inbox doesn't too.
@@ -144,14 +142,6 @@ const ChannelItem = ({ channel, icon }: { channel: Channel; icon: ReactNode }) =
               <Sidebar.SubButton isActive={pathname === tickets} render={<Link to={tickets} />}>
                 <IconTicket />
                 <span>{t('tickets', 'Tickets')}</span>
-              </Sidebar.SubButton>
-            </Sidebar.SubItem>
-          )}
-          {works && (
-            <Sidebar.SubItem>
-              <Sidebar.SubButton isActive={pathname === forms} render={<Link to={forms} />}>
-                <IconForms />
-                <span>{t('forms', 'Forms')}</span>
               </Sidebar.SubButton>
             </Sidebar.SubItem>
           )}

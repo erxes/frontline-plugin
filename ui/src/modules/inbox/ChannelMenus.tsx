@@ -1,6 +1,7 @@
 import {
   IconCirclePlus,
   IconDots,
+  IconForms,
   IconGitBranch,
   IconMessageReply,
   IconPlugConnected,
@@ -32,6 +33,7 @@ export const ChannelActions = ({ channel }: { channel: InboxCounts['channels'][n
     { section: 'pipelines', label: t('pipelines', 'Pipelines'), icon: IconGitBranch },
     { section: 'members', label: t('members', 'Members'), icon: IconUsers },
     { section: 'templates', label: t('templates', 'Templates'), icon: IconMessageReply },
+    { section: 'forms', label: t('forms', 'Forms'), icon: IconForms },
   ];
 
   return (

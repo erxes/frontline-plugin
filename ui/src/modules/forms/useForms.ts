@@ -73,7 +73,7 @@ export const useLoadTypeNames = (): Record<LoadType, string> => {
   };
 };
 
-/** The forms of the member's channels, or of the one the page is inside, newest first, a page at a time, narrowed by the filter bar. */
+/** The forms of the member's channels, newest first, a page at a time, narrowed by the filter bar. */
 export const useForms = () => {
   const filter = useListParams();
 
