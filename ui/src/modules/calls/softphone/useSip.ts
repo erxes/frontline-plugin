@@ -4,7 +4,7 @@ import type { PhoneState } from '@frontline/desktop';
 import { toast } from 'erxes-ui';
 import { UA, URI, WebSocketInterface } from 'jssip';
 import { getI18n } from 'react-i18next';
-import type { RTCSession } from 'jssip/lib/RTCSession';
+import type { IceCandidateEvent, RTCSession } from 'jssip/lib/RTCSession';
 import type { RTCSessionEvent } from 'jssip/lib/UA';
 import {
   type Dispatch,
@@ -51,6 +51,30 @@ const playRemote = (session: RTCSession, audio: RefObject<HTMLAudioElement | nul
   else session.on('peerconnection', ({ peerconnection }) => listen(peerconnection));
 };
 
+/** How long after the last ICE candidate the offer or answer leaves without a relay one. */
+const ICE_SETTLE_MS = 1000;
+
+/**
+ * Sends the session's offer or answer without waiting for ICE gathering to finish on its own: at
+ * once on a relay (TURN) candidate, else a second after the last candidate. A Windows host with
+ * VPN or Hyper-V `vEthernet` adapters otherwise waits 40–50 seconds on interfaces that never
+ * answer STUN, ringing on after Answer, as the old plugin's softphone did (erxes 5c454420).
+ */
+const sendOnceGathered = (session: RTCSession) => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const stop = () => clearTimeout(timer);
+
+  session.on('icecandidate', ({ candidate, ready }: IceCandidateEvent) => {
+    stop();
+
+    if (candidate.type === 'relay') ready();
+    else timer = setTimeout(ready, ICE_SETTLE_MS);
+  });
+  session.on('ended', stop);
+  session.on('failed', stop);
+};
+
 /** Shows `session` as the phone's call until it ends; `busy` holds while it lasts. */
 const follow = (
   session: RTCSession,
@@ -81,6 +105,7 @@ const follow = (
     held: false,
   });
   playRemote(session, audio);
+  sendOnceGathered(session);
   session.on('confirmed', () => update({ talking: true, since: new Date() }));
   session.on('ended', end);
   session.on('failed', (event) => {
