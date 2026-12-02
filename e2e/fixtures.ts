@@ -328,6 +328,8 @@ export const INBOX = '/frontline/inbox';
 export const pick = async (page: Page, select: Locator, option: string) => {
   await select.click();
   await page.getByRole('option', { name: option, exact: true }).click();
+  // A click while the menu still closes would only dismiss it.
+  await expect(page.getByRole('option', { name: option, exact: true })).toBeHidden();
 };
 
 /** Narrows the list with the filter bar: `field` is one of `option`. */

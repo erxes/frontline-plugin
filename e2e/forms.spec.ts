@@ -8,20 +8,13 @@ import {
   Id,
   moveByKeys,
   openChannelPipelines,
+  pick,
   pluginApi,
   recordPanel,
   test,
   unique,
 } from './fixtures.ts';
 import { answer, FORMS, formApiOf, sendAsVisitor } from './formVisitor.ts';
-
-/** Opens `select` and picks `option` in it. */
-const pick = async (page: Page, select: Locator, option: string) => {
-  await select.click();
-  await page.getByRole('option', { name: option, exact: true }).click();
-  // A click while the menu still closes would only dismiss it.
-  await expect(page.getByRole('option', { name: option, exact: true })).toBeHidden();
-};
 
 /** Opens the in-place text `name`, types `value` and saves it with Enter. */
 const retype = async (page: Page, button: Locator, placeholder: string, value: string) => {
