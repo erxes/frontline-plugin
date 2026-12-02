@@ -4,6 +4,8 @@ import {
   expect,
   expectPage,
   filterBy,
+  Id,
+  pluginApi,
   recordPanel,
   recordPath,
   test,
@@ -17,6 +19,7 @@ const CALLBACKS = '/frontline/calls/callbacks';
 test('calls from a phone line show in the call history as they happen, and open in the side panel', async ({
   page,
   api,
+  request,
 }) => {
   const answered = `9911${String(Date.now()).slice(-4)}`;
   const missed = `8800${String(Date.now()).slice(-4)}`;
@@ -51,7 +54,13 @@ test('calls from a phone line show in the call history as they happen, and open 
   await expect(rowOf(missed)).toBeVisible();
   await expect(rowOf(answered)).toHaveCount(0);
 
-  // The answered call opens in core's side panel, with its fields and its conversation.
+  // The answered call opens in core's side panel, with its fields and its conversation. The
+  // conversation tag exists before the page loads, as the page keeps the tag list it loaded.
+  const tag = `Sale ${unique()}`;
+
+  await (
+    await pluginApi(api, request)
+  )('tags/create', { type: 'conversation', name: tag }, Id);
   await page.goto(HISTORY);
   await rowOf(answered)
     .getByRole('button', { name: new RegExp(answered) })
@@ -65,10 +74,25 @@ test('calls from a phone line show in the call history as they happen, and open 
   await expect(panel).toContainText('No recording');
   await expect(panel.getByRole('link', { name: 'Open in inbox' })).toBeVisible();
 
+  // A tag picked in the panel tags the call's conversation: it shows on the call's row, the filter
+  // narrows to it, and the inbox shows it on the conversation.
+  await panel.getByText('No tags').click();
+  await page.getByRole('option', { name: tag, exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(rowOf(answered)).toContainText(tag);
+  await filterBy(page, 'Tags', tag);
+  await expect(rowOf(answered)).toBeVisible();
+  await expect(rowOf(missed)).toHaveCount(0);
+  await rowOf(answered)
+    .getByRole('button', { name: new RegExp(answered) })
+    .first()
+    .click();
+
   await panel.getByRole('link', { name: 'Open in inbox' }).click();
   await expect(page).toHaveURL(/\/frontline\/inbox\?conversationId=/);
   await expectPage(page, 'Inbox');
   await expect(page.getByText(`Incoming call from ${answered}`).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Edit tags/ })).toContainText(tag);
 
   // The conversation's header opens its call again, with the call's times and recording.
   await page.getByRole('button', { name: 'Open the call' }).click();

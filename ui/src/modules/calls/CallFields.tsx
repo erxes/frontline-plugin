@@ -8,12 +8,15 @@ import {
   IconPhoneIncoming,
   IconPhoneOutgoing,
   IconProgressCheck,
+  IconTag,
   IconUser,
   IconUsersGroup,
 } from '@tabler/icons-react';
 import { Badge, type BadgeProps, type TListFilterField } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
-import type { Call } from './queries.ts';
+import { conversationTags } from '@/inbox/queries.ts';
+import { type Call, useSetCallTags } from './queries.ts';
+import { TagsField } from '~/shared/Pickers.tsx';
 import { useChannelField } from '~/shared/channelField.ts';
 
 type Status = Call['status'];
@@ -68,6 +71,19 @@ export const DirectionIcon = ({ direction }: { direction: Call['direction'] }) =
   return <Icon className="size-4 shrink-0" aria-label={useDirectionNames()[direction]} />;
 };
 
+/** The call's tags, its conversation's, picked in place. */
+export const CallTags = ({ call }: { call: Call }) => {
+  const setTags = useSetCallTags();
+
+  return (
+    <TagsField
+      tags={conversationTags}
+      value={call.tagIds}
+      onChange={(tagIds) => setTags.mutate({ id: call.id, tagIds })}
+    />
+  );
+};
+
 /** One icon per call field, the same in the table, the filter and the panel. */
 export const CALL_ICONS = {
   customerPhone: IconPhone,
@@ -79,6 +95,7 @@ export const CALL_ICONS = {
   answeredBy: IconUser,
   startedAt: IconCalendarBolt,
   durationSec: IconClock,
+  tagIds: IconTag,
 };
 
 /** Every field the call history narrows by, on the API's `subject.<column>` paths. */
@@ -141,5 +158,6 @@ export const useCallFields = (): TListFilterField[] => {
       type: 'number',
       icon: CALL_ICONS.durationSec,
     },
+    { path: 'subject.tagIds', label: t('tags', 'Tags'), type: 'tags', icon: CALL_ICONS.tagIds },
   ];
 };

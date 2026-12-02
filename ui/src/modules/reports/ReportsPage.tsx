@@ -3,15 +3,7 @@ import { rectSortingStrategy, SortableContext, useSortable } from '@dnd-kit/sort
 import { CSS } from '@dnd-kit/utilities';
 import { IconChartBar, IconRefresh } from '@tabler/icons-react';
 import { useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  Button,
-  cn,
-  localTimeZone,
-  PageContainer,
-  ScrollArea,
-  Select,
-  storedFamily,
-} from 'erxes-ui';
+import { Button, cn, localTimeZone, PageContainer, ScrollArea, storedFamily } from 'erxes-ui';
 import { useAtom, useAtomValue } from 'jotai';
 import { type ReactNode, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -26,7 +18,8 @@ import { ConversationStats } from './ConversationTiles.tsx';
 import { conversationLinks } from './conversationLinks.ts';
 import { type SavedChart, useLayout, useSavedCharts } from './look.ts';
 import { MetaStats } from './MetaTiles.tsx';
-import { minuteEnd, type Period, rangeOf, type Section, usePeriodNames } from './period.ts';
+import { minuteEnd, type Period, rangeOf, type Section } from './period.ts';
+import { PeriodPick, type PeriodLook } from './PeriodPick.tsx';
 import { live } from './queries.ts';
 import { RECORDS_KEY } from './records.ts';
 import { type Placement, ReportCard } from './ReportCard.tsx';
@@ -67,13 +60,18 @@ const KPI_PERIODS = [
   'this-month',
   'last-month',
   'this-year',
+  'custom',
 ] as const satisfies readonly Period[];
 
-/** Each page's headline period, kept in this browser. */
+/** Each page's headline period, and a custom one's bounds, kept in this browser. */
 const kpiPeriod = storedFamily({
   key: `${PLUGIN}:report-kpi-period`,
-  schema: z.enum(KPI_PERIODS),
-  initial: '30',
+  schema: z.object({
+    period: z.enum(KPI_PERIODS),
+    from: z.coerce.date().nullable(),
+    to: z.coerce.date().nullable(),
+  }),
+  initial: { period: '30', from: null, to: null },
 });
 
 /** Asks every report on the page again. */
@@ -97,44 +95,36 @@ const RefreshButton = () => {
   );
 };
 
-/** The header's pick of the headline numbers' period. */
+/** The header's pick of the headline numbers' period, a custom one on a calendar. */
 const KpiPeriodPick = ({ section }: { section: Section }) => {
-  const { t } = useTranslation('frontline');
-  const names = usePeriodNames();
-  const [period, setPeriod] = useAtom(kpiPeriod(section));
+  const [kpi, setKpi] = useAtom(kpiPeriod(section));
 
   return (
-    <Select
-      value={period}
-      onValueChange={(value) => {
-        const next = KPI_PERIODS.find((one) => one === value);
+    <PeriodPick
+      look={kpi}
+      periods={KPI_PERIODS}
+      compact={false}
+      change={(patch) => {
+        const period = KPI_PERIODS.find((one) => one === (patch.period ?? kpi.period));
 
-        if (next) setPeriod(next);
+        if (period) setKpi({ ...kpi, ...patch, period });
       }}
-    >
-      <Select.Trigger className="w-auto" aria-label={t('report-period', 'Period')}>
-        <Select.Value>{names[period]}</Select.Value>
-      </Select.Trigger>
-      <Select.Content>
-        {KPI_PERIODS.map((one) => (
-          <Select.Item key={one} value={one}>
-            {names[one]}
-          </Select.Item>
-        ))}
-      </Select.Content>
-    </Select>
+    />
   );
 };
 
-/** The headline numbers' period: its bounds, today's to the current minute, and the input of its reports. */
-const useKpiInput = (period: Period) => {
+/**
+ * The headline numbers' period: its bounds, today's to the current minute or a custom range's,
+ * and the input of its reports.
+ */
+const useKpiInput = (period: PeriodLook) => {
   const now = useSyncExternalStore(everyFewSeconds, minuteEnd);
-  const range = rangeOf(period, now);
+  const range = rangeOf(period.period, now, period);
 
   return { range, input: live({ ...range, timeZone: localTimeZone() ?? 'UTC' }) };
 };
 
-type KpiProps = { period: Period };
+type KpiProps = { period: PeriodLook };
 
 const ConversationKpis = ({ period }: KpiProps) => {
   const { range, input } = useKpiInput(period);

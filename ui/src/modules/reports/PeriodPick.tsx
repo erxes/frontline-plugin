@@ -18,17 +18,28 @@ const atTime = (date: Date, time: string) => {
   return next;
 };
 
-/** The card's period: a preset, or a custom range of days picked on a calendar. */
+/** A period and a custom one's bounds, as a card's look and the page header keep them. */
+export type PeriodLook = Pick<Look, 'period' | 'from' | 'to'>;
+
+/**
+ * A card's or the page header's period: one of `periods`, every period unless it names some, or
+ * a custom range of days picked on a calendar, narrowed by a time.
+ */
 export const PeriodPick = ({
   look,
   change,
+  periods: offered,
+  compact = true,
 }: {
-  look: Look;
-  change: (patch: Partial<Look>) => void;
+  look: PeriodLook;
+  change: (patch: Partial<PeriodLook>) => void;
+  periods?: readonly Period[];
+  /** The card's small trigger; the header's is full height. */
+  compact?: boolean;
 }) => {
   const { t } = useTranslation('frontline');
   const names = usePeriodNames();
-  const periods = Object.keys(names).filter((key): key is Period => key in names);
+  const periods = offered ?? Object.keys(names).filter((key): key is Period => key in names);
 
   return (
     <span className="flex items-center gap-1">
@@ -40,7 +51,10 @@ export const PeriodPick = ({
           if (period) change({ period });
         }}
       >
-        <Select.Trigger className="h-7 w-auto" aria-label={t('report-period', 'Period')}>
+        <Select.Trigger
+          className={compact ? 'h-7 w-auto' : 'w-auto'}
+          aria-label={t('report-period', 'Period')}
+        >
           <Select.Value>{names[look.period]}</Select.Value>
         </Select.Trigger>
         <Select.Content>

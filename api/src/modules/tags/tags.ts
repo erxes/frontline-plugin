@@ -68,9 +68,10 @@ const TAG_FILTER: FilterFields = {
 /**
  * The tags of one type, or every type for the settings page, by name, narrowed by the filter
  * bar, as core's `tags.list` gives them so erxes-ui's tag pickers and filters take the query. A
- * member who reads channels or works the inbox reads them, since both tag what they see.
+ * member who reads channels, works the inbox or sees calls reads them, since each tags what they
+ * see: a call's tags are its conversation's.
  */
-const TAG_READERS = [PERMISSIONS.channelView, PERMISSIONS.inboxView];
+const TAG_READERS = [PERMISSIONS.channelView, PERMISSIONS.inboxView, PERMISSIONS.callView];
 
 const list = reads(TAG_READERS)
   .route({

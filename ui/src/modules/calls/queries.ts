@@ -1,11 +1,17 @@
-import type { InferClientOutputs } from '@orpc/client';
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { InferClientInputs, InferClientOutputs } from '@orpc/client';
+import {
+  type InfiniteData,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import type { Client } from '@frontline/api';
 import { useListFilterParams, useLiveSignal } from 'erxes-ui';
 import { orpc } from '~/orpc.ts';
 import { type PageParam, pageOptions, usePaged } from '~/shared/paging.ts';
 import { PLUGIN } from '~/plugin.ts';
-import { useChange } from '~/shared/hooks.ts';
+import { useChange, useOptimistic } from '~/shared/hooks.ts';
 
 type Outputs = InferClientOutputs<Client>['calls'];
 
@@ -115,6 +121,37 @@ export const useCall = (id: string) => {
 
   return useQuery(orpc.calls.get.queryOptions({ input: { id } }));
 };
+
+/**
+ * Replaces a call's tags, its conversation's, one save at a time in the order they were picked.
+ * The history and the call show them at once, so a second tag picked before the first saves keeps
+ * both; a refusal puts them back. The inbox refetches the conversation's.
+ */
+export const useSetCallTags = () =>
+  useMutation(
+    orpc.calls.setTags.mutationOptions({
+      scope: { id: 'frontline-call-tags' },
+      ...useOptimistic(
+        [orpc.calls.list.key(), orpc.calls.get.key(), orpc.conversations.key()],
+        (queryClient, { id, tagIds }: InferClientInputs<Client>['calls']['setTags']) => {
+          const apply = (call: Call): Call => (call.id === id ? { ...call, tagIds } : call);
+
+          queryClient.setQueriesData<InfiniteData<Outputs['list']>>(
+            { queryKey: orpc.calls.list.key({ type: 'infinite' }) },
+            (data) =>
+              data && {
+                ...data,
+                pages: data.pages.map((page) => ({ ...page, calls: page.calls.map(apply) })),
+              },
+          );
+          queryClient.setQueryData(
+            orpc.calls.get.queryKey({ input: { id } }),
+            (call) => call && apply(call),
+          );
+        },
+      ),
+    }),
+  );
 
 /** Asks the PBX for the call's recording again. */
 export const useFetchRecording = () =>

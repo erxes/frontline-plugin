@@ -12,7 +12,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { PHONE_PATH } from '@/calls/queries.ts';
 import { PLUGIN } from '~/plugin.ts';
 import { CallerContext } from './CallerContext.tsx';
-import { CallNote } from './CallTools.tsx';
+import { CallNote } from './CallNote.tsx';
 import { type CurrentCall, type NotedCall, useCallNotes, useCurrentCall } from './current.ts';
 import { DesktopLink, desktop } from './DesktopLink.tsx';
 import { publishPhone, takePendingDial, usePendingDial } from './live.ts';
@@ -116,6 +116,8 @@ const CallNotes = ({ notes, onClose }: { notes: NotedCall[]; onClose: (id: strin
       {notes.map(({ call, caller }) => (
         <div key={call.id} className="rounded-lg border bg-background p-3 shadow-lg">
           <CallNote
+            callId={call.id}
+            tagIds={call.tagIds}
             conversationId={call.conversationId}
             customerId={call.customerId}
             customerPhone={call.customerPhone}

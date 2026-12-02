@@ -1,6 +1,6 @@
 import { IconPhone } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
-import { Empty, PageContainer, Skeleton } from 'erxes-ui';
+import { Empty, PageContainer, ScrollArea, Skeleton } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { ListError } from '~/shared/List.tsx';
 import { CallsHeader } from './CallsHeader.tsx';
@@ -11,8 +11,9 @@ import { PhonePanel } from './softphone/PhonePanel.tsx';
 
 /**
  * The member's phone: dial a number, or take the call that rings, with its tools and note. The
- * softphone stays signed in on every page (core's floating widget); this page draws it. The
- * header pauses and resumes the member's queue calls.
+ * softphone stays signed in on every page (core's floating widget); this page draws it, scrolling
+ * when the call's note and tools run past the window. The header pauses and resumes the member's
+ * queue calls.
  */
 export const PhonePage = () => {
   const { t } = useTranslation('frontline');
@@ -27,7 +28,9 @@ export const PhonePage = () => {
       {lines.error ? (
         <ListError error={lines.error} />
       ) : live ? (
-        <PhonePanel live={live} />
+        <ScrollArea>
+          <PhonePanel live={live} />
+        </ScrollArea>
       ) : lines.isPending || lines.data.length > 0 ? (
         <Skeleton radius="lg" className="mx-auto mt-8 h-96 w-full max-w-md" />
       ) : (

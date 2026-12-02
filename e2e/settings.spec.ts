@@ -151,9 +151,9 @@ test('a channel member reads the settings, and a member without frontline permis
 
   await stranger.page.goto(`${SETTINGS}/tags`);
   await expect(
-    // Tags label conversations too, so the inbox's readers read them.
+    // Tags label conversations and so calls too, so the inbox's and calls' readers read them.
     stranger.page.getByText(
-      'You need the frontline.channel.view or frontline.inbox.view permission',
+      'You need the frontline.channel.view or frontline.inbox.view or frontline.call.view permission',
     ),
   ).toBeVisible();
 });

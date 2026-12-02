@@ -53,8 +53,19 @@ export const useIsFilteredBy = () => {
   return (...rules: TConditionRule[]) => open === JSON.stringify(filterOf(...rules));
 };
 
-/** An unread count at the row's end; `beforeAction` leaves room for the row's action button. */
-export const Count = ({ count, beforeAction }: { count: number; beforeAction?: boolean }) => {
+/**
+ * A count at the row's end, unread unless `label` names what it counts; `beforeAction` leaves room
+ * for the row's action button.
+ */
+export const Count = ({
+  count,
+  label,
+  beforeAction,
+}: {
+  count: number;
+  label?: string;
+  beforeAction?: boolean;
+}) => {
   const { t } = useTranslation('frontline');
   const format = useFormat();
 
@@ -64,7 +75,7 @@ export const Count = ({ count, beforeAction }: { count: number; beforeAction?: b
     <Badge
       variant="secondary"
       className={cn('ml-auto', beforeAction && 'mr-5')}
-      aria-label={t('unread-count', '{{count}} unread', { count })}
+      aria-label={label ?? t('unread-count', '{{count}} unread', { count })}
     >
       {format.number(count)}
     </Badge>

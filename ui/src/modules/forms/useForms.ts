@@ -1,5 +1,5 @@
 import type { InferClientInputs, InferClientOutputs } from '@orpc/client';
-import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
+import { type InfiniteData, useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
 import type { Client } from '@frontline/api';
 import { useListFilterParams } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
@@ -143,9 +143,36 @@ export const useSubmissions = (formId: string) => {
 /** Refetches every form query after a change, and shows a refusal. */
 export const useFormChange = () => useChange(orpc.forms.key());
 
-/** Saves one change to a form at a time, refetching the lists after it. */
+/**
+ * Saves one change to a form at a time, in the order they were made. The lists and the form show
+ * it at once, so a second tag picked before the first saves keeps both; a refusal puts them back.
+ */
 export const useEditForm = (id: string) => {
-  const update = useMutation(orpc.forms.update.mutationOptions(useFormChange()));
+  const update = useMutation(
+    orpc.forms.update.mutationOptions({
+      scope: { id: `frontline-form-${id}` },
+      ...useOptimistic(
+        [orpc.forms.key()],
+        (queryClient, { id: _id, ...fields }: Inputs['update']) => {
+          const apply = <Row extends { id: string }>(form: Row): Row =>
+            form.id === id ? { ...form, ...fields } : form;
+
+          queryClient.setQueriesData<InfiniteData<Outputs['list']>>(
+            { queryKey: orpc.forms.list.key({ type: 'infinite' }) },
+            (data) =>
+              data && {
+                ...data,
+                pages: data.pages.map((page) => ({ ...page, forms: page.forms.map(apply) })),
+              },
+          );
+          queryClient.setQueryData(
+            orpc.forms.get.queryKey({ input: { id } }),
+            (form) => form && apply(form),
+          );
+        },
+      ),
+    }),
+  );
 
   return (fields: Omit<Parameters<typeof update.mutate>[0], 'id'>) =>
     update.mutate({ id, ...fields });

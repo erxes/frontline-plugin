@@ -12,16 +12,20 @@ import {
   type Icon,
 } from '@tabler/icons-react';
 import { cn, Sidebar } from 'erxes-ui';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
 import { PLUGIN } from '~/plugin.ts';
 import { type Permission, useCan } from '~/shared/permissions.ts';
+import type { CallCountBadges } from '@/calls/CallCounts.tsx';
 
 const CALLS = `/${PLUGIN}/calls`;
 const REPORTS = `/${PLUGIN}/reports`;
 
-/** A group of sidebar links under a heading that folds them away, open while one of them is. */
+/**
+ * A group of sidebar links under a heading that folds them away, open while one of them is. A link
+ * may end with a count.
+ */
 const NavGroup = ({
   icon: GroupIcon,
   name,
@@ -29,7 +33,14 @@ const NavGroup = ({
 }: {
   icon: Icon;
   name: string;
-  items: { name: string; to: string; icon: Icon; exact?: boolean; can: Permission }[];
+  items: {
+    name: string;
+    to: string;
+    icon: Icon;
+    exact?: boolean;
+    can: Permission;
+    count?: ReactNode;
+  }[];
 }) => {
   const { pathname } = useLocation();
   const can = useCan();
@@ -60,6 +71,7 @@ const NavGroup = ({
               <Sidebar.SubButton isActive={isAt(item)} render={<Link to={item.to} />}>
                 <item.icon />
                 <span>{item.name}</span>
+                {item.count}
               </Sidebar.SubButton>
             </Sidebar.SubItem>
           ))}
@@ -69,8 +81,11 @@ const NavGroup = ({
   );
 };
 
-/** The Calls group: the member's phone, the call history, who to call back and the queues. */
-export const CallsGroup = () => {
+/**
+ * The Calls group: the member's phone, the call history, who to call back and the queues, the
+ * last three with their counts once they load.
+ */
+export const CallsGroup = ({ counts }: { counts?: CallCountBadges }) => {
   const { t } = useTranslation('frontline');
 
   return (
@@ -84,18 +99,21 @@ export const CallsGroup = () => {
           to: `${CALLS}/history`,
           icon: IconHistory,
           can: 'callView',
+          count: counts?.history,
         },
         {
           name: t('callbacks', 'Callbacks'),
           to: `${CALLS}/callbacks`,
           icon: IconPhoneCall,
           can: 'callView',
+          count: counts?.callbacks,
         },
         {
           name: t('queues', 'Queues'),
           to: `${CALLS}/queues`,
           icon: IconListDetails,
           can: 'callView',
+          count: counts?.queues,
         },
       ]}
     />
