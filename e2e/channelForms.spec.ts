@@ -18,7 +18,7 @@ test('a channel’s settings list its own forms, and New form there drafts one i
   // The channel's menu in the sidebar opens its forms, in its settings.
   await page.goto(`/frontline/channels/${id}/inbox`);
   await page.getByRole('button', { name: `${mine.name} actions` }).click();
-  await page.getByRole('menuitem', { name: 'Forms' }).click();
+  await page.getByRole('menu').getByRole('menuitem', { name: 'Forms' }).click();
   await expect(page).toHaveURL(new RegExp(`/frontline/settings/channels/${id}/forms$`));
   await expectAccessible(page, page.getByRole('link', { name: mine.form }));
   await expect(page.getByText(other)).toBeHidden();

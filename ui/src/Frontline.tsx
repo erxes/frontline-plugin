@@ -157,6 +157,8 @@ const settingsRoutes = (
       {/* A channel's settings, as a team's are in Operation: its sections beside the sidebar. */}
       <Route path=":id" element={<ChannelSettingsPage />} />
       <Route path=":id/:section" element={<ChannelSettingsPage />} />
+      {/* Its own route, so the old forms links below don't take it. */}
+      <Route path=":id/forms" element={<ChannelSettingsPage />} />
       <Route path=":id/integrations/:kind" element={<ChannelSettingsPage />} />
       {/* A section's whole list, filtered and paged, where its Manage link leads. */}
       <Route path=":id/members/all" element={<ChannelMembersPage />} />
