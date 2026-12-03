@@ -127,9 +127,10 @@ export const checkAccounts = async (job: PluginJobDelivery) => {
 
   // Copy any historical Meta CDN attachments that are still uncopied on healthy pages.
   const day = new Date().toISOString().slice(0, 10);
+  const checked = await accountsOf(job.orgId);
 
   await withOrg(job.orgId, async (tx) => {
-    for (const row of rows)
+    for (const row of checked)
       if (row.status === 'healthy' && (row.provider === 'facebook' || row.provider === 'instagram'))
         await queueMetaBackfill(tx, job.orgId, row.id, `meta-backfill:${row.id}:${day}`);
   });

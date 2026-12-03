@@ -84,15 +84,18 @@ export const queueMetaBackfill = async (
   });
 };
 
-const copyFrom = async (orgId: string, url: string, fallbackName: string) => {
-  const blob = await downloadFile(url, 'Meta');
+const downloadMeta = async (url: string) => {
+  if (!onMetaCdn({ url, name: '' })) throw new FileRefused(`Refused non-Meta attachment URL`);
 
-  return storeFile(orgId, {
+  return downloadFile(url, 'Meta');
+};
+
+const storeMetaBlob = async (orgId: string, url: string, fallbackName: string, blob: Blob) =>
+  storeFile(orgId, {
     name: nameOf({ url, name: fallbackName }),
     contentType: blob.type || 'application/octet-stream',
     bytes: await blob.bytes(),
   });
-};
 
 const GraphAttachments = z.object({
   attachments: z
@@ -134,7 +137,9 @@ const freshAttachmentsOf = async (
     return (parsed.data.attachments?.data ?? []).flatMap((item): FreshAttachment[] => {
       const url = item.image_data?.url ?? item.video_data?.url ?? item.file_url;
 
-      return url ? [{ url, name: cleanName(item.name ?? 'attachment') }] : [];
+      return url && onMetaCdn({ url, name: '' })
+        ? [{ url, name: cleanName(item.name ?? 'attachment') }]
+        : [];
     });
   } catch (error) {
     if (error instanceof ProviderRefused || error instanceof AccountRefused) {
@@ -147,15 +152,33 @@ const freshAttachmentsOf = async (
   }
 };
 
-/** Picks the refreshed attachment that corresponds to `file` (by cleaned name, else by position). */
-const matchFresh = (fresh: FreshAttachment[], file: StoredFile, index: number, total: number) => {
+/** Picks an unused refreshed attachment matching `file` (by cleaned name, else by position). */
+const matchFresh = (
+  fresh: FreshAttachment[],
+  used: Set<number>,
+  file: StoredFile,
+  index: number,
+  total: number,
+) => {
   const target = nameOf(file);
 
-  const byName = fresh.find((item) => cleanName(item.name) === target || nameOf(item) === target);
+  const byName = fresh.findIndex(
+    (item, idx) => !used.has(idx) && (cleanName(item.name) === target || nameOf(item) === target),
+  );
 
-  if (byName) return byName;
+  if (byName !== -1) {
+    used.add(byName);
 
-  return fresh.length === total ? fresh[index] : undefined;
+    return fresh[byName];
+  }
+
+  if (fresh.length === total && !used.has(index)) {
+    used.add(index);
+
+    return fresh[index];
+  }
+
+  return undefined;
 };
 
 /** How many historical Meta CDN messages one backfill page queues before handing off to the next. */
@@ -252,6 +275,7 @@ export const copyMetaFiles = async (job: PluginJobDelivery) => {
 
   // Fetched once on demand if any link on the message has already expired.
   let refreshed: FreshAttachment[] | undefined;
+  const usedFresh = new Set<number>();
 
   const loadRefreshed = async () => {
     if (refreshed !== undefined) return refreshed;
@@ -267,27 +291,45 @@ export const copyMetaFiles = async (job: PluginJobDelivery) => {
   await inOrder(
     metaFiles.map((file, index) => ({ file, index })),
     async ({ file, index }) => {
-      const copy = await copyFrom(job.orgId, file.url, file.name).catch(async (error: unknown) => {
+      let sourceUrl = file.url;
+      let sourceName = file.name;
+
+      const blob = await downloadMeta(file.url).catch(async (error: unknown) => {
         if (!(error instanceof FileRefused)) throw error;
 
-        const fresh = matchFresh(await loadRefreshed(), file, index, metaFiles.length);
+        const fresh = matchFresh(await loadRefreshed(), usedFresh, file, index, metaFiles.length);
 
         if (fresh) {
-          const recovered = await copyFrom(job.orgId, fresh.url, fresh.name).catch(
-            (retryError: unknown) => {
-              if (!(retryError instanceof FileRefused)) throw retryError;
+          const retried = await downloadMeta(fresh.url).catch((retryError: unknown) => {
+            if (!(retryError instanceof FileRefused)) throw retryError;
 
-              return null;
-            },
-          );
+            return null;
+          });
 
-          if (recovered) return recovered;
+          if (retried) {
+            sourceUrl = fresh.url;
+            sourceName = fresh.name;
+
+            return retried;
+          }
         }
 
         logger.warn({ err: error, messageId, file: cleanName(file.name) }, 'Meta file not copied');
 
         return null;
       });
+
+      if (!blob) return;
+
+      const copy = await storeMetaBlob(job.orgId, sourceUrl, sourceName, blob).catch(
+        (error: unknown) => {
+          if (!(error instanceof FileRefused)) throw error;
+
+          logger.warn({ err: error, messageId, file: cleanName(sourceName) }, 'Meta file refused');
+
+          return null;
+        },
+      );
 
       if (!copy) return;
 
