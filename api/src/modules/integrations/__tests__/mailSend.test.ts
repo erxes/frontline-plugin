@@ -19,16 +19,7 @@ vi.mock('@erxes/plugin-sdk', async (importOriginal) =>
 const mailbox = vi.hoisted(() => ({
   inbox: [] as string[],
   down: false,
-  sent: [] as {
-    to: string | string[];
-    cc?: string[];
-    bcc?: string[];
-    subject: string;
-    messageId?: string;
-    inReplyTo?: string;
-    text?: string;
-    headers?: Record<string, string>;
-  }[],
+  sent: [] as ({ messageId?: string } & Record<string, unknown>)[],
 }));
 
 vi.mock('imapflow', () => ({
@@ -174,6 +165,18 @@ describe('mail', () => {
       },
     ]);
 
+    const note = await owner.conversations.messages.create({
+      conversationId,
+      content: 'Note',
+      internal: true,
+    });
+
+    const bad = { messageId: note.id, to: ['a@b.mn'], subject: 'Fwd', content: 'x' };
+
+    await expect(owner.integrations.mail.forward(bad)).rejects.toMatchObject({
+      code: 'BAD_REQUEST',
+    });
+
     await owner.conversations.messages.react({ id: firstId, emoji: '👍' });
     expect(mailbox.sent.splice(0)).toMatchObject([
       {
@@ -281,7 +284,9 @@ describe('mail', () => {
     ).toEqual([]);
     await expect(
       owner.integrations.mail.compose({ ...mail, to: 'Gone@example.mn' }),
-    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    ).rejects.toMatchObject({
+      code: 'BAD_REQUEST',
+    });
     await expect(owner.integrations.mail.recipients({ search: 'saraa' })).resolves.toEqual([
       {
         customerId: 'customer-saraa',
@@ -339,17 +344,15 @@ describe('mail', () => {
       await owner.conversations.messages.list({ conversationId: conversations[0]?.id ?? '' })
     ).messages;
 
-    expect(received).toMatchObject({
-      content: 'My receipt is attached.',
-      attachments: [
-        {
-          url: '/core/v1/files/file-receipt-pdf/download',
-          name: 'receipt.pdf',
-          type: 'application/pdf',
-          size: 4,
-        },
-      ],
-    });
+    expect(received?.content).toBe('My receipt is attached.');
+    expect(received?.attachments).toEqual([
+      {
+        url: '/core/v1/files/file-receipt-pdf/download',
+        name: 'receipt.pdf',
+        type: 'application/pdf',
+        size: 4,
+      },
+    ]);
 
     // The sync moved past both: the next run finds nothing new.
     await sync('org-mail-d');

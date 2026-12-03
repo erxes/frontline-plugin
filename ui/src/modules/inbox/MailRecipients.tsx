@@ -145,6 +145,8 @@ export const MailRecipients = (props: MailRecipientsProps) => {
 
     if ((event.key === 'Enter' || event.key === ',') && add(query)) {
       event.preventDefault();
+
+      if (event.metaKey || event.ctrlKey) event.stopPropagation();
       setOpen(false);
     } else if (event.key === 'Backspace' && !query && value.length > 0) {
       onChange(value.slice(0, -1));

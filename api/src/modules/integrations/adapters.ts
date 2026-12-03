@@ -21,11 +21,23 @@ const AccountConfig = z.object({ accountId: z.string().min(1) });
 /** Fallback recipient email for an imported mail thread missing `external_id` or `customer_links`. */
 const mailFallbackAddress = (
   messageData: Record<string, unknown> | null | undefined,
-  replyData: Record<string, unknown> | null | undefined,
-) =>
-  addressesOf(MailData.safeParse(messageData ?? {}).data?.to)[0] ??
-  addressesOf(MailData.safeParse(replyData ?? {}).data?.from)[0] ??
-  null;
+  last: { customerId: string | null; providerData: Record<string, unknown> | null } | undefined,
+  mailbox?: string,
+) => {
+  const explicit = addressesOf(MailData.safeParse(messageData ?? {}).data?.to)[0];
+
+  if (explicit) return explicit;
+
+  const parsed = MailData.safeParse(last?.providerData ?? {}).data;
+
+  const candidates = last?.customerId
+    ? [...addressesOf(parsed?.from), ...addressesOf(parsed?.to)]
+    : [...addressesOf(parsed?.to), ...addressesOf(parsed?.from)];
+
+  const self = mailbox?.toLowerCase();
+
+  return candidates.find((address) => address !== self) ?? candidates[0] ?? null;
+};
 
 /**
  * What a reply answers: the customer's id at the provider and the last message it follows, the
@@ -38,6 +50,7 @@ const replyContext = async (
   provider: ProviderName,
   conversation: { id: string; externalId: string; customerId: string },
   messageData?: Record<string, unknown> | null,
+  mailbox?: string,
 ) => {
   const thread = conversation.externalId;
 
@@ -62,6 +75,7 @@ const replyContext = async (
   const [last] = await tx
     .select({
       externalId: messages.externalId,
+      customerId: messages.customerId,
       providerData: messages.providerData,
       createdAt: messages.createdAt,
     })
@@ -78,7 +92,7 @@ const replyContext = async (
 
   const to =
     link?.externalId ??
-    (provider === 'mail' ? mailFallbackAddress(messageData, last?.providerData) : null);
+    (provider === 'mail' ? mailFallbackAddress(messageData, last, mailbox) : null);
 
   if (!to) throw new ORPCError('NOT_FOUND', { message: 'The customer has no id at the provider' });
 
@@ -133,6 +147,7 @@ const threadOf = async (
     provider,
     { ...conversation, externalId: conversation.externalId ?? '' },
     messageData,
+    row.externalId,
   );
 
   const threadId = conversation.externalId ?? context.to;

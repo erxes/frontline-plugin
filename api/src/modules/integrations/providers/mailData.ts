@@ -59,6 +59,9 @@ const mailAddressArraySql = (key: 'to' | 'cc' | 'bcc') => sql<string[]>`coalesce
       ) parsed
       where val is not null and trim(val) <> ''
     )
+    when jsonb_typeof(${messages.providerData} -> ${sql.raw(`'${key}'`)}) = 'object'
+      and trim(coalesce(${messages.providerData} -> ${sql.raw(`'${key}'`)} ->> 'address', '')) <> ''
+      then array[lower(trim(${messages.providerData} -> ${sql.raw(`'${key}'`)} ->> 'address'))]
     when jsonb_typeof(${messages.providerData} -> ${sql.raw(`'${key}'`)}) = 'string'
       and trim(${messages.providerData} ->> ${sql.raw(`'${key}'`)}) <> ''
       then array[lower(trim(${messages.providerData} ->> ${sql.raw(`'${key}'`)}))]
@@ -72,6 +75,7 @@ export const mailHeaderColumns = {
   mailSubject: sql<string | null>`nullif(${messages.providerData} ->> 'subject', '')`,
   mailFrom: sql<string | null>`nullif(
     lower(trim(coalesce(
+      ${messages.providerData} -> 'from' ->> 'address',
       ${messages.providerData} -> 'from' -> 0 ->> 'address',
       case when jsonb_typeof(${messages.providerData} -> 'from') = 'string'
         then ${messages.providerData} ->> 'from' end,

@@ -200,11 +200,14 @@ const forward = writes(PERMISSIONS.inboxView)
   .output(z.object({ conversationId: z.string(), messageId: z.string() }))
   .handler(async ({ input, context: { tx, member } }) => {
     const [source] = await tx
-      .select({ conversationId: messages.conversationId })
+      .select({ conversationId: messages.conversationId, internal: messages.internal })
       .from(messages)
       .where(eq(messages.id, input.messageId));
 
     if (!source) throw new ORPCError('NOT_FOUND', { message: 'No such message' });
+
+    if (source.internal)
+      throw new ORPCError('BAD_REQUEST', { message: 'Internal notes cannot be forwarded' });
 
     const [conversation] = await conversationsFor(tx, member, [source.conversationId]);
 

@@ -88,7 +88,7 @@ const EmailReplyFooter = ({
         <Separator orientation="vertical" className="mx-1 h-4" />
         <ShortcutHint action={t('shortcut-send', 'to send')} />
         <span className="flex-1" />
-        <Button type="button" variant="ghost" size="sm" onClick={onClose}>
+        <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onClose}>
           {t('discard', 'Discard')}
         </Button>
         <Button type="submit" size="sm" disabled={disabled}>
@@ -119,16 +119,43 @@ const templateParagraphs = (content: string) =>
     .join('');
 
 const initialHeaders = (isForward: boolean, message: Message, customerEmail?: string | null) => {
-  const fallbackTo = message.mailFrom ?? customerEmail?.toLowerCase();
+  const customer = customerEmail?.toLowerCase();
+
+  const replyTo = message.customerId
+    ? message.mailFrom
+      ? [message.mailFrom]
+      : customer
+        ? [customer]
+        : []
+    : message.mailTo.length > 0
+      ? message.mailTo
+      : customer
+        ? [customer]
+        : [];
 
   return {
-    to: !isForward && fallbackTo ? [fallbackTo] : [],
+    to: isForward ? [] : replyTo,
+    toEdited: false,
     cc: isForward ? [] : message.mailCc,
     bcc: [] as string[],
     showCc: !isForward && message.mailCc.length > 0,
     showBcc: false,
     subject: prefixSubject(message.mailSubject, isForward ? 'Fwd:' : 'Re:'),
   };
+};
+
+const useForwardMail = (onClose: () => void) => {
+  const inboxChange = useInboxChange();
+
+  return useMutation(
+    orpc.integrations.mail.forward.mutationOptions({
+      ...inboxChange,
+      onSuccess: () => {
+        inboxChange.onSuccess();
+        onClose();
+      },
+    }),
+  );
 };
 
 const useEmailReplyState = ({ mode, conversation, message, send, onClose }: ReplyProps) => {
@@ -149,24 +176,19 @@ const useEmailReplyState = ({ mode, conversation, message, send, onClose }: Repl
     setAttachments((current) => [...current, file]),
   );
 
-  const inboxChange = useInboxChange();
+  const forward = useForwardMail(onClose);
 
-  const forward = useMutation(
-    orpc.integrations.mail.forward.mutationOptions({
-      ...inboxChange,
-      onSuccess: () => {
-        inboxChange.onSuccess();
-        onClose();
-      },
-    }),
-  );
+  const effectiveTo =
+    !isForward && !headers.toEdited && headers.to.length === 0 && customerEmail
+      ? [customerEmail.toLowerCase()]
+      : headers.to;
 
   const busy = files.uploading || send.isPending || forward.isPending;
 
   const disabled =
     busy ||
     (!editorText(html) && attachments.length === 0) ||
-    headers.to.length === 0 ||
+    effectiveTo.length === 0 ||
     (isForward && !headers.subject.trim());
 
   const submit = (event?: SubmitEvent<HTMLFormElement>) => {
@@ -177,7 +199,15 @@ const useEmailReplyState = ({ mode, conversation, message, send, onClose }: Repl
     const subject = headers.subject.trim();
 
     if (isForward) {
-      forward.mutate({ messageId: message.id, ...headers, subject, html, attachments });
+      forward.mutate({
+        messageId: message.id,
+        to: effectiveTo,
+        cc: headers.cc,
+        bcc: headers.bcc,
+        subject,
+        html,
+        attachments,
+      });
 
       return;
     }
@@ -189,7 +219,7 @@ const useEmailReplyState = ({ mode, conversation, message, send, onClose }: Repl
         attachments,
         internal: false,
         replyToId: message.id,
-        mailTo: headers.to,
+        mailTo: effectiveTo,
         mailCc: headers.cc,
         mailBcc: headers.bcc,
         mailSubject: subject,
@@ -205,7 +235,7 @@ const useEmailReplyState = ({ mode, conversation, message, send, onClose }: Repl
 
   return {
     isForward,
-    headers,
+    headers: { ...headers, to: effectiveTo },
     setHeaders,
     html,
     setHtml,
@@ -256,7 +286,7 @@ export const EmailReplyCard = (props: ReplyProps) => {
       <MailHeaderFields
         from={<span className="truncate text-sm">{conversation.integrationName}</span>}
         to={state.headers.to}
-        onTo={(to) => state.setHeaders((prev) => ({ ...prev, to }))}
+        onTo={(to) => state.setHeaders((prev) => ({ ...prev, to, toEdited: true }))}
         cc={state.headers.cc}
         onCc={(cc) => state.setHeaders((prev) => ({ ...prev, cc }))}
         bcc={state.headers.bcc}
