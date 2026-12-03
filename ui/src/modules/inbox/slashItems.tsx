@@ -45,7 +45,8 @@ const insertTemplate = (editor: ComposerEditor, content: string) => {
 export const useSlashItems = ({ channelId }: { channelId: string }) => {
   const { t } = useTranslation('frontline');
 
-  const templates = useQuery(templatesQuery(channelId)).data?.templates ?? [];
+  const templates =
+    useQuery({ ...templatesQuery(channelId), enabled: Boolean(channelId) }).data?.templates ?? [];
 
   return (editor: ComposerEditor) =>
     templates.map((template) => ({

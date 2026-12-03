@@ -1,18 +1,22 @@
 import { contactQueries } from '@erxes/core-contract/client';
-import { IconLoader2, IconSend, IconX } from '@tabler/icons-react';
+import { IconX } from '@tabler/icons-react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Button, editorText, Separator } from 'erxes-ui';
+import { Button, editorText } from 'erxes-ui';
 import { type SubmitEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { orpc } from '~/orpc.ts';
 import type { Attachment } from '~/shared/Files.tsx';
 import { type useSendMessage, useInboxChange } from './changes.ts';
-import { AttachButton, AttachedFiles, useComposerFiles } from './ComposerFiles.tsx';
-import { CardEditor, cardLook, ShortcutHint } from './ComposerEditor.tsx';
-import { MailHeaderFields } from './MailFields.tsx';
+import { useComposerFiles } from './ComposerFiles.tsx';
+import { CardEditor, cardLook } from './ComposerEditor.tsx';
+import {
+  escapeHtml,
+  MailComposeFooter,
+  MailHeaderFields,
+  templateParagraphs,
+} from './MailFields.tsx';
 import type { Conversation, Message } from './queries.ts';
 import { useSlashItems } from './slashItems.tsx';
-import { TemplatePicker } from './TemplatePicker.tsx';
 import { useSendShortcut } from './useSendShortcut.ts';
 
 export type EmailComposeMode = 'reply' | 'forward';
@@ -24,9 +28,6 @@ const prefixSubject = (subject: string | null, prefix: 'Re:' | 'Fwd:') => {
 
   return clean.toLowerCase().startsWith(prefix.toLowerCase()) ? clean : `${prefix} ${clean}`;
 };
-
-const escapeHtml = (text: string) =>
-  text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 
 const forwardQuoteHtml = (message: Message) => {
   const lines = [
@@ -48,61 +49,7 @@ const forwardQuoteHtml = (message: Message) => {
   return `<p></p>${header}<p></p>${body}`;
 };
 
-type FooterProps = {
-  channelId: string;
-  files: ReturnType<typeof useComposerFiles>;
-  attachments: Attachment[];
-  onAttachments: (update: (files: Attachment[]) => Attachment[]) => void;
-  onTemplate: (content: string) => void;
-  busy: boolean;
-  disabled: boolean;
-  onClose: () => void;
-};
-
 const reveal = (node: HTMLDivElement | null) => node?.scrollIntoView({ block: 'nearest' });
-
-const EmailReplyFooter = ({
-  channelId,
-  files,
-  attachments,
-  onAttachments,
-  onTemplate,
-  busy,
-  disabled,
-  onClose,
-}: FooterProps) => {
-  const { t } = useTranslation('frontline');
-
-  return (
-    <>
-      <AttachedFiles
-        files={files}
-        attachments={attachments}
-        onRemove={(file) =>
-          onAttachments((current) => current.filter((other) => other.url !== file.url))
-        }
-      />
-      <div ref={reveal} className="flex min-w-0 items-center gap-1 border-t px-3 py-2">
-        <TemplatePicker channelId={channelId} onPick={onTemplate} />
-        <AttachButton files={files} />
-        <Separator orientation="vertical" className="mx-1 h-4" />
-        <ShortcutHint action={t('shortcut-send', 'to send')} />
-        <span className="flex-1" />
-        <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onClose}>
-          {t('discard', 'Discard')}
-        </Button>
-        <Button type="submit" size="sm" disabled={disabled}>
-          {busy ? (
-            <IconLoader2 aria-hidden className="animate-spin motion-reduce:animate-none" />
-          ) : (
-            <IconSend />
-          )}
-          {t('send', 'Send')}
-        </Button>
-      </div>
-    </>
-  );
-};
 
 type ReplyProps = {
   mode: EmailComposeMode;
@@ -111,12 +58,6 @@ type ReplyProps = {
   send: ReturnType<typeof useSendMessage>;
   onClose: () => void;
 };
-
-const templateParagraphs = (content: string) =>
-  editorText(content)
-    .split('\n')
-    .map((line) => `<p>${escapeHtml(line)}</p>`)
-    .join('');
 
 const initialHeaders = (isForward: boolean, message: Message, customerEmail?: string | null) => {
   const customer = customerEmail?.toLowerCase();
@@ -309,7 +250,7 @@ export const EmailReplyCard = (props: ReplyProps) => {
         additionalSlashMenuItems={slashItems}
         onChange={state.setHtml}
       />
-      <EmailReplyFooter
+      <MailComposeFooter
         channelId={conversation.channelId}
         files={state.files}
         attachments={state.attachments}
@@ -317,7 +258,8 @@ export const EmailReplyCard = (props: ReplyProps) => {
         onTemplate={state.insertTemplate}
         busy={state.busy}
         disabled={state.disabled}
-        onClose={onClose}
+        onDiscard={onClose}
+        footerRef={reveal}
       />
     </form>
   );

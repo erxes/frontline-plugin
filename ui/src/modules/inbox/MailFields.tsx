@@ -1,7 +1,23 @@
-import { Button } from 'erxes-ui';
-import { type ReactNode, useId } from 'react';
+import { IconLoader2, IconSend } from '@tabler/icons-react';
+import { Button, editorText, Separator } from 'erxes-ui';
+import { type ReactNode, type Ref, useId } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { Attachment } from '~/shared/Files.tsx';
+import { AttachButton, AttachedFiles, type useComposerFiles } from './ComposerFiles.tsx';
+import { ShortcutHint } from './ComposerEditor.tsx';
 import { MailRecipients } from './MailRecipients.tsx';
+import { TemplatePicker } from './TemplatePicker.tsx';
+
+/** Escapes plain text for safe insertion into simple HTML paragraphs. */
+export const escapeHtml = (text: string) =>
+  text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+
+/** Converts response-template text into HTML paragraphs for the rich editor. */
+export const templateParagraphs = (content: string) =>
+  editorText(content)
+    .split('\n')
+    .map((line) => `<p>${escapeHtml(line)}</p>`)
+    .join('');
 
 /** One hairline-separated row inside an email header stack (`From`, `To`, `Cc`, `Bcc`, `Subject`). */
 const MailHeaderRow = ({
@@ -111,6 +127,63 @@ export const MailHeaderFields = (props: MailHeaderFieldsProps) => {
           className="min-w-0 flex-1 bg-background py-1 text-sm outline-none"
         />
       </MailHeaderRow>
+    </>
+  );
+};
+
+type FooterProps = {
+  channelId?: string;
+  files: ReturnType<typeof useComposerFiles>;
+  attachments: Attachment[];
+  onAttachments: (update: (files: Attachment[]) => Attachment[]) => void;
+  onTemplate: (content: string) => void;
+  busy: boolean;
+  disabled: boolean;
+  onDiscard: () => void;
+  footerRef?: Ref<HTMLDivElement>;
+};
+
+/** Shared email composer footer: attached files, templates, paperclip, shortcut hint, Discard and Send. */
+export const MailComposeFooter = ({
+  channelId,
+  files,
+  attachments,
+  onAttachments,
+  onTemplate,
+  busy,
+  disabled,
+  onDiscard,
+  footerRef,
+}: FooterProps) => {
+  const { t } = useTranslation('frontline');
+
+  return (
+    <>
+      <AttachedFiles
+        files={files}
+        attachments={attachments}
+        onRemove={(file) =>
+          onAttachments((current) => current.filter((other) => other.url !== file.url))
+        }
+      />
+      <div ref={footerRef} className="flex min-w-0 shrink-0 items-center gap-1 border-t px-3 py-2">
+        {channelId && <TemplatePicker channelId={channelId} onPick={onTemplate} />}
+        <AttachButton files={files} />
+        <Separator orientation="vertical" className="mx-1 h-4" />
+        <ShortcutHint action={t('shortcut-send', 'to send')} />
+        <span className="flex-1" />
+        <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onDiscard}>
+          {t('discard', 'Discard')}
+        </Button>
+        <Button type="submit" size="sm" disabled={disabled}>
+          {busy ? (
+            <IconLoader2 aria-hidden className="animate-spin motion-reduce:animate-none" />
+          ) : (
+            <IconSend />
+          )}
+          {t('send', 'Send')}
+        </Button>
+      </div>
     </>
   );
 };
