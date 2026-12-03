@@ -86,7 +86,7 @@ export const MailHeaderFields = (props: MailHeaderFieldsProps) => {
             label={t('cc', 'Cc')}
             value={props.cc}
             onChange={props.onCc}
-            placeholder={t('add-cc', 'Add Cc recipients')}
+            placeholder={t('choose-recipient', 'A customer or an address')}
           />
         </MailHeaderRow>
       )}
@@ -97,7 +97,7 @@ export const MailHeaderFields = (props: MailHeaderFieldsProps) => {
             label={t('bcc', 'Bcc')}
             value={props.bcc}
             onChange={props.onBcc}
-            placeholder={t('add-bcc', 'Add Bcc recipients')}
+            placeholder={t('choose-recipient', 'A customer or an address')}
           />
         </MailHeaderRow>
       )}
