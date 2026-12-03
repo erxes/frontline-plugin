@@ -1,7 +1,7 @@
 import { IconX } from '@tabler/icons-react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Badge, Popover } from 'erxes-ui';
-import { type KeyboardEvent, useState } from 'react';
+import { type KeyboardEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useDebounce } from 'use-debounce';
 import { z } from 'zod';
@@ -96,15 +96,7 @@ type MailRecipientsProps = {
   placeholder?: string;
 };
 
-/**
- * Multi-address email recipient input with chips and customer autocomplete: searches core's
- * non-suppressed customer addresses as the member types, and accepts any typed email on Enter,
- * comma, or blur. Shared by inline email Reply/Forward and New Mail.
- */
-export const MailRecipients = (props: MailRecipientsProps) => {
-  const { id, label, value, onChange, placeholder } = props;
-  const [query, setQuery] = useState('');
-  const [open, setOpen] = useState(false);
+const useRecipientSuggestions = (query: string, value: string[], open: boolean) => {
   const [asked] = useDebounce(query, SEARCH_PAUSE_MS);
 
   const found = useQuery({
@@ -112,6 +104,29 @@ export const MailRecipients = (props: MailRecipientsProps) => {
     placeholderData: keepPreviousData,
     enabled: open,
   });
+
+  const suggestions = (found.data ?? []).filter((row) => !value.includes(row.email));
+  const typed = query.trim().toLowerCase();
+
+  const canAddTyped =
+    Email.safeParse(typed).success &&
+    !value.includes(typed) &&
+    !suggestions.some((row) => row.email === typed);
+
+  return { suggestions, typed, canAddTyped };
+};
+
+/**
+ * Multi-address email recipient input with chips and customer autocomplete: searches core's
+ * non-suppressed customer addresses as the member types, and accepts any typed email on Enter,
+ * comma, or blur. Shared by inline email Reply/Forward and New Mail.
+ */
+export const MailRecipients = (props: MailRecipientsProps) => {
+  const { id, label, value, onChange, placeholder } = props;
+  const anchorRef = useRef<HTMLDivElement>(null);
+  const [query, setQuery] = useState('');
+  const [open, setOpen] = useState(false);
+  const { suggestions, typed, canAddTyped } = useRecipientSuggestions(query, value, open);
 
   const add = (raw: string) => {
     const email = raw.trim().toLowerCase();
@@ -125,14 +140,6 @@ export const MailRecipients = (props: MailRecipientsProps) => {
     return true;
   };
 
-  const suggestions = (found.data ?? []).filter((row) => !value.includes(row.email));
-  const typed = query.trim().toLowerCase();
-
-  const canAddTyped =
-    Email.safeParse(typed).success &&
-    !value.includes(typed) &&
-    !suggestions.some((row) => row.email === typed);
-
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing) return;
 
@@ -145,46 +152,56 @@ export const MailRecipients = (props: MailRecipientsProps) => {
   };
 
   return (
-    <Popover open={open && (canAddTyped || suggestions.length > 0)} onOpenChange={setOpen}>
-      <Popover.Trigger render={<div className="min-w-0 flex-1" />}>
-        <div className="flex min-w-0 flex-wrap items-center gap-1 py-1">
-          {value.map((email) => (
-            <RecipientChip
-              key={email}
-              email={email}
-              onRemove={() => onChange(value.filter((item) => item !== email))}
-            />
-          ))}
-          <input
-            id={id}
-            type="text"
-            value={query}
-            aria-label={label}
-            placeholder={value.length === 0 ? placeholder : ''}
-            onFocus={() => setOpen(true)}
-            onBlur={() => {
-              if (query.trim()) add(query);
-            }}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setOpen(true);
-            }}
-            onKeyDown={onKeyDown}
-            className="min-w-0 flex-1 bg-background text-sm outline-none"
-          />
-        </div>
-      </Popover.Trigger>
-      <Popover.Content align="start" className="w-72" initialFocus={false}>
-        <SuggestionList
-          typed={typed}
-          canAddTyped={canAddTyped}
-          suggestions={suggestions}
-          onPick={(email) => {
-            add(email);
-            setOpen(false);
-          }}
+    <div ref={anchorRef} className="flex min-w-0 flex-1 flex-wrap items-center gap-1 py-1">
+      {value.map((email) => (
+        <RecipientChip
+          key={email}
+          email={email}
+          onRemove={() => onChange(value.filter((item) => item !== email))}
         />
-      </Popover.Content>
-    </Popover>
+      ))}
+      <input
+        id={id}
+        type="text"
+        value={query}
+        aria-label={label}
+        placeholder={value.length === 0 ? placeholder : ''}
+        onFocus={() => setOpen(true)}
+        onBlur={() => {
+          if (query.trim()) add(query);
+          setOpen(false);
+        }}
+        onChange={(event) => {
+          setQuery(event.target.value);
+          setOpen(true);
+        }}
+        onKeyDown={onKeyDown}
+        className="min-w-0 flex-1 bg-background text-sm outline-none"
+      />
+      <Popover
+        modal={false}
+        open={open && (canAddTyped || suggestions.length > 0)}
+        onOpenChange={setOpen}
+      >
+        <Popover.Content
+          anchor={anchorRef}
+          variant="compact"
+          align="start"
+          className="w-72"
+          initialFocus={false}
+          finalFocus={false}
+        >
+          <SuggestionList
+            typed={typed}
+            canAddTyped={canAddTyped}
+            suggestions={suggestions}
+            onPick={(email) => {
+              add(email);
+              setOpen(false);
+            }}
+          />
+        </Popover.Content>
+      </Popover>
+    </div>
   );
 };
