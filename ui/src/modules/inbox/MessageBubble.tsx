@@ -3,7 +3,6 @@ import {
   IconArrowBackUp,
   IconClock,
   IconLock,
-  IconMailForward,
   IconRefresh,
   IconRobot,
 } from '@tabler/icons-react';
@@ -16,7 +15,7 @@ import { isChat } from '~/shared/kinds.tsx';
 import type { Message } from './queries.ts';
 import { AgentBlocks } from './AgentBlocks.tsx';
 import { useEditMessage, useRetryMessage } from './changes.ts';
-import { BubbleRow } from './BubbleRow.tsx';
+import { BubbleRow, EmailActionRow, EmailCard } from './BubbleRow.tsx';
 import type { EmailComposeMode } from './EmailReplyCard.tsx';
 import { Attachments, LinkPreviews } from './MessageContent.tsx';
 import { Reactions } from './Reactions.tsx';
@@ -183,85 +182,6 @@ const QuoteButton = ({ quote }: { quote: QuoteLink }) => {
   );
 };
 
-/** Email headers (Subject, From, To, Cc) shown above an email message when present. */
-const EmailHeaders = ({ message }: { message: Message }) => {
-  const { t } = useTranslation('frontline');
-
-  const hasMeta =
-    Boolean(message.mailSubject) ||
-    Boolean(message.mailFrom) ||
-    message.mailTo.length > 0 ||
-    message.mailCc.length > 0;
-
-  if (!hasMeta) return null;
-
-  return (
-    <div className="flex flex-col gap-0.5 border-b px-3 py-2 text-xs">
-      {message.mailSubject && (
-        <span className="text-sm font-medium text-foreground">{message.mailSubject}</span>
-      )}
-      {message.mailFrom && (
-        <span className="truncate text-muted-foreground">
-          {t('from', 'From')}: <span className="text-foreground">{message.mailFrom}</span>
-        </span>
-      )}
-      {message.mailTo.length > 0 && (
-        <span className="truncate text-muted-foreground">
-          {t('to', 'To')}: <span className="text-foreground">{message.mailTo.join(', ')}</span>
-        </span>
-      )}
-      {message.mailCc.length > 0 && (
-        <span className="truncate text-muted-foreground">
-          {t('cc', 'Cc')}: <span className="text-foreground">{message.mailCc.join(', ')}</span>
-        </span>
-      )}
-    </div>
-  );
-};
-
-/** Cohesive full-width card for an email message: headers over body and hover tools. */
-const EmailCard = ({
-  message,
-  first,
-  onEdit,
-}: {
-  message: Message;
-  first: boolean;
-  onEdit: () => void;
-}) => (
-  <div className="w-full rounded-lg border bg-background">
-    <EmailHeaders message={message} />
-    <BubbleRow message={message} first={first} mail onEdit={onEdit} />
-  </div>
-);
-
-/** Inline Reply, Forward and React bar shown beneath an email message. */
-const EmailActionRow = ({
-  message,
-  kind,
-  onAction,
-}: {
-  message: Message;
-  kind: string;
-  onAction: (mode: EmailComposeMode) => void;
-}) => {
-  const { t } = useTranslation('frontline');
-
-  return (
-    <div className="mt-1 flex flex-wrap items-center gap-2">
-      <Button variant="outline" size="sm" onClick={() => onAction('reply')}>
-        <IconArrowBackUp />
-        {t('reply', 'Reply')}
-      </Button>
-      <Button variant="outline" size="sm" onClick={() => onAction('forward')}>
-        <IconMailForward />
-        {t('forward', 'Forward')}
-      </Button>
-      <Reactions message={message} kind={kind} showLabel />
-    </div>
-  );
-};
-
 type BubbleProps = {
   message: Message;
   customer: { name: string; avatarUrl?: string | null };
@@ -345,16 +265,14 @@ export const Bubble = ({
           <EditBox message={message} onDone={() => setEditing(false)} />
         ) : isMail ? (
           <EmailCard message={message} first={first} onEdit={() => setEditing(true)} />
-        ) : (
-          !isFormCard(message) && (
-            <BubbleRow
-              message={message}
-              first={first}
-              onEdit={() => setEditing(true)}
-              onReply={onReply}
-            />
-          )
-        )}
+        ) : !isFormCard(message) ? (
+          <BubbleRow
+            message={message}
+            first={first}
+            onEdit={() => setEditing(true)}
+            onReply={onReply}
+          />
+        ) : null}
         {!fromCustomer && !message.internal && <Delivery message={message} />}
         <Carried message={message} />
         {isMail && onEmailAction ? (
