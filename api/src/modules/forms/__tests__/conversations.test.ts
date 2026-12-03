@@ -108,18 +108,43 @@ describe('form conversations', () => {
       }),
     ).resolves.toMatchObject({ internal: true });
 
-    // Each submission is its own conversation in the channel's one Forms integration; one
-    // without a customer makes none.
+    // Each submission is its own conversation in the channel's one Forms integration, including
+    // an anonymous one with no customer identity fields.
     expect((await submit(owner, form.id, { [email.id]: 'bo@example.com' })).status).toBe(201);
-    expect((await submit(owner, form.id, { [topic.id]: 'Nobody' })).status).toBe(201);
 
-    const both = (await owner.conversations.list(formKind)).conversations;
+    const anon = await submit(owner, form.id, { [topic.id]: 'Nobody' });
 
-    expect(both.map((conversation) => conversation.customerId)).toEqual([
+    expect(anon.status).toBe(201);
+
+    const anonBody = Created.parse(anon.body);
+
+    expect(anonBody.customerId).toBeTruthy();
+
+    const all = (await owner.conversations.list(formKind)).conversations;
+
+    expect(all.map((conversation) => conversation.customerId)).toEqual([
+      anonBody.customerId,
       'customer-bo@example.com',
       'customer-ada@example.com',
     ]);
-    expect(new Set(both.map((conversation) => conversation.integrationId)).size).toBe(1);
+    expect(new Set(all.map((conversation) => conversation.integrationId)).size).toBe(1);
+
+    const anonConversation = all[0];
+
+    expect(
+      (await owner.conversations.messages.list({ conversationId: anonConversation?.id ?? '' }))
+        .messages,
+    ).toMatchObject([
+      {
+        blocks: [
+          {
+            kind: 'form',
+            title: 'Talk to us',
+            answers: [{ label: 'Topic', value: 'Nobody' }],
+          },
+        ],
+      },
+    ]);
 
     // The sidebar counts the kind under the channel, and its filter finds them beside other kinds.
     const counts = await owner.conversations.counts({});
@@ -132,10 +157,10 @@ describe('form conversations', () => {
     ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 
     // An archived Forms integration takes no more; the submission is still kept.
-    await owner.integrations.update({ id: both[0]?.integrationId ?? '', isActive: false });
+    await owner.integrations.update({ id: all[0]?.integrationId ?? '', isActive: false });
 
     expect((await submit(owner, form.id, { [email.id]: 'cy@example.com' })).status).toBe(201);
-    expect((await owner.conversations.list(formKind)).conversations).toHaveLength(2);
+    expect((await owner.conversations.list(formKind)).conversations).toHaveLength(3);
     await expect(owner.forms.get({ id: form.id })).resolves.toMatchObject({ submissionCount: 4 });
   });
 

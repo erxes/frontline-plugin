@@ -83,17 +83,19 @@ const FormCard = ({ form }: { form: FormAnswers }) => {
   return (
     <section
       aria-label={form.title}
-      className="flex w-80 max-w-full flex-col overflow-hidden rounded-lg border bg-background text-sm"
+      className="flex w-full flex-col overflow-hidden rounded-lg border bg-background text-sm"
     >
-      <h3 className="flex items-center gap-2 border-b px-3 py-2 font-medium">
-        <IconForms aria-hidden className="size-4 shrink-0 text-info-text" />
+      <h3 className="flex items-center gap-2 border-b px-4 py-3 font-medium text-primary-text">
+        <IconForms aria-hidden className="size-4 shrink-0" />
         {form.title}
       </h3>
-      <dl className="flex flex-col gap-2 p-3">
+      <dl className="flex flex-col gap-3 p-4">
         {form.answers.map((answer) => (
-          <div key={JSON.stringify(answer)} className="flex flex-col gap-0.5">
-            <dt className="text-xs text-muted-foreground">{answer.label}</dt>
-            <dd className="whitespace-pre-line break-words">{answerText(answer.value)}</dd>
+          <div key={JSON.stringify(answer)} className="flex flex-col gap-1">
+            <dt className="text-xs font-medium text-muted-foreground uppercase">{answer.label}</dt>
+            <dd className="rounded-md border bg-muted px-3 py-2 break-words whitespace-pre-line">
+              {answerText(answer.value)}
+            </dd>
           </div>
         ))}
       </dl>
@@ -207,7 +209,7 @@ export const AgentBlocks = ({ blocks }: { blocks: Block[] }) =>
         // Core sends each block once, so its content is its key.
         <li
           key={JSON.stringify(block)}
-          className={cn('flex', block.kind === 'form' && 'self-start')}
+          className={cn('flex', block.kind === 'form' && 'w-full self-stretch')}
         >
           <BlockView block={block} />
         </li>
