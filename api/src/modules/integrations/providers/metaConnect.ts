@@ -15,6 +15,7 @@ import { Account, checkInto, Into, metaKey, removeWebhookKeys, saveAccount } fro
 import { logger } from '#/logger.ts';
 import { subscribeToPage } from './meta.ts';
 import { askMeta } from './metaGraph.ts';
+import { queueMetaBackfill } from './metaFiles.ts';
 import { type Page, pagesOf, reasonOf, type RefusedPage } from './metaPages.ts';
 import { credentialsOf, FACEBOOK, FACEBOOK_SETTINGS, forgetConnection } from './metaConnection.ts';
 import { routeThroughRelay } from './metaRelay.ts';
@@ -179,9 +180,18 @@ const connect = writesWithCore(
     }),
   )
   .handler(async ({ input, context: { tx, member, fromCore } }) => ({
-    accounts: await inOrder(fromCore.accounts, (account) =>
-      saveAccount(tx, member, { ...account, connectionId: input.connectionId }, input.channelId),
-    ),
+    accounts: await inOrder(fromCore.accounts, async (account) => {
+      const saved = await saveAccount(
+        tx,
+        member,
+        { ...account, connectionId: input.connectionId },
+        input.channelId,
+      );
+
+      await queueMetaBackfill(tx, member.orgId, saved.id, `meta-backfill:${saved.id}`);
+
+      return saved;
+    }),
     refused: fromCore.refused,
   }));
 

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vite-plus/test';
 import { conversationWith, fakeProviders, graphApi, runQueued, serve } from './fakes.ts';
 import { messagingWith, said } from './metaMessaging.ts';
+import { asked } from './standIns.ts';
 
 vi.mock('#/core.ts', async (importOriginal) =>
   (await import('./standIns.ts')).coreStandIn(await importOriginal()),
@@ -104,5 +105,62 @@ describe("the page's own messages", () => {
       { content: 'Your order is ready', customerId: null },
     ]);
     expect(await owner.conversations.get({ id })).toMatchObject({ customerRespondedLast: false });
+  });
+
+  it('refreshes expired Meta CDN links via Graph API and backfills on reconnect', async () => {
+    fakeProviders((call) => {
+      if (
+        call.url.pathname.endsWith('/m_expired_photo') &&
+        call.url.searchParams.get('fields')?.startsWith('attachments')
+      )
+        return {
+          attachments: {
+            data: [
+              {
+                name: 'recovered.jpg',
+                image_data: {
+                  url: 'https://scontent.xx.fbcdn.net/v/t1/recovered.jpg?signature=ok',
+                },
+              },
+            ],
+          },
+        };
+
+      return graphApi(call);
+    });
+
+    const { owner } = await connectMeta('org-fb-recover', 'facebook');
+
+    await messaging('page', 'page-1', [
+      said('psid-1', 'page-1', 'm_expired_photo', {
+        attachments: [
+          {
+            type: 'image',
+            payload: {
+              url: 'https://scontent.xx.fbcdn.net/v/t1/recovered.jpg?signature=expired',
+              title: 'recovered.jpg?signature=expired&oe=00000000',
+            },
+          },
+        ],
+      }),
+    ]);
+
+    // Simulate a historical imported message whose CDN link was never copied, then reconnect.
+    asked.jobs.length = 0;
+    await owner.integrations.meta.connect({ connectionId: 'fb-conn' });
+    await runQueued();
+    await runQueued();
+
+    const id = await conversationWith('org-fb-recover', 'psid-1');
+    const { messages } = await owner.conversations.messages.list({ conversationId: id });
+
+    expect(messages[0]?.attachments).toEqual([
+      {
+        url: '/core/v1/files/file-recovered-jpg/download',
+        name: 'recovered.jpg',
+        type: 'image/jpeg',
+        size: 4,
+      },
+    ]);
   });
 });
