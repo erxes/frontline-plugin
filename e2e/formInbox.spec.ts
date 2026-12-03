@@ -32,17 +32,19 @@ test('a submission shows in its channel’s inbox as a Form conversation that ta
   expect(await answer(request, formApiOf(url), { [email.id]: address, [topic.id]: 'Refund' })).toBe(
     201,
   );
+  // A submission without customer identity fields still lands in the inbox as a Form conversation.
+  expect(await answer(request, formApiOf(url), { [topic.id]: 'Anonymous note' })).toBe(201);
 
-  // The channel's inbox lists it by the form's name, through the channel's Forms integration,
-  // and the kind filter finds it.
+  // The channel's inbox lists both by the form's name, through the channel's Forms integration,
+  // and the kind filter finds them.
   await page.goto(`/frontline/channels/${channel.id}/inbox`);
   await filterBy(page, 'Integration kind', 'Form');
   await expect(page).toHaveURL(/subject\.kind/);
 
   const conversations = page.getByRole('list', { name: 'Conversations' });
-  const row = conversations.getByRole('button', { name: new RegExp(name) });
+  const row = conversations.getByRole('button', { name: new RegExp(address) });
 
-  await expect(conversations.getByRole('listitem')).toHaveCount(1);
+  await expect(conversations.getByRole('listitem')).toHaveCount(2);
   await expect(row).toContainText('Forms');
   await row.click();
 

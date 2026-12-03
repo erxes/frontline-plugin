@@ -227,12 +227,12 @@ export const Bubble = ({
           {first && <PersonAvatar name={customer.name} src={customer.avatarUrl} className="mt-7" />}
         </span>
       )}
-      {/* A chat line stays a readable width; an email keeps the thread's, as its quotes and signatures need it. */}
+      {/* A chat line stays a readable width; an email or form submission keeps the thread's width. */}
       <div
         className={cn(
           'flex min-w-0 flex-col gap-1',
           !fromCustomer && 'items-end',
-          isChat(kind) && 'max-w-4/5',
+          isChat(kind) ? 'max-w-4/5' : 'flex-1',
         )}
       >
         {first && (
@@ -253,12 +253,15 @@ export const Bubble = ({
         {editing ? (
           <EditBox message={message} onDone={() => setEditing(false)} />
         ) : (
-          <BubbleRow
-            message={message}
-            first={first}
-            onEdit={() => setEditing(true)}
-            onReply={onReply}
-          />
+          // A form submission's answers render in FormCard below without repeating the form's name as a bubble.
+          !(fromCustomer && !message.internal && message.blocks.some((b) => b.kind === 'form')) && (
+            <BubbleRow
+              message={message}
+              first={first}
+              onEdit={() => setEditing(true)}
+              onReply={onReply}
+            />
+          )
         )}
         {!fromCustomer && !message.internal && <Delivery message={message} />}
         <Carried message={message} />
