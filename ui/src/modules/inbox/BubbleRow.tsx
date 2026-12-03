@@ -79,11 +79,13 @@ const MessageTools = ({
 export const BubbleRow = ({
   message,
   first,
+  mail = false,
   onEdit,
   onReply,
 }: {
   message: Message;
   first: boolean;
+  mail?: boolean;
   onEdit: () => void;
   onReply?: () => void;
 }) => {
@@ -94,14 +96,16 @@ export const BubbleRow = ({
     <span
       className={cn(
         'flex min-w-0 max-w-full items-start gap-1',
-        !fromCustomer && 'flex-row-reverse',
+        mail && 'w-full',
+        !fromCustomer && !mail && 'flex-row-reverse',
       )}
     >
-      <MessageBody message={message} first={first} />
+      <MessageBody message={message} first={first} mail={mail} />
       <span
         className={cn(
           'flex shrink-0 items-center gap-0.5 pt-1',
-          !fromCustomer && 'flex-row-reverse',
+          mail && 'px-2',
+          !fromCustomer && !mail && 'flex-row-reverse',
         )}
       >
         <MessageTools message={message} onEdit={onEdit} onReply={onReply} />

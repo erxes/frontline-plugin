@@ -18,10 +18,12 @@ export type Mode = 'reply' | 'note';
 export const ModeBar = ({
   mode,
   notesOnly,
+  mail = false,
   onChange,
 }: {
   mode: Mode;
   notesOnly: boolean;
+  mail?: boolean;
   onChange: (mode: Mode) => void;
 }) => {
   const { t } = useTranslation('frontline');
@@ -52,7 +54,7 @@ export const ModeBar = ({
         <span className="ml-auto flex min-w-0 items-center gap-1 text-xs text-warning-text">
           <IconEyeOff aria-hidden className="size-3.5 shrink-0" />
           <span className="truncate">
-            {notesOnly
+            {notesOnly && !mail
               ? t(
                   'notes-only-hint',
                   'This conversation takes notes only. Only your team sees them.',

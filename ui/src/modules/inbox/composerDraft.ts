@@ -57,7 +57,8 @@ type Sent = { html: string; attachments: Attachment[]; quote: Quote | null; note
  */
 export const useDraft = (conversation: Conversation) => {
   const { value, save, clear } = useSavedDraft(conversationDrafts, conversation.id, NO_DRAFT);
-  const notesOnly = takesNotesOnly(conversation.kind);
+  // Email replies go through the inline Reply/Forward card on each email, so the bottom box stays Internal note.
+  const notesOnly = takesNotesOnly(conversation.kind) || conversation.kind === 'mail';
   const note = notesOnly || value.note;
   const part = note ? value.internal : value.reply;
 

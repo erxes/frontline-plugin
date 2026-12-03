@@ -15,6 +15,7 @@ import { Attachment, StoredFile } from '#/db/table.ts';
 import { logger } from '#/logger.ts';
 import { reads, writes } from '#/orpc.ts';
 import { holdsEveryPermission } from '../channels/access.ts';
+import { MailHeaderFields, MailRecipientsInput } from '../integrations/providers/mailData.ts';
 import { notifyMembers } from '../notify.ts';
 import { orderOf, PageInput } from '../paging.ts';
 import { Content, Html, writtenText } from './html.ts';
@@ -33,7 +34,9 @@ import {
 export const Message = createSelectSchema(messages, {
   attachments: () => z.array(StoredFile),
   blocks: () => z.array(MessageBlock),
-}).omit({ orgId: true, providerData: true });
+})
+  .omit({ orgId: true, providerData: true })
+  .extend(MailHeaderFields);
 
 /** The message `id` of a conversation the caller sees, locked, or NOT_FOUND. */
 const messageFor = async (tx: Tx, member: PluginMember, id: string) => {
@@ -161,6 +164,10 @@ const create = writes(PERMISSIONS.inboxView)
       internal: z.boolean().default(false),
       mentionedUserIds: z.array(z.string()).max(50).default([]),
       replyToId: z.string().nullable().default(null),
+      mailTo: MailRecipientsInput.optional(),
+      mailCc: MailRecipientsInput.optional(),
+      mailBcc: MailRecipientsInput.optional(),
+      mailSubject: z.string().trim().max(500).optional(),
     }),
   )
   .output(Message.extend({ quotedContent: z.string().nullable() }))
@@ -193,6 +200,26 @@ const create = writes(PERMISSIONS.inboxView)
 
     if (!input.internal) await takeOver(tx, [conversation.id]);
 
+    const mailData =
+      !input.internal &&
+      (input.mailTo?.length ||
+        input.mailCc?.length ||
+        input.mailBcc?.length ||
+        input.mailSubject !== undefined)
+        ? {
+            ...(input.mailTo?.length
+              ? { to: input.mailTo.map((address) => address.toLowerCase()) }
+              : {}),
+            ...(input.mailCc?.length
+              ? { cc: input.mailCc.map((address) => address.toLowerCase()) }
+              : {}),
+            ...(input.mailBcc?.length
+              ? { bcc: input.mailBcc.map((address) => address.toLowerCase()) }
+              : {}),
+            ...(input.mailSubject !== undefined ? { subject: input.mailSubject } : {}),
+          }
+        : undefined;
+
     const message = await postMessage(tx, member, conversation, {
       content: text.content,
       html: text.html,
@@ -200,6 +227,7 @@ const create = writes(PERMISSIONS.inboxView)
       internal: input.internal,
       mentionedUserIds,
       replyToId: input.replyToId,
+      providerData: mailData,
     });
 
     afterCommit(() =>

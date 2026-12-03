@@ -144,7 +144,12 @@ const OpenConversation = ({ id }: { id: string }) => {
       <div className="flex min-w-0 flex-1 flex-col">
         <ConversationHeader conversation={conversation} />
         <QueryBoundary fallback={<ThreadSkeleton />}>
-          <MessageThread key={id} conversation={conversation} sending={sendingTo(send, id)} />
+          <MessageThread
+            key={id}
+            conversation={conversation}
+            send={send}
+            sending={sendingTo(send, id)}
+          />
         </QueryBoundary>
         <Composer key={id} conversation={conversation} send={send} />
       </div>

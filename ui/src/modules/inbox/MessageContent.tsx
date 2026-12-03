@@ -82,23 +82,27 @@ const PlainText = ({ content, className }: { content: string; className: string 
 export const MessageBody = ({
   message,
   first = true,
+  mail = false,
 }: {
   message: Pick<Message, 'customerId' | 'userId' | 'internal' | 'html' | 'content'>;
   first?: boolean;
+  mail?: boolean;
 }) => {
   const fromCustomer = Boolean(message.customerId);
 
   const bot = !fromCustomer && !message.userId;
 
-  const className = cn(
-    'min-w-0 max-w-full rounded-2xl px-3.5 py-2 text-sm leading-relaxed wrap-anywhere',
-    first && fromCustomer && 'rounded-tl-sm',
-    first && !fromCustomer && 'rounded-tr-sm',
-    fromCustomer && 'bg-muted',
-    !fromCustomer && !message.internal && !bot && 'bg-primary text-primary-foreground',
-    bot && !message.internal && 'border border-primary/40 bg-primary/5',
-    message.internal && 'border border-dashed border-warning bg-warning/20',
-  );
+  const className = mail
+    ? 'min-w-0 flex-1 px-3 py-2 text-sm leading-relaxed wrap-anywhere'
+    : cn(
+        'min-w-0 max-w-full rounded-2xl px-3.5 py-2 text-sm leading-relaxed wrap-anywhere',
+        first && fromCustomer && 'rounded-tl-sm',
+        first && !fromCustomer && 'rounded-tr-sm',
+        fromCustomer && 'bg-muted',
+        !fromCustomer && !message.internal && !bot && 'bg-primary text-primary-foreground',
+        bot && !message.internal && 'border border-primary/40 bg-primary/5',
+        message.internal && 'border border-dashed border-warning bg-warning/20',
+      );
 
   if (!message.html) return <PlainText content={message.content} className={className} />;
 

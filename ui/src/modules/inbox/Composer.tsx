@@ -191,6 +191,7 @@ export const Composer = ({ conversation, send }: { conversation: Conversation; s
         <ModeBar
           mode={mode}
           notesOnly={draft.notesOnly}
+          mail={conversation.kind === 'mail'}
           onChange={(value) => switchTab(value === 'note')}
         />
         {!note && draft.quote && <Quoted quote={draft.quote} onRemove={draft.unquote} />}

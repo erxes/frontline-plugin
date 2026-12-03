@@ -20,7 +20,9 @@ const mailbox = vi.hoisted(() => ({
   inbox: [] as string[],
   down: false,
   sent: [] as {
-    to: string;
+    to: string | string[];
+    cc?: string[];
+    bcc?: string[];
     subject: string;
     messageId?: string;
     inReplyTo?: string;
@@ -31,29 +33,23 @@ const mailbox = vi.hoisted(() => ({
 
 vi.mock('imapflow', () => ({
   ImapFlow: class {
-    get mailbox() {
-      return { uidValidity: 1n, uidNext: mailbox.inbox.length + 1 };
-    }
-
-    async connect() {
+    mailbox = {
+      uidValidity: 1n,
+      get uidNext() {
+        return mailbox.inbox.length + 1;
+      },
+    };
+    connect = async () => {
       if (mailbox.down) throw new Error('Connection timed out');
-    }
-
-    async logout() {}
-
-    async getMailboxLock() {
-      return { release: () => undefined };
-    }
-
-    // Like a server, `n:*` past the newest uid still names the newest.
-    async search({ uid }: { uid: string }) {
-      const from = Number(uid.split(':')[0]);
-      const uids = mailbox.inbox.map((_, index) => index + 1);
-      const found = uids.filter((each) => each >= from);
+    };
+    logout = async () => {};
+    getMailboxLock = async () => ({ release: () => undefined });
+    search = async ({ uid }: { uid: string }) => {
+      const uids = mailbox.inbox.map((_, i) => i + 1);
+      const found = uids.filter((each) => each >= Number(uid.split(':')[0]));
 
       return found.length > 0 ? found : uids.slice(-1);
-    }
-
+    };
     async *fetch(range: string) {
       const uids = new Set(range.split(',').map(Number));
 
@@ -93,16 +89,7 @@ const mailChannel = async (orgId: string) => {
 const sync = (orgId: string) => runJob({ orgId, name: JOBS.mailSync.name, payload: {} });
 
 const replyTo = (root: string) =>
-  [
-    'From: Saraa <saraa@example.mn>',
-    'To: support@shop.mn',
-    'Subject: Re: Your refund',
-    'Message-ID: <saraa-2@example.mn>',
-    `In-Reply-To: ${root}`,
-    `References: ${root}`,
-    '',
-    'Thank you, it arrived.',
-  ].join('\r\n');
+  `From: Saraa <saraa@example.mn>\r\nTo: support@shop.mn\r\nSubject: Re: Your refund\r\nMessage-ID: <saraa-2@example.mn>\r\nIn-Reply-To: ${root}\r\nReferences: ${root}\r\n\r\nThank you, it arrived.`;
 
 describe('mail', () => {
   it('writes a new mail that opens a conversation the reply joins, and starts automations', async () => {
@@ -130,32 +117,64 @@ describe('mail', () => {
 
     const { conversations } = await owner.conversations.list({});
 
-    expect(conversations).toHaveLength(1);
-    expect(conversations[0]).toMatchObject({
-      id: conversationId,
-      messageCount: 2,
-      // Core's customer with that email, found rather than made again.
-      customerId: 'customer-saraa@example.mn',
-    });
+    expect(conversations).toMatchObject([
+      { id: conversationId, messageCount: 2, customerId: 'customer-saraa@example.mn' },
+    ]);
 
     const { messages } = await owner.conversations.messages.list({ conversationId });
 
-    expect(messages.map(({ content, deliveryStatus }) => ({ content, deliveryStatus }))).toEqual([
-      { content: 'Thank you, it arrived.', deliveryStatus: null },
-      { content: 'We sent the refund today.', deliveryStatus: 'sent' },
+    expect(messages).toMatchObject([
+      {
+        content: 'Thank you, it arrived.',
+        deliveryStatus: null,
+        mailSubject: 'Re: Your refund',
+        mailFrom: 'saraa@example.mn',
+        mailTo: ['support@shop.mn'],
+      },
+      {
+        content: 'We sent the refund today.',
+        deliveryStatus: 'sent',
+        mailSubject: 'Your refund',
+        mailFrom: 'support@shop.mn',
+        mailTo: ['saraa@example.mn'],
+      },
     ]);
 
-    // The member's next mail answers the customer's, in the same thread.
-    await owner.conversations.messages.create({ conversationId, content: 'Glad to hear it.' });
+    const firstId = messages[0]?.id ?? '';
+
+    await owner.conversations.messages.create({
+      conversationId,
+      content: 'Glad to hear it.',
+      replyToId: firstId,
+      mailCc: ['team@shop.mn'],
+      mailBcc: ['audit@shop.mn'],
+      mailSubject: 'Re: Your refund (closed)',
+    });
+    await owner.integrations.mail.forward({
+      messageId: firstId,
+      to: ['finance@shop.mn'],
+      cc: ['ops@shop.mn'],
+      subject: 'Fwd: Your refund',
+      content: 'FYI refund confirmed.',
+    });
     await runQueued();
-
     expect(mailbox.sent.splice(0)).toMatchObject([
-      { to: 'saraa@example.mn', subject: 'Re: Your refund', inReplyTo: '<saraa-2@example.mn>' },
+      {
+        to: 'saraa@example.mn',
+        cc: ['team@shop.mn'],
+        bcc: ['audit@shop.mn'],
+        subject: 'Re: Your refund (closed)',
+        inReplyTo: '<saraa-2@example.mn>',
+      },
+      {
+        to: 'finance@shop.mn',
+        cc: ['ops@shop.mn'],
+        subject: 'Fwd: Your refund',
+        text: 'FYI refund confirmed.',
+      },
     ]);
 
-    // A reaction is an RFC 9078 reply: one part, marked `reaction`, with the team's emojis.
-    await owner.conversations.messages.react({ id: messages[0]?.id ?? '', emoji: '👍' });
-
+    await owner.conversations.messages.react({ id: firstId, emoji: '👍' });
     expect(mailbox.sent.splice(0)).toMatchObject([
       {
         to: 'saraa@example.mn',
@@ -186,29 +205,16 @@ describe('mail', () => {
 
     for (let n = 1; n <= 51; n += 1)
       mailbox.inbox.push(
-        [
-          'From: Bat <bat@example.mn>',
-          'To: support@shop.mn',
-          'Subject: Order',
-          `Message-ID: <bat-${n}@example.mn>`,
-          // One thread, so one conversation.
-          `References: <bat-1@example.mn>`,
-          '',
-          `Mail ${n}`,
-        ].join('\r\n'),
+        `From: Bat <bat@example.mn>\r\nTo: support@shop.mn\r\nSubject: Order\r\nMessage-ID: <bat-${n}@example.mn>\r\nReferences: <bat-1@example.mn>\r\n\r\nMail ${n}`,
       );
 
     const counted = async () =>
       (await owner.conversations.list({})).conversations.map(({ messageCount }) => messageCount);
 
-    await sync('org-mail-c');
-    expect(await counted()).toEqual([50]);
-
-    await sync('org-mail-c');
-    expect(await counted()).toEqual([51]);
-
-    await sync('org-mail-c');
-    expect(await counted()).toEqual([51]);
+    for (const expected of [50, 51, 51]) {
+      await sync('org-mail-c');
+      expect(await counted()).toEqual([expected]);
+    }
   });
 
   it('stops mailing an address that bounced until a member lets it through', async () => {
@@ -241,20 +247,17 @@ describe('mail', () => {
     });
 
     const [queued] = asked.jobs.splice(0);
+    const bounce = fixture('mail-bounce.eml');
 
-    // Anyone can mail the mailbox a report: one about a mail the team never sent, or about a sent
-    // mail but naming another recipient, changes nothing.
     mailbox.inbox.push(
-      fixture('mail-bounce.eml'),
-      fixture('mail-bounce.eml')
+      bounce,
+      bounce
         .replace('<sent-5@shop.mn>', sentId)
         .replaceAll(/gone@example\.mn/gi, 'saraa@example.mn'),
     );
     await sync('org-mail-b');
     expect((await owner.integrations.mail.suppressions.list({})).suppressions).toEqual([]);
-
-    // The report about the mail that went out holds the reply, which fails on its last try.
-    mailbox.inbox.push(fixture('mail-bounce.eml').replace('<sent-5@shop.mn>', sentId));
+    mailbox.inbox.push(bounce.replace('<sent-5@shop.mn>', sentId));
     await sync('org-mail-b');
 
     const job = {
@@ -276,11 +279,9 @@ describe('mail', () => {
     expect(
       (await clientAs('org-mail-a').integrations.mail.suppressions.list({})).suppressions,
     ).toEqual([]);
-
     await expect(
       owner.integrations.mail.compose({ ...mail, to: 'Gone@example.mn' }),
     ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
-    // A new mail's recipients leave the bounced address out.
     await expect(owner.integrations.mail.recipients({ search: 'saraa' })).resolves.toEqual([
       {
         customerId: 'customer-saraa',
@@ -289,7 +290,6 @@ describe('mail', () => {
         email: 'saraa@example.mn',
       },
     ]);
-
     await owner.integrations.mail.suppressions.remove({ ids: suppressions.map(({ id }) => id) });
 
     // A failed mail is sent again on request.
@@ -305,7 +305,6 @@ describe('mail', () => {
       code: 'CONFLICT',
     });
     await runQueued();
-
     expect(mailbox.sent.splice(0)).toMatchObject([
       { to: 'gone@example.mn', subject: 'Re: Order', text: 'Did it arrive?' },
     ]);
@@ -329,26 +328,7 @@ describe('mail', () => {
     );
     // HTML beside a file, with no plain text part.
     mailbox.inbox.push(
-      [
-        'From: Saraa <saraa@example.mn>',
-        'To: support@shop.mn',
-        'Subject: Receipt',
-        'Message-ID: <saraa-receipt@example.mn>',
-        'MIME-Version: 1.0',
-        'Content-Type: multipart/mixed; boundary="b1"',
-        '',
-        '--b1',
-        'Content-Type: text/html; charset=utf-8',
-        '',
-        '<p>My <b>receipt</b> is attached.</p>',
-        '--b1',
-        'Content-Type: application/pdf; name="receipt.pdf"',
-        'Content-Disposition: attachment; filename="receipt.pdf"',
-        'Content-Transfer-Encoding: base64',
-        '',
-        Buffer.from('%PDF').toString('base64'),
-        '--b1--',
-      ].join('\r\n'),
+      `From: Saraa <saraa@example.mn>\r\nTo: support@shop.mn\r\nSubject: Receipt\r\nMessage-ID: <saraa-receipt@example.mn>\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary="b1"\r\n\r\n--b1\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<p>My <b>receipt</b> is attached.</p>\r\n--b1\r\nContent-Type: application/pdf; name="receipt.pdf"\r\nContent-Disposition: attachment; filename="receipt.pdf"\r\nContent-Transfer-Encoding: base64\r\n\r\n${Buffer.from('%PDF').toString('base64')}\r\n--b1--`,
     );
 
     await sync('org-mail-d');
@@ -382,7 +362,6 @@ describe('mail', () => {
     mailbox.down = true;
 
     for (let run = 1; run <= 4; run += 1) await sync('org-mail-d');
-
     expect(await health()).toMatchObject([{ status: 'healthy', error: null }]);
     await sync('org-mail-d');
     expect(await health()).toMatchObject([

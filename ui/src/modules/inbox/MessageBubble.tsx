@@ -3,11 +3,12 @@ import {
   IconArrowBackUp,
   IconClock,
   IconLock,
+  IconMailForward,
   IconRefresh,
   IconRobot,
 } from '@tabler/icons-react';
 import { Button, cn, Editor, editorText, toIsoDay, useFormat } from 'erxes-ui';
-import { type SubmitEvent, useState } from 'react';
+import { type ReactNode, type SubmitEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { SentSurvey } from '~/modules/surveys/SurveyMessage.tsx';
 import { MemberLine, PersonAvatar } from '~/shared/Person.tsx';
@@ -16,6 +17,7 @@ import type { Message } from './queries.ts';
 import { AgentBlocks } from './AgentBlocks.tsx';
 import { useEditMessage, useRetryMessage } from './changes.ts';
 import { BubbleRow } from './BubbleRow.tsx';
+import type { EmailComposeMode } from './EmailReplyCard.tsx';
 import { Attachments, LinkPreviews } from './MessageContent.tsx';
 import { Reactions } from './Reactions.tsx';
 import { useSendShortcut } from './useSendShortcut.ts';
@@ -181,6 +183,103 @@ const QuoteButton = ({ quote }: { quote: QuoteLink }) => {
   );
 };
 
+/** Email headers (Subject, From, To, Cc) shown above an email message when present. */
+const EmailHeaders = ({ message }: { message: Message }) => {
+  const { t } = useTranslation('frontline');
+
+  const hasMeta =
+    Boolean(message.mailSubject) ||
+    Boolean(message.mailFrom) ||
+    message.mailTo.length > 0 ||
+    message.mailCc.length > 0;
+
+  if (!hasMeta) return null;
+
+  return (
+    <div className="flex flex-col gap-0.5 border-b px-3 py-2 text-xs">
+      {message.mailSubject && (
+        <span className="text-sm font-medium text-foreground">{message.mailSubject}</span>
+      )}
+      {message.mailFrom && (
+        <span className="truncate text-muted-foreground">
+          {t('from', 'From')}: <span className="text-foreground">{message.mailFrom}</span>
+        </span>
+      )}
+      {message.mailTo.length > 0 && (
+        <span className="truncate text-muted-foreground">
+          {t('to', 'To')}: <span className="text-foreground">{message.mailTo.join(', ')}</span>
+        </span>
+      )}
+      {message.mailCc.length > 0 && (
+        <span className="truncate text-muted-foreground">
+          {t('cc', 'Cc')}: <span className="text-foreground">{message.mailCc.join(', ')}</span>
+        </span>
+      )}
+    </div>
+  );
+};
+
+/** Cohesive full-width card for an email message: headers over body and hover tools. */
+const EmailCard = ({
+  message,
+  first,
+  onEdit,
+}: {
+  message: Message;
+  first: boolean;
+  onEdit: () => void;
+}) => (
+  <div className="w-full rounded-lg border bg-background">
+    <EmailHeaders message={message} />
+    <BubbleRow message={message} first={first} mail onEdit={onEdit} />
+  </div>
+);
+
+/** Inline Reply, Forward and React bar shown beneath an email message. */
+const EmailActionRow = ({
+  message,
+  kind,
+  onAction,
+}: {
+  message: Message;
+  kind: string;
+  onAction: (mode: EmailComposeMode) => void;
+}) => {
+  const { t } = useTranslation('frontline');
+
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-2">
+      <Button variant="outline" size="sm" onClick={() => onAction('reply')}>
+        <IconArrowBackUp />
+        {t('reply', 'Reply')}
+      </Button>
+      <Button variant="outline" size="sm" onClick={() => onAction('forward')}>
+        <IconMailForward />
+        {t('forward', 'Forward')}
+      </Button>
+      <Reactions message={message} kind={kind} showLabel />
+    </div>
+  );
+};
+
+type BubbleProps = {
+  message: Message;
+  customer: { name: string; avatarUrl?: string | null };
+  kind: string;
+  first: boolean;
+  /** The message the member just jumped to, outlined for a moment so they find it. */
+  marked?: boolean;
+  quote?: QuoteLink;
+  onReply?: () => void;
+  /** Opens the inline Reply or Forward card below an email message. */
+  onEmailAction?: (mode: EmailComposeMode) => void;
+  /** Inline email reply/forward card rendered beneath this email when open. */
+  emailComposer?: ReactNode;
+};
+
+const isFormCard = (message: Message) =>
+  Boolean(message.customerId) && !message.internal && message.blocks.some((b) => b.kind === 'form');
+
 /**
  * One message: the customer's on the left beside their avatar, the team's on the right. The first
  * of a run carries the author and time; the rest of the run sits close under it, its own time in
@@ -194,26 +293,19 @@ export const Bubble = ({
   marked = false,
   quote,
   onReply,
-}: {
-  message: Message;
-  customer: { name: string; avatarUrl?: string | null };
-  kind: string;
-  first: boolean;
-  /** The message the member just jumped to, outlined for a moment so they find it. */
-  marked?: boolean;
-  quote?: QuoteLink;
-  onReply?: () => void;
-}) => {
+  onEmailAction,
+  emailComposer,
+}: BubbleProps) => {
   const { t } = useTranslation('frontline');
   const format = useFormat();
   const [editing, setEditing] = useState(false);
   const fromCustomer = Boolean(message.customerId);
+  const isMail = kind === 'mail' && !message.internal;
 
   return (
     <article
       aria-label={message.internal ? t('internal-note', 'Internal note') : t('message', 'Message')}
       title={first ? undefined : format.dateTime(message.createdAt)}
-      // The message a jump went to, for a screen reader as for the eye.
       aria-current={marked || undefined}
       className={cn(
         'group flex gap-2 rounded-md pb-0.5',
@@ -227,7 +319,6 @@ export const Bubble = ({
           {first && <PersonAvatar name={customer.name} src={customer.avatarUrl} className="mt-7" />}
         </span>
       )}
-      {/* A chat line stays a readable width; an email or form submission keeps the thread's width. */}
       <div
         className={cn(
           'flex min-w-0 flex-col gap-1',
@@ -252,9 +343,10 @@ export const Bubble = ({
         {quote && <QuoteButton quote={quote} />}
         {editing ? (
           <EditBox message={message} onDone={() => setEditing(false)} />
+        ) : isMail ? (
+          <EmailCard message={message} first={first} onEdit={() => setEditing(true)} />
         ) : (
-          // A form submission's answers render in FormCard below without repeating the form's name as a bubble.
-          !(fromCustomer && !message.internal && message.blocks.some((b) => b.kind === 'form')) && (
+          !isFormCard(message) && (
             <BubbleRow
               message={message}
               first={first}
@@ -265,7 +357,12 @@ export const Bubble = ({
         )}
         {!fromCustomer && !message.internal && <Delivery message={message} />}
         <Carried message={message} />
-        <Reactions message={message} kind={kind} />
+        {isMail && onEmailAction ? (
+          <EmailActionRow message={message} kind={kind} onAction={onEmailAction} />
+        ) : (
+          <Reactions message={message} kind={kind} />
+        )}
+        {emailComposer}
       </div>
     </article>
   );
