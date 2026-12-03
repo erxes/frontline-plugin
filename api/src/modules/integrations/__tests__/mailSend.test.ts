@@ -106,9 +106,7 @@ describe('mail', () => {
     mailbox.inbox.push(replyTo(sent?.messageId ?? ''));
     await sync('org-mail-a');
 
-    const { conversations } = await owner.conversations.list({});
-
-    expect(conversations).toMatchObject([
+    expect((await owner.conversations.list({})).conversations).toMatchObject([
       { id: conversationId, messageCount: 2, customerId: 'customer-saraa@example.mn' },
     ]);
 
@@ -141,13 +139,16 @@ describe('mail', () => {
       mailBcc: ['audit@shop.mn'],
       mailSubject: 'Re: Your refund (closed)',
     });
-    await owner.integrations.mail.forward({
-      messageId: firstId,
+    await runQueued();
+
+    const fwd = {
       to: ['finance@shop.mn'],
       cc: ['ops@shop.mn'],
       subject: 'Fwd: Your refund',
       content: 'FYI refund confirmed.',
-    });
+    };
+
+    await owner.integrations.mail.forward({ ...fwd, messageId: firstId });
     await runQueued();
     expect(mailbox.sent.splice(0)).toMatchObject([
       {
@@ -161,7 +162,7 @@ describe('mail', () => {
         to: 'finance@shop.mn',
         cc: ['ops@shop.mn'],
         subject: 'Fwd: Your refund',
-        text: 'FYI refund confirmed.',
+        text: fwd.content,
       },
     ]);
 
@@ -171,9 +172,9 @@ describe('mail', () => {
       internal: true,
     });
 
-    const bad = { messageId: note.id, to: ['a@b.mn'], subject: 'Fwd', content: 'x' };
-
-    await expect(owner.integrations.mail.forward(bad)).rejects.toMatchObject({
+    await expect(
+      owner.integrations.mail.forward({ ...fwd, messageId: note.id }),
+    ).rejects.toMatchObject({
       code: 'BAD_REQUEST',
     });
 
@@ -300,15 +301,11 @@ describe('mail', () => {
     // A failed mail is sent again on request.
     const { messages: thread } = await owner.conversations.messages.list({ conversationId });
 
-    expect(thread.find((message) => message.id === messageId)).toMatchObject({
-      deliveryStatus: 'failed',
-    });
-    await expect(owner.conversations.messages.retry({ id: messageId })).resolves.toMatchObject({
-      deliveryStatus: 'queued',
-    });
-    await expect(owner.conversations.messages.retry({ id: messageId })).rejects.toMatchObject({
-      code: 'CONFLICT',
-    });
+    const { retry } = owner.conversations.messages;
+
+    expect(thread.find((m) => m.id === messageId)?.deliveryStatus).toBe('failed');
+    await expect(retry({ id: messageId })).resolves.toMatchObject({ deliveryStatus: 'queued' });
+    await expect(retry({ id: messageId })).rejects.toMatchObject({ code: 'CONFLICT' });
     await runQueued();
     expect(mailbox.sent.splice(0)).toMatchObject([
       { to: 'gone@example.mn', subject: 'Re: Order', text: 'Did it arrive?' },
@@ -319,9 +316,7 @@ describe('mail', () => {
     mailbox.inbox.length = 0;
     // Core's storage takes the mail's file.
     fakeProviders(() => ({}));
-    onTestFinished(() => {
-      vi.restoreAllMocks();
-    });
+    onTestFinished(() => void vi.restoreAllMocks());
 
     const owner = clientAs('org-mail-d');
 
