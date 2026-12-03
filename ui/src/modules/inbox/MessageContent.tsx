@@ -1,6 +1,7 @@
-import { IconClock, IconExternalLink, IconFile } from '@tabler/icons-react';
+import { IconClock, IconExternalLink, IconFile, IconPhotoOff } from '@tabler/icons-react';
 import { Button, cn, Dialog, editorText } from 'erxes-ui';
 import parse from 'html-react-parser';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Sending } from './changes.ts';
 import { type Message, useLinkPreviews } from './queries.ts';
@@ -115,12 +116,39 @@ export const MessageBody = ({
 
 type File = Message['attachments'][number];
 
+/** Strips signed query strings (such as Meta CDN params) from a stored attachment name. */
+const displayFileName = (name: string) => name.split('?')[0] || name;
+
 /**
  * An image as a thumbnail; a click shows it whole over the page, as the old inbox did, with a
- * link to the file itself.
+ * link to the file itself. If the image fails to load (such as an expired external CDN link),
+ * shows a clean placeholder card instead of broken-image alt text.
  */
 const ImageFile = ({ file }: { file: File }) => {
   const { t } = useTranslation('frontline');
+  const [failed, setFailed] = useState(false);
+  const name = displayFileName(file.name);
+
+  if (failed)
+    return (
+      <a
+        href={file.url}
+        target="_blank"
+        rel="noreferrer"
+        title={name}
+        className="flex max-w-72 items-center gap-2.5 rounded-lg border bg-background p-2 pr-3 text-xs hover:bg-accent"
+      >
+        <span className="grid size-8 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground">
+          <IconPhotoOff className="size-4" aria-hidden />
+        </span>
+        <span className="flex min-w-0 flex-col">
+          <span className="truncate font-medium">{name}</span>
+          <span className="text-muted-foreground">
+            {t('image-unavailable', 'Image unavailable')}
+          </span>
+        </span>
+      </a>
+    );
 
   return (
     <Dialog>
@@ -129,23 +157,24 @@ const ImageFile = ({ file }: { file: File }) => {
           <Button
             variant="ghost"
             size="flush"
-            aria-label={t('view-image', 'View {{name}}', { name: file.name })}
+            aria-label={t('view-image', 'View {{name}}', { name })}
           />
         }
       >
         <img
           src={file.url}
-          alt={file.name}
+          alt={name}
           loading="lazy"
+          onError={() => setFailed(true)}
           className="max-h-56 max-w-72 rounded-lg border object-cover transition-opacity hover:opacity-90"
         />
       </Dialog.Trigger>
       <Dialog.Content className="max-w-6xl">
         <div className="flex max-h-svh min-w-0 flex-col gap-3">
-          <Dialog.Title>{file.name}</Dialog.Title>
+          <Dialog.Title>{name}</Dialog.Title>
           <img
             src={file.url}
-            alt={file.name}
+            alt={name}
             className="min-h-0 self-center rounded-md object-contain"
           />
           <a
@@ -171,25 +200,27 @@ const extensionOf = (name: string) => {
 };
 
 /** A file that isn't media, as a card with its icon, name and type, opening it in a new tab. */
-const FileCard = ({ file }: { file: File }) => (
-  <a
-    href={file.url}
-    target="_blank"
-    rel="noreferrer"
-    title={file.name}
-    className="flex max-w-72 items-center gap-2.5 rounded-lg border bg-background p-2 pr-3 text-xs hover:bg-accent"
-  >
-    <span className="grid size-8 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground">
-      <IconFile className="size-4" aria-hidden />
-    </span>
-    <span className="flex min-w-0 flex-col">
-      <span className="truncate font-medium">{file.name}</span>
-      {extensionOf(file.name) && (
-        <span className="text-muted-foreground">{extensionOf(file.name)}</span>
-      )}
-    </span>
-  </a>
-);
+const FileCard = ({ file }: { file: File }) => {
+  const name = displayFileName(file.name);
+
+  return (
+    <a
+      href={file.url}
+      target="_blank"
+      rel="noreferrer"
+      title={name}
+      className="flex max-w-72 items-center gap-2.5 rounded-lg border bg-background p-2 pr-3 text-xs hover:bg-accent"
+    >
+      <span className="grid size-8 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground">
+        <IconFile className="size-4" aria-hidden />
+      </span>
+      <span className="flex min-w-0 flex-col">
+        <span className="truncate font-medium">{name}</span>
+        {extensionOf(name) && <span className="text-muted-foreground">{extensionOf(name)}</span>}
+      </span>
+    </a>
+  );
+};
 
 /**
  * The message's files: images as thumbnails that open whole, a video or a recording as its

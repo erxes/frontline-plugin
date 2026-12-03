@@ -1,14 +1,18 @@
 import type { PluginJobDelivery } from '@erxes/core-contract';
 import { enqueueJob } from '@erxes/plugin-sdk';
-import { eq } from 'drizzle-orm';
+import { and, asc, eq, gt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { JOBS } from '#/core.ts';
 import { type Tx, withOrg } from '#/db/client.ts';
-import { messages } from '#/db/inbox.ts';
+import { conversations, integrations, messages } from '#/db/inbox.ts';
+import { integrationAccounts } from '#/db/integrations.ts';
 import type { StoredFile } from '#/db/table.ts';
 import { logger } from '#/logger.ts';
 import { downloadFile, FileRefused, storeFile } from '#/modules/files.ts';
-import { inOrder } from '../provider.ts';
+import { AccountRefused, inOrder } from '../provider.ts';
+import { ProviderRefused } from '../providerApi.ts';
+import { openSecret } from '../secrets.ts';
+import { graph, Secret } from './metaGraph.ts';
 
 /** Meta's CDNs, which hold the files people send for as long as their signed links last. */
 const META_CDN = /(^|\.)(fbcdn\.net|fbsbx\.com|cdninstagram\.com)$/;
@@ -19,14 +23,17 @@ const onMetaCdn = ({ url }: StoredFile) => {
   return at?.protocol === 'https:' && META_CDN.test(at.hostname);
 };
 
-/** The file name the link ends in, such as `photo.jpg`, else the name Meta gave the file. */
+/** Drops any signed query string a Meta import left in a stored file name. */
+const cleanName = (name: string) => name.split('?')[0] || name;
+
+/** The file name the link ends in, such as `photo.jpg`, else the cleaned name Meta gave the file. */
 const nameOf = (file: StoredFile) => {
   try {
     const name = decodeURIComponent(URL.parse(file.url)?.pathname.split('/').at(-1) ?? '');
 
-    return /.+\.\w+$/.test(name) ? name : file.name;
+    return /.+\.\w+$/.test(name) ? name : cleanName(file.name);
   } catch {
-    return file.name;
+    return cleanName(file.name);
   }
 };
 
@@ -44,51 +51,251 @@ export const copiesOf = (attachments: StoredFile[]) =>
         })
     : undefined;
 
-const copyOf = async (orgId: string, file: StoredFile) => {
-  const blob = await downloadFile(file.url, 'Meta');
+/**
+ * Queues a resumable backfill of historical Meta CDN files for a connected Meta account, only
+ * when that account actually has messages whose attachments still point at Meta's CDN.
+ */
+export const queueMetaBackfill = async (
+  tx: Tx,
+  orgId: string,
+  accountId: string,
+  dedupeKey?: string,
+) => {
+  const [pending] = await tx
+    .select({ id: messages.id })
+    .from(messages)
+    .innerJoin(conversations, eq(conversations.id, messages.conversationId))
+    .innerJoin(integrations, eq(integrations.id, conversations.integrationId))
+    .where(
+      and(
+        sql`${integrations.config} ->> 'accountId' = ${accountId}`,
+        sql`${messages.attachments}::text ~ ${META_CDN_PATTERN}`,
+      ),
+    )
+    .limit(1);
+
+  if (!pending) return;
+
+  await enqueueJob(tx, {
+    orgId,
+    name: JOBS.metaFiles.name,
+    payload: { accountId },
+    ...(dedupeKey ? { dedupeKey } : {}),
+  });
+};
+
+const copyFrom = async (orgId: string, url: string, fallbackName: string) => {
+  const blob = await downloadFile(url, 'Meta');
 
   return storeFile(orgId, {
-    name: nameOf(file),
+    name: nameOf({ url, name: fallbackName }),
     contentType: blob.type || 'application/octet-stream',
     bytes: await blob.bytes(),
   });
 };
 
-const Payload = z.object({ messageId: z.string() });
+const GraphAttachments = z.object({
+  attachments: z
+    .object({
+      data: z.array(
+        z.object({
+          name: z.string().optional(),
+          file_url: z.string().optional(),
+          image_data: z.object({ url: z.string() }).optional(),
+          video_data: z.object({ url: z.string() }).optional(),
+        }),
+      ),
+    })
+    .optional(),
+});
+
+type FreshAttachment = { url: string; name: string };
+
+/**
+ * Asks Meta's Graph API for fresh signed attachment URLs on a message whose stored CDN links
+ * expired. Returns an empty list if Meta refuses (for instance an expired 24-hour story mention).
+ */
+const freshAttachmentsOf = async (
+  orgId: string,
+  externalId: string,
+  secret: string,
+): Promise<FreshAttachment[]> => {
+  try {
+    const { pageToken } = openSecret(orgId, secret, Secret);
+
+    const raw = await graph(encodeURIComponent(externalId), pageToken, {
+      query: { fields: 'attachments{file_url,image_data,video_data,name}' },
+    });
+
+    const parsed = GraphAttachments.safeParse(raw);
+
+    if (!parsed.success) return [];
+
+    return (parsed.data.attachments?.data ?? []).flatMap((item): FreshAttachment[] => {
+      const url = item.image_data?.url ?? item.video_data?.url ?? item.file_url;
+
+      return url ? [{ url, name: cleanName(item.name ?? 'attachment') }] : [];
+    });
+  } catch (error) {
+    if (error instanceof ProviderRefused || error instanceof AccountRefused) {
+      logger.warn({ err: error, externalId }, 'Meta refused attachment refresh');
+
+      return [];
+    }
+
+    throw error;
+  }
+};
+
+/** Picks the refreshed attachment that corresponds to `file` (by cleaned name, else by position). */
+const matchFresh = (fresh: FreshAttachment[], file: StoredFile, index: number, total: number) => {
+  const target = nameOf(file);
+
+  const byName = fresh.find((item) => cleanName(item.name) === target || nameOf(item) === target);
+
+  if (byName) return byName;
+
+  return fresh.length === total ? fresh[index] : undefined;
+};
+
+/** How many historical Meta CDN messages one backfill page queues before handing off to the next. */
+const BACKFILL_PAGE = 25;
+
+const META_CDN_PATTERN = 'fbcdn\\.net|fbsbx\\.com|cdninstagram\\.com';
+
+const backfillAccount = async (orgId: string, accountId: string, after?: string) => {
+  const ids = await withOrg(orgId, async (tx) => {
+    const rows = await tx
+      .select({ id: messages.id })
+      .from(messages)
+      .innerJoin(conversations, eq(conversations.id, messages.conversationId))
+      .innerJoin(integrations, eq(integrations.id, conversations.integrationId))
+      .where(
+        and(
+          sql`${integrations.config} ->> 'accountId' = ${accountId}`,
+          sql`${messages.attachments}::text ~ ${META_CDN_PATTERN}`,
+          after ? gt(messages.id, after) : undefined,
+        ),
+      )
+      .orderBy(asc(messages.id))
+      .limit(BACKFILL_PAGE);
+
+    await inOrder(rows, ({ id }) =>
+      enqueueJob(tx, {
+        orgId,
+        name: JOBS.metaFiles.name,
+        payload: { messageId: id },
+        dedupeKey: `meta-files:${id}`,
+      }),
+    );
+
+    const last = rows.at(-1);
+
+    if (rows.length === BACKFILL_PAGE && last)
+      await enqueueJob(tx, {
+        orgId,
+        name: JOBS.metaFiles.name,
+        payload: { accountId, after: last.id },
+        dedupeKey: `meta-backfill:${accountId}:${last.id}`,
+      });
+
+    return rows.length;
+  });
+
+  return { queued: ids };
+};
+
+const Payload = z.union([
+  z.object({ messageId: z.string() }),
+  z.object({ accountId: z.string(), after: z.string().optional() }),
+]);
 
 /**
  * Copies a message's files from Meta's CDN to core's storage and points the message at each copy
- * as it lands, so a retry starts where the last try stopped. A file Meta or core refuses, such as
- * one over the organisation's size limit, keeps its link, which works until it expires. Any other
- * failure throws, so core tries again.
+ * as it lands, so a retry starts where the last try stopped. When a stored link has expired and
+ * the message's Meta account is healthy, refreshes signed links through the Graph API first.
+ * With `{ accountId }`, queues a resumable backfill of existing Meta CDN messages on that account.
  */
 export const copyMetaFiles = async (job: PluginJobDelivery) => {
-  const { messageId } = Payload.parse(job.payload);
+  const parsed = Payload.parse(job.payload);
+
+  if ('accountId' in parsed) {
+    await backfillAccount(job.orgId, parsed.accountId, parsed.after);
+
+    return;
+  }
+
+  const { messageId } = parsed;
 
   const [found] = await withOrg(job.orgId, (tx) =>
     tx
-      .select({ attachments: messages.attachments })
+      .select({
+        attachments: messages.attachments,
+        externalId: messages.externalId,
+        accountStatus: integrationAccounts.status,
+        accountSecret: integrationAccounts.secret,
+      })
       .from(messages)
+      .innerJoin(conversations, eq(conversations.id, messages.conversationId))
+      .innerJoin(integrations, eq(integrations.id, conversations.integrationId))
+      .leftJoin(
+        integrationAccounts,
+        sql`${integrationAccounts.id} = ${integrations.config} ->> 'accountId'`,
+      )
       .where(eq(messages.id, messageId)),
   );
 
   let attachments = found?.attachments ?? [];
+  const metaFiles = attachments.filter(onMetaCdn);
 
-  await inOrder(attachments.filter(onMetaCdn), async (file) => {
-    const copy = await copyOf(job.orgId, file).catch((error: unknown) => {
-      if (!(error instanceof FileRefused)) throw error;
+  if (metaFiles.length === 0) return;
 
-      logger.warn({ err: error, messageId, file: file.name }, 'Meta file not copied, link kept');
+  // Fetched once on demand if any link on the message has already expired.
+  let refreshed: FreshAttachment[] | undefined;
 
-      return null;
-    });
+  const loadRefreshed = async () => {
+    if (refreshed !== undefined) return refreshed;
 
-    if (!copy) return;
+    refreshed =
+      found?.externalId && found.accountStatus === 'healthy' && found.accountSecret
+        ? await freshAttachmentsOf(job.orgId, found.externalId, found.accountSecret)
+        : [];
 
-    attachments = attachments.map((kept) => (kept === file ? copy : kept));
+    return refreshed;
+  };
 
-    await withOrg(job.orgId, (tx) =>
-      tx.update(messages).set({ attachments }).where(eq(messages.id, messageId)),
-    );
-  });
+  await inOrder(
+    metaFiles.map((file, index) => ({ file, index })),
+    async ({ file, index }) => {
+      const copy = await copyFrom(job.orgId, file.url, file.name).catch(async (error: unknown) => {
+        if (!(error instanceof FileRefused)) throw error;
+
+        const fresh = matchFresh(await loadRefreshed(), file, index, metaFiles.length);
+
+        if (fresh) {
+          const recovered = await copyFrom(job.orgId, fresh.url, fresh.name).catch(
+            (retryError: unknown) => {
+              if (!(retryError instanceof FileRefused)) throw retryError;
+
+              return null;
+            },
+          );
+
+          if (recovered) return recovered;
+        }
+
+        logger.warn({ err: error, messageId, file: cleanName(file.name) }, 'Meta file not copied');
+
+        return null;
+      });
+
+      if (!copy) return;
+
+      attachments = attachments.map((kept) => (kept === file ? copy : kept));
+
+      await withOrg(job.orgId, (tx) =>
+        tx.update(messages).set({ attachments }).where(eq(messages.id, messageId)),
+      );
+    },
+  );
 };

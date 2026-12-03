@@ -10,6 +10,7 @@ import { reportIntegrations } from './catalog.ts';
 import { deliverInbound } from './inbound.ts';
 import type { AccountRow } from './provider.ts';
 import { mail, pullMail } from './providers/mail.ts';
+import { queueMetaBackfill } from './providers/metaFiles.ts';
 import { SyncState, syncFailure } from './providers/mailSync.ts';
 import { suppress } from './providers/mailSuppressions.ts';
 
@@ -120,6 +121,17 @@ export const syncMail = async (job: PluginJobDelivery) => {
  * where each integration stands.
  */
 export const checkAccounts = async (job: PluginJobDelivery) => {
-  await eachAccount(await accountsOf(job.orgId), checkAccount);
+  const rows = await accountsOf(job.orgId);
+
+  await eachAccount(rows, checkAccount);
+
+  // Copy any historical Meta CDN attachments that are still uncopied on healthy pages.
+  const day = new Date().toISOString().slice(0, 10);
+
+  await withOrg(job.orgId, async (tx) => {
+    for (const row of rows)
+      if (row.status === 'healthy' && (row.provider === 'facebook' || row.provider === 'instagram'))
+        await queueMetaBackfill(tx, job.orgId, row.id, `meta-backfill:${row.id}:${day}`);
+  });
   await reportIntegrations(job.orgId);
 };
