@@ -7,7 +7,7 @@ import {
   IconRobot,
 } from '@tabler/icons-react';
 import { Button, cn, Editor, editorText, toIsoDay, useFormat } from 'erxes-ui';
-import { type SubmitEvent, useState } from 'react';
+import { type ReactNode, type SubmitEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { SentSurvey } from '~/modules/surveys/SurveyMessage.tsx';
 import { MemberLine, PersonAvatar } from '~/shared/Person.tsx';
@@ -15,7 +15,8 @@ import { isChat } from '~/shared/kinds.tsx';
 import type { Message } from './queries.ts';
 import { AgentBlocks } from './AgentBlocks.tsx';
 import { useEditMessage, useRetryMessage } from './changes.ts';
-import { BubbleRow } from './BubbleRow.tsx';
+import { BubbleRow, EmailActionRow, EmailCard } from './BubbleRow.tsx';
+import type { EmailComposeMode } from './EmailReplyCard.tsx';
 import { Attachments, LinkPreviews } from './MessageContent.tsx';
 import { Reactions } from './Reactions.tsx';
 import { useSendShortcut } from './useSendShortcut.ts';
@@ -181,6 +182,24 @@ const QuoteButton = ({ quote }: { quote: QuoteLink }) => {
   );
 };
 
+type BubbleProps = {
+  message: Message;
+  customer: { name: string; avatarUrl?: string | null };
+  kind: string;
+  first: boolean;
+  /** The message the member just jumped to, outlined for a moment so they find it. */
+  marked?: boolean;
+  quote?: QuoteLink;
+  onReply?: () => void;
+  /** Opens the inline Reply or Forward card below an email message. */
+  onEmailAction?: (mode: EmailComposeMode) => void;
+  /** Inline email reply/forward card rendered beneath this email when open. */
+  emailComposer?: ReactNode;
+};
+
+const isFormCard = (message: Message) =>
+  Boolean(message.customerId) && !message.internal && message.blocks.some((b) => b.kind === 'form');
+
 /**
  * One message: the customer's on the left beside their avatar, the team's on the right. The first
  * of a run carries the author and time; the rest of the run sits close under it, its own time in
@@ -194,26 +213,19 @@ export const Bubble = ({
   marked = false,
   quote,
   onReply,
-}: {
-  message: Message;
-  customer: { name: string; avatarUrl?: string | null };
-  kind: string;
-  first: boolean;
-  /** The message the member just jumped to, outlined for a moment so they find it. */
-  marked?: boolean;
-  quote?: QuoteLink;
-  onReply?: () => void;
-}) => {
+  onEmailAction,
+  emailComposer,
+}: BubbleProps) => {
   const { t } = useTranslation('frontline');
   const format = useFormat();
   const [editing, setEditing] = useState(false);
   const fromCustomer = Boolean(message.customerId);
+  const isMail = kind === 'mail' && !message.internal;
 
   return (
     <article
       aria-label={message.internal ? t('internal-note', 'Internal note') : t('message', 'Message')}
       title={first ? undefined : format.dateTime(message.createdAt)}
-      // The message a jump went to, for a screen reader as for the eye.
       aria-current={marked || undefined}
       className={cn(
         'group flex gap-2 rounded-md pb-0.5',
@@ -227,7 +239,6 @@ export const Bubble = ({
           {first && <PersonAvatar name={customer.name} src={customer.avatarUrl} className="mt-7" />}
         </span>
       )}
-      {/* A chat line stays a readable width; an email or form submission keeps the thread's width. */}
       <div
         className={cn(
           'flex min-w-0 flex-col gap-1',
@@ -252,20 +263,24 @@ export const Bubble = ({
         {quote && <QuoteButton quote={quote} />}
         {editing ? (
           <EditBox message={message} onDone={() => setEditing(false)} />
-        ) : (
-          // A form submission's answers render in FormCard below without repeating the form's name as a bubble.
-          !(fromCustomer && !message.internal && message.blocks.some((b) => b.kind === 'form')) && (
-            <BubbleRow
-              message={message}
-              first={first}
-              onEdit={() => setEditing(true)}
-              onReply={onReply}
-            />
-          )
-        )}
+        ) : isMail ? (
+          <EmailCard message={message} first={first} onEdit={() => setEditing(true)} />
+        ) : !isFormCard(message) ? (
+          <BubbleRow
+            message={message}
+            first={first}
+            onEdit={() => setEditing(true)}
+            onReply={onReply}
+          />
+        ) : null}
         {!fromCustomer && !message.internal && <Delivery message={message} />}
         <Carried message={message} />
-        <Reactions message={message} kind={kind} />
+        {isMail && onEmailAction ? (
+          <EmailActionRow message={message} kind={kind} onAction={onEmailAction} />
+        ) : (
+          <Reactions message={message} kind={kind} />
+        )}
+        {emailComposer}
       </div>
     </article>
   );

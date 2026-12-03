@@ -13,9 +13,31 @@ import { providerOf } from './providers/index.ts';
 const Parts = z.array(z.string()).default([]);
 
 import { accountRow } from './store.ts';
+import { addressesOf, MailData } from './providers/mailData.ts';
 
 /** An integration of a provider's kind names the connected account its conversations go through. */
 const AccountConfig = z.object({ accountId: z.string().min(1) });
+
+/** Fallback recipient email for an imported mail thread missing `external_id` or `customer_links`. */
+const mailFallbackAddress = (
+  messageData: Record<string, unknown> | null | undefined,
+  last: { customerId: string | null; providerData: Record<string, unknown> | null } | undefined,
+  mailbox?: string,
+) => {
+  const explicit = addressesOf(MailData.safeParse(messageData ?? {}).data?.to)[0];
+
+  if (explicit) return explicit;
+
+  const parsed = MailData.safeParse(last?.providerData ?? {}).data;
+
+  const candidates = last?.customerId
+    ? [...addressesOf(parsed?.from), ...addressesOf(parsed?.to)]
+    : [...addressesOf(parsed?.to), ...addressesOf(parsed?.from)];
+
+  const self = mailbox?.toLowerCase();
+
+  return candidates.find((address) => address !== self) ?? candidates[0] ?? null;
+};
 
 /**
  * What a reply answers: the customer's id at the provider and the last message it follows, the
@@ -27,6 +49,8 @@ const replyContext = async (
   tx: Tx,
   provider: ProviderName,
   conversation: { id: string; externalId: string; customerId: string },
+  messageData?: Record<string, unknown> | null,
+  mailbox?: string,
 ) => {
   const thread = conversation.externalId;
 
@@ -51,6 +75,7 @@ const replyContext = async (
   const [last] = await tx
     .select({
       externalId: messages.externalId,
+      customerId: messages.customerId,
       providerData: messages.providerData,
       createdAt: messages.createdAt,
     })
@@ -65,11 +90,14 @@ const replyContext = async (
     .orderBy(desc(messages.createdAt), desc(messages.id))
     .limit(1);
 
-  if (!link)
-    throw new ORPCError('NOT_FOUND', { message: 'The customer has no id at the provider' });
+  const to =
+    link?.externalId ??
+    (provider === 'mail' ? mailFallbackAddress(messageData, last, mailbox) : null);
+
+  if (!to) throw new ORPCError('NOT_FOUND', { message: 'The customer has no id at the provider' });
 
   return {
-    to: link.externalId,
+    to,
     replyTo: last?.externalId
       ? { externalId: last.externalId, providerData: last.providerData, createdAt: last.createdAt }
       : null,
@@ -78,40 +106,57 @@ const replyContext = async (
 
 const quoted = alias(messages, 'quoted');
 
-/** The provider's id for the message a reply answers, when the member picked one it has. */
-const quotedIdOf = async (tx: Tx, messageId: string) => {
+/** The message a reply explicitly quotes (`replyToId`), if it has a provider id or mail data. */
+const quotedMessageOf = async (tx: Tx, messageId: string) => {
   const [row] = await tx
-    .select({ externalId: quoted.externalId })
+    .select({
+      externalId: quoted.externalId,
+      providerData: quoted.providerData,
+      createdAt: quoted.createdAt,
+    })
     .from(messages)
     .innerJoin(quoted, eq(quoted.id, messages.replyToId))
     .where(eq(messages.id, messageId));
 
-  return row?.externalId ?? null;
+  return row ?? null;
 };
 
 /** The integration's account, opened, with the thread and what a reply answers at the provider. */
 const threadOf = async (
   tx: Tx,
   provider: ProviderName,
-  { integration, conversation }: Pick<Outgoing, 'integration' | 'conversation'>,
+  {
+    integration,
+    conversation,
+    messageData,
+  }: Pick<Outgoing, 'integration' | 'conversation'> & {
+    messageData?: Record<string, unknown> | null;
+  },
 ) => {
   const { accountId } = AccountConfig.parse(integration.config);
 
-  if (!conversation.externalId)
+  if (!conversation.externalId && provider !== 'mail')
     throw new ORPCError('BAD_REQUEST', {
       message: 'The conversation has no thread at the provider',
     });
 
   const row = await accountRow(tx, accountId);
 
+  const context = await replyContext(
+    tx,
+    provider,
+    { ...conversation, externalId: conversation.externalId ?? '' },
+    messageData,
+    row.externalId,
+  );
+
+  const threadId = conversation.externalId ?? context.to;
+
   return {
     row,
     account: providerOf(row.provider).open(row),
-    threadId: conversation.externalId,
-    context: await replyContext(tx, provider, {
-      ...conversation,
-      externalId: conversation.externalId,
-    }),
+    threadId,
+    context,
   };
 };
 
@@ -128,9 +173,23 @@ const adapterOf = (provider: ProviderName, label: string): Adapter => ({
   label,
   config: AccountConfig,
   send: async (tx, outgoing) => {
-    const { row, account, threadId, context } = await threadOf(tx, provider, outgoing);
     const { message } = outgoing;
-    const quotedId = await quotedIdOf(tx, message.id);
+
+    const { row, account, threadId, context } = await threadOf(tx, provider, {
+      ...outgoing,
+      messageData: message.providerData,
+    });
+
+    const quotedRow = await quotedMessageOf(tx, message.id);
+
+    const replyTo =
+      provider === 'mail' && quotedRow?.externalId
+        ? {
+            externalId: quotedRow.externalId,
+            providerData: quotedRow.providerData,
+            createdAt: quotedRow.createdAt,
+          }
+        : context.replyTo;
 
     return async (record) => ({
       externalId: await through(row, () =>
@@ -143,8 +202,9 @@ const adapterOf = (provider: ProviderName, label: string): Adapter => ({
           blocks: message.blocks,
           providerData: message.providerData,
           parts: { sent: Parts.parse(message.providerData?.parts), record },
-          quotedId,
-          ...context,
+          quotedId: quotedRow?.externalId ?? null,
+          to: context.to,
+          replyTo,
         }),
       ),
     });

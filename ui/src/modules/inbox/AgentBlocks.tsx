@@ -207,10 +207,7 @@ export const AgentBlocks = ({ blocks }: { blocks: Block[] }) =>
     <ul className="flex flex-col items-end gap-2">
       {blocks.map((block) => (
         // Core sends each block once, so its content is its key.
-        <li
-          key={JSON.stringify(block)}
-          className={cn('flex', block.kind === 'form' && 'w-full self-stretch')}
-        >
+        <li key={JSON.stringify(block)} className={cn('flex', block.kind === 'form' && 'w-full')}>
           <BlockView block={block} />
         </li>
       ))}

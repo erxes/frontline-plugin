@@ -5,6 +5,7 @@ import { JOBS } from '#/core.ts';
 import type { Tx } from '#/db/client.ts';
 import { conversations, type DELIVERY_STATUSES, integrations, messages } from '#/db/inbox.ts';
 import { ADAPTERS } from './adapters.ts';
+import { mailHeaderColumns } from '../integrations/providers/mailData.ts';
 import { ANSWERED, waitEnded } from './replyClock.ts';
 import { signalConversations, signalMembers, statusFrom } from './shared.ts';
 
@@ -26,6 +27,7 @@ export const messageColumns = {
   deliveryStatus: sql<
     (typeof DELIVERY_STATUSES)[number] | null
   >`case when ${overdue} then 'failed' else ${messages.deliveryStatus} end`,
+  ...mailHeaderColumns,
 };
 
 type Message = typeof messages.$inferSelect;

@@ -7,9 +7,10 @@ import { type Conversation, type Message, useMessages } from './queries.ts';
 import { LoadPage } from '~/shared/List.tsx';
 import { takesNotesOnly } from '~/shared/kinds.tsx';
 import { useCustomer } from '~/shared/Person.tsx';
-import type { Sending } from './changes.ts';
+import type { Sending, useSendMessage } from './changes.ts';
 import { focusComposer } from './ComposerEditor.tsx';
 import { useQuote } from './composerDraft.ts';
+import { type EmailComposeMode, EmailReplyCard } from './EmailReplyCard.tsx';
 import { Bubble, continues, type QuoteLink, quoteText } from './MessageBubble.tsx';
 import { SendingMessage } from './MessageContent.tsx';
 import { PinnedBar } from './PinnedBar.tsx';
@@ -155,8 +156,34 @@ const useQuotes = (
 
 type ThreadProps = {
   conversation: Conversation;
+  /** The pane's send mutation, shared with inline email reply cards. */
+  send: ReturnType<typeof useSendMessage>;
   /** The member's message on its way, shown faded under the thread until it is saved. */
   sending?: Sending;
+};
+
+/** Tracks which email message (if any) currently has an inline Reply or Forward card open. */
+const useEmailCompose = (conversation: Conversation, send: ReturnType<typeof useSendMessage>) => {
+  const [active, setActive] = useState<{ messageId: string; mode: EmailComposeMode } | null>(null);
+
+  const actionOf = (message: Message) =>
+    conversation.kind === 'mail' && !message.internal
+      ? (mode: EmailComposeMode) => setActive({ messageId: message.id, mode })
+      : undefined;
+
+  const cardOf = (message: Message) =>
+    active?.messageId === message.id ? (
+      <EmailReplyCard
+        key={`${message.id}:${active.mode}`}
+        mode={active.mode}
+        conversation={conversation}
+        message={message}
+        send={send}
+        onClose={() => setActive(null)}
+      />
+    ) : undefined;
+
+  return { actionOf, cardOf };
 };
 
 /**
@@ -164,11 +191,12 @@ type ThreadProps = {
  * the newest as `useReader` says. Only the messages in view and a few around them render. It
  * suspends until the latest page is in.
  */
-export const MessageThread = ({ conversation, sending }: ThreadProps) => {
+export const MessageThread = ({ conversation, send, sending }: ThreadProps) => {
   const { t } = useTranslation('frontline');
   const thread = useMessages(conversation.id);
   const { messages } = thread;
   const customer = useCustomer(conversation.customerId);
+  const email = useEmailCompose(conversation, send);
   const shift = usePrepended(messages);
   const jumps = useJump(thread);
   const { marked, markedAt, jump } = jumps;
@@ -210,8 +238,6 @@ export const MessageThread = ({ conversation, sending }: ThreadProps) => {
               >
                 {(message, index) => (
                   <Fragment key={message.id}>
-                    {/* The thread's edges sit inside its first and last rows, so virtua's offsets count them. */}
-                    {/* Earlier messages load as the reader nears the top, and when the thread is too short to scroll. */}
                     {index === 0 && <LoadPage paging={thread} />}
                     {toIsoDay(message.createdAt) !==
                       toIsoDay(messages[index - 1]?.createdAt ?? new Date(0)) && (
@@ -225,6 +251,8 @@ export const MessageThread = ({ conversation, sending }: ThreadProps) => {
                       marked={message.id === marked}
                       quote={quoteOf(message)}
                       onReply={replyOf(message)}
+                      onEmailAction={email.actionOf(message)}
+                      emailComposer={email.cardOf(message)}
                     />
                     {index === messages.length - 1 && <div aria-hidden className="h-6" />}
                   </Fragment>
