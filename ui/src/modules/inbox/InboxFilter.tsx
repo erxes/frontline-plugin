@@ -15,8 +15,8 @@ import {
 } from '@tabler/icons-react';
 import type { TListFilterField } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
-import { useKindNames } from '~/shared/kinds.tsx';
-import { type Conversation, useInboxCounts, useIntegrations } from './queries.ts';
+import { inboxKindsOf, useKindNames } from '~/shared/kinds.tsx';
+import { type Conversation, useIntegrations } from './queries.ts';
 import { useChannelField } from '~/shared/channelField.ts';
 
 /** What each status reads as. */
@@ -95,12 +95,7 @@ export const useInboxFields = (): TListFilterField[] => {
   const integrations = (useIntegrations().data ?? []).filter(({ isActive }) => isActive);
   const statuses = useStatusNames();
   const kinds = useKindNames();
-  const counts = useInboxCounts();
-
-  const availableKinds = new Set([
-    ...integrations.map((integration) => integration.kind),
-    ...(counts.data?.channels.flatMap((channel) => channel.kinds.map(({ kind }) => kind)) ?? []),
-  ]);
+  const availableKinds = new Set(integrations.flatMap(({ kind }) => inboxKindsOf(kind)));
 
   return [
     {

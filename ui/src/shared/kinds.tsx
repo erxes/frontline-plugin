@@ -87,6 +87,14 @@ export const takesNotesOnly = (kind: string) =>
 export const isChat = (kind: string) =>
   !['mail', 'call', 'callpro', 'imported', 'form'].includes(kind);
 
+/**
+ * An integration kind and the inbox kinds its conversations split into, as the API's
+ * `THREAD_KINDS` (`api/src/modules/integrations/threads.ts`) says: a Facebook page's comment
+ * threads are `facebook-post`.
+ */
+export const inboxKindsOf = (kind: string) =>
+  kind === 'facebook' ? [kind, 'facebook-post'] : [kind];
+
 /** The outline icon of an integration kind, for a panel row's label; a plug for one the UI doesn't know. */
 export const kindIconOf = (kind: string) => (KIND_ICONS[kind] ?? UNKNOWN).icon;
 
