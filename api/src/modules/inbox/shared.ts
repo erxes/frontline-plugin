@@ -20,6 +20,7 @@ import { channelMembers, channels } from '#/db/schema.ts';
 import { membership, seenBy } from '../channels/access.ts';
 import { publishEvents } from '../events.ts';
 import { assertTags } from '../tags/tags.ts';
+import { conversationKind } from './kinds.ts';
 
 /** The row without `org_id`, which the caller already knows. */
 // The field values load with the record's Fields tab, not with every row.
@@ -52,11 +53,11 @@ const attachmentTypeOf = sql<string | null>`case when ${conversations.content} =
 export const readSql = (member: PluginMember) =>
   sql<boolean>`${member.userId} = any(${conversations.readBy})`;
 
-/** The row, its integration's kind and name, its tags, and whether the caller read it. */
+/** The row, its inbox kind, its integration's name, its tags, and whether the caller read it. */
 export const Conversation = createSelectSchema(conversations)
   .omit({ orgId: true, readBy: true, propertiesData: true })
   .extend({
-    /** Its integration's adapter kind, such as `messenger`. */
+    /** Its integration's kind, such as `messenger`, or the thread kind its adapter splits off, such as `facebook-post`. */
     kind: z.string(),
     /** Its integration's name, which the list shows on hover of the kind's icon. */
     integrationName: z.string(),
@@ -77,7 +78,7 @@ export const conversationRows = (tx: Tx, member: PluginMember) => {
   return tx
     .select({
       ...columns,
-      kind: integrations.kind,
+      kind: conversationKind,
       integrationName: integrations.name,
       agentId: integrations.agentId,
       channelName: channels.name,

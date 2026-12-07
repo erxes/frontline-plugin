@@ -76,11 +76,7 @@ export const ConversationRelations = (contacts: TRecordContacts) => {
             onClick={() => open({ contentType: CONVERSATION_TYPE, contentId: conversation.id })}
           >
             <span className="flex min-w-0 items-center gap-2 text-sm">
-              <KindIcon
-                kind={conversation.kind}
-                thread={conversation.externalId}
-                className="size-3.5 shrink-0"
-              />
+              <KindIcon kind={conversation.kind} className="size-3.5 shrink-0" />
               <span
                 className={cn(
                   'min-w-0 flex-1 truncate',

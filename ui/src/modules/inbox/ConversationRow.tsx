@@ -6,11 +6,13 @@ import {
   type RecordList,
   RelativeDateDisplay,
 } from 'erxes-ui';
+import { IconBrandFacebook } from '@tabler/icons-react';
 import type { KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MemberAvatar, PersonAvatar } from '~/shared/Person.tsx';
 import { KindIcon } from '~/shared/kinds.tsx';
 import type { usePrefetch } from '~/shared/prefetch.ts';
+import { useFacebookPost } from './facebookPost.ts';
 import { useManyChannels } from '~/shared/channelField.ts';
 import type { Conversation } from './queries.ts';
 import { ReplyStateIcon, replyStateOf, useReplyStateText } from './ReplyDue.tsx';
@@ -97,6 +99,49 @@ const RowTags = ({ tagIds }: { tagIds: string[] }) => {
   );
 };
 
+/** A post's thumbnail, or the Facebook mark where it has no image. */
+const PostThumb = ({ imageUrl }: { imageUrl?: string | null }) =>
+  imageUrl ? (
+    <img
+      src={imageUrl}
+      alt=""
+      loading="lazy"
+      className="size-4.5 shrink-0 rounded-sm object-cover"
+    />
+  ) : (
+    <span className="grid size-4.5 shrink-0 place-items-center rounded-sm bg-muted">
+      <IconBrandFacebook className="size-3 text-muted-foreground" aria-hidden />
+    </span>
+  );
+
+/** The post a comment thread hangs under, on its own line; the list renders only rows in view. */
+const FacebookPostContext = ({ conversation }: { conversation: Conversation }) => {
+  const { t } = useTranslation('frontline');
+  const post = useFacebookPost(conversation);
+
+  if (post.isPending)
+    return (
+      <span className="flex h-4.5 min-w-0 items-center gap-1.5">
+        <span aria-hidden className="size-4.5 shrink-0 rounded-sm bg-muted" />
+        <span aria-hidden className="h-3 min-w-0 flex-1 animate-pulse rounded-sm bg-muted" />
+        <span className="sr-only">{t('loading-facebook-post', 'Loading Facebook post')}</span>
+      </span>
+    );
+
+  const text = post.data?.content.trim().replaceAll(/\s+/g, ' ');
+
+  return (
+    <span className="flex h-4.5 min-w-0 items-center gap-1.5 text-xs leading-4.5 text-muted-foreground">
+      <PostThumb imageUrl={post.data?.imageUrl} />
+      <span className="min-w-0 flex-1 truncate">
+        {post.data
+          ? text || t('facebook-post-kind-label', 'Facebook post')
+          : t('post-unavailable', 'Post unavailable')}
+      </span>
+    </span>
+  );
+};
+
 /**
  * The row's text on three lines, each kept to one line however long: the customer's name, bold
  * while unread, with a clock while they wait on a reply (red once it is overdue) and the time at
@@ -159,12 +204,9 @@ const Summary = ({
           </span>
         )}
       </span>
+      {conversation.kind === 'facebook-post' && <FacebookPostContext conversation={conversation} />}
       <span className="flex h-4 min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-        <KindIcon
-          kind={conversation.kind}
-          thread={conversation.externalId}
-          className="size-3.5 shrink-0"
-        />
+        <KindIcon kind={conversation.kind} className="size-3.5 shrink-0" />
         {/* A member in one channel sees the integration; in several, which channel it came through. */}
         <span className="min-w-0 flex-1 truncate leading-4">
           {manyChannels ? conversation.channelName : conversation.integrationName}

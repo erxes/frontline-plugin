@@ -1,11 +1,12 @@
 import { and, asc, count, eq, isNotNull, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { PERMISSIONS } from '#/permissions.ts';
-import { conversations, integrations } from '#/db/inbox.ts';
+import { conversations } from '#/db/inbox.ts';
 import { channelMembers, channels } from '#/db/schema.ts';
 import { reads } from '#/orpc.ts';
 import { membership, seenBy } from '../channels/access.ts';
 import { readSql } from './shared.ts';
+import { channelKinds } from './kinds.ts';
 
 /**
  * How many open conversations wait unread by the caller: all they see, and each queue of the
@@ -36,7 +37,7 @@ const counts = reads(PERMISSIONS.inboxView)
           /** The caller's personal inbox, which the sidebar shows as My inbox. */
           personal: z.boolean(),
           unread: z.number(),
-          /** The kinds of active integration in the channel, such as `messenger`, each with its unread. */
+          /** Active inbox kinds, including the adapter's thread kinds, each with its unread. */
           kinds: z.array(z.object({ kind: z.string(), unread: z.number() })),
         }),
       ),
@@ -91,19 +92,7 @@ const counts = reads(PERMISSIONS.inboxView)
       .orderBy(sql`${channels.ownerId} is null`, asc(channels.name));
 
     // The same conversations the channel's inbox lists, so a kind's count matches its filtered list.
-    const kinds = await tx
-      .select({
-        channelId: integrations.channelId,
-        kind: integrations.kind,
-        unread: count(conversations.id),
-      })
-      .from(integrations)
-      .innerJoin(channelMembers, membership(member, integrations.channelId))
-      .leftJoin(conversations, and(eq(conversations.integrationId, integrations.id), unread))
-      // An archived integration leaves the sidebar, as the old one did.
-      .where(eq(integrations.isActive, true))
-      .groupBy(integrations.channelId, integrations.kind)
-      .orderBy(asc(integrations.kind));
+    const kinds = await channelKinds(tx, member, unread);
 
     return {
       unread: queues?.unread ?? 0,
