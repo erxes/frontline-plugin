@@ -164,7 +164,7 @@ describe("the organisation's Facebook connection", () => {
 
     await channelFor('org-conn-gone', 'facebook', page);
 
-    // Another integration's connection, or one turned on, changes nothing.
+    // Another integration's connection changes nothing, and signing in again keeps them.
     expect(await changed('org-conn-gone', 'fb-conn', 'removed', 'slack')).toBe(204);
     expect(await changed('org-conn-gone', 'fb-conn', 'active')).toBe(204);
     expect((await owner.integrations.accounts.list({})).accounts).toMatchObject([
@@ -204,6 +204,34 @@ describe("the organisation's Facebook connection", () => {
     ]);
     expect(await deliver('/meta', raw, signedByMeta(raw))).toBe(200);
     expect((await owner.conversations.list({})).totalCount).toBe(1);
+  });
+
+  it('connects the pages of a connection a member signed in to, with no step in Frontline', async () => {
+    fakeProviders(withRelay);
+
+    const owner = clientAs('org-conn-signed-in');
+
+    expect(await changed('org-conn-signed-in', 'fb-conn', 'connected')).toBe(204);
+    expect((await owner.integrations.accounts.list({})).accounts).toMatchObject([
+      { provider: 'facebook', externalId: 'page-1', status: 'healthy', connectionId: 'fb-conn' },
+      { provider: 'instagram', externalId: 'ig-1', status: 'healthy', connectionId: 'fb-conn' },
+    ]);
+
+    const raw = fixture('meta-delivery.json');
+    const { accounts } = await owner.integrations.accounts.list({ provider: 'facebook' });
+
+    await channelFor('org-conn-signed-in', 'facebook', accounts[0]?.id ?? '');
+    expect(await deliver('/meta', raw, signedByMeta(raw))).toBe(200);
+    expect((await owner.conversations.list({})).totalCount).toBe(1);
+  });
+
+  it('leaves the pages of a connection core refuses for a member to connect', async () => {
+    fakeProviders(withRelay);
+
+    expect(await changed('org-conn-refused', 'fb-missing', 'connected')).toBe(204);
+    expect((await clientAs('org-conn-refused').integrations.accounts.list({})).accounts).toEqual(
+      [],
+    );
   });
 });
 
