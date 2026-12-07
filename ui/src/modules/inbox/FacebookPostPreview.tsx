@@ -209,6 +209,23 @@ const ExpandedPost = ({
   );
 };
 
+/** Separates the attached post from the comments it started. */
+const CommentsDivider = () => {
+  const { t } = useTranslation('frontline');
+
+  return (
+    <div className="mx-auto w-full max-w-4xl px-4">
+      <div className="flex items-center gap-3 py-3">
+        <hr className="flex-1 border-border" />
+        <span className="text-xs font-medium leading-5 text-muted-foreground">
+          {t('comments-on-this-post', 'Comments on this post')}
+        </span>
+        <hr className="flex-1 border-border" />
+      </div>
+    </div>
+  );
+};
+
 const PostSkeleton = () => (
   <PostSurface>
     <div className="flex items-center gap-2 px-3 py-2">
@@ -238,21 +255,24 @@ export const FacebookPostPreview = ({ conversation }: { conversation: Conversati
   };
 
   return (
-    <section
-      aria-label={t('facebook-post-preview', 'Facebook post preview')}
-      className="sticky top-0 z-20 bg-background px-4 pt-2 pb-2"
-    >
-      <div className="mx-auto w-full max-w-4xl">
-        {post.isPending ? (
-          <PostSkeleton />
-        ) : !post.data ? (
-          <PostUnavailable pageName={pageName} />
-        ) : collapsed ? (
-          <CollapsedPost post={post.data} pageName={pageName} onExpand={toggle} />
-        ) : (
-          <ExpandedPost post={post.data} pageName={pageName} onCollapse={toggle} />
-        )}
-      </div>
-    </section>
+    <>
+      <section
+        aria-label={t('facebook-post-preview', 'Facebook post preview')}
+        className="sticky top-0 z-20 bg-background px-4 pt-2 pb-2"
+      >
+        <div className="mx-auto w-full max-w-4xl">
+          {post.isPending ? (
+            <PostSkeleton />
+          ) : !post.data ? (
+            <PostUnavailable pageName={pageName} />
+          ) : collapsed ? (
+            <CollapsedPost post={post.data} pageName={pageName} onExpand={toggle} />
+          ) : (
+            <ExpandedPost post={post.data} pageName={pageName} onCollapse={toggle} />
+          )}
+        </div>
+      </section>
+      <CommentsDivider />
+    </>
   );
 };
