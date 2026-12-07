@@ -176,8 +176,9 @@ const desktopApi: express.RequestHandler = async (req, res) => {
 
 // Core delivers the manifest's `subscriptions` here, signed over the raw body; anything but
 // 2xx retries. A change to a branch or department refreshes the organisation's copy; a merge
-// of customers or companies moves frontline's rows to the kept one; a Facebook connection removed
-// or turned off stops its pages; a core agent's answer goes into its messenger conversation.
+// of customers or companies moves frontline's rows to the kept one; a Facebook connection signed
+// in to connects its pages, and removed or turned off stops them; a core agent's answer goes into
+// its messenger conversation.
 const coreEvents: express.RequestHandler = async (req, res) => {
   const body: unknown = req.body;
 
@@ -197,10 +198,10 @@ const coreEvents: express.RequestHandler = async (req, res) => {
   }
 
   if (event.type === CONNECTION_CHANGED) {
-    const stopped = await followConnection(event);
+    const followed = await followConnection(event);
 
     logger.info(
-      { event: event.type, eventId: event.id, orgId: event.organizationId, stopped },
+      { event: event.type, eventId: event.id, orgId: event.organizationId, ...followed },
       'Facebook connection followed',
     );
   }
