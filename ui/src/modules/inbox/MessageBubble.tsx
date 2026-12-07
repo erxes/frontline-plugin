@@ -2,11 +2,14 @@ import {
   IconAlertTriangle,
   IconArrowBackUp,
   IconClock,
+  IconEyeOff,
   IconLock,
   IconRefresh,
   IconRobot,
+  IconThumbUp,
+  IconTrash,
 } from '@tabler/icons-react';
-import { Button, cn, Editor, editorText, toIsoDay, useFormat } from 'erxes-ui';
+import { Badge, Button, cn, Editor, editorText, toIsoDay, useFormat } from 'erxes-ui';
 import { type ReactNode, type SubmitEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { SentSurvey } from '~/modules/surveys/SurveyMessage.tsx';
@@ -163,6 +166,66 @@ const Carried = ({ message }: { message: Message }) => (
   </>
 );
 
+/** Meta does not expose these comment actions through the current plugin API. */
+const FacebookCommentActions = () => {
+  const { t } = useTranslation('frontline');
+
+  return (
+    <fieldset
+      aria-label={t('facebook-comment-actions', 'Facebook comment actions')}
+      className="flex items-center gap-1 border-0 p-0"
+    >
+      <Button type="button" variant="ghost" size="default" disabled>
+        <IconThumbUp aria-hidden />
+        {t('like', 'Like')}
+      </Button>
+      <Button type="button" variant="ghost" size="default" disabled>
+        <IconEyeOff aria-hidden />
+        {t('hide', 'Hide')}
+      </Button>
+      <Button type="button" variant="ghost" size="default" disabled>
+        <IconTrash aria-hidden />
+        {t('delete', 'Delete')}
+      </Button>
+    </fieldset>
+  );
+};
+
+/** The sender and delivery time above the first message in a run. */
+const MessageHeading = ({
+  message,
+  customerName,
+  fromCustomer,
+  facebookComment,
+}: {
+  message: Message;
+  customerName: string;
+  fromCustomer: boolean;
+  facebookComment: boolean;
+}) => {
+  const { t } = useTranslation('frontline');
+
+  return (
+    <span
+      className={cn(
+        'flex h-6 items-center gap-1.5 text-xs text-muted-foreground',
+        !fromCustomer && 'flex-row-reverse',
+      )}
+    >
+      <span className="font-medium text-foreground">
+        <Author message={message} customerName={customerName} />
+      </span>
+      {facebookComment && (
+        <Badge variant="muted" size="sm">
+          {t('comment', 'Comment')}
+        </Badge>
+      )}
+      <span aria-hidden>·</span>
+      <Marks message={message} />
+    </span>
+  );
+};
+
 /** The message a reply answers, over the reply; a click goes to it in the thread. */
 export type QuoteLink = { text: string; onJump: () => void };
 
@@ -195,6 +258,8 @@ type BubbleProps = {
   onEmailAction?: (mode: EmailComposeMode) => void;
   /** Inline email reply/forward card rendered beneath this email when open. */
   emailComposer?: ReactNode;
+  /** A comment on a Facebook post, which reads as one and shows its comment actions. */
+  facebookPost?: boolean;
 };
 
 const isFormCard = (message: Message) =>
@@ -215,12 +280,14 @@ export const Bubble = ({
   onReply,
   onEmailAction,
   emailComposer,
+  facebookPost = false,
 }: BubbleProps) => {
   const { t } = useTranslation('frontline');
   const format = useFormat();
   const [editing, setEditing] = useState(false);
   const fromCustomer = Boolean(message.customerId);
   const isMail = kind === 'mail' && !message.internal;
+  const facebookComment = facebookPost && fromCustomer && !message.internal;
 
   return (
     <article
@@ -247,18 +314,12 @@ export const Bubble = ({
         )}
       >
         {first && (
-          <span
-            className={cn(
-              'flex h-6 items-center gap-1.5 text-xs text-muted-foreground',
-              !fromCustomer && 'flex-row-reverse',
-            )}
-          >
-            <span className="font-medium text-foreground">
-              <Author message={message} customerName={customer.name} />
-            </span>
-            <span aria-hidden>·</span>
-            <Marks message={message} />
-          </span>
+          <MessageHeading
+            message={message}
+            customerName={customer.name}
+            fromCustomer={fromCustomer}
+            facebookComment={facebookComment}
+          />
         )}
         {quote && <QuoteButton quote={quote} />}
         {editing ? (
@@ -273,6 +334,7 @@ export const Bubble = ({
             onReply={onReply}
           />
         ) : null}
+        {facebookComment && <FacebookCommentActions />}
         {!fromCustomer && !message.internal && <Delivery message={message} />}
         <Carried message={message} />
         {isMail && onEmailAction ? (

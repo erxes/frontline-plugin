@@ -21,6 +21,7 @@ import { compileFilter } from '@erxes/plugin-sdk/filter';
 import { reads } from '#/orpc.ts';
 import { membership, seenBy } from '../channels/access.ts';
 import { conversationFilter } from '../inbox/conversations.ts';
+import { conversationKind } from '../inbox/kinds.ts';
 import {
   averageSeconds,
   Count,
@@ -53,7 +54,7 @@ const ConversationReport = z.object({
   /** Conversations whose customer waits past the reply target now. */
   overdue: Count,
   days: z.array(z.object({ day: z.string(), started: Count, resolved: Count })),
-  /** The conversations that started in the period, by their integration's kind. */
+  /** The conversations that started in the period, by their inbox kind. */
   sources: z.array(z.object({ kind: z.string(), count: Count })),
   /** The conversations that started in the period, by tag. */
   tags: z.array(TagCount),
@@ -77,12 +78,12 @@ const ConversationReport = z.object({
  */
 const breakdowns = async (tx: Tx, started: SQL | undefined, replied: SQL | undefined) => {
   const sources = await tx
-    .select({ kind: integrations.kind, count: count() })
+    .select({ kind: conversationKind, count: count() })
     .from(conversations)
     .innerJoin(integrations, eq(integrations.id, conversations.integrationId))
     .where(started)
-    .groupBy(integrations.kind)
-    .orderBy(desc(count()), integrations.kind)
+    .groupBy(sql`1`)
+    .orderBy(desc(count()), sql`1`)
     .limit(TOP);
 
   const tagged = await tx

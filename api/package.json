@@ -24,7 +24,7 @@
     "./permissions": "./src/permissions.ts"
   },
   "scripts": {
-    "dev": "node --env-file-if-exists=../.env --import ./src/telemetry.ts --watch-path=src src/main.ts",
+    "dev": "tsx watch --clear-screen=false --env-file-if-exists=../.env --import ./src/telemetry.ts src/main.ts",
     "build": "vp pack src/main.ts src/telemetry.ts --format esm --sourcemap --no-dts",
     "start": "node --enable-source-maps --import ./dist/telemetry.mjs dist/main.mjs",
     "db:generate": "drizzle-kit generate",
@@ -85,6 +85,7 @@
     "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.23.1",
     "@types/sanitize-html": "^2.16.2",
-    "drizzle-kit": "0.31.11"
+    "drizzle-kit": "0.31.11",
+    "tsx": "^4.23.15"
   }
 }

@@ -16,6 +16,7 @@ import { notifyMembers } from '../notify.ts';
 import { firstPageCount, orderOf, PageInput, PageOutput } from '../paging.ts';
 import { assignConversations } from './assign.ts';
 import { ANSWERED } from './replyClock.ts';
+import { conversationKind } from './kinds.ts';
 import {
   Conversation,
   conversationById,
@@ -37,7 +38,7 @@ import {
 export const conversationFilter = (member: PluginMember): FilterFields => ({
   'subject.channelId': { type: 'select', expr: conversations.channelId },
   'subject.integrationId': { type: 'select', expr: conversations.integrationId },
-  'subject.kind': { type: 'select', expr: integrations.kind },
+  'subject.kind': { type: 'select', expr: conversationKind },
   'subject.customerId': { type: 'select', expr: conversations.customerId },
   'subject.status': { type: 'select', expr: conversations.status },
   'subject.assigneeId': { type: 'member', expr: conversations.assigneeId },

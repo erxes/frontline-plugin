@@ -93,11 +93,7 @@ export const ConversationIdentity = ({ conversation }: { conversation: Conversat
           title={source}
           className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground"
         >
-          <KindIcon
-            kind={conversation.kind}
-            thread={conversation.externalId}
-            className="size-3.5 shrink-0"
-          />
+          <KindIcon kind={conversation.kind} className="size-3.5 shrink-0" />
           <span className="truncate">{source}</span>
           <VisitorTyping conversation={conversation} />
           <VisitorPresence

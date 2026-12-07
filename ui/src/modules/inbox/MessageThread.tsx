@@ -1,6 +1,6 @@
 import { IconArrowDown, IconMessageCircle } from '@tabler/icons-react';
 import { Button, cn, Empty, ScrollArea, Skeleton, toIsoDay, useFormat } from 'erxes-ui';
-import { Fragment, useState } from 'react';
+import { Fragment, lazy, Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type CustomContainerComponentProps, Virtualizer } from 'virtua';
 import { type Conversation, type Message, useMessages } from './queries.ts';
@@ -15,6 +15,10 @@ import { Bubble, continues, type QuoteLink, quoteText } from './MessageBubble.ts
 import { SendingMessage } from './MessageContent.tsx';
 import { PinnedBar } from './PinnedBar.tsx';
 import { useJump, usePrepended, useReader } from './threadScroll.ts';
+
+const FacebookPostPreview = lazy(() =>
+  import('./FacebookPostPreview.tsx').then((module) => ({ default: module.FacebookPostPreview })),
+);
 
 /** The day a run of messages was sent: Today, Yesterday or its date. */
 const DayDivider = ({ date }: { date: Date }) => {
@@ -73,38 +77,45 @@ const MessageList = ({ style, children, ref }: CustomContainerComponentProps) =>
   );
 };
 
+/** Separates the attached post from the comments it started. */
+const CommentsDivider = () => {
+  const { t } = useTranslation('frontline');
+
+  return (
+    <div className="mx-auto w-full max-w-4xl px-4">
+      <div className="flex items-center gap-3 py-3">
+        <hr className="flex-1 border-border" />
+        <span className="text-xs font-medium leading-5 text-muted-foreground">
+          {t('comments-on-this-post', 'Comments on this post')}
+        </span>
+        <hr className="flex-1 border-border" />
+      </div>
+    </div>
+  );
+};
+
 /**
  * Below the thread while the reader is up in its history: how many messages came since, or a way
  * back to the newest. It fades in, so it doesn't jump at a reader who scrolled up a line.
  */
-const LatestButton = ({
-  shown,
-  unseen,
-  onClick,
-}: {
-  shown: boolean;
-  unseen: number;
-  onClick: () => void;
-}) => {
+const LatestButton = ({ shown, onClick }: { shown: boolean; onClick: () => void }) => {
   const { t } = useTranslation('frontline');
 
   return (
-    // As wide as the button, so the thread around it still takes clicks; hidden, it takes none.
     <div
       inert={!shown}
-      className={cn(
-        'absolute inset-x-0 bottom-4 mx-auto w-fit transition-opacity',
-        !shown && 'opacity-0',
-      )}
+      aria-hidden={!shown}
+      className={cn('flex h-8 shrink-0 justify-center transition-opacity', !shown && 'opacity-0')}
     >
-      <Button variant="outline" size="sm" onClick={onClick}>
-        <IconArrowDown />
-        {unseen > 0
-          ? t('new-messages', '{{count}} new messages', {
-              count: unseen,
-              defaultValue_one: '{{count}} new message',
-            })
-          : t('latest-messages', 'Latest messages')}
+      <Button
+        type="button"
+        variant="overlay"
+        size="icon"
+        className="size-8"
+        aria-label={t('scroll-to-latest-messages', 'Scroll to latest messages')}
+        onClick={onClick}
+      >
+        <IconArrowDown aria-hidden />
       </Button>
     </div>
   );
@@ -152,6 +163,85 @@ const useQuotes = (
       : undefined;
 
   return { quoteOf, replyOf };
+};
+
+/** One virtual row for the message, with the original post attached to the thread's first row. */
+const MessageRows = ({
+  conversation,
+  thread,
+  customer,
+  shift,
+  rows,
+  viewport,
+  onScroll,
+  onResize,
+  marked,
+  quoteOf,
+  replyOf,
+  sending,
+  facebookPost,
+  email,
+}: {
+  conversation: Conversation;
+  thread: ReturnType<typeof useMessages>;
+  customer: ReturnType<typeof useCustomer>;
+  shift: boolean;
+  rows: ReturnType<typeof useReader>['rows'];
+  viewport: ReturnType<typeof useReader>['viewport'];
+  onScroll: ReturnType<typeof useReader>['onScroll'];
+  onResize: ReturnType<typeof useReader>['onResize'];
+  marked?: string;
+  quoteOf: ReturnType<typeof useQuotes>['quoteOf'];
+  replyOf: ReturnType<typeof useQuotes>['replyOf'];
+  sending?: Sending;
+  facebookPost: boolean;
+  email: ReturnType<typeof useEmailCompose>;
+}) => {
+  const { messages } = thread;
+
+  return (
+    <div className="mx-auto w-full max-w-4xl px-4">
+      <Virtualizer
+        ref={rows}
+        scrollRef={viewport}
+        data={messages}
+        shift={shift}
+        as={MessageList}
+        item="li"
+        onScroll={onScroll}
+        onResize={onResize}
+      >
+        {(message, index) => (
+          <Fragment key={message.id}>
+            {/* The thread's edges sit inside its first and last rows, so virtua's offsets count them. */}
+            {/* Earlier messages load as the reader nears the top, and when the thread is too short to scroll. */}
+            {index === 0 && <LoadPage paging={thread} />}
+            {toIsoDay(message.createdAt) !==
+              toIsoDay(messages[index - 1]?.createdAt ?? new Date(0)) && (
+              <DayDivider date={message.createdAt} />
+            )}
+            <Bubble
+              message={message}
+              customer={customer}
+              kind={conversation.kind}
+              first={
+                !continues(message, messages[index - 1]) ||
+                (facebookPost && Boolean(message.externalId) && !message.internal)
+              }
+              marked={message.id === marked}
+              quote={quoteOf(message)}
+              onReply={replyOf(message)}
+              onEmailAction={email.actionOf(message)}
+              emailComposer={email.cardOf(message)}
+              facebookPost={facebookPost}
+            />
+            {index === messages.length - 1 && <div aria-hidden className="h-6" />}
+          </Fragment>
+        )}
+      </Virtualizer>
+      {sending && <SendingMessage sending={sending} />}
+    </div>
+  );
 };
 
 type ThreadProps = {
@@ -202,17 +292,27 @@ export const MessageThread = ({ conversation, send, sending }: ThreadProps) => {
   const { marked, markedAt, jump } = jumps;
   const { quoteOf, replyOf } = useQuotes(conversation, messages, jumps);
 
-  const { rows, viewport, onScroll, onResize, atEnd, unseen, toEnd } = useReader(
-    thread,
-    markedAt,
-    sending,
-  );
+  const facebookPost = conversation.kind === 'facebook-post';
+
+  const { rows, viewport, onScroll, onResize, atEnd, toEnd } = useReader(thread, markedAt, sending);
 
   return (
-    <>
+    <div className="relative flex min-h-0 flex-1 flex-col">
       <PinnedBar conversationId={conversation.id} onJump={(message) => void jump(message)} />
       <ScrollArea.Root className="relative min-h-0 flex-1">
         <ScrollArea.Viewport ref={viewport}>
+          {facebookPost && (
+            <Suspense
+              fallback={
+                <div className="sticky top-0 z-20 bg-background px-4 pt-2 pb-2">
+                  <Skeleton radius="xl" className="mx-auto h-28 w-full max-w-4xl" aria-hidden />
+                </div>
+              }
+            >
+              <FacebookPostPreview key={conversation.id} conversation={conversation} />
+            </Suspense>
+          )}
+          {facebookPost && <CommentsDivider />}
           {messages.length === 0 && !sending ? (
             <Empty className="mt-16">
               <Empty.Header>
@@ -225,47 +325,28 @@ export const MessageThread = ({ conversation, send, sending }: ThreadProps) => {
               </Empty.Header>
             </Empty>
           ) : (
-            <div className="mx-auto w-full max-w-4xl px-4">
-              <Virtualizer
-                ref={rows}
-                scrollRef={viewport}
-                data={messages}
-                shift={shift}
-                as={MessageList}
-                item="li"
-                onScroll={onScroll}
-                onResize={onResize}
-              >
-                {(message, index) => (
-                  <Fragment key={message.id}>
-                    {index === 0 && <LoadPage paging={thread} />}
-                    {toIsoDay(message.createdAt) !==
-                      toIsoDay(messages[index - 1]?.createdAt ?? new Date(0)) && (
-                      <DayDivider date={message.createdAt} />
-                    )}
-                    <Bubble
-                      message={message}
-                      customer={customer}
-                      kind={conversation.kind}
-                      first={!continues(message, messages[index - 1])}
-                      marked={message.id === marked}
-                      quote={quoteOf(message)}
-                      onReply={replyOf(message)}
-                      onEmailAction={email.actionOf(message)}
-                      emailComposer={email.cardOf(message)}
-                    />
-                    {index === messages.length - 1 && <div aria-hidden className="h-6" />}
-                  </Fragment>
-                )}
-              </Virtualizer>
-              {sending && <SendingMessage sending={sending} />}
-            </div>
+            <MessageRows
+              conversation={conversation}
+              thread={thread}
+              customer={customer}
+              shift={shift}
+              rows={rows}
+              viewport={viewport}
+              onScroll={onScroll}
+              onResize={onResize}
+              marked={marked}
+              quoteOf={quoteOf}
+              replyOf={replyOf}
+              sending={sending}
+              facebookPost={facebookPost}
+              email={email}
+            />
           )}
           <LoadPage paging={thread} newer />
         </ScrollArea.Viewport>
         <ScrollArea.Bar />
-        <LatestButton shown={!atEnd && messages.length > 0} unseen={unseen} onClick={toEnd} />
       </ScrollArea.Root>
-    </>
+      <LatestButton shown={!atEnd && messages.length > 0} onClick={toEnd} />
+    </div>
   );
 };

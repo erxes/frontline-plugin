@@ -12,12 +12,10 @@ import type {
   WebhookSource,
 } from '../provider.ts';
 import { sameText } from '../secrets.ts';
+import { COMMENT_THREAD } from '../threads.ts';
 import { accountOf, metaKey } from '../store.ts';
 import { knownVerifyToken, metaAppIdsOf, metaSecretsOf } from './metaConnection.ts';
 import { copiesOf } from './metaFiles.ts';
-
-/** How the external id of a comment thread starts, which the reports count apart from chats. */
-export const COMMENT_THREAD = 'comment:';
 
 /** The conversation of one person's comments on one post: `comment:<post id>:<their id>`. */
 const commentThread = (postId: string, authorId: string) =>

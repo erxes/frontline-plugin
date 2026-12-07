@@ -30,6 +30,7 @@ export const useKindNames = (): Record<string, string> => {
   return {
     messenger: t('kind-messenger', 'Messenger'),
     facebook: t('kind-facebook', 'Facebook Messenger'),
+    'facebook-post': t('kind-facebook-post', 'Facebook Post'),
     instagram: t('kind-instagram', 'Instagram'),
     telegram: t('kind-telegram', 'Telegram'),
     discord: t('kind-discord', 'Discord'),
@@ -58,6 +59,7 @@ type KindLook = { icon: Icon } & (
 const KIND_ICONS: Record<string, KindLook> = {
   messenger: { icon: IconMessageCircle, tint: 'text-primary-text' },
   facebook: { icon: IconBrandMessenger, mark: SiMessenger },
+  'facebook-post': { icon: IconBrandFacebook, mark: SiFacebook },
   instagram: { icon: IconBrandInstagram, mark: SiInstagram },
   telegram: { icon: IconBrandTelegram, mark: SiTelegram, color: '#0088CC' },
   discord: { icon: IconBrandDiscord, mark: SiDiscord },
@@ -67,9 +69,6 @@ const KIND_ICONS: Record<string, KindLook> = {
   imported: { icon: IconHistory, tint: 'text-muted-foreground' },
   form: { icon: IconForms, tint: 'text-info-text' },
 };
-
-/** A person's comments under a page's post, which the Facebook kind also carries. */
-const FACEBOOK_POST: KindLook = { icon: IconBrandFacebook, mark: SiFacebook };
 
 const UNKNOWN: KindLook = { icon: IconPlug, tint: 'text-muted-foreground' };
 
@@ -91,23 +90,9 @@ export const isChat = (kind: string) =>
 /** The outline icon of an integration kind, for a panel row's label; a plug for one the UI doesn't know. */
 export const kindIconOf = (kind: string) => (KIND_ICONS[kind] ?? UNKNOWN).icon;
 
-/**
- * The mark of the integration kind a conversation came through. Its `thread`, the provider's id
- * for it, tells a Facebook comment thread (`comment:<post>:<author>`) from a Messenger chat.
- */
-export const KindIcon = ({
-  kind,
-  thread,
-  className,
-}: {
-  kind: string;
-  thread?: string | null;
-  className?: string;
-}) => {
-  const look =
-    kind === 'facebook' && thread?.startsWith('comment:')
-      ? FACEBOOK_POST
-      : (KIND_ICONS[kind] ?? UNKNOWN);
+/** The mark of the inbox kind a conversation came through, such as `facebook-post`. */
+export const KindIcon = ({ kind, className }: { kind: string; className?: string }) => {
+  const look = KIND_ICONS[kind] ?? UNKNOWN;
 
   // An empty title, so the mark adds no tooltip of its own over the label beside it.
   if ('mark' in look)
