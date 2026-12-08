@@ -16,10 +16,15 @@ const TICKETS = 3;
 export const CallerContext = ({ call }: { call: NonNullable<CurrentCall> }) => {
   const { t } = useTranslation('frontline');
 
+  const caller = {
+    match: 'all',
+    rules: [{ path: 'subject.customerPhone', op: 'eq', value: call.customerPhone }],
+  };
+
   const missed =
     useQuery(
       orpc.calls.callbacks.list.queryOptions({
-        input: { customerPhone: call.customerPhone, limit: 1 },
+        input: { filter: JSON.stringify(caller), limit: 1 },
       }),
     ).data?.calls[0]?.missedCount ?? 0;
 

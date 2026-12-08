@@ -15,7 +15,7 @@ import {
 import { Badge, type BadgeProps, type TListFilterField } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { conversationTags } from '@/inbox/queries.ts';
-import { type Call, useSetCallTags } from './queries.ts';
+import { type Call, useQueues, useSetCallTags } from './queries.ts';
 import { TagsField } from '~/shared/Pickers.tsx';
 import { useChannelField } from '~/shared/channelField.ts';
 
@@ -98,12 +98,30 @@ export const CALL_ICONS = {
   tagIds: IconTag,
 };
 
+/**
+ * The queues to pick from, by their PBX number: two PBXs' queues with one number are one choice,
+ * named as each names it.
+ */
+const useQueueOptions = () => {
+  const queues = useQueues().data ?? [];
+  const names = new Map<string, string[]>();
+
+  for (const { queue, name } of queues)
+    names.set(queue, [...(names.get(queue) ?? []), ...(name ? [name] : [])]);
+
+  return [...names].map(([value, named]) => ({
+    value,
+    label: queueLabel({ queue: value, queueName: named.join(', ') || null }) ?? value,
+  }));
+};
+
 /** Every field the call history narrows by, on the API's `subject.<column>` paths. */
 export const useCallFields = (): TListFilterField[] => {
   const { t } = useTranslation('frontline');
   const statuses = useCallStatusNames();
   const directions = useDirectionNames();
   const channelField = useChannelField();
+  const queues = useQueueOptions();
 
   return [
     ...channelField,
@@ -133,7 +151,13 @@ export const useCallFields = (): TListFilterField[] => {
       type: 'text',
       icon: CALL_ICONS.number,
     },
-    { path: 'subject.queue', label: t('queue', 'Queue'), type: 'text', icon: CALL_ICONS.queue },
+    {
+      path: 'subject.queue',
+      label: t('queue', 'Queue'),
+      type: 'select',
+      icon: CALL_ICONS.queue,
+      options: queues,
+    },
     {
       path: 'subject.extension',
       label: t('extension', 'Extension'),
@@ -161,3 +185,18 @@ export const useCallFields = (): TListFilterField[] => {
     { path: 'subject.tagIds', label: t('tags', 'Tags'), type: 'tags', icon: CALL_ICONS.tagIds },
   ];
 };
+
+/** The paths a callback, an incoming call nobody talked on, can differ by. */
+const CALLBACK_PATHS = new Set([
+  'subject.channelId',
+  'subject.status',
+  'subject.customerPhone',
+  'subject.number',
+  'subject.queue',
+  'subject.startedAt',
+  'subject.tagIds',
+]);
+
+/** The fields the callbacks narrow by: the call history's that a missed incoming call has. */
+export const useCallbackFields = (): TListFilterField[] =>
+  useCallFields().filter((field) => CALLBACK_PATHS.has(field.path));

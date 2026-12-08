@@ -100,14 +100,16 @@ export const useCalls = () => {
   );
 };
 
-/** The callers to call back, newest first, a page at a time. */
+/** The callers to call back the filter bar keeps, newest first, a page at a time. */
 export const useCallbacks = () => {
+  const params = useListFilterParams();
+
   useCallsSignal();
 
   return usePaged(
     useInfiniteQuery(
       orpc.calls.callbacks.list.infiniteOptions({
-        input: ({ cursor }: PageParam) => ({ cursor }),
+        input: ({ cursor }: PageParam) => ({ ...params, cursor }),
         ...pageOptions,
       }),
     ),

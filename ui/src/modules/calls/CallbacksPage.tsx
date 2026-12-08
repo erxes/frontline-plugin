@@ -1,21 +1,27 @@
 import { IconPhone, IconPhoneCall, IconRepeat, IconUserCircle } from '@tabler/icons-react';
 import {
   Button,
+  ListFilter,
+  ListFilterEmpty,
   PageContainer,
   RecordTable,
   type RecordTableColumnDef,
   RecordTableInlineCell,
+  ViewBar,
 } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { ListEmpty, ListError } from '~/shared/List.tsx';
 import { TextCell } from '~/shared/Records.tsx';
 import { column as columnOf, DateCell, PagedRows } from '~/shared/Table.tsx';
-import { CALL_ICONS, queueLabel } from './CallFields.tsx';
+import { conversationTags } from '@/inbox/queries.ts';
+import { CALL_ICONS, queueLabel, useCallbackFields } from './CallFields.tsx';
 import { CallName } from './CallHistoryPage.tsx';
 import { CallsHeader } from './CallsHeader.tsx';
 import { type Callback, PHONE_PATH, useCallbacks } from './queries.ts';
 import { dialOn, useLivePhone } from './softphone/live.ts';
+
+const LIST = 'frontline-callbacks';
 
 const column = columnOf<Callback>;
 
@@ -80,27 +86,38 @@ const useColumns = (): RecordTableColumnDef<Callback>[] => {
 
 /**
  * The callers the member's channels missed and nobody has talked to since, newest first, one row
- * a caller. Calling back and talking takes them off; ringing unanswered again moves them up.
+ * a caller, under core's list bar: the filter (`F`) on the queue, line, channel and the rest of
+ * the latest missed call. Calling back and talking takes them off; ringing unanswered again moves
+ * them up.
  */
 export const CallbacksPage = () => {
   const { t } = useTranslation('frontline');
   const list = useCallbacks();
-  const { rows, isPending, error } = list;
+  const { rows, totalCount, isPending, error } = list;
+  const fields = useCallbackFields();
   const columns = useColumns();
 
   return (
     <PageContainer>
       <CallsHeader levels={[{ label: t('callbacks', 'Callbacks') }]} />
+      <ViewBar allLabel={t('all-callbacks', 'All callbacks')}>
+        <ListFilter id={LIST} fields={fields} tags={conversationTags} totalCount={totalCount} />
+      </ViewBar>
       {error ? (
         <ListError error={error} />
       ) : !isPending && rows.length === 0 ? (
-        <ListEmpty
-          icon={<IconPhoneCall />}
-          title={t('no-callbacks', 'Nobody to call back')}
-          description={t(
-            'no-callbacks-description',
-            'Callers your channels missed show here until someone talks to them.',
-          )}
+        <ListFilterEmpty
+          records={t('callbacks-records', 'callbacks')}
+          fallback={
+            <ListEmpty
+              icon={<IconPhoneCall />}
+              title={t('no-callbacks', 'Nobody to call back')}
+              description={t(
+                'no-callbacks-description',
+                'Callers your channels missed show here until someone talks to them.',
+              )}
+            />
+          }
         />
       ) : (
         <RecordTable.Provider
