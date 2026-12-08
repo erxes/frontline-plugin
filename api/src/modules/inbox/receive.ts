@@ -323,7 +323,7 @@ export const receiveIn = async (tx: Tx, orgId: string, incoming: Incoming) => {
       policy: replyPolicy,
       messageId: message.id,
     });
-    await signalArrival(tx, orgId, conversation);
+    await signalArrival(tx, orgId, { id: conversation.id, integrationId: incoming.integrationId });
   }
 
   return { message, changed: conversation };

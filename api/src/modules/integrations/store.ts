@@ -8,7 +8,7 @@ import { integrationAccounts, PROVIDERS } from '#/db/integrations.ts';
 import { publicKeys } from '#/db/public.ts';
 import { channels } from '#/db/schema.ts';
 import { channelFor } from '../channels/access.ts';
-import { channelServing, insertIntegration } from '../inbox/insertIntegration.ts';
+import { accountIn, insertIntegration } from '../inbox/insertIntegration.ts';
 import { openedBy, removeKeys } from '../public.ts';
 import type { AccountRow, ProviderName, Routed } from './provider.ts';
 import { sealSecret } from './secrets.ts';
@@ -58,8 +58,8 @@ export const checkInto = (member: PluginMember, channelId: string | undefined) =
   withOrg(member.orgId, (tx) => intoChannel(tx, member, channelId));
 
 /**
- * Adds the account to the channel as an integration, unless it serves a channel already
- * (`channelServing`) or the channel was deleted since the connect began.
+ * Adds the account to the channel as an integration, unless it serves that channel already
+ * (`accountIn`) or the channel was deleted since the connect began.
  */
 const joinChannel = async (
   tx: Tx,
@@ -72,7 +72,10 @@ const joinChannel = async (
     .from(channels)
     .where(eq(channels.id, channelId));
 
-  if (channel && !(await channelServing(tx, account.id, channelId)))
+  if (
+    channel &&
+    !(await accountIn(tx, { accountId: account.id, kind: account.provider, channelId }))
+  )
     await insertIntegration(tx, by, {
       channelId,
       kind: account.provider,

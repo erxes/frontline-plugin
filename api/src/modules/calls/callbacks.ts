@@ -5,9 +5,8 @@ import { PERMISSIONS } from '#/permissions.ts';
 import { callQueues, calls } from '#/db/calls.ts';
 import { integrationAccounts } from '#/db/integrations.ts';
 import { conversations } from '#/db/inbox.ts';
-import { channelMembers } from '#/db/schema.ts';
 import { reads } from '#/orpc.ts';
-import { membership, seenBy } from '../channels/access.ts';
+import { conversationSeenBy } from '../inbox/shownIn.ts';
 import { firstPageCount, PageInput, PageOutput } from '../paging.ts';
 import { Call, callFields, callOrder } from './calls.ts';
 
@@ -56,7 +55,7 @@ const list = reads(PERMISSIONS.callView)
   .output(z.object({ calls: z.array(Call.extend({ missedCount: z.number() })), ...PageOutput }))
   .handler(async ({ input, context: { tx, member } }) => {
     const matches = and(
-      seenBy(member, conversations.channelId),
+      conversationSeenBy(member),
       unreached(calls),
       input.customerPhone ? eq(calls.customerPhone, input.customerPhone) : undefined,
       sql`not ${reachedSince}`,
@@ -72,7 +71,6 @@ const list = reads(PERMISSIONS.callView)
         callQueues,
         and(eq(callQueues.accountId, calls.accountId), eq(callQueues.queue, calls.queue)),
       )
-      .leftJoin(channelMembers, membership(member, conversations.channelId))
       .where(and(matches, callOrder.after(input.cursor)))
       .orderBy(...callOrder.orderBy)
       .limit(input.limit + 1);
@@ -82,7 +80,6 @@ const list = reads(PERMISSIONS.callView)
         .select({ value: count() })
         .from(calls)
         .innerJoin(conversations, eq(conversations.id, calls.conversationId))
-        .leftJoin(channelMembers, membership(member, conversations.channelId))
         .where(matches),
     );
 

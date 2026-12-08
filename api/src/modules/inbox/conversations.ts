@@ -7,9 +7,7 @@ import { chunks, CONVERSATION_EVENTS, core, INBOX_NOTIFICATIONS } from '#/core.t
 import { PERMISSIONS } from '#/permissions.ts';
 import { withOrg } from '#/db/client.ts';
 import { CONVERSATION_STATUSES, conversations, integrations, messages } from '#/db/inbox.ts';
-import { channelMembers } from '#/db/schema.ts';
 import { reads, readsWithCore, writes } from '#/orpc.ts';
-import { membership, seenBy } from '../channels/access.ts';
 import { compileFilter, type FilterFields } from '@erxes/plugin-sdk/filter';
 import { FilterInput, filtersBy, likeText } from '../filter.ts';
 import { notifyMembers } from '../notify.ts';
@@ -17,6 +15,7 @@ import { firstPageCount, orderOf, PageInput, PageOutput } from '../paging.ts';
 import { assignConversations } from './assign.ts';
 import { ANSWERED } from './replyClock.ts';
 import { conversationKind } from './kinds.ts';
+import { channelIdsOf, conversationSeenBy, shownIn } from './shownIn.ts';
 import {
   Conversation,
   conversationById,
@@ -36,7 +35,8 @@ import {
  * and a report card's filter. The query joins their integration.
  */
 export const conversationFilter = (member: PluginMember): FilterFields => ({
-  'subject.channelId': { type: 'select', expr: conversations.channelId },
+  // Every channel it shows in: a page in several channels shows its conversations in each.
+  'subject.channelId': { type: 'select', array: true, expr: channelIdsOf },
   'subject.integrationId': { type: 'select', expr: conversations.integrationId },
   'subject.kind': { type: 'select', expr: conversationKind },
   'subject.customerId': { type: 'select', expr: conversations.customerId },
@@ -81,12 +81,12 @@ type ListInput = z.infer<typeof ListInput>;
 /**
  * The conversations the caller sees under the filter bar, in `channelId`'s inbox when given,
  * before its search: resolved ones only when it asks for a status. The query joins their
- * integration and `membership`.
+ * integration.
  */
 const shown = (member: PluginMember, { filter, channelId }: ListInput) =>
   and(
-    seenBy(member, conversations.channelId),
-    channelId ? eq(conversations.channelId, channelId) : undefined,
+    conversationSeenBy(member),
+    channelId ? shownIn(channelId) : undefined,
     filtersBy(filter, 'subject.status') ? undefined : ne(conversations.status, 'resolved'),
     compileFilter(conversationFilter(member), filter, { me: member.userId }),
   );
@@ -111,7 +111,6 @@ const customersMatching = async (member: PluginMember, input: ListInput) => {
       .selectDistinct({ id: conversations.customerId })
       .from(conversations)
       .innerJoin(integrations, eq(integrations.id, conversations.integrationId))
-      .leftJoin(channelMembers, membership(member, conversations.channelId))
       .where(shown(member, input)),
   );
 
@@ -181,7 +180,6 @@ const list = readsWithCore(PERMISSIONS.inboxView, ListInput, inboxOf)
         .select({ value: count() })
         .from(conversations)
         .innerJoin(integrations, eq(integrations.id, conversations.integrationId))
-        .leftJoin(channelMembers, membership(member, conversations.channelId))
         .where(matches),
     );
 

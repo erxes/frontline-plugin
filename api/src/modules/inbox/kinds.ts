@@ -5,6 +5,7 @@ import { conversations, integrations } from '#/db/inbox.ts';
 import { channelMembers } from '#/db/schema.ts';
 import { membership } from '../channels/access.ts';
 import { THREAD_KINDS } from '../integrations/threads.ts';
+import { carries } from './shownIn.ts';
 
 /**
  * A conversation's inbox kind: its integration's kind, or the thread kind its external id starts
@@ -38,7 +39,8 @@ export const channelKinds = async (tx: Tx, member: PluginMember, unread: SQL | u
     .select({ channelId: integrations.channelId, kind: conversationKind, unread: count() })
     .from(integrations)
     .innerJoin(channelMembers, membership(member, integrations.channelId))
-    .innerJoin(conversations, eq(conversations.integrationId, integrations.id))
+    // A page in several channels counts its conversations in each.
+    .innerJoin(conversations, carries(integrations))
     .where(and(eq(integrations.isActive, true), unread))
     .groupBy(integrations.channelId, sql`2`);
 

@@ -1,0 +1,2 @@
+ALTER TABLE "frontline_integrations" ADD COLUMN "account_id" text GENERATED ALWAYS AS ("config" ->> 'accountId') STORED;--> statement-breakpoint
+CREATE INDEX "frontline_integrations_org_account_idx" ON "frontline_integrations" USING btree ("org_id","account_id");

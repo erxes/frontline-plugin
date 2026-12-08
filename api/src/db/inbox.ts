@@ -23,6 +23,10 @@ import { type FieldValues, type StoredFile, id, stamps, table } from './table.ts
  * (`api/src/modules/inbox/adapters.ts`), and `config` is that adapter's settings, parsed by its
  * schema. Secrets live encrypted in the adapter's own tables, never here. Deleting the channel
  * deletes its integrations; moving one to another channel takes its conversations along.
+ *
+ * A connected account, such as a Facebook page, may be in several channels, one integration in
+ * each. Its oldest active integration receives its conversations, and they show in every channel
+ * where the account has an active integration (`api/src/modules/inbox/shownIn.ts`).
  */
 export const integrations = table(
   'integrations',
@@ -34,6 +38,8 @@ export const integrations = table(
     name: text().notNull(),
     isActive: boolean().notNull().default(true),
     config: jsonb().$type<Record<string, unknown>>().notNull().default({}),
+    /** The connected account it takes conversations through, as `config` names it, or null. */
+    accountId: text().generatedAlwaysAs(sql`"config" ->> 'accountId'`),
     /**
      * The core agent that answers the integration's conversations while their `operator` is
      * `bot`, or null for none. Core refuses a submit to an agent since deleted.
@@ -56,6 +62,7 @@ export const integrations = table(
     // What a conversation's foreign key names, so a conversation's channel is always its integration's.
     unique('frontline_integrations_org_channel_id_key').on(t.orgId, t.channelId, t.id),
     index('frontline_integrations_org_channel_idx').on(t.orgId, t.channelId),
+    index('frontline_integrations_org_account_idx').on(t.orgId, t.accountId),
   ],
 );
 

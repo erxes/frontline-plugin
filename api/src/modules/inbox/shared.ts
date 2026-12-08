@@ -17,10 +17,10 @@ import {
 type ConversationStatus = (typeof CONVERSATION_STATUSES)[number];
 
 import { channelMembers, channels } from '#/db/schema.ts';
-import { membership, seenBy } from '../channels/access.ts';
 import { publishEvents } from '../events.ts';
 import { assertTags } from '../tags/tags.ts';
 import { conversationKind } from './kinds.ts';
+import { carries, conversationSeenBy } from './shownIn.ts';
 
 /** The row without `org_id`, which the caller already knows. */
 // The field values load with the record's Fields tab, not with every row.
@@ -71,7 +71,7 @@ export const Conversation = createSelectSchema(conversations)
     attachmentType: z.string().nullable(),
   });
 
-/** Conversations as the caller sees them. Callers narrow them with `seenBy`. */
+/** Conversations as the caller sees them. Callers narrow them with `conversationSeenBy`. */
 export const conversationRows = (tx: Tx, member: PluginMember) => {
   const { readBy, ...columns } = conversationColumns;
 
@@ -89,14 +89,13 @@ export const conversationRows = (tx: Tx, member: PluginMember) => {
     .from(conversations)
     .innerJoin(integrations, eq(integrations.id, conversations.integrationId))
     .innerJoin(channels, eq(channels.id, conversations.channelId))
-    .leftJoin(channelMembers, membership(member, conversations.channelId))
     .$dynamic();
 };
 
 /** One conversation as the caller sees it, or NOT_FOUND. */
 export const conversationById = async (tx: Tx, member: PluginMember, id: string) => {
   const [conversation] = await conversationRows(tx, member).where(
-    and(eq(conversations.id, id), seenBy(member, conversations.channelId)),
+    and(eq(conversations.id, id), conversationSeenBy(member)),
   );
 
   if (!conversation) throw new ORPCError('NOT_FOUND', { message: 'No such conversation' });
@@ -119,8 +118,7 @@ export const conversationsFor = async (tx: Tx, member: PluginMember, ids: string
   const rows = await tx
     .select(conversationColumns)
     .from(conversations)
-    .leftJoin(channelMembers, membership(member, conversations.channelId))
-    .where(and(inArray(conversations.id, ids), seenBy(member, conversations.channelId)))
+    .where(and(inArray(conversations.id, ids), conversationSeenBy(member)))
     .orderBy(conversations.id)
     .for('update', { of: conversations });
 
@@ -259,20 +257,21 @@ export const replaceConversationTags = async (
 };
 
 /**
- * Tells the members of the conversation's channel that its customer wrote, once the message
- * commits, for the inbox's new-message sound. The topic names the conversation, so a member
- * who has it open on screen hears nothing. A channel with no members tells no one.
+ * Tells the members of every channel the conversation shows in that its customer wrote, once the
+ * message commits, for the inbox's new-message sound. The topic names the conversation, so a
+ * member who has it open on screen hears nothing. Channels with no members tell no one.
  */
 export const signalArrival = async (
   tx: Tx,
   orgId: string,
-  conversation: { id: string; channelId: string },
+  conversation: { id: string; integrationId: string },
 ) => {
   const topic = `arrived.${conversation.id.toLowerCase()}`;
 
   await tx.execute(sql`select core_live_signal(${orgId}, ${PLUGIN}, ${topic}, members.ids)
-    from (select array_agg(${channelMembers.userId}) as ids from ${channelMembers}
-      where ${channelMembers.channelId} = ${conversation.channelId}) members
+    from (select array_agg(distinct ${channelMembers.userId}) as ids from ${channelMembers}
+      inner join ${integrations} on ${integrations.channelId} = ${channelMembers.channelId}
+      where ${carries(integrations, conversation.integrationId)}) members
     where members.ids is not null`);
 };
 

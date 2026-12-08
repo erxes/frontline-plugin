@@ -15,11 +15,10 @@ import { z } from 'zod';
 import { PERMISSIONS } from '#/permissions.ts';
 import type { Tx } from '#/db/client.ts';
 import { conversations, conversationTags, integrations, messages } from '#/db/inbox.ts';
-import { channelMembers } from '#/db/schema.ts';
 import { tags } from '#/db/tags.ts';
 import { compileFilter } from '@erxes/plugin-sdk/filter';
 import { reads } from '#/orpc.ts';
-import { membership, seenBy } from '../channels/access.ts';
+import { conversationSeenBy } from '../inbox/shownIn.ts';
 import { conversationFilter } from '../inbox/conversations.ts';
 import { conversationKind } from '../inbox/kinds.ts';
 import {
@@ -128,10 +127,9 @@ export const conversationReport = reads(PERMISSIONS.inboxView)
       .select({ id: conversations.id })
       .from(conversations)
       .innerJoin(integrations, eq(integrations.id, conversations.integrationId))
-      .leftJoin(channelMembers, membership(member, conversations.channelId))
       .where(
         and(
-          seenBy(member, conversations.channelId),
+          conversationSeenBy(member),
           compileFilter(conversationFilter(member), range.filter, { me: member.userId }),
         ),
       );
