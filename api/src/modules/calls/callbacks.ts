@@ -1,4 +1,5 @@
-import { and, count, eq, inArray, sql } from 'drizzle-orm';
+import { compileFilter } from '@erxes/plugin-sdk/filter';
+import { and, count, eq, ilike, inArray, sql } from 'drizzle-orm';
 import { alias, type PgColumn } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import { PERMISSIONS } from '#/permissions.ts';
@@ -7,8 +8,9 @@ import { integrationAccounts } from '#/db/integrations.ts';
 import { conversations } from '#/db/inbox.ts';
 import { reads } from '#/orpc.ts';
 import { conversationSeenBy } from '../inbox/shownIn.ts';
+import { FilterInput, likeText } from '../filter.ts';
 import { firstPageCount, PageInput, PageOutput } from '../paging.ts';
-import { Call, callFields, callOrder } from './calls.ts';
+import { Call, CALL_FILTER, callFields, callOrder } from './calls.ts';
 
 /** How an incoming call ends when nobody talked to the caller. */
 const UNREACHED = ['missed', 'busy', 'voicemail'] as const;
@@ -45,21 +47,24 @@ const missedCount = sql<number>`(
 /**
  * The numbers to call back: each caller whose latest incoming call nobody answered and who
  * nobody has talked to since, by that call, newest first. A call in either direction that
- * someone answers takes the number off the list.
+ * someone answers takes the number off the list. The search and filter apply to that latest
+ * call, the row shown: a caller whose latest miss was in another queue isn't in this one's.
  */
 const list = reads(PERMISSIONS.callView)
   .route({
-    summary: 'List the callers your channels missed and nobody has talked to since, newest first',
+    summary:
+      'List the callers your channels missed and nobody has talked to since, newest first, searched by phone, filtered and paged',
   })
-  .input(z.object({ customerPhone: z.string().optional(), ...PageInput }))
+  .input(z.object({ ...FilterInput, ...PageInput }))
   .output(z.object({ calls: z.array(Call.extend({ missedCount: z.number() })), ...PageOutput }))
   .handler(async ({ input, context: { tx, member } }) => {
     const matches = and(
       conversationSeenBy(member),
       unreached(calls),
-      input.customerPhone ? eq(calls.customerPhone, input.customerPhone) : undefined,
       sql`not ${reachedSince}`,
       sql`not ${missedSince}`,
+      input.search ? ilike(calls.customerPhone, likeText(input.search)) : undefined,
+      compileFilter(CALL_FILTER, input.filter, { me: member.userId }),
     );
 
     const rows = await tx

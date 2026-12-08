@@ -24,15 +24,17 @@ const ring = async (
     at,
     direction = 'incoming',
     talked = false,
+    queue,
   }: {
     id: string;
     phone: string;
     at: string;
     direction?: 'incoming' | 'outgoing';
     talked?: boolean;
+    queue?: string;
   },
 ) => {
-  const ends = { uniqueid: id, callType: direction };
+  const ends = { uniqueid: id, callType: direction, queueName: queue };
   const party = direction === 'incoming' ? { callerIdNum: phone } : { calleeIdNum: phone };
 
   expect(
@@ -69,7 +71,7 @@ describe('callbacks', () => {
       { customerPhone: '88001122', callKey: 'a.2', missedCount: 2 },
       { customerPhone: '99001100', callKey: 'b.1', missedCount: 1 },
     ]);
-    expect((await owner.calls.callbacks.list({ customerPhone: '99001100' })).calls).toMatchObject([
+    expect((await owner.calls.callbacks.list({ search: '9900' })).calls).toMatchObject([
       { customerPhone: '99001100' },
     ]);
 
@@ -93,6 +95,47 @@ describe('callbacks', () => {
       { customerPhone: '88001122', callKey: 'e.1', missedCount: 1 },
       { customerPhone: '99001100' },
     ]);
+  });
+
+  it("filters by the queue of each caller's latest missed call, the one the row shows", async () => {
+    fakePbx();
+    const { owner, post } = await connectPbx('org-callback-q');
+
+    // 88001122 rang Sales, then Support; 99001100 rang Sales; 95550000 rang no queue.
+    await ring(post, { id: 'q.1', phone: '88001122', at: '2026-11-15 09:00:00', queue: '6500' });
+    await ring(post, { id: 'q.2', phone: '99001100', at: '2026-11-15 09:10:00', queue: '6500' });
+    await ring(post, { id: 'q.3', phone: '88001122', at: '2026-11-15 09:20:00', queue: '6523' });
+    await ring(post, { id: 'q.4', phone: '95550000', at: '2026-11-15 09:30:00' });
+
+    const inQueues = (op: string, value?: string[]) =>
+      owner.calls.callbacks.list({
+        filter: JSON.stringify({ match: 'all', rules: [{ path: 'subject.queue', op, value }] }),
+      });
+
+    // 88001122's latest miss was in Support: Sales doesn't list them by their earlier miss.
+    expect(await inQueues('in', ['6500'])).toMatchObject({
+      totalCount: 1,
+      calls: [{ customerPhone: '99001100', queue: '6500' }],
+    });
+    expect(await inQueues('in', ['6523'])).toMatchObject({
+      totalCount: 1,
+      calls: [{ customerPhone: '88001122', callKey: 'q.3', queue: '6523', missedCount: 2 }],
+    });
+    expect(await inQueues('not_exists')).toMatchObject({
+      totalCount: 1,
+      calls: [{ customerPhone: '95550000', queue: null }],
+    });
+
+    // The filter keeps to the callers' latest calls with any other rule beside it.
+    const caller = (phone: string) =>
+      owner.calls.callbacks.list({
+        filter: JSON.stringify({
+          match: 'all',
+          rules: [{ path: 'subject.customerPhone', op: 'eq', value: phone }],
+        }),
+      });
+
+    expect((await caller('88001122')).calls).toMatchObject([{ callKey: 'q.3', missedCount: 2 }]);
   });
 
   it("shows only the caller's channels' callbacks, and none to another organisation", async () => {
