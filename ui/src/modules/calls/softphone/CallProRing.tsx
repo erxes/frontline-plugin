@@ -52,7 +52,7 @@ const RingCard = ({
       <div className="flex gap-2">
         <Button className="flex-1" onClick={onNote}>
           <IconNote />
-          {t('add-note', 'Add note')}
+          {t('call-note', 'Call note')}
         </Button>
         <Button
           variant="outline"
@@ -81,7 +81,7 @@ const RingCard = ({
  * Rings for the CallPro calls ringing in the member's channels, which ring no softphone: the
  * newest as a card over any page, by the caller's name when core has one, with how often they
  * rang unanswered and their open tickets, until CallPro posts how it ended or the member silences
- * it. The member answers on the CallPro phone; Add note opens the call's note, with its tags and
+ * it. The member answers on the CallPro phone; Call note opens the call's note, with its tags and
  * tickets, as the softphone keeps one, until they close it. Open shows its conversation.
  */
 export const CallProRing = () => {
