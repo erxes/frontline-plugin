@@ -3,17 +3,18 @@ import { ORPCError } from '@orpc/server';
 import { and, eq, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { PLUGIN } from '#/config.ts';
-import { core, JOBS } from '#/core.ts';
+import { JOBS } from '#/core.ts';
 import { type Tx, withOrg } from '#/db/client.ts';
 import { type CALL_STATUSES, callLegs, callOperators, calls } from '#/db/calls.ts';
 import { integrationAccounts } from '#/db/integrations.ts';
-import { conversations, customerLinks } from '#/db/inbox.ts';
+import { conversations } from '#/db/inbox.ts';
 import { logger } from '#/logger.ts';
 import type { Adapter } from '../../../inbox/adapters.ts';
 import { assignConversations } from '../../../inbox/assign.ts';
 import { receiveIn } from '../../../inbox/receive.ts';
 import { signalConversations } from '../../../inbox/shared.ts';
 import type { AccountRow } from '../../provider.ts';
+import { callerOf } from './callers.ts';
 import {
   CallIntegrationConfig,
   accountIntegrations,
@@ -22,45 +23,6 @@ import {
 import { Cdr, extensionsOf, isAnsweredLeg, pbxTime, recordingOf, statusOf } from './cdr.ts';
 
 type CallStatus = (typeof CALL_STATUSES)[number];
-
-/** Callers by number: the same number on any line is the same customer. */
-const PHONE_SOURCE = 'phone';
-
-const linkedCustomer = (orgId: string, phone: string) =>
-  withOrg(orgId, async (tx) => {
-    const [link] = await tx
-      .select({ customerId: customerLinks.customerId })
-      .from(customerLinks)
-      .where(and(eq(customerLinks.source, PHONE_SOURCE), eq(customerLinks.externalId, phone)));
-
-    return link?.customerId;
-  });
-
-/**
- * The core customer with this phone number: the linked one, else core's customer with that
- * primary phone or a new lead, then its link. Calls core outside any transaction.
- */
-const customerByPhone = async (orgId: string, phone: string) => {
-  const linked = await linkedCustomer(orgId, phone);
-
-  if (linked) return linked;
-
-  const { customer } = await core.forOrg(orgId).customers.findOrCreate({
-    primaryPhone: phone,
-    firstName: phone,
-    state: 'lead',
-    source: 'call',
-  });
-
-  await withOrg(orgId, (tx) =>
-    tx
-      .insert(customerLinks)
-      .values({ orgId, source: PHONE_SOURCE, externalId: phone, customerId: customer.id })
-      .onConflictDoNothing(),
-  );
-
-  return (await linkedCustomer(orgId, phone)) ?? customer.id;
-};
 
 /** The inbox's adapters for phone integrations. A call takes no written reply, so none sends. */
 export const CALL_ADAPTERS: Adapter[] = [
@@ -159,7 +121,7 @@ const openCall = async (row: AccountRow, init: NewCall) => {
 
   if (!found.integrationId) return found.callId ?? null;
 
-  const customerId = await customerByPhone(row.orgId, init.customerPhone);
+  const { customerId, sharedCustomerIds } = await callerOf(row.orgId, init.customerPhone);
 
   return withOrg(row.orgId, async (tx) => {
     // Two first posts of a call can come at once, such as two CDR legs: the second waits here for
@@ -191,6 +153,7 @@ const openCall = async (row: AccountRow, init: NewCall) => {
         accountId: row.id,
         conversationId: message.conversationId,
         customerId,
+        sharedCustomerIds,
         ...init,
       })
       .returning({ id: calls.id });
@@ -342,24 +305,54 @@ export const recordCdr = async (row: AccountRow, cdr: Cdr, init: NewCall, timeZo
 
 const isLive = (status: CallStatus) => status === 'ringing' || status === 'active';
 
+/** The member on the account's line `extension`, as its operators list them. */
+const lineOperator = async (tx: Tx, accountId: string, extension: string) => {
+  const [found] = await tx
+    .select({ userId: callOperators.userId, extension: callOperators.extension })
+    .from(callOperators)
+    .where(and(eq(callOperators.accountId, accountId), eq(callOperators.extension, extension)));
+
+  return found;
+};
+
+/** What a line without CDRs, such as CallPro, says of a call in one post. */
+export interface LineReport {
+  /** How the call ended; none leaves it as it is. */
+  status?: CallStatus;
+  /** The line's operator on the call, whose member takes its conversation. */
+  extension?: string;
+  /** Whether the line keeps recordings, so an answered call's is copied. */
+  records?: boolean;
+}
+
 /**
- * Opens the call, then settles it with `status` when one is given, as a line without CDRs
- * reports it.
+ * Opens the call, then changes it as a line without CDRs reports it: its status settles it, the
+ * member behind its operator's extension takes it, and an answered call's recording is copied.
  */
 export const recordStatus = async (
   row: AccountRow,
   init: NewCall,
-  status: CallStatus | undefined,
+  { status, extension, records = false }: LineReport,
 ) => {
   const callId = await openCall(row, init);
 
-  if (!callId || !status) return;
+  if (!callId) return;
 
-  await updateCall(row, callId, async (_tx, call) => ({
-    status,
-    answeredAt: status === 'answered' ? (call.answeredAt ?? new Date()) : call.answeredAt,
-    endedAt: call.endedAt ?? new Date(),
-  }));
+  await updateCall(row, callId, async (tx, call) => {
+    const operator = extension ? await lineOperator(tx, row.id, extension) : undefined;
+
+    if (status === 'answered' && records && !call.recording)
+      await queueRecording(tx, row.orgId, callId);
+
+    return {
+      ...(operator && { extension: operator.extension, answeredBy: operator.userId }),
+      ...(status && {
+        status,
+        answeredAt: status === 'answered' ? (call.answeredAt ?? new Date()) : call.answeredAt,
+        endedAt: call.endedAt ?? new Date(),
+      }),
+    };
+  });
 };
 
 /** A live event pbx-relay forwards from the PBX: a call rings, is answered, or ends. */

@@ -11,7 +11,7 @@ import { type Tx, withOrg } from '#/db/client.ts';
 import { callOperators, callQueues } from '#/db/calls.ts';
 import { integrationAccounts } from '#/db/integrations.ts';
 import { isBlockedIp } from '#/modules/outbound.ts';
-import { reads, writes, writesWithCore } from '#/orpc.ts';
+import { reads, writesWithCore } from '#/orpc.ts';
 import {
   Account,
   accountColumns,
@@ -38,7 +38,7 @@ const TimeZone = z.string().refine((zone) => Intl.supportedValuesOf('timeZone').
   message: 'An IANA time zone, such as Asia/Ulaanbaatar',
 });
 
-const Phone = z.string().trim().min(3).max(30);
+export const Phone = z.string().trim().min(3).max(30);
 
 /** A trunk's name on the PBX, as its CDRs and events name it. */
 const Trunk = z.string().trim().max(100).default('');
@@ -53,7 +53,7 @@ const PbxInput = z.object({
   timeZone: TimeZone,
 });
 
-const newKey = () => randomBytes(24).toString('base64url');
+export const newKey = () => randomBytes(24).toString('base64url');
 
 /** pbx-relay refusing a route refuses the change, in the relay's words. */
 const relayRefused = (error: unknown) => {
@@ -158,27 +158,6 @@ const connect = writesWithCore(
       );
       throw error;
     }),
-  );
-
-/** Connects a CallPro line by its number; CallPro posts its calls to the address frontline gives. */
-const connectCallPro = writes(PERMISSIONS.integrationManage)
-  .route({ summary: 'Connect a CallPro line by its phone number' })
-  .input(z.object({ phone: Phone, ...Into }))
-  .output(Account)
-  .handler(async ({ input, context: { tx, member } }) =>
-    saveAccount(
-      tx,
-      member,
-      {
-        provider: 'callpro',
-        externalId: input.phone,
-        name: input.phone,
-        config: { phone: input.phone },
-        secret: {},
-        webhookKey: newKey(),
-      },
-      await intoChannel(tx, member, input.channelId),
-    ),
   );
 
 const Queue = createSelectSchema(callQueues).omit({ orgId: true, live: true }).extend({
@@ -340,5 +319,3 @@ const saveSettings = writesWithCore(
   });
 
 export const callProcedures = { connect, settings, saveSettings };
-
-export const callProProcedures = { connect: connectCallPro };

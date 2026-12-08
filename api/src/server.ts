@@ -35,6 +35,7 @@ import {
 } from '#/modules/integrations/providers/metaConnect.ts';
 import { onAgentEvent } from '#/modules/inbox/agent.ts';
 import { messengerRoutes } from '#/modules/messenger/routes.ts';
+import { forgetDeleted } from '#/modules/contacts/deletes.ts';
 import { applyMerge } from '#/modules/contacts/merges.ts';
 import { syncUnits } from '#/modules/teams/sync.ts';
 import { timelineRoutes } from '#/modules/timelines.ts';
@@ -212,6 +213,15 @@ const coreEvents: express.RequestHandler = async (req, res) => {
     logger.info(
       { event: event.type, eventId: event.id, orgId: event.organizationId, merged },
       'merged contacts followed',
+    );
+  }
+
+  if (event.type === 'core.customer.deleted') {
+    const forgotten = await forgetDeleted(event);
+
+    logger.info(
+      { event: event.type, eventId: event.id, orgId: event.organizationId, forgotten },
+      'deleted customer forgotten',
     );
   }
 

@@ -8,21 +8,12 @@ import { logger } from '#/logger.ts';
 import type { AccountRow } from '../../provider.ts';
 import { sameText } from '../../secrets.ts';
 import { accountOf } from '../../store.ts';
-import { call, callpro } from './call.ts';
+import { call } from './call.ts';
+import { onCallPro } from './callpro.ts';
 import { followAgents, pausedAtOf } from './lines.ts';
 import { trunkKey } from './relay.ts';
 import { Cdr, callKeyOf, customerPhoneOf, isOutgoing, pbxTime, queueOf } from './cdr.ts';
-import type { CALL_STATUSES } from '#/db/calls.ts';
-import {
-  CallEvent,
-  type NewCall,
-  recordCdr,
-  recordEvent,
-  recordStatus,
-  signalCalls,
-} from './record.ts';
-
-type CallStatus = (typeof CALL_STATUSES)[number];
+import { CallEvent, type NewCall, recordCdr, recordEvent, signalCalls } from './record.ts';
 
 /** How far a signed post's timestamp may be from now. */
 const SIGNATURE_WINDOW_MS = 5 * 60 * 1000;
@@ -267,40 +258,6 @@ const onEvent = async (row: AccountRow, event: CallEvent) => {
   };
 
   await recordEvent(row, event, init, config.timeZone);
-};
-
-/** What CallPro posts on each change of a call. */
-const CallProEvent = z.object({
-  callID: z.coerce.string().min(1),
-  numberFrom: z.coerce.string().min(1),
-  numberTo: z.coerce.string(),
-  /** CallPro's disposition: `ANSWERED`, `NO ANSWER`, `BUSY`. */
-  disp: z.string(),
-});
-
-/** How a CallPro disposition ends a call; any other leaves it ringing. */
-const CALLPRO_STATUS: Record<string, CallStatus | undefined> = {
-  ANSWERED: 'answered',
-  'NO ANSWER': 'missed',
-  BUSY: 'busy',
-  FAILED: 'failed',
-};
-
-const onCallPro = async (row: AccountRow, body: unknown) => {
-  const event = CallProEvent.parse(body);
-
-  await recordStatus(
-    row,
-    {
-      callKey: event.callID,
-      direction: 'incoming',
-      customerPhone: event.numberFrom,
-      number: callpro.open(row).account.config.phone || event.numberTo,
-      queue: null,
-      startedAt: new Date(),
-    },
-    CALLPRO_STATUS[event.disp.toUpperCase()],
-  );
 };
 
 /**

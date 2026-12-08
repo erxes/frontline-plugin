@@ -3,7 +3,7 @@ import { IconUsers } from '@tabler/icons-react';
 import type { InferClientInputs } from '@orpc/client';
 import type { Client } from '@frontline/api';
 import { memberName, PanelSection, useMembersById } from 'erxes-ui';
-import { useState } from 'react';
+import { type ComponentProps, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MemberSelect } from '~/shared/MemberPicker.tsx';
 import { AddRow, ItemRow } from './parts.tsx';
@@ -28,22 +28,52 @@ export const queuesOf = (text: string, kept: Queue[] = []): Queue[] =>
     return { queue, name: found?.name ?? '', channelId: found?.channelId ?? null };
   });
 
+/** An operator's fields: the extension and its SIP password, or for CallPro the operator number. */
+const useOperatorFields = (callPro: boolean): ComponentProps<typeof AddRow>['fields'] => {
+  const { t } = useTranslation('frontline');
+
+  return [
+    {
+      name: 'extension',
+      label: callPro ? t('operator-number', 'Operator number') : t('extension', 'Extension'),
+      required: true,
+      inputMode: 'numeric',
+      pattern: {
+        test: /^\d{1,30}$/,
+        message: callPro
+          ? t('operator-number-digits', "Enter CallPro's number for the operator, such as 101")
+          : t(
+              'extension-digits',
+              'Enter the PBX extension number, such as 3001, not a username or email',
+            ),
+      },
+    },
+    ...(callPro
+      ? []
+      : [{ name: 'sipPassword', label: t('password', 'Password'), type: 'password' }]),
+  ];
+};
+
 /**
  * The members who answer the PBX, each by its extension number on the PBX and password
- * (the SIP password); a member is picked before the extension. An extension in `softphones` has a saved
- * password, which gives its member the softphone on every page.
+ * (the SIP password); a member is picked before the extension. An extension in `softphones` has a
+ * saved password, which gives its member the softphone on every page. A CallPro line (`callPro`)
+ * knows its operators by the number it posts as a call's owner, and has no softphone.
  */
 export const OperatorList = ({
   operators,
   softphones = new Set(),
+  callPro = false,
   onChange,
 }: {
   operators: Operator[];
   softphones?: ReadonlySet<string>;
+  callPro?: boolean;
   onChange: (operators: Operator[]) => void;
 }) => {
   const { t } = useTranslation('frontline');
   const [userId, setUserId] = useState<string | null>(null);
+  const operatorFields = useOperatorFields(callPro);
 
   const members = useMembersById(
     operators.map((operator) => operator.userId),
@@ -84,22 +114,7 @@ export const OperatorList = ({
       </div>
       {userId && (
         <AddRow
-          fields={[
-            {
-              name: 'extension',
-              label: t('extension', 'Extension'),
-              required: true,
-              inputMode: 'numeric',
-              pattern: {
-                test: /^\d{1,30}$/,
-                message: t(
-                  'extension-digits',
-                  'Enter the PBX extension number, such as 3001, not a username or email',
-                ),
-              },
-            },
-            { name: 'sipPassword', label: t('password', 'Password'), type: 'password' },
-          ]}
+          fields={operatorFields}
           onAdd={({ extension = '', sipPassword }) => {
             onChange([
               ...operators.filter((each) => each.extension !== extension),

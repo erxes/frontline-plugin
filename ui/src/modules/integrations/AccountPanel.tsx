@@ -32,6 +32,7 @@ import { INTEGRATION_TYPE } from '~/plugin.ts';
 import { InfoRow } from '~/shared/Panel.tsx';
 import { ActionsMenu } from '~/shared/Records.tsx';
 import { StatusBadge } from './parts.tsx';
+import { CallProSettings } from './CallProSettings.tsx';
 import { PbxSettings } from './PbxSettings.tsx';
 import {
   type Account,
@@ -202,6 +203,7 @@ const PhoneSettings = ({ account }: { account: Account }) => {
         )}
       </PanelSection>
       {account.provider === 'call' && <PbxSettings account={account} settings={settings} />}
+      {account.provider === 'callpro' && <CallProSettings account={account} settings={settings} />}
     </>
   );
 };

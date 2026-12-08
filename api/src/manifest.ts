@@ -20,6 +20,7 @@ import {
 import { PERMISSIONS } from '#/permissions.ts';
 import { AUTOMATION_ACTIONS, AUTOMATION_EVENTS } from '#/automationContract.ts';
 import { OBJECTS } from '#/fields.ts';
+import { DELETE_EVENTS } from '#/modules/contacts/deletes.ts';
 import { MERGE_EVENTS } from '#/modules/contacts/merges.ts';
 import { MANIFEST_INTEGRATIONS } from '#/modules/integrations/catalog.ts';
 import { CONNECTION_CHANGED } from '#/modules/integrations/providers/metaConnect.ts';
@@ -100,12 +101,14 @@ export const manifest = {
     },
   ],
   // Any change to a unit refreshes the copy (`modules/teams/sync.ts`); a merge moves the merged
-  // contacts' rows to the kept one (`modules/contacts/merges.ts`); a Facebook connection removed
-  // or turned off stops its pages (`providers/metaConnect.ts`); a messenger's core agent answers
-  // through core's agent events (`modules/inbox/agent.ts`).
+  // contacts' rows to the kept one (`modules/contacts/merges.ts`); a deleted customer's addresses
+  // are forgotten (`modules/contacts/deletes.ts`); a Facebook connection removed or turned off
+  // stops its pages (`providers/metaConnect.ts`); a messenger's core agent answers through core's
+  // agent events (`modules/inbox/agent.ts`).
   subscriptions: [
     'core.unit.*',
     ...MERGE_EVENTS,
+    ...DELETE_EVENTS,
     CONNECTION_CHANGED,
     ...Object.values(AGENT_EVENTS),
   ],

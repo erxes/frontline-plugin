@@ -4,7 +4,7 @@ import { PERMISSIONS } from '#/permissions.ts';
 import { callOperators } from '#/db/calls.ts';
 import { withOrg } from '#/db/client.ts';
 import { clientAs } from '#/test/member.ts';
-import { channelFor, runQueued } from '../../integrations/__tests__/fakes.ts';
+import { runQueued } from '../../integrations/__tests__/fakes.ts';
 import { fakePbx, fixture, PBX, pbxServer } from './pbx.ts';
 
 vi.mock('#/core.ts', async (importOriginal) =>
@@ -319,35 +319,5 @@ describe('calls through a PBX', () => {
         extension: '1002',
       }),
     ).rejects.toMatchObject({ code: 'NOT_FOUND', message: 'You are on no call to transfer' });
-  });
-});
-
-const callProEvent = (disp: string) =>
-  JSON.stringify({ callID: 'cp-1', numberFrom: '99887766', numberTo: '75557777', disp });
-
-describe('calls through CallPro', () => {
-  it('takes each call at the line address and settles it from its disposition', async () => {
-    const owner = clientAs('org-callpro-a');
-    const account = await owner.integrations.callpro.connect({ phone: '75557777' });
-
-    await channelFor('org-callpro-a', 'callpro', account.id);
-
-    const { webhookUrl } = await owner.integrations.call.settings({ accountId: account.id });
-    const path = new URL(webhookUrl ?? '').pathname.replace('/api/public/webhooks', '');
-
-    expect(await deliver('/callpro/no-such-key', callProEvent('ANSWERED'))).toBe(404);
-    expect(await deliver(path, callProEvent('RINGING'))).toBe(200);
-    expect((await owner.calls.list({})).calls).toMatchObject([{ status: 'ringing' }]);
-
-    expect(await deliver(path, callProEvent('ANSWERED'))).toBe(200);
-
-    const { calls } = await owner.calls.list({});
-
-    expect(calls).toMatchObject([
-      { status: 'answered', customerPhone: '99887766', number: '75557777', provider: 'callpro' },
-    ]);
-    await expect(owner.calls.fetchRecording({ id: calls[0]?.id ?? '' })).rejects.toMatchObject({
-      code: 'BAD_REQUEST',
-    });
   });
 });

@@ -72,6 +72,7 @@ const CALL_KEYS = [
   orpc.calls.get.key(),
   orpc.calls.queues.key(),
   orpc.calls.agents.key(),
+  orpc.calls.ringing.key(),
 ];
 
 /** Refetches the call queries when a PBX, CallPro or another member changes a call. */
@@ -81,6 +82,21 @@ export const useCallsSignal = () => {
   useLiveSignal(PLUGIN, 'calls', () => {
     for (const queryKey of CALL_KEYS) void queryClient.invalidateQueries({ queryKey });
   });
+};
+
+/**
+ * The CallPro calls ringing in the member's channels. A call whose end CallPro never posts drops
+ * out after the API's limit, so the list asks again while one rings.
+ */
+export const useCallProRinging = () => {
+  useCallsSignal();
+
+  return useQuery({
+    ...orpc.calls.ringing.queryOptions({ input: {} }),
+    // A member without `call.view` is refused; asking again won't change that.
+    retry: false,
+    refetchInterval: (query) => (query.state.data?.length ? 15_000 : false),
+  }).data;
 };
 
 /** The calls the filter bar keeps, newest first, a page at a time. */
@@ -158,6 +174,12 @@ export const useSetCallTags = () =>
 /** Asks the PBX for the call's recording again. */
 export const useFetchRecording = () =>
   useMutation(orpc.calls.fetchRecording.mutationOptions(useChange(...CALL_KEYS)));
+
+/** Picks which of the customers sharing the number the call is with. */
+export const useSetCallCustomer = () =>
+  useMutation(
+    orpc.calls.setCustomer.mutationOptions(useChange(...CALL_KEYS, orpc.conversations.key())),
+  );
 
 /** The queues of the PBXs the member answers, with the day's counters. */
 export const useQueues = () => {

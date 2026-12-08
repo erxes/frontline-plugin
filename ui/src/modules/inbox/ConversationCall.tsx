@@ -4,6 +4,7 @@ import { Button, IconTip, PanelSection, useOpenRecord } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { CALL_ICONS, CallStatus } from '@/calls/CallFields.tsx';
 import { RecordingPlayer } from '@/calls/RecordingPlayer.tsx';
+import { SharedCustomers } from '@/calls/SharedCustomers.tsx';
 import { durationText, useCallsSignal } from '@/calls/queries.ts';
 import { orpc } from '~/orpc.ts';
 import { CALL_TYPE } from '~/plugin.ts';
@@ -57,7 +58,7 @@ export const ConversationCall = ({ conversation }: { conversation: Conversation 
 
 /**
  * A call conversation's call in its side panel: its status and length, the recording to listen
- * to, and the call's own panel for the rest.
+ * to, the call's own panel for the rest, and who of the customers sharing the number it is with.
  */
 export const ConversationCallSection = ({ conversation }: { conversation: Conversation }) => {
   const { t } = useTranslation('frontline');
@@ -67,24 +68,27 @@ export const ConversationCallSection = ({ conversation }: { conversation: Conver
   if (!call) return null;
 
   return (
-    <PanelSection title={t('call', 'Call')} icon={IconPhone}>
-      <InfoRow icon={CALL_ICONS.status} label={t('status', 'Status')}>
-        <CallStatus status={call.status} />
-      </InfoRow>
-      {call.durationSec !== null && (
-        <InfoRow icon={CALL_ICONS.durationSec} label={t('duration', 'Duration')}>
-          <span className="tabular-nums">{durationText(call.durationSec)}</span>
+    <>
+      <PanelSection title={t('call', 'Call')} icon={IconPhone}>
+        <InfoRow icon={CALL_ICONS.status} label={t('status', 'Status')}>
+          <CallStatus status={call.status} />
         </InfoRow>
-      )}
-      <RecordingPlayer call={call} />
-      <button
-        type="button"
-        onClick={() => open({ contentType: CALL_TYPE, contentId: call.id })}
-        className="flex h-8 w-full items-center justify-between rounded px-2 text-xs hover:bg-accent"
-      >
-        <span>{t('open-call', 'Open the call')}</span>
-        <IconChevronRight className="size-4 text-muted-foreground" />
-      </button>
-    </PanelSection>
+        {call.durationSec !== null && (
+          <InfoRow icon={CALL_ICONS.durationSec} label={t('duration', 'Duration')}>
+            <span className="tabular-nums">{durationText(call.durationSec)}</span>
+          </InfoRow>
+        )}
+        <RecordingPlayer call={call} />
+        <button
+          type="button"
+          onClick={() => open({ contentType: CALL_TYPE, contentId: call.id })}
+          className="flex h-8 w-full items-center justify-between rounded px-2 text-xs hover:bg-accent"
+        >
+          <span>{t('open-call', 'Open the call')}</span>
+          <IconChevronRight className="size-4 text-muted-foreground" />
+        </button>
+      </PanelSection>
+      <SharedCustomers call={call} />
+    </>
   );
 };
