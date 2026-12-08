@@ -16,12 +16,13 @@ import { FilterInput, likeText } from '../filter.ts';
 import { integrationChanges } from '../messenger/adapter.ts';
 import { removeKeys } from '../public.ts';
 import {
-  channelServing,
+  accountIn,
   INTEGRATION_KEY,
   insertIntegration,
   NewIntegration,
 } from './insertIntegration.ts';
 import { ADAPTERS } from './adapters.ts';
+import { inOrder } from '../integrations/provider.ts';
 
 /** The row without `org_id`, which the caller already knows. */
 const { orgId, ...integrationColumns } = getTableColumns(integrations);
@@ -111,39 +112,75 @@ const ThroughAccount = z.object({ accountId: z.string() });
 
 /**
  * A new integration of a channel the caller is an admin of, with the key its embed or webhook
- * carries. `config` is checked by the kind's adapter. An account that serves a channel already
- * is refused (`channelServing`).
+ * carries. `config` is checked by the kind's adapter. An account may serve several channels, and
+ * its conversations show in each; one that serves this channel already is refused (`accountIn`).
  */
+const addIntegration = async (
+  tx: Tx,
+  member: PluginMember,
+  input: z.output<typeof NewIntegration>,
+) => {
+  await channelFor(tx, member, input.channelId, { change: true });
+
+  const adapter = ADAPTERS.get(input.kind);
+
+  if (adapter?.managed)
+    throw new ORPCError('BAD_REQUEST', {
+      message: `Frontline makes each channel's ${adapter.label} integration itself`,
+    });
+
+  const config = configOf(input.kind, input.config);
+  const account = ThroughAccount.safeParse(config).data;
+
+  const serving =
+    account &&
+    (await accountIn(tx, {
+      accountId: account.accountId,
+      kind: input.kind,
+      channelId: input.channelId,
+    }));
+
+  if (serving)
+    throw new ORPCError('CONFLICT', {
+      message: `This account takes conversations into ${serving.name} already`,
+    });
+
+  const created = await insertIntegration(tx, member, { ...input, config });
+
+  return integrationById(tx, member, created.id);
+};
+
 const create = writes(PERMISSIONS.channelView)
   .route({
     summary:
-      'Add an integration to a channel you administer; an account already serving another channel is refused',
+      'Add an integration to a channel you administer; a page in several channels shows its conversations in each',
   })
   .input(NewIntegration)
   .output(Integration)
-  .handler(async ({ input, context: { tx, member } }) => {
-    await channelFor(tx, member, input.channelId, { change: true });
+  .handler(({ input, context: { tx, member } }) => addIntegration(tx, member, input));
 
-    const adapter = ADAPTERS.get(input.kind);
-
-    if (adapter?.managed)
-      throw new ORPCError('BAD_REQUEST', {
-        message: `Frontline makes each channel's ${adapter.label} integration itself`,
-      });
-
-    const config = configOf(input.kind, input.config);
-    const account = ThroughAccount.safeParse(config).data;
-    const serving = account && (await channelServing(tx, account.accountId, input.channelId));
-
-    if (serving)
-      throw new ORPCError('CONFLICT', {
-        message: `This account takes conversations into ${serving.name} already`,
-      });
-
-    const created = await insertIntegration(tx, member, { ...input, config });
-
-    return integrationById(tx, member, created.id);
-  });
+/**
+ * Adds one integration to each of `channelIds`, all or none: a connected page, bot or mailbox
+ * picked into several channels shows its conversations in every one.
+ */
+const addToChannels = writes(PERMISSIONS.channelView)
+  .route({
+    summary:
+      'Add an integration to several channels you administer at once; a page shows its conversations in each',
+  })
+  .input(
+    NewIntegration.omit({ channelId: true }).extend({
+      channelIds: z
+        .array(z.string())
+        .min(1)
+        .max(50)
+        .transform((ids) => [...new Set(ids)]),
+    }),
+  )
+  .output(z.array(Integration))
+  .handler(({ input: { channelIds, ...input }, context: { tx, member } }) =>
+    inOrder(channelIds, (channelId) => addIntegration(tx, member, { ...input, channelId })),
+  );
 
 /** The integration `id` a channel admin may change, locked. */
 export const integrationFor = async (tx: Tx, member: PluginMember, id: string) => {
@@ -218,4 +255,4 @@ const remove = writes(PERMISSIONS.channelView)
     return { id: input.id };
   });
 
-export const integrationProcedures = { list, get, create, update, remove };
+export const integrationProcedures = { list, get, create, addToChannels, update, remove };

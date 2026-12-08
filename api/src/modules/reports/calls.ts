@@ -4,11 +4,10 @@ import { PERMISSIONS } from '#/permissions.ts';
 import { calls } from '#/db/calls.ts';
 import type { Tx } from '#/db/client.ts';
 import { conversations } from '#/db/inbox.ts';
-import { channelMembers } from '#/db/schema.ts';
 import { compileFilter } from '@erxes/plugin-sdk/filter';
 import { reads } from '#/orpc.ts';
 import { CALL_FILTER } from '../calls/calls.ts';
-import { membership, seenBy } from '../channels/access.ts';
+import { conversationSeenBy } from '../inbox/shownIn.ts';
 import { CallService, incoming, missed, offered, serviceOf } from './callService.ts';
 import {
   averageSeconds,
@@ -175,10 +174,9 @@ export const callReport = reads(PERMISSIONS.callView)
         .select({ id: calls.id })
         .from(calls)
         .innerJoin(conversations, eq(conversations.id, calls.conversationId))
-        .leftJoin(channelMembers, membership(member, conversations.channelId))
         .where(
           and(
-            seenBy(member, conversations.channelId),
+            conversationSeenBy(member),
             compileFilter(CALL_FILTER, range.filter, { me: member.userId }),
             within(calls.startedAt, range),
           ),

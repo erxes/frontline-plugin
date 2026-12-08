@@ -1,10 +1,11 @@
-import { and, asc, count, eq, isNotNull, ne, sql } from 'drizzle-orm';
+import { and, asc, count, isNotNull, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { PERMISSIONS } from '#/permissions.ts';
 import { conversations } from '#/db/inbox.ts';
 import { channelMembers, channels } from '#/db/schema.ts';
 import { reads } from '#/orpc.ts';
-import { membership, seenBy } from '../channels/access.ts';
+import { membership } from '../channels/access.ts';
+import { conversationSeenBy, shownIn } from './shownIn.ts';
 import { readSql } from './shared.ts';
 import { channelKinds } from './kinds.ts';
 
@@ -59,17 +60,15 @@ const counts = reads(PERMISSIONS.inboxView)
         awaitingResponse: count(sql`case when ${conversations.customerRespondedLast} then 1 end`),
       })
       .from(conversations)
-      .leftJoin(channelMembers, membership(member, conversations.channelId))
-      .where(and(seenBy(member, conversations.channelId), unread));
+      .where(and(conversationSeenBy(member), unread));
 
     // An overdue reply stays counted once read: reading it answers nobody.
     const [late] = await tx
       .select({ overdue: count() })
       .from(conversations)
-      .leftJoin(channelMembers, membership(member, conversations.channelId))
       .where(
         and(
-          seenBy(member, conversations.channelId),
+          conversationSeenBy(member),
           ne(conversations.status, 'resolved'),
           isNotNull(conversations.waitingSince),
           isNotNull(conversations.replyBreachedAt),
@@ -86,7 +85,7 @@ const counts = reads(PERMISSIONS.inboxView)
       })
       .from(channels)
       .innerJoin(channelMembers, membership(member, channels.id))
-      .leftJoin(conversations, and(eq(conversations.channelId, channels.id), unread))
+      .leftJoin(conversations, and(shownIn(channels.id), unread))
       .groupBy(channels.id)
       // The caller's personal inbox first, then the team channels.
       .orderBy(sql`${channels.ownerId} is null`, asc(channels.name));

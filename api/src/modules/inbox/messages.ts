@@ -9,7 +9,7 @@ import { core, INBOX_NOTIFICATIONS } from '#/core.ts';
 import { PERMISSIONS } from '#/permissions.ts';
 import { MessageBlock } from '#/db/blocks.ts';
 import type { Tx } from '#/db/client.ts';
-import { messages } from '#/db/inbox.ts';
+import { integrations, messages } from '#/db/inbox.ts';
 import { channelMembers, channels } from '#/db/schema.ts';
 import { Attachment, StoredFile } from '#/db/table.ts';
 import { logger } from '#/logger.ts';
@@ -22,6 +22,7 @@ import { Content, Html, writtenText } from './html.ts';
 import { takeOver } from './assign.ts';
 import { messageColumns, postMessage, queueSend } from './post.ts';
 import { Reaction, reactionsOf } from './reactions.ts';
+import { carries } from './shownIn.ts';
 import { withoutParts } from './send.ts';
 import {
   conversationById,
@@ -107,35 +108,52 @@ const list = reads(PERMISSIONS.inboxView)
   });
 
 /**
- * The ones of `userIds` who see the channel, so a mention reaches no one else: its members, and
- * Owners and Admins, who see every channel but someone else's personal inbox. When core can't
- * tell roles, only the members stay.
+ * The ones of `userIds` who see the conversation, so a mention reaches no one else: the members
+ * of every channel it shows in, and Owners and Admins, who see every channel but someone else's
+ * personal inbox. When core can't tell roles, only the members stay.
  */
-const mentionable = async (tx: Tx, member: PluginMember, channelId: string, userIds: string[]) => {
+const mentionable = async (
+  tx: Tx,
+  member: PluginMember,
+  conversation: { channelId: string; integrationId: string },
+  userIds: string[],
+) => {
   const ids = [...new Set(userIds)];
 
   if (ids.length === 0) return [];
 
-  const [channel] = await tx
-    .select({ ownerId: channels.ownerId })
-    .from(channels)
-    .where(eq(channels.id, channelId));
+  const shown = await tx
+    .select({ id: channels.id, ownerId: channels.ownerId })
+    .from(integrations)
+    .innerJoin(channels, eq(channels.id, integrations.channelId))
+    .where(carries(integrations, conversation.integrationId));
 
   const rows = await tx
-    .select({ userId: channelMembers.userId })
+    .selectDistinct({ userId: channelMembers.userId })
     .from(channelMembers)
-    .where(and(eq(channelMembers.channelId, channelId), inArray(channelMembers.userId, ids)));
+    .where(
+      and(
+        inArray(
+          channelMembers.channelId,
+          shown.map((channel) => channel.id),
+        ),
+        inArray(channelMembers.userId, ids),
+      ),
+    );
 
   const inIt = rows.map((row) => row.userId);
   const rest = ids.filter((id) => !inIt.includes(id));
 
-  if (rest.length === 0 || channel?.ownerId) return inIt.toSorted();
+  if (rest.length === 0 || shown.every((channel) => channel.ownerId)) return inIt.toSorted();
 
   const users = await core
     .forOrg(member.orgId)
     .users.list({ ids: rest.join(','), limit: rest.length })
     .catch((error: unknown) => {
-      logger.error({ err: error, channelId, userIds: rest }, 'mentioned roles failed');
+      logger.error(
+        { err: error, channelId: conversation.channelId, userIds: rest },
+        'mentioned roles failed',
+      );
 
       return { data: [] };
     });
@@ -193,7 +211,7 @@ const create = writes(PERMISSIONS.inboxView)
     if (input.replyToId && !answered)
       throw new ORPCError('BAD_REQUEST', { message: 'Reply to a message of this conversation' });
 
-    const mentionedUserIds = await mentionable(tx, member, conversation.channelId, [
+    const mentionedUserIds = await mentionable(tx, member, conversation, [
       ...input.mentionedUserIds,
       ...text.mentionedUserIds,
     ]);

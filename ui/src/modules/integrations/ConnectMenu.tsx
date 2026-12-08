@@ -11,15 +11,26 @@ import { FORM_PROVIDERS } from './AccountNew.tsx';
 import { useAccounts, useProviderNames } from './useIntegrations.ts';
 
 /**
- * The connected accounts that serve no channel yet, and adding one as an integration of
- * `channelId`. An account serves one channel, so one active in another stays out.
+ * A phone line routes each call to its queue's channel, set in its settings, so it joins one
+ * channel here; any other account shows its conversations in every channel it is in.
+ */
+const ROUTES_ITSELF = new Set(['call', 'callpro']);
+
+/**
+ * The connected accounts not in `channelId` yet, and adding one as an integration of it. A page,
+ * bot or mailbox may be in several channels; a phone line active in another stays out.
  */
 export const useOutsideAccounts = (channelId: string) => {
   const accounts = useAccounts().data?.accounts ?? [];
+  const integrations = useQuery(integrationsQuery).data ?? [];
 
   const joined = new Set(
-    (useQuery(integrationsQuery).data ?? [])
-      .filter((integration) => integration.isActive || integration.channelId === channelId)
+    integrations
+      .filter(
+        (integration) =>
+          integration.channelId === channelId ||
+          (integration.isActive && ROUTES_ITSELF.has(integration.kind)),
+      )
       .map((integration) => integration.config.accountId),
   );
 
@@ -29,7 +40,7 @@ export const useOutsideAccounts = (channelId: string) => {
 };
 
 /**
- * The connected accounts that serve no channel yet, each a menu item adding it to `channelId`,
+ * The connected accounts not in `channelId` yet, each a menu item adding it to `channelId`,
  * under a heading after the menu's other items when `heading`. Nothing when there are none.
  */
 const AccountItems = ({ channelId, heading = false }: { channelId: string; heading?: boolean }) => {

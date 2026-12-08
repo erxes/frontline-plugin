@@ -5,10 +5,12 @@ import { and, asc, eq, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Tx } from '#/db/client.ts';
 import { integrations } from '#/db/inbox.ts';
+import { integrationAccounts } from '#/db/integrations.ts';
 import { publicKeys } from '#/db/public.ts';
 import { channels } from '#/db/schema.ts';
 import { Title } from '../fields.ts';
 import type { Adapter } from './adapters.ts';
+import { ROUTES_ITSELF } from '../integrations/routing.ts';
 
 /** What a public key opens when it names an integration. */
 export const INTEGRATION_KEY = 'integration';
@@ -82,22 +84,32 @@ export const managedIntegration = async (
 };
 
 /**
- * The channel `accountId` already takes conversations into, as an active integration, or as
- * any integration of `channelId`. An account serves one channel: the inbox routes what it
- * receives to its oldest active integration, so a second one would stay silent.
+ * The integration through which `accountId` of `kind` already serves `channelId`, read under a
+ * lock on the account so two adds can't both pass. An account may serve several channels: its
+ * oldest active integration receives its conversations, and they show in each (`shownIn.ts`), so
+ * a second one in the same channel would add nothing. A phone line routes by queue instead
+ * (`ROUTES_ITSELF`): its queues' channels come from its settings, so any active one serves.
  */
-export const channelServing = async (tx: Tx, accountId: string, channelId?: string) => {
+export const accountIn = async (
+  tx: Tx,
+  { accountId, kind, channelId }: { accountId: string; kind: string; channelId: string },
+) => {
+  await tx
+    .select({ id: integrationAccounts.id })
+    .from(integrationAccounts)
+    .where(eq(integrationAccounts.id, accountId))
+    .for('update');
+
   const [serving] = await tx
-    .select({ id: channels.id, name: channels.name })
+    .select({ id: integrations.id, name: channels.name })
     .from(integrations)
     .innerJoin(channels, eq(channels.id, integrations.channelId))
     .where(
       and(
-        sql`${integrations.config} ->> 'accountId' = ${accountId}`,
-        or(
-          eq(integrations.isActive, true),
-          channelId ? eq(integrations.channelId, channelId) : undefined,
-        ),
+        eq(integrations.accountId, accountId),
+        ROUTES_ITSELF.includes(kind)
+          ? or(eq(integrations.channelId, channelId), eq(integrations.isActive, true))
+          : eq(integrations.channelId, channelId),
       ),
     )
     .limit(1);

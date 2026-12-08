@@ -85,7 +85,7 @@ describe('integration accounts', () => {
     ).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 
-  it('joins an account connected from a channel to it, and to no second channel', async () => {
+  it('joins an account connected from a channel to it, once in each channel', async () => {
     const calls = fakeProviders(telegramApi);
 
     const owner = clientAs('org-acc-into');
@@ -101,6 +101,7 @@ describe('integration accounts', () => {
     await connect(other.id);
     expect(await owner.integrations.list({})).toMatchObject([
       { channelId: channel.id, kind: 'telegram', config: { accountId: account.id } },
+      { channelId: other.id, kind: 'telegram', config: { accountId: account.id } },
     ]);
     await expect(
       owner.integrations.create({

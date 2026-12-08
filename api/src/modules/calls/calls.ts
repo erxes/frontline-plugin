@@ -8,10 +8,9 @@ import type { Tx } from '#/db/client.ts';
 import { CALL_DIRECTIONS, CALL_STATUSES, callOperators, callQueues, calls } from '#/db/calls.ts';
 import { conversations } from '#/db/inbox.ts';
 import { integrationAccounts } from '#/db/integrations.ts';
-import { channelMembers } from '#/db/schema.ts';
 import { StoredFile } from '#/db/table.ts';
 import { reads, writes } from '#/orpc.ts';
-import { membership, seenBy } from '../channels/access.ts';
+import { channelIdsOf, conversationSeenBy } from '../inbox/shownIn.ts';
 import { compileFilter, type FilterFields } from '@erxes/plugin-sdk/filter';
 import { FilterInput, likeText } from '../filter.ts';
 import { queueRecording, signalCalls } from '../integrations/providers/call/record.ts';
@@ -44,10 +43,10 @@ export const Call = createSelectSchema(calls, {
   });
 
 /**
- * Calls as the caller sees them: their channels', or every channel's for one who manages all. Each
- * has the name its queue goes by in settings, or null for a queue no admin added.
+ * Calls, each with the name its queue goes by in settings, or null for a queue no admin added.
+ * Callers narrow them to the ones the member sees with `conversationSeenBy`.
  */
-export const callRows = (tx: Tx, member: PluginMember) =>
+export const callRows = (tx: Tx) =>
   tx
     .select(callFields)
     .from(calls)
@@ -57,7 +56,6 @@ export const callRows = (tx: Tx, member: PluginMember) =>
       callQueues,
       and(eq(callQueues.accountId, calls.accountId), eq(callQueues.queue, calls.queue)),
     )
-    .leftJoin(channelMembers, membership(member, conversations.channelId))
     .$dynamic();
 
 /**
@@ -65,7 +63,7 @@ export const callRows = (tx: Tx, member: PluginMember) =>
  * joins the call's conversation.
  */
 export const CALL_FILTER: FilterFields = {
-  'subject.channelId': { type: 'select', expr: conversations.channelId },
+  'subject.channelId': { type: 'select', array: true, expr: channelIdsOf },
   'subject.status': { type: 'select', expr: calls.status },
   'subject.direction': { type: 'select', expr: calls.direction },
   'subject.customerPhone': { type: 'text', expr: calls.customerPhone },
@@ -89,12 +87,12 @@ const list = reads(PERMISSIONS.callView)
   .output(z.object({ calls: z.array(Call), ...PageOutput }))
   .handler(async ({ input, context: { tx, member } }) => {
     const matches = and(
-      seenBy(member, conversations.channelId),
+      conversationSeenBy(member),
       input.search ? ilike(calls.customerPhone, likeText(input.search)) : undefined,
       compileFilter(CALL_FILTER, input.filter, { me: member.userId }),
     );
 
-    const rows = await callRows(tx, member)
+    const rows = await callRows(tx)
       .where(and(matches, callOrder.after(input.cursor)))
       .orderBy(...callOrder.orderBy)
       .limit(input.limit + 1);
@@ -104,7 +102,6 @@ const list = reads(PERMISSIONS.callView)
         .select({ value: count() })
         .from(calls)
         .innerJoin(conversations, eq(conversations.id, calls.conversationId))
-        .leftJoin(channelMembers, membership(member, conversations.channelId))
         .where(matches),
     );
 
@@ -131,11 +128,7 @@ const theirCall = (tx: Tx, member: PluginMember) => {
       ),
   );
 
-  return or(
-    seenBy(member, conversations.channelId),
-    eq(calls.answeredBy, member.userId),
-    onTheirPhone,
-  );
+  return or(conversationSeenBy(member), eq(calls.answeredBy, member.userId), onTheirPhone);
 };
 
 /** How many calls with this customer are the member's to know of (`theirCall`). */
@@ -144,16 +137,13 @@ export const callCountWith = async (tx: Tx, member: PluginMember, customerId: st
     .select({ value: count() })
     .from(calls)
     .innerJoin(conversations, eq(conversations.id, calls.conversationId))
-    .leftJoin(channelMembers, membership(member, conversations.channelId))
     .where(and(eq(calls.customerId, customerId), theirCall(tx, member)));
 
   return total?.value ?? 0;
 };
 
 const callById = async (tx: Tx, member: PluginMember, id: string) => {
-  const [row] = await callRows(tx, member).where(
-    and(eq(calls.id, id), seenBy(member, conversations.channelId)),
-  );
+  const [row] = await callRows(tx).where(and(eq(calls.id, id), conversationSeenBy(member)));
 
   if (!row) throw new ORPCError('NOT_FOUND', { message: 'No such call' });
 
@@ -168,8 +158,8 @@ const get = reads(PERMISSIONS.callView)
   .handler(async ({ input, context: { tx, member } }) => {
     if ('id' in input) return callById(tx, member, input.id);
 
-    const [row] = await callRows(tx, member).where(
-      and(eq(calls.conversationId, input.conversationId), seenBy(member, conversations.channelId)),
+    const [row] = await callRows(tx).where(
+      and(eq(calls.conversationId, input.conversationId), conversationSeenBy(member)),
     );
 
     if (!row) throw new ORPCError('NOT_FOUND', { message: 'No such call' });
@@ -206,14 +196,14 @@ const setTags = writes(PERMISSIONS.callView)
   .output(Call)
   .handler(async ({ input, context: { tx, member } }) => {
     const theirs = and(eq(calls.id, input.id), theirCall(tx, member));
-    const [found] = await callRows(tx, member).where(theirs);
+    const [found] = await callRows(tx).where(theirs);
 
     if (!found) throw new ORPCError('NOT_FOUND', { message: 'No such call' });
 
     await replaceConversationTags(tx, member.orgId, [found.conversationId], input.tagIds);
     await signalCalls(tx, member.orgId);
 
-    const [tagged] = await callRows(tx, member).where(theirs);
+    const [tagged] = await callRows(tx).where(theirs);
 
     return tagged ?? found;
   });
