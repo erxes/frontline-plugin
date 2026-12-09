@@ -321,7 +321,7 @@ Procedures replace the 337 GraphQL types.
 - [x] `usePermissionCheck` (3 files). The API refuses a member without the grant (`reads` and `writes` in `api/src/orpc.ts`), and pages offer changes only in the channels the member manages (`useManagedChannels` in `ui/src/shared/ChannelSelect.tsx`)
 - [x] `AssignMemberInEditor` (2 files). An internal note's `/` menu lists teammates (`ui/src/modules/inbox/slashItems.tsx`), and `conversations.messages.create` tells each one mentioned (`api/src/modules/inbox/messages.ts`). (filed https://github.com/erxes/erxes/issues/10605)
 - [x] `AUTOMATION_UNARY_OPERATORS` (2 files). Core draws automation forms from `manifest.actions` and their `fields`, and triggers from `manifest.events` (`api/src/core.ts`)
-- [x] `AutomationAiKnowledgeSourceSelectorProps` (2 files). **drop**: the new core has no AI agents to give a knowledge source (the "`AutomationAiKnowledgeSourceSelectorProps`, a picker for an AI agent's knowledge source" row in DECISIONS.md)
+- [x] `AutomationAiKnowledgeSourceSelectorProps` (2 files). **drop**: core's agents keep their own instructions; the Bot tab picks the agent (the "`AutomationAiKnowledgeSourceSelectorProps`, a picker for an AI agent's knowledge source" row in DECISIONS.md)
 - [x] `automationReturnLinkSearch` (2 files) (filed https://github.com/erxes/erxes/issues/10658)
 - [x] `AutomationTemplateRequirementProps` (2 files). Core draws automation forms from `manifest.actions` and their `fields`, and triggers from `manifest.events` (`api/src/core.ts`)
 - [x] `CompaniesInline` (2 files). erxes-ui's `ContactLink` with `contactQueries` (`ui/src/modules/tickets/TicketLinks.tsx`)

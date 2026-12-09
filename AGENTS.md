@@ -69,9 +69,9 @@ without line-by-line review.
 - Members are signed in by core: the UI sends a session token, the API checks it
   with `verifyPluginSession`. The same procedures are REST at `/api/v1`,
   documented at `/api/openapi/member.json`.
-- Skills in `.agents/skills/`: `endpoint` for a procedure, `schema-change` for a
-  table or column, `ui-patterns` for any page (lists, filters, forms, record
-  details look like core's), `verify` before calling a change done.
+- Skills are in `.agents/skills/`; run `verify` before calling a change done.
+- An AI agent on the messenger, Facebook or Instagram is the Bot tab and
+  `api/src/modules/inbox/agent.ts`, never automations.
 - This repo ports the old erxes `frontline` plugin. Read `PORTING.md`
   first, then work through the `plugin-migrate` skill.
 - What core promises plugins, and what counts as a breaking change, is core's
