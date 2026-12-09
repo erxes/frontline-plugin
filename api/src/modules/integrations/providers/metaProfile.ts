@@ -4,14 +4,17 @@ import { graph } from './metaGraph.ts';
 
 type Bot = Pick<
   typeof metaBots.$inferSelect,
-  'id' | 'persistentMenu' | 'iceBreakers' | 'getStartedText' | 'greeting'
+  'id' | 'persistentMenu' | 'iceBreakers' | 'getStartedText'
 >;
 
 /** What a tap sends back in a postback's payload: the bot and the item tapped. */
 const payloadOf = (botId: string, itemId?: string) => JSON.stringify({ botId, itemId });
 
-/** The Messenger profile fields frontline sets, so a removed bot clears them all. */
-const FIELDS = ['get_started', 'persistent_menu', 'greeting', 'ice_breakers'];
+/**
+ * The Messenger profile fields frontline sets, so a removed bot clears them all. Meta dropped
+ * `greeting`: it refuses the field on every call, so it is never sent.
+ */
+const FIELDS = ['get_started', 'persistent_menu', 'ice_breakers'];
 
 /** Instagram's profile has a persistent menu and ice breakers only. */
 const fieldsOf = (provider: ProviderName) =>
@@ -45,9 +48,6 @@ const profileOf = (provider: ProviderName, bot: Bot) => {
             { locale: 'default', composer_input_disabled: false, call_to_actions: menu },
           ],
         }
-      : {}),
-    ...(provider === 'facebook' && bot.greeting
-      ? { greeting: [{ locale: 'default', text: bot.greeting }] }
       : {}),
     ...(bot.iceBreakers.length
       ? {

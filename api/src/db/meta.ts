@@ -37,7 +37,7 @@ export const BOT_ACCOUNT_INDEX = 'frontline_meta_bots_org_account_key';
 
 /**
  * The Messenger or Instagram profile frontline sets on a connected page or account: its persistent
- * menu, ice breakers, Get Started button and greeting. A tap comes back as a postback message
+ * menu, ice breakers and Get Started button. A tap comes back as a postback message
  * whose payload names the bot and the item. Removing the account removes its bot.
  */
 export const metaBots = table(
@@ -51,8 +51,6 @@ export const metaBots = table(
     iceBreakers: jsonb().$type<z.infer<typeof IceBreaker>[]>().notNull().default([]),
     /** The Get Started button's label; Messenger only. */
     getStartedText: text(),
-    /** The text a customer sees before they write; Messenger only. */
-    greeting: text(),
     status: text({ enum: BOT_STATUSES }).notNull().default('healthy'),
     /** Why Meta last refused the profile. */
     error: text(),
