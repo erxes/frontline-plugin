@@ -1,19 +1,15 @@
-import { inArray, isNotNull } from 'drizzle-orm';
+import { inArray, isNotNull, isNull } from 'drizzle-orm';
 import { core, refusedByCore } from '#/core.ts';
 import { agentKnowledge, agents } from '#/db/agents.ts';
 import { withOrg } from '#/db/client.ts';
 import { integrations } from '#/db/inbox.ts';
 import { kbTopics } from '#/db/schema.ts';
 import { logger } from '#/logger.ts';
+import { inOrder } from '../integrations/provider.ts';
+import { carryTaught } from './taught.ts';
 
-/**
- * Copies the organisation's customer agents from core, where they were made before frontline had
- * its own: each one an integration answers with, AI employees too, and each that isn't an AI
- * employee. A copy keeps its id, so the integrations keep their agent, and may look up every
- * knowledge base, as it could in core. A later run copies only what an integration still lacks:
- * the rows the team edited stay as they are, and the copies they deleted stay deleted.
- */
-export const copyCoreAgents = async (orgId: string) => {
+/** The organisation's agents in core, or null until its owner lets frontline read them. */
+const agentsInCore = async (orgId: string) => {
   const theirs = await core
     .forOrg(orgId)
     .agents.list()
@@ -25,10 +21,21 @@ export const copyCoreAgents = async (orgId: string) => {
       return null;
     });
 
-  if (!theirs?.data.length) return { copied: 0 };
+  return theirs?.data ?? null;
+};
 
-  return withOrg(orgId, async (tx) => {
-    const ids = theirs.data.map(({ id }) => id);
+type CoreAgents = NonNullable<Awaited<ReturnType<typeof agentsInCore>>>;
+
+/**
+ * Copies the organisation's customer agents from core, where they were made before frontline had
+ * its own: each one an integration answers with, AI employees too, and each that isn't an AI
+ * employee. A copy keeps its id, so the integrations keep their agent, and may look up every
+ * knowledge base, as it could in core. A later run copies only what an integration still lacks:
+ * the rows the team edited stay as they are, and the copies they deleted stay deleted.
+ */
+const copyMissing = (orgId: string, theirs: CoreAgents) =>
+  withOrg(orgId, async (tx) => {
+    const ids = theirs.map(({ id }) => id);
     const copiedBefore = await tx.select().from(agents).where(inArray(agents.id, ids)).limit(1);
 
     const answering = await tx
@@ -38,11 +45,11 @@ export const copyCoreAgents = async (orgId: string) => {
 
     const needed = new Set(answering.map(({ id }) => id));
 
-    const chosen = theirs.data.filter(
+    const chosen = theirs.filter(
       (agent) => needed.has(agent.id) || (copiedBefore.length === 0 && !agent.inTeam),
     );
 
-    if (!chosen.length) return { copied: 0 };
+    if (!chosen.length) return 0;
 
     const copied = await tx
       .insert(agents)
@@ -57,6 +64,7 @@ export const copyCoreAgents = async (orgId: string) => {
           web,
           portalId,
           createdBy,
+          carriedAt: null,
         })),
       )
       .onConflictDoNothing({ target: agents.id })
@@ -70,6 +78,32 @@ export const copyCoreAgents = async (orgId: string) => {
 
     if (attached.length) await tx.insert(agentKnowledge).values(attached);
 
-    return { copied: copied.length };
+    return copied.length;
   });
+
+/**
+ * Moves core's customer agents to frontline: copies those it lacks, then gives each copy what the
+ * team taught core's, its skills and the facts it remembered. An agent whose `carriedAt` is null
+ * waits for that, so a run that fails goes on where it stopped.
+ */
+export const moveCoreAgents = async (orgId: string) => {
+  const theirs = await agentsInCore(orgId);
+
+  if (!theirs) return { copied: 0, carried: 0 };
+
+  const copied = theirs.length ? await copyMissing(orgId, theirs) : 0;
+
+  const waiting = await withOrg(orgId, (tx) =>
+    tx.select({ id: agents.id }).from(agents).where(isNull(agents.carriedAt)),
+  );
+
+  await inOrder(waiting, ({ id }) =>
+    carryTaught(
+      orgId,
+      id,
+      theirs.find((agent) => agent.id === id),
+    ),
+  );
+
+  return { copied, carried: waiting.length };
 };

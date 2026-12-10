@@ -13,15 +13,20 @@ import { Knowledge, knowledgeOf } from './knowledge.ts';
 /** The longest instructions core's engine takes, what the agent can look up included. */
 export const INSTRUCTIONS_MAX = 12_000;
 
-const { orgId: _orgId, instructions: _instructions, ...listColumns } = getTableColumns(agents);
+const {
+  orgId: _orgId,
+  carriedAt: _carriedAt,
+  instructions: _instructions,
+  ...listColumns
+} = getTableColumns(agents);
 
 /** An agent as pickers and the list show it: without what it is told. */
 const ListedAgent = createSelectSchema(agents)
-  .omit({ orgId: true, instructions: true })
+  .omit({ orgId: true, carriedAt: true, instructions: true })
   .extend({ integrationCount: z.number(), knowledgeCount: z.number() });
 
 const Agent = createSelectSchema(agents)
-  .omit({ orgId: true })
+  .omit({ orgId: true, carriedAt: true })
   .extend({ knowledge: z.array(Knowledge) });
 
 const Fields = z.object({
@@ -43,7 +48,7 @@ export const agentFor = async (tx: Tx, id: string) => {
 };
 
 export const agentById = async (tx: Tx, id: string) => {
-  const { orgId, ...agent } = await agentFor(tx, id);
+  const { orgId, carriedAt, ...agent } = await agentFor(tx, id);
 
   return { ...agent, knowledge: await knowledgeOf(tx, id) };
 };

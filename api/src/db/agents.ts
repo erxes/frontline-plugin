@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { boolean, check, foreignKey, index, text, unique } from 'drizzle-orm/pg-core';
+import { boolean, check, foreignKey, index, text, timestamp, unique } from 'drizzle-orm/pg-core';
 import { kbArticles, kbTopics } from './schema.ts';
 import { id, stamps, table } from './table.ts';
 
@@ -23,6 +23,8 @@ export const agents = table(
     web: boolean().notNull().default(false),
     /** The core portal whose customers it sells to, or null. */
     portalId: text(),
+    /** When it got what core's agent of its id was taught; null: it waits (`modules/agents/copy.ts`). */
+    carriedAt: timestamp({ withTimezone: true }).defaultNow(),
     ...stamps(),
   },
   (t) => [

@@ -227,13 +227,13 @@ export const JOBS = {
   /** Gives the agent back the conversations whose customer waited too long on a person. */
   agentTakeBack: { name: 'inbox.agent-take-back', cron: '*/5 * * * *' },
   /**
-   * Copies core's customer agents to frontline (`modules/agents/copy.ts`) on install, when the
+   * Moves core's customer agents to frontline (`modules/agents/copy.ts`) on install, when the
    * owner approves `agents:run`.
    */
-  agentCopy: {
-    name: 'agents.copy',
+  agentMove: {
+    name: 'agents.move',
     onInstall: true,
-    retry: { attempts: 5, delay: 60, maxDelay: 3600 },
+    retry: { attempts: 25, delay: 60, maxDelay: 21_600 },
   },
   /** Sends a channel's away message to a customer who wrote while every member was away. */
   awayReply: { name: 'inbox.away-reply', retry: { attempts: 3, delay: 10, maxDelay: 60 } },

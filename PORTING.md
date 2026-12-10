@@ -104,8 +104,8 @@ agent tab picks it (`frontline_integrations.agent_id`). Core's engine runs it
 (`agents.pluginSubmit`): it asks `/api/agents/customer/setup` what the agent is told and
 `/api/agents/customer/knowledge` for the passages of what is attached to it
 (`frontline_agent_knowledge`). An attached knowledge base gives its published public articles; a
-private one only when it is attached itself. The `agents.copy` job copied core's old agents, with
-their ids. An integration whose agent it hasn't copied still goes to core's. While a
+private one only when it is attached itself. The `agents.move` job copies core's old agents, with
+their ids, skills and remembered facts. An integration whose agent it hasn't copied still goes to core's. While a
 conversation's `operator` is `bot`, each visitor message, and each direct text message on
 Facebook or Instagram, goes to the agent, keyed by the conversation id. The customer
 goes with it when the website signed the visitor in, and always on Meta, which names the sender.

@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it, vi } from 'vite-plus/test';
 import { z } from 'zod';
-import { copyCoreAgents } from '#/modules/agents/copy.ts';
+import { moveCoreAgents } from '#/modules/agents/copy.ts';
+import { searchKnowledge } from '#/modules/agents/search.ts';
 import { answeredBy, answeredByCore } from '#/test/agents.ts';
 import { fakeCoreSessions } from '#/test/session.ts';
 import { core } from './standIns.ts';
@@ -32,6 +33,13 @@ const coreAgent = (name: string, inTeam: boolean) => ({
   portalId: null,
   createdBy: 'user-admin',
   inTeam,
+  memory: true,
+});
+
+const skill = (name: string, instructions: string) => ({
+  name,
+  description: `When to use ${name}`,
+  instructions,
 });
 
 const orgOf = () => `org-copy-${randomUUID()}`;
@@ -46,7 +54,7 @@ describe('an agent made in core', () => {
 
     core.agents = [answering, seller, coreAgent('Accountant', true)];
     await answeredByCore(orgId, integrationId, answering.id);
-    await copyCoreAgents(orgId);
+    await moveCoreAgents(orgId);
 
     const names = async () => (await owner.agents.list({})).map(({ name }) => name).toSorted();
 
@@ -59,13 +67,68 @@ describe('an agent made in core', () => {
     await owner.agents.update({ id: answering.id, name: 'Helper' });
     await owner.agents.remove({ id: seller.id });
     await owner.knowledgebase.topics.create({ title: 'Staff' });
-    await copyCoreAgents(orgId);
+    await moveCoreAgents(orgId);
 
     expect(await names()).toEqual(['Helper']);
     expect((await owner.agents.get({ id: answering.id })).knowledge).toHaveLength(1);
     expect(await owner.integrations.get({ id: integrationId })).toMatchObject({
       agentId: answering.id,
     });
+  });
+
+  it('brings what the team taught it once, the part that does not fit as its own article', async () => {
+    const orgId = orgOf();
+    const { owner } = await setUp(orgId);
+    const seller = coreAgent('Seller', false);
+    const forgetful = { ...coreAgent('Forgetful', false), memory: false };
+    const own = await owner.agents.create({ name: 'Ours', instructions: 'Ours alone.' });
+
+    core.agents = [seller, forgetful];
+    core.skills[seller.id] = [
+      skill('own-brand', 'Speak of our brand alone.'),
+      skill('price-list', `Delivery to Khovd takes nine days. ${'Prices. '.repeat(1400)}`),
+      skill('tone', 'Be warm.'),
+    ];
+    core.memories[seller.id] = [
+      { content: 'The shop opens at ten.', customerId: null },
+      { content: 'Ann likes blue.', customerId: 'customer-ann' },
+    ];
+    core.memories[forgetful.id] = [{ content: 'Turned off.', customerId: null }];
+
+    core.down = true;
+    await expect(moveCoreAgents(orgId)).rejects.toThrow('core is down');
+    core.down = false;
+    await owner.agents.update({ id: seller.id, instructions: 'You sell shoes.' });
+    await moveCoreAgents(orgId);
+
+    const moved = await owner.agents.get({ id: seller.id });
+
+    expect(moved.instructions).toBe(
+      [
+        'You sell shoes.',
+        '## Remember\n- The shop opens at ten.',
+        '## own-brand\nWhen to use own-brand\n\nSpeak of our brand alone.',
+        '## tone\nWhen to use tone\n\nBe warm.',
+      ].join('\n\n'),
+    );
+    expect(moved.knowledge).toMatchObject([
+      { title: 'What Seller was taught', articleStatus: 'publish' },
+    ]);
+
+    const [passage] = await searchKnowledge(orgId, seller.id, 'Khovd delivery');
+
+    expect(passage?.text).toContain('nine days');
+    expect(passage?.url).toBe(null);
+    expect((await owner.agents.get({ id: forgetful.id })).instructions).toBe('You are Forgetful.');
+
+    await owner.agents.update({ id: seller.id, instructions: 'You sell hats.' });
+    await moveCoreAgents(orgId);
+
+    expect(await owner.agents.get({ id: seller.id })).toMatchObject({
+      instructions: 'You sell hats.',
+      knowledge: [{}],
+    });
+    expect((await owner.agents.get({ id: own.id })).instructions).toBe('Ours alone.');
   });
 
   it('answers through core until it is copied, and through frontline from then on', async () => {
@@ -75,7 +138,7 @@ describe('an agent made in core', () => {
 
     await answeredByCore(orgId, integrationId, agent.id);
     core.agents = null;
-    await copyCoreAgents(orgId);
+    await moveCoreAgents(orgId);
 
     const first = await send(token, 'Do you ship?');
     const id = first.conversationId;
@@ -90,7 +153,7 @@ describe('an agent made in core', () => {
 
     // It answers after the copy, the message it got before.
     core.agents = [agent];
-    await copyCoreAgents(orgId);
+    await moveCoreAgents(orgId);
     await coreEvent(orgId, 'core.agent.finished', {
       agentId: agent.id,
       plugin: 'frontline',
