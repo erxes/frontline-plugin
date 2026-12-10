@@ -5,7 +5,7 @@ import { copyCoreAgents } from '#/modules/agents/copy.ts';
 import { answeredBy, answeredByCore } from '#/test/agents.ts';
 import { fakeCoreSessions } from '#/test/session.ts';
 import { core } from './standIns.ts';
-import { api, connect, send, setUp, write } from './visitors.ts';
+import { api, connect, coreEvent, send, setUp, write } from './visitors.ts';
 
 vi.mock('#/core.ts', async (importOriginal) =>
   (await import('./standIns.ts')).coreStandIn(await importOriginal()),
@@ -33,42 +33,6 @@ const coreAgent = (name: string, inTeam: boolean) => ({
   createdBy: 'user-admin',
   inTeam,
 });
-
-/** Core delivers the event, as `core-event` signs it. */
-const coreEvent = (
-  orgId: string,
-  type: string,
-  payload: Record<string, unknown>,
-  subjectId: string | null = null,
-) => {
-  const at = new Date().toISOString();
-  const id = randomUUID();
-
-  const data = {
-    id,
-    source: 'core',
-    type,
-    version: 1,
-    payload,
-    summary: null,
-    link: null,
-    subjectId,
-    subjectType: subjectId && 'customer',
-    entityType: null,
-    entityId: null,
-    actorType: 'system',
-    actorId: null,
-    agentKeyId: null,
-    occurredAt: at,
-    createdAt: at,
-  };
-
-  return api.post(
-    '/events',
-    { id, type, organizationId: orgId, createdAt: at, data },
-    'core-event',
-  );
-};
 
 const orgOf = () => `org-copy-${randomUUID()}`;
 
@@ -176,7 +140,7 @@ describe('an agent with a portal', () => {
 
     const merged = { mergedIds: ['customer-ann'] };
 
-    await coreEvent(orgId, 'core.customer.merged', merged, 'customer-anna');
+    await coreEvent(orgId, 'core.customer.merged', merged, { subjectId: 'customer-anna' });
     expect(await actsFor(hers)).toBe('customer-anna');
 
     // Given back by a member: whoever writes now may not be signed in, so a person answers.

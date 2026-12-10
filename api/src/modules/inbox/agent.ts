@@ -9,7 +9,7 @@ import {
 } from '@erxes/core-contract';
 import type { DeliveredEvent } from '@erxes/plugin-sdk';
 import { ORPCError } from '@orpc/server';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { AGENT_EVENTS, core, CUSTOMER_AGENT, OWN_AGENT_EVENTS } from '#/core.ts';
 import { PERMISSIONS } from '#/permissions.ts';
@@ -25,29 +25,54 @@ import { takeOver } from './assign.ts';
 import { addBotMessage, handToPerson } from './operator.ts';
 import { signalConversations } from './shared.ts';
 
-/**
- * The conversation `key` names, locked, while its integration's agent is `agentId` and the bot
- * still answers it; null once a person took it or the integration's agent changed.
- */
-const answeredBy = async (tx: Tx, { agentId, key }: { agentId: string; key: string }) => {
+/** The conversation `key` names, locked, while its integration's agent is `agentId`. */
+const conversationOf = async (tx: Tx, { agentId, key }: { agentId: string; key: string }) => {
   const [row] = await tx
     .select({
       id: conversations.id,
       customerId: conversations.customerId,
       operator: conversations.operator,
+      assignedAt: conversations.assignedAt,
     })
     .from(conversations)
     .innerJoin(integrations, eq(integrations.id, conversations.integrationId))
-    .where(
-      and(
-        eq(conversations.id, key),
-        eq(conversations.operator, 'bot'),
-        eq(integrations.agentId, agentId),
-      ),
-    )
+    .where(and(eq(conversations.id, key), eq(integrations.agentId, agentId)))
     .for('update', { of: conversations });
 
   return row ?? null;
+};
+
+/** That conversation while the bot still answers it; null once a person took it. */
+const answeredBy = async (tx: Tx, named: { agentId: string; key: string }) => {
+  const conversation = await conversationOf(tx, named);
+
+  return conversation?.operator === 'bot' ? conversation : null;
+};
+
+/** How the note an agent leaves the team when it hands a conversation off starts. */
+const HAND_OFF_NOTE = 'The agent handed this conversation to a person: ';
+
+/** Whether the agent's own hand-off is the last thing that happened in the conversation. */
+const justHandedOff = async (tx: Tx, conversation: { id: string; assignedAt: Date | null }) => {
+  const [last] = await tx
+    .select({
+      content: messages.content,
+      internal: messages.internal,
+      userId: messages.userId,
+      createdAt: messages.createdAt,
+    })
+    .from(messages)
+    .where(eq(messages.conversationId, conversation.id))
+    .orderBy(desc(messages.createdAt), desc(messages.id))
+    .limit(1);
+
+  return (
+    last !== undefined &&
+    last.internal &&
+    last.userId === null &&
+    last.content.startsWith(HAND_OFF_NOTE) &&
+    (conversation.assignedAt === null || conversation.assignedAt < last.createdAt)
+  );
 };
 
 /**
@@ -196,13 +221,20 @@ const HandedOff = z.union([AgentHandedOff, PluginAgentHandedOff.transform(asCore
  * and tells the inbox and the customer: the messenger's visitor reads it, and an integration
  * that sends replies queues it for its adapter. The message takes the event's id, so a repeated
  * delivery of the event adds nothing even after the send gave the message the provider's id.
- * Nor does an answer to a conversation a person took meanwhile. Returns whether it posted.
+ * Nor does an answer to a conversation a person took meanwhile. Core may deliver the agent's
+ * hand-off before the answer it handed off with, which then posts too, and the conversation stays
+ * with people. Returns whether it posted.
  */
 const postAnswer = (orgId: string, eventId: string, finished: z.output<typeof Finished>) =>
   withOrg(orgId, async (tx) => {
-    const conversation = await answeredBy(tx, finished);
+    if (!finished.answer.trim() && finished.blocks.length === 0) return false;
 
-    if (!conversation || (!finished.answer.trim() && finished.blocks.length === 0)) return false;
+    const conversation = await conversationOf(tx, finished);
+
+    if (!conversation) return false;
+
+    if (conversation.operator === 'person' && !(await justHandedOff(tx, conversation)))
+      return false;
 
     const posted = await addBotMessage(tx, orgId, conversation, finished.answer, {
       id: eventId,
@@ -216,8 +248,8 @@ const postAnswer = (orgId: string, eventId: string, finished: z.output<typeof Fi
 
 /**
  * The agent gave the conversation to a person: a person takes it, and the team reads why in an
- * internal note. The customer already read the agent's own line in its answer, so no hand-off
- * message goes out. The note takes the event's id and the change needs the bot to still have the
+ * internal note. The customer reads the agent's own line in its answer, so no hand-off message
+ * goes out. The note takes the event's id and the change needs the bot to still have the
  * conversation, so a repeated delivery adds nothing. Returns whether it handed the conversation off.
  */
 const handedOff = (orgId: string, eventId: string, event: z.output<typeof HandedOff>) =>
@@ -233,7 +265,7 @@ const handedOff = (orgId: string, eventId: string, event: z.output<typeof Handed
         id: eventId,
         orgId,
         conversationId: conversation.id,
-        content: `The agent handed this conversation to a person: ${event.reason}`,
+        content: `${HAND_OFF_NOTE}${event.reason}`,
         internal: true,
       })
       .onConflictDoNothing();

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vite-plus/test';
 import { z } from 'zod';
 import { answeredBy } from '#/test/agents.ts';
 import { core } from './standIns.ts';
-import { api, connect, messenger, Sent, send, setUp, write } from './visitors.ts';
+import { connect, coreEvent, messenger, Sent, send, setUp, write } from './visitors.ts';
 
 vi.mock('#/core.ts', async (importOriginal) =>
   (await import('./standIns.ts')).coreStandIn(await importOriginal()),
@@ -18,39 +18,15 @@ const agents = new Map<string, string>();
 /** Core delivers its event `type` about the organisation's agent in conversation `id`. */
 const agentEvent = (
   orgId: string,
-  eventId: string,
+  id: string,
   type: string,
   conversation: string,
   rest: Record<string, unknown>,
 ) => {
-  const at = new Date().toISOString();
   const instance = agents.get(orgId);
   const payload = { plugin: 'frontline', key: 'customer', instance, conversation, ...rest };
 
-  const data = {
-    id: eventId,
-    source: 'core',
-    type,
-    version: 1,
-    payload,
-    summary: null,
-    link: null,
-  };
-
-  const about = { subjectType: null, subjectId: null, entityType: null, entityId: null };
-  const actor = { actorType: 'system', actorId: null, agentKeyId: null };
-
-  return api.post(
-    '/events',
-    {
-      id: eventId,
-      type,
-      organizationId: orgId,
-      createdAt: at,
-      data: { ...data, ...about, ...actor, occurredAt: at, createdAt: at },
-    },
-    'core-event',
-  );
+  return coreEvent(orgId, type, payload, { id });
 };
 
 /** The agent's `answer`, and the `blocks` it showed below it, in the conversation `key`. */
@@ -194,6 +170,40 @@ describe("a messenger's agent", () => {
 
     await send(token, 'Hello?', id);
     expect(core.submitted.map(({ text }) => text)).not.toContain('Hello?');
+  });
+
+  it('tells the customer of a hand-off core delivers before the answer, unless a member took it', async () => {
+    const orgId = 'org-id-agent-g';
+    const { owner, teammate, token } = await withAgent(orgId);
+    const line = 'A person will reply soon.';
+
+    /** Core delivers a hand-off of a new conversation, then, after `between`, its answer. */
+    const handedOffFirst = async (between?: (id: string) => Promise<unknown>) => {
+      const id = await write(token, 'I want to talk to a person');
+      const type = 'core.plugin_agent.handed_off';
+
+      await agentEvent(orgId, `${id}-off`, type, id, { reason: 'They ask for a person' });
+      await between?.(id);
+      await agentFinished(orgId, `${id}-said`, id, line);
+      // Core may deliver an event again.
+      await agentFinished(orgId, `${id}-said`, id, line);
+
+      expect((await teammate.conversations.get({ id })).operator).toBe('person');
+
+      return (await visitorReads(token, id)).map(({ content }) => content);
+    };
+
+    expect(await handedOffFirst()).toEqual(['I want to talk to a person', line]);
+    expect(
+      await handedOffFirst((id) =>
+        teammate.conversations.messages.create({ conversationId: id, content: 'Hi, Bat here.' }),
+      ),
+    ).toEqual(['I want to talk to a person', 'Hi, Bat here.']);
+    expect(
+      await handedOffFirst((id) =>
+        owner.conversations.assign({ ids: [id], assigneeId: 'teammate' }),
+      ),
+    ).toEqual(['I want to talk to a person']);
   });
 
   it("shows a member the agent's runs in a conversation, and restarts it", async () => {
