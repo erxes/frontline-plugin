@@ -42,9 +42,17 @@ test('calls from a phone line show in the call history as they happen, and open 
   await expect(rowOf(answered)).toContainText('Answered');
   await expect(rowOf(missed)).toContainText('Missed');
 
-  // A call that comes in while the page is open shows without a reload.
-  await post(`c-${unique()}`, later, 'RINGING');
+  // A call that comes in while the page is open shows without a reload, and rings over the page
+  // until CallPro posts how it ended.
+  const ringing = `c-${unique()}`;
+  const ringCard = page.getByRole('region', { name: 'Incoming call' }).filter({ hasText: later });
+
+  await post(ringing, later, 'RINGING');
   await expect(rowOf(later)).toContainText('Ringing');
+  await expect(ringCard).toBeVisible();
+  await post(ringing, later, 'NO ANSWER');
+  await expect(rowOf(later)).toContainText('Missed');
+  await expect(ringCard).toHaveCount(0);
 
   // The filter keeps the missed calls, and survives a reload.
   await filterBy(page, 'Status', 'Missed');

@@ -99,17 +99,27 @@ export const coreStandIn = (actual: typeof CoreModule) => ({
 
           return { id };
         },
-        // Every search finds Saraa, with her two addresses.
-        list: async () => ({
-          data: [
-            {
-              id: 'customer-saraa',
-              firstName: 'Saraa',
-              lastName: null,
-              primaryEmail: 'Saraa@example.mn',
-              emails: ['saraa@example.mn', 'gone@example.mn'],
-            },
-          ],
+        // Bat and Tuya share 88112200, one as written and one as core keeps it; every other search
+        // finds Saraa, with her two addresses.
+        list: async ({ search }: { search?: string } = {}) => ({
+          data:
+            search === '88112200'
+              ? [
+                  { id: 'customer-88112200', primaryPhone: '88112200', phones: ['88112200'] },
+                  { id: 'customer-tuya', primaryPhone: null, phones: ['8811-2200'] },
+                  { id: 'customer-other', primaryPhone: '988112200', phones: [] },
+                ]
+              : [
+                  {
+                    id: 'customer-saraa',
+                    firstName: 'Saraa',
+                    lastName: null,
+                    primaryEmail: 'Saraa@example.mn',
+                    emails: ['saraa@example.mn', 'gone@example.mn'],
+                    primaryPhone: null,
+                    phones: [],
+                  },
+                ],
         }),
       },
       // Core's storage, as `files.createUpload`, a PUT to its address, then `files.complete`, and

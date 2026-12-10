@@ -245,7 +245,7 @@ export const CONFIG: IUIConfig = {
       dataFields: dataFieldsOf('conversations'),
     },
   ],
-  // The softphone on every page, for a member with a SIP line.
+  // The softphone on every page, for a member with a SIP line, and the CallPro ring card.
   floatingWidget: lazy(async () => ({
     default: (await withText(() => import('@/calls/softphone/Softphone.tsx'))()).Softphone,
   })),

@@ -1,6 +1,6 @@
 import type { PluginMember } from '@erxes/plugin-sdk';
 import { ORPCError } from '@orpc/server';
-import { and, count, eq, exists, getTableColumns, ilike, or } from 'drizzle-orm';
+import { and, count, desc, eq, exists, getTableColumns, gt, ilike, or } from 'drizzle-orm';
 import { createSelectSchema } from 'drizzle-zod';
 import { z } from 'zod';
 import { PERMISSIONS } from '#/permissions.ts';
@@ -114,7 +114,7 @@ const list = reads(PERMISSIONS.callView)
  * The calls that are the member's to know of: their channels', one they answered, or one on their
  * extension, as the softphone's current call is.
  */
-const theirCall = (tx: Tx, member: PluginMember) => {
+export const theirCall = (tx: Tx, member: PluginMember) => {
   const onTheirPhone = exists(
     tx
       .select({ id: callOperators.id })
@@ -208,4 +208,32 @@ const setTags = writes(PERMISSIONS.callView)
     return tagged ?? found;
   });
 
-export const callListProcedures = { list, get, fetchRecording, setTags };
+/**
+ * How long a CallPro call rings for the members at most: CallPro posts how it ended, and a call
+ * whose end never came stops ringing after this.
+ */
+const CALLPRO_RING_MS = 2 * 60 * 1000;
+
+/**
+ * The CallPro calls ringing now in the caller's channels, newest first. CallPro rings no
+ * softphone, so the members' browsers ring for these.
+ */
+const ringing = reads(PERMISSIONS.callView)
+  .route({ summary: 'List the CallPro calls ringing now in your channels, newest first' })
+  .input(z.object({}))
+  .output(z.array(Call))
+  .handler(({ context: { tx, member } }) =>
+    callRows(tx)
+      .where(
+        and(
+          eq(integrationAccounts.provider, 'callpro'),
+          eq(calls.status, 'ringing'),
+          gt(calls.startedAt, new Date(Date.now() - CALLPRO_RING_MS)),
+          conversationSeenBy(member),
+        ),
+      )
+      .orderBy(desc(calls.startedAt))
+      .limit(10),
+  );
+
+export const callListProcedures = { list, get, fetchRecording, setTags, ringing };

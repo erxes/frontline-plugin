@@ -99,7 +99,11 @@ const CONNECT: Record<FormProvider, (form: FormData, into: Into) => Promise<Conn
       channelId: textOf(form.get('channelId')) || into.channelId,
     }),
   callpro: (form: FormData, into: Into) =>
-    orpc.integrations.callpro.connect.call({ phone: textOf(form.get('phone')), ...into }),
+    orpc.integrations.callpro.connect.call({
+      phone: textOf(form.get('phone')),
+      recordUrl: textOf(form.get('recordUrl')),
+      ...into,
+    }),
 };
 
 const FIELDS: Record<FormProvider, ComponentType<{ channelId?: string }>> = {

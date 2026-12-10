@@ -5,7 +5,8 @@ import { withOrg } from '#/db/client.ts';
 import { callLegs, calls } from '#/db/calls.ts';
 import { integrationAccounts } from '#/db/integrations.ts';
 import { storeFile } from '#/modules/files.ts';
-import { call, pbxOf } from './call.ts';
+import { call, callpro, pbxOf } from './call.ts';
+import { downloadCallProRecording } from './callpro.ts';
 import { Cdr, isAnsweredLeg, recordingOf } from './cdr.ts';
 import { downloadRecording, type Pbx, pbxAction } from './pbx.ts';
 import { updateCall } from './record.ts';
@@ -34,9 +35,31 @@ const recordingPath = async (pbx: Pbx, recordingFile: string | null, legs: unkno
   return recordingOf([{ ...answered, recordfiles }]);
 };
 
+/** The call's recording from its PBX or CallPro line, or null for one that keeps none. */
+const recordingFrom = async (found: {
+  account: typeof integrationAccounts.$inferSelect;
+  recordingFile: string | null;
+  callKey: string;
+  legs: unknown[];
+}) => {
+  if (found.account.provider === 'callpro') {
+    const { recordUrl } = callpro.open(found.account).account.config;
+
+    return recordUrl ? downloadCallProRecording(recordUrl, found.callKey) : null;
+  }
+
+  if (found.account.provider !== 'call') return null;
+
+  const pbx = pbxOf(call.open(found.account).account);
+  const path = await recordingPath(pbx, found.recordingFile, found.legs);
+
+  return path ? downloadRecording(pbx, path) : null;
+};
+
 /**
- * Copies an answered call's recording from its PBX to core's storage and puts it on the call. A
- * PBX that refuses throws, so core tries again; a call already holding its recording is left.
+ * Copies an answered call's recording from its PBX or CallPro to core's storage and puts it on
+ * the call. A provider that refuses throws, so core tries again; a call already holding its
+ * recording is left.
  */
 export const copyRecording = async (job: PluginJobDelivery) => {
   const { callId } = Payload.parse(job.payload);
@@ -46,6 +69,7 @@ export const copyRecording = async (job: PluginJobDelivery) => {
       .select({
         recording: calls.recording,
         recordingFile: calls.recordingFile,
+        callKey: calls.callKey,
         account: integrationAccounts,
       })
       .from(calls)
@@ -60,14 +84,13 @@ export const copyRecording = async (job: PluginJobDelivery) => {
     return row && { ...row, legs: legs.map((leg) => leg.cdr) };
   });
 
-  if (!found || found.recording || found.account.provider !== 'call') return;
+  if (!found || found.recording) return;
 
-  const pbx = pbxOf(call.open(found.account).account);
-  const path = await recordingPath(pbx, found.recordingFile, found.legs);
+  const file = await recordingFrom(found);
 
-  if (!path) return;
+  if (!file) return;
 
-  const recording = await storeFile(job.orgId, await downloadRecording(pbx, path));
+  const recording = await storeFile(job.orgId, file);
 
   await updateCall(found.account, callId, () =>
     Promise.resolve({ recording, recordingFile: null }),

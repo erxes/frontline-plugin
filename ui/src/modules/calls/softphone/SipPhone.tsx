@@ -12,8 +12,8 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { PHONE_PATH } from '@/calls/queries.ts';
 import { PLUGIN } from '~/plugin.ts';
 import { CallerContext } from './CallerContext.tsx';
-import { CallNote } from './CallNote.tsx';
-import { type CurrentCall, type NotedCall, useCallNotes, useCurrentCall } from './current.ts';
+import { CallNotes } from './CallNotes.tsx';
+import { type CurrentCall, useCallNotes, useCurrentCall } from './current.ts';
 import { DesktopLink, desktop } from './DesktopLink.tsx';
 import { publishPhone, takePendingDial, usePendingDial } from './live.ts';
 import { StatusDot, useCallText } from './PhonePanel.tsx';
@@ -98,35 +98,6 @@ const CallBar = ({ phone, call, caller }: OverPage) => {
         <IconPhoneOff />
       </Button>
     </div>
-  );
-};
-
-/**
- * The notes of the calls the member talked on, while they work on another page, newest first:
- * each with its tickets, as the Phone page keeps them, until they close it. A new call leaves them.
- */
-const CallNotes = ({ notes, onClose }: { notes: NotedCall[]; onClose: (id: string) => void }) => {
-  const { t } = useTranslation('frontline');
-
-  return (
-    <section
-      aria-label={t('call-notes', 'Call notes')}
-      className="flex max-h-120 w-80 flex-col gap-2 overflow-y-auto"
-    >
-      {notes.map(({ call, caller }) => (
-        <div key={call.id} className="rounded-lg border bg-background p-3 shadow-lg">
-          <CallNote
-            callId={call.id}
-            tagIds={call.tagIds}
-            conversationId={call.conversationId}
-            customerId={call.customerId}
-            customerPhone={call.customerPhone}
-            caller={caller}
-            onClose={() => onClose(call.id)}
-          />
-        </div>
-      ))}
-    </section>
   );
 };
 

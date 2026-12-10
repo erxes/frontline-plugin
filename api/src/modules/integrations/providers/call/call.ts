@@ -71,10 +71,13 @@ export const call = defineProvider({
   },
 });
 
-/** A CallPro line: CallPro posts each call's state to the line's webhook address. */
+/**
+ * A CallPro line: CallPro posts each call's state to the line's webhook address. `recordUrl` is
+ * where CallPro serves its recordings, a call's at `id=<call id>`; empty, it keeps none.
+ */
 export const callpro = defineProvider({
   name: 'callpro',
-  Config: z.object({ phone: z.string() }),
+  Config: z.object({ phone: z.string(), recordUrl: z.string().default('') }),
   Secret: z.object({}),
   // CallPro has no API to ask: the line works while its address takes posts.
   check: () => Promise.resolve(null),

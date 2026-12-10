@@ -36,13 +36,12 @@ import { metaConnectProcedures } from '#/modules/integrations/providers/metaConn
 import { metaPostProcedures } from '#/modules/integrations/providers/metaPosts.ts';
 import { telegramProcedures } from '#/modules/integrations/providers/telegram.ts';
 import { callbackProcedures } from '#/modules/calls/callbacks.ts';
+import { callCustomerProcedures } from '#/modules/calls/callCustomer.ts';
 import { callListProcedures } from '#/modules/calls/calls.ts';
 import { phoneProcedures } from '#/modules/calls/phone.ts';
 import { agentProcedures, queueProcedures } from '#/modules/calls/queues.ts';
-import {
-  callProcedures,
-  callProProcedures,
-} from '#/modules/integrations/providers/call/connect.ts';
+import { callProcedures } from '#/modules/integrations/providers/call/connect.ts';
+import { callProProcedures } from '#/modules/integrations/providers/call/callproSettings.ts';
 import { linkPreviewProcedures } from '#/modules/inbox/linkPreviews.ts';
 import { messageProcedures } from '#/modules/inbox/messages.ts';
 import { availabilityProcedures } from '#/modules/inbox/availability.ts';
@@ -115,6 +114,7 @@ export const router = {
   },
   calls: {
     ...callListProcedures,
+    ...callCustomerProcedures,
     callbacks: callbackProcedures,
     queues: queueProcedures,
     agents: agentProcedures,

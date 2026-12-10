@@ -22,6 +22,7 @@ import { conversationPath } from '~/plugin.ts';
 import { ActionsMenu } from '~/shared/Records.tsx';
 import { CALL_ICONS, CallStatus, CallTags, queueLabel, useDirectionNames } from './CallFields.tsx';
 import { RecordingPlayer } from './RecordingPlayer.tsx';
+import { SharedCustomers } from './SharedCustomers.tsx';
 import { type Call, durationText, useCall, useFetchRecording } from './queries.ts';
 import { InfoRow, PanelSkeleton } from '~/shared/Panel.tsx';
 import { ContactChip, MemberChip } from '~/shared/Person.tsx';
@@ -138,7 +139,7 @@ const Recording = ({ call }: { call: Call }) => {
   );
 };
 
-/** The Detail tab: the call's fields and its recording. */
+/** The Detail tab: the call's fields, the customers sharing its number, and its recording. */
 export const CallDetail = ({ contentId }: TRecordSlotProps) => {
   const call = useCall(contentId);
 
@@ -154,6 +155,7 @@ export const CallDetail = ({ contentId }: TRecordSlotProps) => {
   return (
     <>
       <Fields call={call.data} />
+      <SharedCustomers call={call.data} />
       <Recording call={call.data} />
     </>
   );

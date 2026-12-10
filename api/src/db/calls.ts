@@ -151,6 +151,14 @@ export const calls = table(
     conversationId: text().notNull(),
     /** A core customer id. */
     customerId: text().notNull(),
+    /**
+     * Core's customers with the caller's number, when more than one has it: a member confirms or
+     * switches which of them the call is with. Empty when the number is one customer's.
+     */
+    sharedCustomerIds: text()
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
     /** The provider's id for the call: the PBX's linked id, CallPro's call id. */
     callKey: text().notNull(),
     direction: text({ enum: CALL_DIRECTIONS }).notNull(),

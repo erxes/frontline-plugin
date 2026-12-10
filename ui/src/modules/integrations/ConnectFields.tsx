@@ -1,4 +1,5 @@
 import {
+  IconMicrophone,
   IconArrowDownLeft,
   IconArrowUpRight,
   IconClock,
@@ -154,20 +155,31 @@ export const PbxFields = ({ channelId = '' }: { channelId?: string }) => {
   );
 };
 
-/** A CallPro line: its number. */
+/** A CallPro line: its number, and where CallPro serves its recordings. */
 export const CallProFields = () => {
   const { t } = useTranslation('frontline');
 
   return (
-    <TextRow
-      label={t('phone', 'Phone')}
-      icon={IconPhone}
-      name="phone"
-      required
-      hint={t(
-        'callpro-phone-hint',
-        'Once connected, the account shows the webhook address to give CallPro.',
-      )}
-    />
+    <>
+      <TextRow
+        label={t('phone', 'Phone')}
+        icon={IconPhone}
+        name="phone"
+        required
+        hint={t(
+          'callpro-phone-hint',
+          'Once connected, the account shows the webhook address to give CallPro.',
+        )}
+      />
+      <TextRow
+        label={t('record-url', 'Recordings address')}
+        icon={IconMicrophone}
+        name="recordUrl"
+        hint={t(
+          'record-url-hint',
+          "CallPro's address for the line's recordings; a call's is fetched with its id.",
+        )}
+      />
+    </>
   );
 };
