@@ -1,5 +1,5 @@
 import type { AgentBlock } from '@erxes/core-contract';
-import { eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Tx } from '#/db/client.ts';
 import { type CONVERSATION_OPERATORS, conversations, integrations, messages } from '#/db/inbox.ts';
 import { ADAPTERS } from './adapters.ts';
@@ -73,9 +73,21 @@ export const addBotMessage = async (
   return true;
 };
 
+/** Whether the customer already read last that a person will answer. */
+const knowsOfPerson = async (tx: Tx, conversationId: string) => {
+  const [last] = await tx
+    .select({ content: messages.content })
+    .from(messages)
+    .where(and(eq(messages.conversationId, conversationId), eq(messages.internal, false)))
+    .orderBy(desc(messages.createdAt), desc(messages.id))
+    .limit(1);
+
+  return last?.content === HAND_OFF_MESSAGE;
+};
+
 /**
  * Hands the conversations to a person, so automations stop answering them, or back to the bot.
- * A handover tells the customer. Conversations already with that operator are left alone.
+ * A handover tells the customer, once until someone writes again. Conversations already with that operator are left alone.
  */
 export const setOperatorOf = async (
   tx: Tx,
@@ -98,9 +110,11 @@ export const setOperatorOf = async (
     );
 
   if (operator === 'person')
-    await inOrder(changed, (row) =>
-      addBotMessage(tx, orgId, row, HAND_OFF_MESSAGE, { answers: false }),
-    );
+    await inOrder(changed, async (row) => {
+      if (await knowsOfPerson(tx, row.id)) return;
+
+      await addBotMessage(tx, orgId, row, HAND_OFF_MESSAGE, { answers: false });
+    });
 
   await signalConversations(tx, orgId, changed);
 };
