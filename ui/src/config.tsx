@@ -117,7 +117,7 @@ export const CONFIG: IUIConfig = {
       title: 'Article',
       icon: IconArticle,
       detailPath: pageOf('knowledgebase/article'),
-      ...slots(async () => (await kb()).Article),
+      ...readSlots(async () => (await kb()).Article),
       tabs: [
         {
           value: 'content',

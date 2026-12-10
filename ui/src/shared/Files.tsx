@@ -1,8 +1,8 @@
 import type { InferClientOutputs } from '@orpc/client';
 import type { Client } from '@frontline/api';
 import { IconFile, IconUpload, IconX } from '@tabler/icons-react';
-import { Button, IconTip, Upload, useUpload } from 'erxes-ui';
-import { type ReactNode, useRef } from 'react';
+import { Button, IconTip, Spinner, Upload, useUpload } from 'erxes-ui';
+import { type ReactNode, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 /** A file on core's storage, as every record with files stores it (`api/src/db/table.ts`). */
@@ -28,7 +28,7 @@ export const ImageField = ({
 );
 
 /** Files as a `FileList`, the shape `useUpload` takes. */
-export const listOf = (files: File[]) => {
+const listOf = (files: File[]) => {
   const data = new DataTransfer();
 
   for (const file of files) data.items.add(file);
@@ -47,6 +47,9 @@ export const PickFiles = ({
   multiple,
   icon,
   busy,
+  variant = 'outline',
+  className = 'self-start',
+  selected,
   onPick,
 }: {
   label: string;
@@ -54,6 +57,9 @@ export const PickFiles = ({
   multiple?: boolean;
   icon?: ReactNode;
   busy?: boolean;
+  variant?: 'outline' | 'dashed';
+  className?: string;
+  selected?: boolean;
   onPick: (files: File[]) => void;
 }) => {
   const input = useRef<HTMLInputElement>(null);
@@ -92,8 +98,9 @@ export const PickFiles = ({
       ) : (
         <Button
           type="button"
-          variant="outline"
-          className="self-start"
+          variant={variant}
+          className={className}
+          selected={selected}
           disabled={busy}
           onClick={() => input.current?.click()}
         >
@@ -102,6 +109,76 @@ export const PickFiles = ({
         </Button>
       )}
     </>
+  );
+};
+
+/**
+ * One file on its way to core's storage, as a line with a spinner, gone once it lands
+ * (`onLanded`). A file that fails stays, saying so beside Remove, so the member sees which one
+ * didn't go. Each file uploads on its own, since erxes-ui's `useUpload` stops loading when the
+ * first of several lands and calls nothing on a failure.
+ */
+export const PendingFile = ({
+  file,
+  hidden,
+  onLanded,
+  onRemove,
+}: {
+  file: File;
+  hidden?: boolean;
+  onLanded: (attachment: Attachment) => void;
+  onRemove: () => void;
+}) => {
+  const { t } = useTranslation('frontline');
+  const { upload, isLoading } = useUpload();
+  const begun = useRef(false);
+  const [started, setStarted] = useState(false);
+  const failed = started && !isLoading;
+
+  // The upload starts once the line is on the page.
+  const start = (node: HTMLLIElement | null) => {
+    if (!node || begun.current) return;
+
+    begun.current = true;
+    setStarted(true);
+    upload({
+      files: listOf([file]),
+      afterUpload: ({ response, fileInfo }) =>
+        onLanded({ url: response, name: fileInfo.name, type: fileInfo.type, size: fileInfo.size }),
+    });
+  };
+
+  if (failed)
+    return (
+      <li hidden={hidden} className="flex items-center gap-2 text-sm text-destructive-text">
+        <span className="truncate">
+          {t('upload-failed-name', 'Could not upload {{name}}', { name: file.name })}
+        </span>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="ml-auto"
+          aria-label={t('remove-file', 'Remove {{name}}', { name: file.name })}
+          onClick={onRemove}
+        >
+          <IconX />
+        </Button>
+      </li>
+    );
+
+  return (
+    <li
+      ref={start}
+      hidden={hidden}
+      className="flex items-center gap-2 text-sm text-muted-foreground"
+    >
+      <Spinner
+        size="sm"
+        aria-label={t('uploading-name', 'Uploading {{name}}', { name: file.name })}
+      />
+      <span className="truncate">{file.name}</span>
+    </li>
   );
 };
 

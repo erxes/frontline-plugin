@@ -172,6 +172,8 @@ test('the topics, and an article in a topic', async ({ page, api, request }) => 
   await page.goto(recordPath(KB, 'frontline:kb-topic'));
   await expect(panel.getByRole('textbox', { name: 'Title', exact: true })).toBeVisible();
   await expectAccessible(page, page.getByRole('link', { name: title, exact: true }));
+  await page.goto(`${topic}/articles/new`);
+  await expectAccessible(page, page.getByRole('combobox', { name: 'Category' }));
   await page.goto(topic);
   await page.getByRole('link', { name: 'Refunds', exact: true }).click();
   await expectAccessible(page, page.getByRole('textbox', { name: 'Title', exact: true }));

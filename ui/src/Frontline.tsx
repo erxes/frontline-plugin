@@ -57,6 +57,10 @@ const ArticlePage = lazy(
   withText(async () => ({ default: (await import('@/knowledgebase/pages.ts')).ArticlePage })),
 );
 
+const ArticleNewPage = lazy(
+  withText(async () => ({ default: (await import('@/knowledgebase/pages.ts')).ArticleNewPage })),
+);
+
 const TagsPage = lazy(
   withText(async () => ({ default: (await import('@/settings/TagsPage.tsx')).TagsPage })),
 );
@@ -324,6 +328,7 @@ export const Frontline = () => (
             path=":topicId/kbsettings"
             element={<Redirect path="knowledgebase" param="topicId" rest="/settings" />}
           />
+          <Route path=":topicId/articles/new" element={<ArticleNewPage />} />
           <Route path=":topicId/:section" element={<TopicPage />} />
         </Route>
         <Route path="help-centers/*" element={<HelpCenterRoutes />} />
