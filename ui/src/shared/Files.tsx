@@ -173,11 +173,10 @@ export const PendingFile = ({
       hidden={hidden}
       className="flex items-center gap-2 text-sm text-muted-foreground"
     >
-      <Spinner
-        size="sm"
-        aria-label={t('uploading-name', 'Uploading {{name}}', { name: file.name })}
-      />
-      <span className="truncate">{file.name}</span>
+      <Spinner size="sm" containerClassName="flex-none" />
+      <span className="truncate">
+        {t('uploading-name', 'Uploading {{name}}', { name: file.name })}
+      </span>
     </li>
   );
 };
