@@ -33,7 +33,7 @@ const agentEvent = (
   };
 
   const about = { subjectType: null, subjectId: null, entityType: null, entityId: null };
-  const actor = { actorType: 'system', actorId: null };
+  const actor = { actorType: 'system', actorId: null, agentKeyId: null };
 
   return api.post(
     '/events',

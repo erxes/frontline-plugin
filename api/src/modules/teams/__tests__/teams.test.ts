@@ -48,6 +48,7 @@ const unitEvent = (orgId: string, action: string, unitId: string) => {
       entityId: unitId,
       actorType: 'user',
       actorId: 'admin',
+      agentKeyId: null,
       payload: { kind: 'department', changed: ['name'] },
       summary: null,
       link: null,
