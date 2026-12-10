@@ -1,8 +1,7 @@
 import { IconRefresh, IconSend2, IconUserShare } from '@tabler/icons-react';
 import { useMutation } from '@tanstack/react-query';
 import { Button, cn, Form, IconTip, InputGroup, Spinner } from 'erxes-ui';
-import { useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { type SubmitEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { orpc } from '~/orpc.ts';
 
@@ -12,7 +11,12 @@ const TurnView = ({ turn }: { turn: Turn }) => {
   const { t } = useTranslation('frontline');
 
   return (
-    <li className={cn('flex max-w-full flex-col gap-1', turn.from === 'customer' && 'items-end')}>
+    <li
+      className={cn(
+        'flex max-w-full flex-col gap-1',
+        turn.from === 'customer' ? 'items-end' : 'items-start',
+      )}
+    >
       <p
         role={turn.from === 'error' ? 'alert' : undefined}
         className={cn(
@@ -75,23 +79,30 @@ const useTry = (agentId: string, save: () => Promise<string | undefined>) => {
   };
 };
 
-/** The customer's next message; Enter sends it, and it stays while `onSend` says it didn't go. */
+/** The customer's next message; Enter sends it, and it comes back when `onSend` says it didn't go. */
 const Ask = ({ busy, onSend }: { busy: boolean; onSend: (text: string) => Promise<boolean> }) => {
   const { t } = useTranslation('frontline');
-  const { register, reset, handleSubmit } = useForm({ defaultValues: { text: '' } });
+  const [text, setText] = useState('');
   const label = t('agent-ask', 'Ask as a customer');
 
-  const submit = handleSubmit(async ({ text }) => {
+  const submit = async (event: SubmitEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
     const message = text.trim();
 
-    if (message && !busy && (await onSend(message))) reset();
-  });
+    if (!message || busy) return;
+
+    setText('');
+
+    if (!(await onSend(message))) setText((written) => written || text);
+  };
 
   return (
     <form onSubmit={(event) => void submit(event)}>
       <InputGroup>
         <InputGroup.Input
-          {...register('text')}
+          value={text}
+          onChange={(event) => setText(event.target.value)}
           autoComplete="off"
           maxLength={10_000}
           placeholder={label}
