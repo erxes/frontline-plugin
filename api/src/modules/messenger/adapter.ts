@@ -1,6 +1,8 @@
 import { EventEmitter } from 'node:events';
 import { z } from 'zod';
 import type { Adapter } from '../inbox/adapters.ts';
+import { withOrg } from '#/db/client.ts';
+import { notifyVisitors } from '../inbox/shared.ts';
 import { Color } from '../fields.ts';
 import { HOURS_DAYS } from './view.ts';
 
@@ -114,6 +116,10 @@ export const messenger = {
   label: 'Messenger',
   config: MessengerConfig,
   surveys: true,
+  typing: async (_tx, { orgId, conversation }) => ({
+    everyMs: 3000,
+    show: () => withOrg(orgId, (tx) => notifyVisitors(tx, orgId, [conversation], 'typing')),
+  }),
 } satisfies Adapter;
 
 /**

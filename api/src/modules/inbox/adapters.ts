@@ -24,6 +24,9 @@ export type Outgoing = {
   };
 };
 
+/** The provider's sign that an answer is coming, such as three dots, shown again every `everyMs`. */
+export type Typing = { everyMs: number; show: () => Promise<unknown> };
+
 /**
  * One kind of integration: how the inbox reaches its customers. Inbox code calls these and never
  * names a provider. Inbound messages come the other way, through `receive` (`receive.ts`).
@@ -60,6 +63,14 @@ export type Adapter = {
       emojis: string[];
     },
   ) => Promise<() => Promise<void>>;
+  /**
+   * Shows the customer that an answer is coming. Like `send`, it reads in `tx` and returns the
+   * provider's call; null, or none, for a provider that shows nothing.
+   */
+  typing?: (
+    tx: Tx,
+    waiting: Omit<Outgoing, 'message'> & { orgId: string },
+  ) => Promise<Typing | null>;
   /** Whether its customers see a survey message and vote on it, as the messenger's visitors do. */
   surveys?: boolean;
   /** Its conversations take internal notes only: a phone call has no thread to answer in. */

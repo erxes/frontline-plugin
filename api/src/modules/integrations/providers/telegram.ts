@@ -193,6 +193,11 @@ export const telegram = defineProvider({
       reaction: latest ? [{ type: 'emoji', emoji: latest }] : [],
     });
   },
+  typing: {
+    everyMs: 4000,
+    show: ({ secret }, threadId) =>
+      call(secret.token, 'sendChatAction', z.boolean(), { chat_id: threadId, action: 'typing' }),
+  },
   disconnect: async ({ secret }) => {
     await call(secret.token, 'deleteWebhook', z.boolean());
   },

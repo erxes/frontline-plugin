@@ -33,7 +33,7 @@ const idOf = (event: Event) => {
     : undefined;
 };
 
-/** How long a member's typing shows after their last keystroke. */
+/** How long a member's or the agent's typing shows after its last signal. */
 const TYPING_MS = 4000;
 
 export type Session = { token: string; identified: boolean };
@@ -108,7 +108,10 @@ export const useMessenger = (api: MessengerApi, language: string | undefined) =>
     stream.addEventListener('changed', (event) => {
       const id = idOf(event);
 
+      setTyping((was) => (was === id ? null : was));
+
       if (id) setChanged({ id, at: Date.now() });
+
       void refresh();
     });
     stream.addEventListener('typing', (event) => {

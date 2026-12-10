@@ -92,6 +92,11 @@ export const discord = defineProvider({
       { method: emojis.includes(emoji) ? 'PUT' : 'DELETE' },
     );
   },
+  typing: {
+    everyMs: 8000,
+    show: ({ secret }, threadId) =>
+      rest(secret.token, Routes.channelTyping(threadId), { method: 'POST' }),
+  },
 });
 
 /**

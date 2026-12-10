@@ -57,11 +57,13 @@ const answered = (orgId: string, eventId: string, key: string, answer: string, b
   });
 
 const Sent = z.object({ message: z.record(z.string(), z.unknown()) });
+const Typing = z.object({ sender_action: z.literal('typing_on') });
 
 /** What each message the page sent through Meta said, oldest first. */
 const sentToMeta = (calls: ProviderCall[]) =>
   calls
     .filter((call) => call.method === 'POST' && call.url.pathname.endsWith('/me/messages'))
+    .filter((call) => !Typing.safeParse(call.body).success)
     .map((call) => Sent.parse(call.body).message);
 
 /** What frontline gave the agent in conversation `id`. */

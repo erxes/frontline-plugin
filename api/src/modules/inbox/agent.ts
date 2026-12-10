@@ -24,6 +24,7 @@ import { integrationFor } from './integrations.ts';
 import { takeOver } from './assign.ts';
 import { addBotMessage, handToPerson } from './operator.ts';
 import { signalConversations } from './shared.ts';
+import { showTyping } from './typing.ts';
 
 /** The conversation `key` names, locked, while its integration's agent is `agentId`. */
 const conversationOf = async (tx: Tx, { agentId, key }: { agentId: string; key: string }) => {
@@ -170,6 +171,8 @@ export const submitToAgent = async (
   if (!agent) return;
 
   const { agentId } = agent;
+
+  if (!agent.forAnother) void showTyping(orgId, message.conversationId);
 
   await submit(orgId, agent, message, customerId).catch((error: unknown) => {
     logger.error(
