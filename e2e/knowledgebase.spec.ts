@@ -9,6 +9,7 @@ import {
   test,
   unique,
 } from './fixtures.ts';
+import { pdf } from './pdf.ts';
 
 const KB = '/frontline/knowledgebase';
 
@@ -169,6 +170,42 @@ test('a manager writes a whole article on one page, in a category made there', a
   await expect(title).toHaveValue('');
   await page.getByRole('button', { name: 'Cancel' }).click();
   await expectPage(page, 'Articles');
+});
+
+test('a file fills a new article in, and says why when it has no text', async ({ page }) => {
+  const articles = await newTopic(page, `Files ${unique()}`);
+  const title = page.getByRole('textbox', { name: 'Title', exact: true });
+  const body = page.getByRole('textbox', { name: 'Article', exact: true });
+  const file = page.locator('input[type="file"][accept=".pdf,.docx,.xlsx"]');
+
+  await page.goto(`${articles}/categories`);
+  await newCategory(page, 'General');
+  await page.goto(articles);
+  await startArticle(page);
+  await expect(body).toBeVisible();
+
+  await file.setInputFiles(pdf('Scan.pdf'));
+  await expect(page.getByRole('alert').filter({ hasText: 'Scan.pdf' })).toContainText(
+    'its pages are probably scanned',
+  );
+  await page.getByRole('button', { name: 'Remove Scan.pdf' }).click();
+  await expect(title).toHaveValue('');
+
+  await file.setInputFiles(pdf('Refund policy.pdf', 'Money back in 5 days.'));
+  await expect(title).toHaveValue('Refund policy');
+  await expect(body).toContainText('Money back in 5 days.');
+
+  // The next file goes after what is written, under the same title.
+  await file.setInputFiles(pdf('Cards.pdf', 'Cards take 10 days.'));
+  await expect(body).toContainText(/Money back in 5 days\..*Cards take 10 days\./s);
+  await expect(title).toHaveValue('Refund policy');
+
+  // The files stay with the article.
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(page).toHaveURL(/\/knowledgebase\/article\/[^/?]+$/);
+  await expect(page.getByText('Money back in 5 days.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Refund policy.pdf' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Cards.pdf' })).toBeVisible();
 });
 
 test('a manager duplicates and deletes an article, then sets up and deletes its topic', async ({
