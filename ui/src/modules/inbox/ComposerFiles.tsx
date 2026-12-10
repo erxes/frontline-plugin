@@ -1,81 +1,10 @@
-import { IconPaperclip, IconX } from '@tabler/icons-react';
-import { Button, Spinner, useUpload } from 'erxes-ui';
-import { type ClipboardEvent, type DragEvent, useRef, useState } from 'react';
+import { IconPaperclip } from '@tabler/icons-react';
+import { type ClipboardEvent, type DragEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { type Attachment, FileList, listOf, PickFiles } from '~/shared/Files.tsx';
+import { type Attachment, FileList, PendingFile, PickFiles } from '~/shared/Files.tsx';
 
 /** A file picked, pasted or dropped, until core's storage holds it, and the tab it goes to. */
 type Pending = { id: string; file: File; note: boolean };
-
-/**
- * One file on its way to core's storage, as a line with a spinner, gone once it lands
- * (`onLanded`). A file that fails stays, saying so beside Remove, so the member sees which one
- * didn't go. Each file uploads on its own, since erxes-ui's `useUpload` stops loading when the
- * first of several lands and calls nothing on a failure.
- */
-const PendingFile = ({
-  file,
-  hidden,
-  onLanded,
-  onRemove,
-}: {
-  file: File;
-  hidden: boolean;
-  onLanded: (attachment: Attachment) => void;
-  onRemove: () => void;
-}) => {
-  const { t } = useTranslation('frontline');
-  const { upload, isLoading } = useUpload();
-  const begun = useRef(false);
-  const [started, setStarted] = useState(false);
-  const failed = started && !isLoading;
-
-  // The upload starts once the line is on the page.
-  const start = (node: HTMLLIElement | null) => {
-    if (!node || begun.current) return;
-
-    begun.current = true;
-    setStarted(true);
-    upload({
-      files: listOf([file]),
-      afterUpload: ({ response, fileInfo }) =>
-        onLanded({ url: response, name: fileInfo.name, type: fileInfo.type, size: fileInfo.size }),
-    });
-  };
-
-  if (failed)
-    return (
-      <li hidden={hidden} className="flex items-center gap-2 text-sm text-destructive-text">
-        <span className="truncate">
-          {t('upload-failed-name', 'Could not upload {{name}}', { name: file.name })}
-        </span>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="ml-auto"
-          aria-label={t('remove-file', 'Remove {{name}}', { name: file.name })}
-          onClick={onRemove}
-        >
-          <IconX />
-        </Button>
-      </li>
-    );
-
-  return (
-    <li
-      ref={start}
-      hidden={hidden}
-      className="flex items-center gap-2 text-sm text-muted-foreground"
-    >
-      <Spinner
-        size="sm"
-        aria-label={t('uploading-name', 'Uploading {{name}}', { name: file.name })}
-      />
-      <span className="truncate">{file.name}</span>
-    </li>
-  );
-};
 
 /**
  * The composer's files: picked from the paperclip, pasted, or dropped on the card. Each shows with

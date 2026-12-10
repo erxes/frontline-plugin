@@ -4,7 +4,7 @@ import { checkDomains } from '#/modules/helpcenter/domains.ts';
 import { takeBackWaiting } from '#/modules/inbox/agentTakeBack.ts';
 import { checkReplies, sendAwayReply } from '#/modules/inbox/replyCheck.ts';
 import { sendReply } from '#/modules/inbox/send.ts';
-import { publishScheduled } from '#/modules/knowledgebase/articles.ts';
+import { publishScheduled } from '#/modules/knowledgebase/publish.ts';
 import { checkAccounts, syncMail } from '#/modules/integrations/jobs.ts';
 import { copyRecording } from '#/modules/integrations/providers/call/recording.ts';
 import { keepDiscordGateways } from '#/modules/integrations/providers/discordGateway.ts';

@@ -65,6 +65,7 @@ const merged = async (orgId: string, kind: string, keptId: string, mergedIds: st
           entityId: keptId,
           actorType: 'user',
           actorId: 'admin',
+          agentKeyId: null,
           payload: { mergedIds },
           summary: null,
           link: null,

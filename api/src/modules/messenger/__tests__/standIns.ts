@@ -84,6 +84,8 @@ export const coreStandIn = (actual: typeof CoreModule) => ({
                       status: 403,
                       code: 'FORBIDDEN',
                       message: 'The key may not list orders',
+                      permission: 'orders.view',
+                      lacking: 'agent',
                     },
                   ],
                 }))

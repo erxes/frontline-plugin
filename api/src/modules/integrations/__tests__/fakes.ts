@@ -179,6 +179,7 @@ export const serve = () => {
           ...about,
           actorType: 'system',
           actorId: null,
+          agentKeyId: null,
           occurredAt: at,
           createdAt: at,
         },

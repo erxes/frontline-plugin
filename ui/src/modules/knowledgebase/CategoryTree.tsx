@@ -1,4 +1,5 @@
 import { Select } from 'erxes-ui';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type CategoryRow, subtreeOf, useAllTopics, useCategories } from './useKnowledgeBase.ts';
 
@@ -23,12 +24,14 @@ export const CategorySelect = ({
   value,
   onChange,
   label,
+  icon,
   flush = false,
 }: {
   topicId: string;
   value: string;
   onChange: (id: string) => void;
   label: string;
+  icon?: ReactNode;
   flush?: boolean;
 }) => {
   const rows = useCategories(topicId).data ?? [];
@@ -36,6 +39,7 @@ export const CategorySelect = ({
   return (
     <Select value={value} onValueChange={onChange}>
       <Select.Trigger aria-label={label} variant={flush ? 'flush' : 'default'}>
+        {icon}
         <Select.Value />
       </Select.Trigger>
       <Select.Content>

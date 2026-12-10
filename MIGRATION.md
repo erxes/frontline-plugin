@@ -117,7 +117,7 @@ Procedures replace the 337 GraphQL types.
 - [x] `frontline_api/src/modules/integrations/mail/utils/cloudflare/worker.ts` (path) → plugin-owned: a job in the API process. Dropped: Cloudflare mail, its drafts and its pipelines are left out (the "Cloudflare email routing with its worker and provisioning, the sending quota, mail drafts, and mail pipelines whose address opened tickets" row in DECISIONS.md)
 - [x] `frontline_api/src/modules/integrations/mail/worker/bundle.generated.ts` (path) → plugin-owned: a job in the API process. Dropped: Cloudflare mail, its drafts and its pipelines are left out (the "Cloudflare email routing with its worker and provisioning, the sending quota, mail drafts, and mail pipelines whose address opened tickets" row in DECISIONS.md)
 - [x] `frontline_api/src/modules/integrations/telegram/meta/automation/workers.ts` (path) → `frontline.telegram.send_message` runs when core calls `/api/automations/actions/:type` (`api/src/modules/integrations/actions.ts`)
-- [x] `frontline_api/src/modules/knowledgebase/utils/scheduledPublish.ts` (createMQWorkerWithListeners) → core's `knowledgebase.publish` job each minute runs `publishScheduled` (`api/src/modules/knowledgebase/articles.ts`, `api/src/jobs.ts`)
+- [x] `frontline_api/src/modules/knowledgebase/utils/scheduledPublish.ts` (createMQWorkerWithListeners) → core's `knowledgebase.publish` job each minute runs `publishScheduled` (`api/src/modules/knowledgebase/publish.ts`, `api/src/jobs.ts`)
 - [x] `frontline_api/src/modules/ticket/utils/slaWorker.ts` (createMQWorkerWithListeners, path) → plugin-owned: a job in the API process. The `tickets.sla` job (`JOBS.sla`)
   - note: waits for notifications; tickets keep their SLA due and met times, which the job will read
 

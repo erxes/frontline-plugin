@@ -1,8 +1,9 @@
 import { IconArticle, IconBook, IconFolders, IconSettings } from '@tabler/icons-react';
-import { useOpenRecord } from 'erxes-ui';
+import { listFilterQuery, textOf, useOpenRecord } from 'erxes-ui';
+import { useQueryState } from 'nuqs';
 import { useTranslation } from 'react-i18next';
-import { useParams } from 'react-router-dom';
-import { KB_ARTICLE_TYPE, KB_CATEGORY_TYPE } from '~/plugin.ts';
+import { useNavigate, useParams } from 'react-router-dom';
+import { KB_CATEGORY_TYPE } from '~/plugin.ts';
 import { CreateButton } from '~/shared/List.tsx';
 import {
   RecordWorkspace,
@@ -15,6 +16,7 @@ import { TopicArticles } from './TopicArticles.tsx';
 import { TopicCategories } from './TopicCategories.tsx';
 import { TopicSettings } from './TopicSettings.tsx';
 import {
+  newArticlePath,
   type Topic,
   TOPIC_SECTIONS,
   type TopicSection,
@@ -46,18 +48,28 @@ const useSections = (topicId: string, topic: Topic | undefined) => {
   } satisfies Record<TopicSection, WorkspaceSection>;
 };
 
-/** The header's one action: a new article or category, drafted in core's side panel. */
+/** The category the articles list is narrowed to, as its filter bar holds it; empty without one. */
+const useListedCategory = () => {
+  const [filter] = useQueryState('advanced', listFilterQuery.advanced);
+  const rules = filter?.rules.flatMap((rule) => ('path' in rule ? [rule] : [])) ?? [];
+
+  return textOf(rules.find(({ path, op }) => path === 'subject.categoryId' && op === 'eq')?.value);
+};
+
+/** The header's one action: a new article on a page of its own, or a category in core's panel. */
 const NewButton = ({ topicId, section }: { topicId: string; section: TopicSection }) => {
   const { t } = useTranslation('frontline');
   const can = useKbAccess();
   const { openNew } = useOpenRecord();
+  const navigate = useNavigate();
+  const listed = useListedCategory();
 
   if (section === 'articles')
     return (
       <CreateButton
         allowed={can.articles}
         label={t('kb-new-article', 'New article')}
-        onClick={() => openNew(KB_ARTICLE_TYPE, { topicId })}
+        onClick={() => void navigate(newArticlePath(topicId, listed))}
       />
     );
 

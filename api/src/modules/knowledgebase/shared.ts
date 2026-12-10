@@ -19,6 +19,9 @@ const { orgId: categoryOrg, ...categoryColumns } = getTableColumns(kbCategories)
 /** What procedures return: the rows without `org_id`, which the caller already knows. */
 export { categoryColumns, topicColumns };
 
+/** The longest body an article takes, in characters of HTML. */
+export const CONTENT_MAX = 1_000_000;
+
 /** A short code for embeds and links, unique in the organisation. */
 export const Code = Blank(100);
 
