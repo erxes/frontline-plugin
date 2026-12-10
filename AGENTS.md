@@ -70,8 +70,8 @@ without line-by-line review.
   with `verifyPluginSession`. The same procedures are REST at `/api/v1`,
   documented at `/api/openapi/member.json`.
 - Skills are in `.agents/skills/`; run `verify` before calling a change done.
-- An AI agent on the messenger, Facebook or Instagram is the Bot tab and
-  `api/src/modules/inbox/agent.ts`, never automations.
+- A customer agent is `modules/agents` and the "AI agent" tab of the integration
+  it answers (`inbox/agent.ts`), never automations.
 - This repo ports the old erxes `frontline` plugin. Read `PORTING.md`
   first, then work through the `plugin-migrate` skill.
 - What core promises plugins, and what counts as a breaking change, is core's

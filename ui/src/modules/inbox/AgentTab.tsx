@@ -1,89 +1,164 @@
-import { orpc as core } from '@erxes/core-contract/client';
-import { IconAlertTriangle, IconChevronRight, IconClockPlay, IconRobot } from '@tabler/icons-react';
-import { useIntegration, useIntegrationChange } from '@/inbox/queries.ts';
-import { useMutation, useQuery } from '@tanstack/react-query';
 import {
-  Alert,
+  IconChevronRight,
+  IconClockPlay,
+  IconPlus,
+  IconRobot,
+  IconUsers,
+} from '@tabler/icons-react';
+import {
   buttonVariants,
-  Empty,
   PanelField,
   PanelSection,
   Select,
+  ToggleGroup,
   type TRecordSlotProps,
-  toast,
 } from 'erxes-ui';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { orpc } from '~/orpc.ts';
+import { ApprovalNotice } from '@/agents/ApprovalNotice.tsx';
+import { InfoTip } from '@/agents/InfoTip.tsx';
+import {
+  agentPath,
+  type ListedAgent,
+  newAgentPath,
+  useAgents,
+  useSetAgent,
+} from '@/agents/queries.ts';
 import { takesNotesOnly } from '~/shared/kinds.tsx';
 import { PanelSkeleton, ReadOnly } from '~/shared/Panel.tsx';
+import { useCan } from '~/shared/permissions.ts';
 import { useSpanText } from '~/shared/spanText.ts';
+import { type Integration, useIntegration } from './queries.ts';
 
-/** The Select's value for no agent. Agent ids are core's 17-character ids, never this. */
-const OFF = 'off';
-
-/** Core's page where admins make agents. */
-const AGENTS_PATH = '/settings/agents';
-
-/** The templates whose agents take orders or bookings, which they do through a portal. */
-const SELLING_TEMPLATES = new Set<string | null>(['shop', 'hotel', 'tours']);
-
-/** Says a selling agent can't take orders or bookings here without a portal, and links its settings. */
-const NoPortal = ({ agentId }: { agentId: string }) => {
-  const { t } = useTranslation('frontline');
-
-  return (
-    <Alert variant="warning" className="mx-3 w-auto">
-      <IconAlertTriangle />
-      <Alert.Description>
-        <Link to={`${AGENTS_PATH}/${agentId}`} className="underline underline-offset-2">
-          {t(
-            'bot-agent-no-portal',
-            'This agent has no portal: it can’t take orders or bookings here.',
-          )}
-        </Link>
-      </Alert.Description>
-    </Alert>
-  );
-};
-
-const MakeAgent = () => {
-  const { t } = useTranslation('frontline');
-
-  return (
-    <Link
-      to={AGENTS_PATH}
-      className={buttonVariants({ variant: 'ghost', size: 'sm', className: 'justify-start' })}
-    >
-      {t('bot-agent-make', 'Make an agent')}
-      <IconChevronRight />
-    </Link>
-  );
-};
-
-const NoAgents = () => {
-  const { t } = useTranslation('frontline');
-
-  return (
-    <Empty variant="outline" className="m-3">
-      <Empty.Header>
-        <Empty.Media>
-          <IconRobot />
-        </Empty.Media>
-        <Empty.Title>{t('bot-agent-none', 'No agents yet')}</Empty.Title>
-        <Empty.Description>
-          {t('bot-agent-none-description', 'Make one in Settings › Agents, then pick it here.')}
-        </Empty.Description>
-      </Empty.Header>
-      <Empty.Content>
-        <MakeAgent />
-      </Empty.Content>
-    </Empty>
-  );
-};
+/** The Select's value for no wait. */
+const NEVER = 'never';
 
 /** The waits a member picks from before the agent answers again. */
 const TAKE_BACK_MINUTES = [15, 60, 240, 1440, 4320];
+
+const Refusal = ({ error }: { error: Error }) => (
+  <p role="alert" className="p-3 text-sm text-destructive-text">
+    {error.message}
+  </p>
+);
+
+/** When the agent steps back, and what each kind of integration leaves to people. */
+const useAnswersTip = (kind: string) => {
+  const { t } = useTranslation('frontline');
+
+  const ofKind: Record<string, string> = {
+    facebook: t('agent-tip-meta', 'It answers direct messages, not comments.'),
+    instagram: t('agent-tip-meta', 'It answers direct messages, not comments.'),
+    telegram: t('agent-tip-telegram', 'It answers private chats, not groups.'),
+    discord: t('agent-tip-discord', 'It answers direct messages and mentions.'),
+    mail: t('agent-tip-mail', 'It skips auto-replies and bulk mail.'),
+  };
+
+  return [
+    t('agent-tip', 'It answers until a member replies or is assigned.'),
+    ...(ofKind[kind] ? [ofKind[kind]] : []),
+  ].join(' ');
+};
+
+const ANSWERERS = ['people', 'agent'] as const;
+
+/** People or an AI agent, as two halves of one switch. */
+const WhoAnswers = ({
+  agent,
+  kind,
+  onChange,
+}: {
+  agent: boolean;
+  kind: string;
+  onChange: (agent: boolean) => void;
+}) => {
+  const { t } = useTranslation('frontline');
+  const label = t('agent-who-answers', 'Who answers first');
+  const names = { people: t('people', 'People'), agent: t('ai-agent', 'AI agent') };
+  const icons = { people: IconUsers, agent: IconRobot };
+
+  return (
+    <div className="flex flex-col gap-2 px-3">
+      <span className="flex items-center gap-1 text-sm font-medium">
+        {label}
+        <InfoTip label={useAnswersTip(kind)} />
+      </span>
+      <ToggleGroup
+        value={[agent ? 'agent' : 'people']}
+        onValueChange={([picked]) => {
+          if (picked) onChange(picked === 'agent');
+        }}
+        variant="outline"
+        aria-label={label}
+        className="w-full"
+      >
+        {ANSWERERS.map((one) => {
+          const Icon = icons[one];
+
+          return (
+            <ToggleGroup.Item key={one} value={one} className="flex-1">
+              <Icon />
+              {names[one]}
+            </ToggleGroup.Item>
+          );
+        })}
+      </ToggleGroup>
+    </div>
+  );
+};
+
+/** The agent that answers, picked among the organisation's; a pick saves at once. */
+const AgentRow = ({
+  agents,
+  agentId,
+  onChange,
+}: {
+  agents: ListedAgent[];
+  agentId: string | null;
+  onChange: (agentId: string) => void;
+}) => {
+  const { t } = useTranslation('frontline');
+  const label = t('bot-agent', 'Agent');
+  const chosen = agents.find((agent) => agent.id === agentId);
+  const unlisted = agentId && !chosen ? agentId : null;
+
+  return (
+    <PanelField icon={IconRobot} label={label} cell={false}>
+      <span className="flex min-w-0 items-center">
+        <Select
+          value={agentId ?? ''}
+          onValueChange={(next) => {
+            if (typeof next === 'string' && next && next !== agentId) onChange(next);
+          }}
+        >
+          <Select.Trigger variant="flush" aria-label={label} className="min-w-0 flex-1">
+            <Select.Value placeholder={t('agent-choose', 'Choose an agent')}>
+              {chosen?.name ?? (unlisted ? t('ai-agent', 'AI agent') : undefined)}
+            </Select.Value>
+          </Select.Trigger>
+          <Select.Content>
+            {unlisted && <Select.Item value={unlisted}>{t('ai-agent', 'AI agent')}</Select.Item>}
+            {agents.map((agent) => (
+              <Select.Item key={agent.id} value={agent.id}>
+                {agent.name}
+              </Select.Item>
+            ))}
+          </Select.Content>
+        </Select>
+        {chosen && (
+          <Link
+            to={agentPath(chosen.id)}
+            aria-label={t('agent-open', 'Open {{name}}', { name: chosen.name })}
+            className={buttonVariants({ variant: 'ghost', size: 'icon' })}
+          >
+            <IconChevronRight />
+          </Link>
+        )}
+      </span>
+    </PanelField>
+  );
+};
 
 /**
  * How long a customer waits on a person before the agent answers again, or Never; a pick saves
@@ -107,16 +182,16 @@ const TakeBack = ({
   return (
     <PanelField icon={IconClockPlay} label={label} cell={false}>
       <Select
-        value={minutes ? String(minutes) : OFF}
+        value={minutes ? String(minutes) : NEVER}
         onValueChange={(next) => {
-          if (typeof next === 'string') onChange(next === OFF ? null : Number(next));
+          if (typeof next === 'string') onChange(next === NEVER ? null : Number(next));
         }}
       >
         <Select.Trigger variant="flush" aria-label={label}>
           <Select.Value />
         </Select.Trigger>
         <Select.Content>
-          <Select.Item value={OFF}>{t('bot-agent-take-back-never', 'Never')}</Select.Item>
+          <Select.Item value={NEVER}>{t('bot-agent-take-back-never', 'Never')}</Select.Item>
           {options.map((option) => (
             <Select.Item key={option} value={String(option)}>
               {span(option * 60)}
@@ -128,136 +203,81 @@ const TakeBack = ({
   );
 };
 
-/** When the agent answers, and what each kind of integration leaves to people. */
-const AgentHints = ({ kind, agentId }: { kind: string; agentId: string | null }) => {
+/**
+ * Who answers the integration first. Turning the agent on picks the only one there is; among
+ * several the member picks, and people answer until they do.
+ */
+const Answering = ({
+  integration,
+  agents,
+}: {
+  integration: Integration;
+  agents: ListedAgent[];
+}) => {
   const { t } = useTranslation('frontline');
+  const makes = useCan()('integrationManage');
+  const { set } = useSetAgent();
+  const [choosing, setChoosing] = useState(false);
+  const { id, kind, agentId, agentTakeBackMinutes, canManage } = integration;
+  const on = Boolean(agentId) || choosing;
+  const pick = (next: string | null) => set({ id, agentId: next });
 
-  const kindHints: Record<string, string> = {
-    facebook: t(
-      'bot-agent-meta-hint',
-      'It answers direct messages. Comments on posts, and taps on the page bot’s buttons, wait for a member or an automation.',
-    ),
-    telegram: t('bot-agent-telegram-hint', 'It answers private chats, not groups.'),
-    discord: t('bot-agent-discord-hint', 'It answers direct messages and mentions of the bot.'),
-    mail: t('bot-agent-mail-hint', 'It skips auto-replies, mailing lists and bulk mail.'),
+  const turn = (agent: boolean) => {
+    const [only, ...others] = agents;
+
+    setChoosing(agent);
+
+    if (!agent && agentId) pick(null);
+
+    if (agent && !agentId && only && others.length === 0) pick(only.id);
   };
-
-  const kindHint = kindHints[kind === 'instagram' ? 'facebook' : kind];
 
   return (
     <>
-      <p className="px-3 text-sm text-muted-foreground">
-        {t(
-          'bot-agent-hint',
-          'It answers each conversation until a member replies or is assigned, or it has no answer.',
+      {on && <ApprovalNotice className="mx-3 w-auto" />}
+      <ReadOnly when={!canManage}>
+        <WhoAnswers agent={on} kind={kind} onChange={turn} />
+        {on && (
+          <div className="flex flex-col">
+            {(agentId ?? agents.length > 0) && (
+              <AgentRow agents={agents} agentId={agentId} onChange={pick} />
+            )}
+            {agentId && (
+              <TakeBack
+                minutes={agentTakeBackMinutes}
+                onChange={(takeBackMinutes) => set({ id, takeBackMinutes })}
+              />
+            )}
+            {makes && canManage && (
+              <Link
+                to={newAgentPath(id)}
+                className={buttonVariants({
+                  variant: agents.length > 0 ? 'ghost' : 'default',
+                  size: 'sm',
+                  className: 'mx-3 mt-2 self-start',
+                })}
+              >
+                <IconPlus />
+                {t('agent-new', 'New agent')}
+              </Link>
+            )}
+          </div>
         )}
-      </p>
-      {agentId && (
-        <p className="px-3 text-sm text-muted-foreground">
-          {t(
-            'bot-agent-take-back-hint',
-            'It answers again when a member lets it from the conversation’s bot button, when the conversation is resolved, or when the customer waits on a person this long.',
-          )}
-        </p>
-      )}
-      {kindHint && <p className="px-3 text-sm text-muted-foreground">{kindHint}</p>}
+      </ReadOnly>
     </>
   );
 };
 
-/** The picker of the integration's agent, or Off, and its wait; a pick saves at once. */
-const AgentPicker = ({
-  integration,
-}: {
-  integration: {
-    id: string;
-    kind: string;
-    agentId: string | null;
-    agentTakeBackMinutes: number | null;
-    canManage: boolean;
-  };
-}) => {
-  const { t } = useTranslation('frontline');
-  const agents = useQuery(core.agents.list.queryOptions());
-  const change = useIntegrationChange();
-
-  const setAgent = useMutation(
-    orpc.integrations.setAgent.mutationOptions({
-      ...change,
-      onSuccess: () => {
-        change.onSuccess();
-        toast({ title: t('bot-agent-saved', 'Bot saved') });
-      },
-    }),
-  );
-
-  if (agents.error)
-    return (
-      <p role="alert" className="px-3 text-sm text-destructive-text">
-        {agents.error.message}
-      </p>
-    );
-
-  if (!agents.data) return <PanelSkeleton rows={2} />;
-
-  if (agents.data.data.length === 0) return <NoAgents />;
-
-  const chosen = agents.data.data.find((agent) => agent.id === integration.agentId);
-
-  return (
-    <PanelSection title={t('bot-agent', 'Agent')} icon={IconRobot}>
-      <ReadOnly when={!integration.canManage}>
-        <PanelField icon={IconRobot} label={t('bot-agent-answers', 'Answers')} cell={false}>
-          <Select
-            value={integration.agentId ?? OFF}
-            onValueChange={(next) => {
-              if (typeof next !== 'string') return;
-
-              setAgent.mutate({ id: integration.id, agentId: next === OFF ? null : next });
-            }}
-          >
-            <Select.Trigger variant="flush" aria-label={t('bot-agent', 'Agent')}>
-              <Select.Value />
-            </Select.Trigger>
-            <Select.Content>
-              <Select.Item value={OFF}>{t('bot-agent-off', 'Off')}</Select.Item>
-              {agents.data.data.map((agent) => (
-                <Select.Item key={agent.id} value={agent.id}>
-                  {agent.name}
-                </Select.Item>
-              ))}
-            </Select.Content>
-          </Select>
-        </PanelField>
-        {integration.agentId && (
-          <TakeBack
-            minutes={integration.agentTakeBackMinutes}
-            onChange={(takeBackMinutes) => setAgent.mutate({ id: integration.id, takeBackMinutes })}
-          />
-        )}
-      </ReadOnly>
-      {chosen && SELLING_TEMPLATES.has(chosen.template) && !chosen.portalId && (
-        <NoPortal agentId={chosen.id} />
-      )}
-      <AgentHints kind={integration.kind} agentId={integration.agentId} />
-      <MakeAgent />
-    </PanelSection>
-  );
-};
-
-/** The Bot tab of an integration that chats or mails: the core agent that answers it. */
+/** The AI agent tab of an integration that chats or mails: people answer it first, or an agent. */
 export const AgentTab = ({ contentId }: TRecordSlotProps) => {
   const { t } = useTranslation('frontline');
   const integration = useIntegration(contentId);
+  const agents = useAgents();
+  const error = integration.error ?? agents.error;
 
-  if (integration.error)
-    return (
-      <p role="alert" className="p-3 text-sm text-destructive-text">
-        {integration.error.message}
-      </p>
-    );
+  if (error) return <Refusal error={error} />;
 
-  if (!integration.data) return <PanelSkeleton rows={2} />;
+  if (!integration.data || !agents.data) return <PanelSkeleton rows={2} />;
 
   if (takesNotesOnly(integration.data.kind))
     return (
@@ -266,5 +286,9 @@ export const AgentTab = ({ contentId }: TRecordSlotProps) => {
       </p>
     );
 
-  return <AgentPicker integration={integration.data} />;
+  return (
+    <PanelSection title={t('ai-agent', 'AI agent')} icon={IconRobot}>
+      <Answering key={contentId} integration={integration.data} agents={agents.data} />
+    </PanelSection>
+  );
 };

@@ -72,6 +72,11 @@ const HelpCenterRoutes = lazy(
   })),
 );
 
+// So do customer agents.
+const AgentRoutes = lazy(
+  withText(async () => ({ default: (await import('@/agents/AgentRoutes.tsx')).AgentRoutes })),
+);
+
 const InboxPage = lazy(inboxPage);
 
 const MessengerPage = lazy(
@@ -331,6 +336,7 @@ export const Frontline = () => (
           <Route path=":topicId/articles/new" element={<ArticleNewPage />} />
           <Route path=":topicId/:section" element={<TopicPage />} />
         </Route>
+        <Route path="agents/*" element={<AgentRoutes />} />
         <Route path="help-centers/*" element={<HelpCenterRoutes />} />
         <Route path="knowledge-base/*" element={<Redirect path="knowledgebase" param="*" />} />
         {/* Any other address opens the inbox rather than an empty page. */}

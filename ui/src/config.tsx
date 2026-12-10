@@ -206,7 +206,7 @@ export const CONFIG: IUIConfig = {
       tabs: [
         {
           value: 'bot',
-          label: 'Bot',
+          label: 'AI agent',
           icon: IconRobot,
           component: lazy(async () => ({ default: (await integration()).Bot })),
         },

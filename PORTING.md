@@ -99,13 +99,18 @@ Frontline builds these in its own tables, with no core change:
   messages to messenger visitors itself. Members get `core.signal`.
 - Teams. Core's units, copied to `frontline_teams` by `modules/teams/sync.ts`.
 
-A messenger, Facebook page or Instagram account can be answered by an agent an admin made in
-core: its Bot tab saves the agent's id in `frontline_integrations.agent_id`. While a
+A customer agent (`frontline_agents`, `api/src/modules/agents`) answers the integrations whose AI
+agent tab picks it (`frontline_integrations.agent_id`). Core's engine runs it
+(`agents.pluginSubmit`): it asks `/api/agents/customer/setup` what the agent is told and
+`/api/agents/customer/knowledge` for the passages of what is attached to it
+(`frontline_agent_knowledge`). An attached knowledge base gives its published public articles; a
+private one only when it is attached itself. The `agents.copy` job copied core's old agents, with
+their ids. An integration whose agent it hasn't copied still goes to core's. While a
 conversation's `operator` is `bot`, each visitor message, and each direct text message on
-Facebook or Instagram, goes to core's `agents.submit`, keyed by the conversation id. The customer
+Facebook or Instagram, goes to the agent, keyed by the conversation id. The customer
 goes with it when the website signed the visitor in, and always on Meta, which names the sender.
 Comments, button taps and quick replies don't go: the page's Meta bots and automations answer
-those. Core's `core.agent.finished` posts the answer as a bot message, and `core.agent.failed`
+those. `core.plugin_agent.finished` posts the answer as a bot message, and `core.plugin_agent.failed`
 hands the conversation to a person (`api/src/modules/inbox/agent.ts`). The answer's `blocks`
 (pictures, product cards, links and payment links) are stored in `frontline_messages.blocks` and
 drawn under the message in the widget and the inbox. On Meta they go as Messenger's own image,
