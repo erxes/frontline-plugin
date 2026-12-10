@@ -150,6 +150,8 @@ export const config = {
   },
   /** How long frontline waits for core or a provider's API to answer. */
   outboundMs: 15_000,
+  /** How long frontline waits for an agent to answer a member who tries it. */
+  agentMs: 90_000,
   outboundAllowPrivate: env.OUTBOUND_ALLOW_PRIVATE,
   coreUrl: env.CORE_URL,
   pluginSecret: env.PLUGIN_SECRET,

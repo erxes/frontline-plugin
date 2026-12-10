@@ -162,6 +162,7 @@ const ArticleForm = ({ topicId }: { topicId: string }) => {
             className="h-auto min-h-80 [&_.bn-editor]:min-h-80"
           />
           <FileDropZone
+            label={t('kb-drop-file', 'Drop a PDF, Word or Excel file to fill it in')}
             files={form.files}
             dragging={drop.dragging}
             onFiles={form.addFiles}

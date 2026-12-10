@@ -10,8 +10,8 @@ const sha = (body: string) => createHash('sha256').update(body).digest('base64ur
 /**
  * Stands in for core's signing key: core's JWKS address answers with a test key, and every
  * other fetch goes through. Returns signers of the tokens core would issue: a member's session,
- * the desktop app's access token, and a forwarded call, a transfer request or a timeline access
- * check over its body.
+ * the desktop app's access token, and a forwarded call, a transfer request, an agent's setup or
+ * search, or a timeline access check over its body.
  */
 export const fakeCoreSessions = async () => {
   const { privateKey, publicKey } = await generateKeyPair('ES256');
@@ -70,6 +70,9 @@ export const fakeCoreSessions = async () => {
     /** Core's transfer request, signed over its body. */
     transfer: (body: string, { requestId, orgId }: { requestId: string; orgId: string }) =>
       sign('erxes-core-transfer+jwt', { org: orgId, transfer: requestId, sha: sha(body) }, 'core'),
+    /** Core's question to one of the plugin's agents, signed over its body. */
+    agent: (body: string, orgId: string) =>
+      sign('erxes-core-agent+jwt', { org: orgId, agent: randomUUID(), sha: sha(body) }, 'core'),
     /** Core's question whether a member sees a record, signed over its body. */
     timelineAccess: (body: string, orgId: string) =>
       sign('erxes-core-access+jwt', { org: orgId, access: randomUUID(), sha: sha(body) }, 'core'),

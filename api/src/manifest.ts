@@ -7,11 +7,13 @@ import {
   CHANNEL_TIMELINE,
   CONVERSATION_EVENTS,
   CONVERSATION_TIMELINE,
+  CUSTOMER_AGENT,
   FORM_EVENTS,
   FORM_TIMELINE,
   INBOX_NOTIFICATIONS,
   INTEGRATION_BROKEN,
   JOBS,
+  OWN_AGENT_EVENTS,
   SURVEY_EVENTS,
   SURVEY_TIMELINE,
   TICKET_EVENTS,
@@ -59,6 +61,9 @@ export const manifest = {
       'A conversation was assigned to you': 'Танд харилцан яриа хуваарилагдлаа',
       'Conversations were assigned to you': 'Танд харилцан ярианууд хуваарилагдлаа',
       'An integration stopped working': 'Интеграц ажиллахаа болилоо',
+      'Customer agent': 'Харилцагчийн агент',
+      'Answers customers in your channels, and hands the rest to a person':
+        'Сувгуудад харилцагчдад хариулж, үлдсэнийг хүнд шилжүүлнэ',
       'A reply is due soon': 'Хариулах хугацаа дуусах гэж байна',
       'A reply is overdue': 'Хариулах хугацаа хэтэрлээ',
     },
@@ -89,6 +94,16 @@ export const manifest = {
     'units:write',
     // Records brought from an old system get their old timeline lines (`modules/imports/origin.ts`).
     'activities:write',
+    // Customer agents run on core's agent engine (`modules/agents`).
+    'agents:run',
+  ],
+  // Core shows these words in the member's language.
+  agents: [
+    {
+      key: CUSTOMER_AGENT,
+      name: 'Customer agent',
+      summary: 'Answers customers in your channels, and hands the rest to a person',
+    },
   ],
   // Facebook pages and Instagram accounts connect through the organisation's Facebook connection
   // in core, which the owner approves like a scope (`providers/metaConnect.ts`).
@@ -102,12 +117,13 @@ export const manifest = {
   // Any change to a unit refreshes the copy (`modules/teams/sync.ts`); a merge moves the merged
   // contacts' rows to the kept one (`modules/contacts/merges.ts`); a Facebook connection removed
   // or turned off stops its pages (`providers/metaConnect.ts`); a messenger's core agent answers
-  // through core's agent events (`modules/inbox/agent.ts`).
+  // through core's agent events, and so do frontline's own (`modules/inbox/agent.ts`).
   subscriptions: [
     'core.unit.*',
     ...MERGE_EVENTS,
     CONNECTION_CHANGED,
     ...Object.values(AGENT_EVENTS),
+    ...Object.values(OWN_AGENT_EVENTS),
   ],
   // Conversations, tickets and form submissions in core's customer filter (`relations.ts`).
   relations: RELATIONS,

@@ -45,31 +45,26 @@ const ChannelMembersPage = lazy(
   withText(async () => ({ default: (await import('@/channels/pages.ts')).ChannelMembersPage })),
 );
 
-const TopicsPage = lazy(
-  withText(async () => ({ default: (await import('@/knowledgebase/pages.ts')).TopicsPage })),
-);
-
-const TopicPage = lazy(
-  withText(async () => ({ default: (await import('@/knowledgebase/pages.ts')).TopicPage })),
-);
-
-const ArticlePage = lazy(
-  withText(async () => ({ default: (await import('@/knowledgebase/pages.ts')).ArticlePage })),
-);
-
-const ArticleNewPage = lazy(
-  withText(async () => ({ default: (await import('@/knowledgebase/pages.ts')).ArticleNewPage })),
-);
-
 const TagsPage = lazy(
   withText(async () => ({ default: (await import('@/settings/TagsPage.tsx')).TagsPage })),
 );
 
-// Help centers route their own list, record and appearance pages, so the page module holds one.
+// The knowledge base, help centers and customer agents route their own pages, so the page module
+// holds one of each.
+const KnowledgeBaseRoutes = lazy(
+  withText(async () => ({
+    default: (await import('@/knowledgebase/KnowledgeBaseRoutes.tsx')).KnowledgeBaseRoutes,
+  })),
+);
+
 const HelpCenterRoutes = lazy(
   withText(async () => ({
     default: (await import('@/helpcenter/HelpCenterRoutes.tsx')).HelpCenterRoutes,
   })),
+);
+
+const AgentRoutes = lazy(
+  withText(async () => ({ default: (await import('@/agents/AgentRoutes.tsx')).AgentRoutes })),
 );
 
 const InboxPage = lazy(inboxPage);
@@ -318,19 +313,17 @@ export const Frontline = () => (
         </Route>
         <Route path="personal-channel" element={<PersonalChannel />} />
         {callRoutes}
-        <Route path="knowledgebase">
-          <Route index element={<TopicsPage />} />
-          <Route path="category/:id" element={<RecordRoute contentType={KB_CATEGORY_TYPE} />} />
-          <Route path="article/:id" element={<ArticlePage />} />
-          <Route path=":topicId" element={<TopicPage />} />
-          {/* A topic's settings had their own address; they are the page's Settings now. */}
-          <Route
-            path=":topicId/kbsettings"
-            element={<Redirect path="knowledgebase" param="topicId" rest="/settings" />}
-          />
-          <Route path=":topicId/articles/new" element={<ArticleNewPage />} />
-          <Route path=":topicId/:section" element={<TopicPage />} />
-        </Route>
+        <Route path="knowledgebase/*" element={<KnowledgeBaseRoutes />} />
+        <Route
+          path="knowledgebase/category/:id"
+          element={<RecordRoute contentType={KB_CATEGORY_TYPE} />}
+        />
+        {/* A topic's settings had their own address; they are the page's Settings now. */}
+        <Route
+          path="knowledgebase/:topicId/kbsettings"
+          element={<Redirect path="knowledgebase" param="topicId" rest="/settings" />}
+        />
+        <Route path="agents/*" element={<AgentRoutes />} />
         <Route path="help-centers/*" element={<HelpCenterRoutes />} />
         <Route path="knowledge-base/*" element={<Redirect path="knowledgebase" param="*" />} />
         {/* Any other address opens the inbox rather than an empty page. */}

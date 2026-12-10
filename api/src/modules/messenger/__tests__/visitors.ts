@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { PERMISSIONS } from '#/permissions.ts';
 import { serve } from '#/test/http.ts';
@@ -67,4 +67,39 @@ export const setUp = async (orgId: string) => {
     ownerOf: async (conversation: string) =>
       (await teammate.conversations.get({ id: conversation })).customerId,
   };
+};
+
+/** Core delivers its event `type`, about the customer `subjectId` when it is about one. */
+export const coreEvent = (
+  orgId: string,
+  type: string,
+  payload: Record<string, unknown>,
+  { id = randomUUID(), subjectId = null }: { id?: string; subjectId?: string | null } = {},
+) => {
+  const at = new Date().toISOString();
+
+  const data = {
+    id,
+    source: 'core',
+    type,
+    version: 1,
+    payload,
+    summary: null,
+    link: null,
+    subjectId,
+    subjectType: subjectId && 'customer',
+    entityType: null,
+    entityId: null,
+    actorType: 'system',
+    actorId: null,
+    agentKeyId: null,
+    occurredAt: at,
+    createdAt: at,
+  };
+
+  return api.post(
+    '/events',
+    { id, type, organizationId: orgId, createdAt: at, data },
+    'core-event',
+  );
 };

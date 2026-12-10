@@ -75,8 +75,8 @@ test('the sidebar opens every Frontline page, and Settings opens its own sidebar
     // A folded group opens before its link shows; it stays open on its own pages.
     if (group) await page.getByRole('button', { name: group, exact: true }).click();
 
-    // A link with unread items says how many: "Inbox 12 unread".
-    await page.getByRole('link', { name: new RegExp(`^${name}( \\d+ unread)?$`) }).click();
+    // A link with counts says how many: "Inbox 12 unread", "History 14 calls".
+    await page.getByRole('link', { name: new RegExp(`^${name}( \\d+ (unread|calls?))?$`) }).click();
     await expect(page).toHaveURL(new RegExp(`${path}(/|\\?|$)`));
 
     if (heading) await expectPage(page, heading);

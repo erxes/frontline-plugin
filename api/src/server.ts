@@ -18,6 +18,7 @@ import { JOB_RUNS } from '#/jobs.ts';
 import { logger, requestLogger } from '#/logger.ts';
 import { manifest } from '#/manifest.ts';
 import { memberOf } from '#/member.ts';
+import { agentRoutes } from '#/modules/agents/engine.ts';
 import { fail, verifiedBy } from '#/modules/fail.ts';
 import { visitorIpLimit } from '#/modules/limits.ts';
 import { formsPublicRouter } from '#/modules/forms/embed.ts';
@@ -177,8 +178,8 @@ const desktopApi: express.RequestHandler = async (req, res) => {
 // Core delivers the manifest's `subscriptions` here, signed over the raw body; anything but
 // 2xx retries. A change to a branch or department refreshes the organisation's copy; a merge
 // of customers or companies moves frontline's rows to the kept one; a Facebook connection signed
-// in to connects its pages, and removed or turned off stops them; a core agent's answer goes into
-// its messenger conversation.
+// in to connects its pages, and removed or turned off stops them; an agent's answer goes into its
+// conversation.
 const coreEvents: express.RequestHandler = async (req, res) => {
   const body: unknown = req.body;
 
@@ -302,6 +303,7 @@ export const createApp = () => {
 
   app.post('/api/events', express.text({ type: '*/*', limit: '1mb' }), coreEvents);
 
+  app.use('/api/agents', agentRoutes());
   app.use('/api/automations', automationRoutes());
   app.use('/api/transfer', transferRoutes());
   app.use('/api/timelines', timelineRoutes());

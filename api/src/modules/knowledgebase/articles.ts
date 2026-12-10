@@ -199,12 +199,15 @@ const list = reads(PERMISSIONS.kbView)
  */
 const search = reads(PERMISSIONS.kbView)
   .route({
-    summary: 'Search published public articles by words, best match first, in every topic or one',
+    summary:
+      'Search published articles by words, best match first, in every topic or one; the public ones, unless teamOnly asks for all',
   })
   .input(
     z.object({
       search: z.string().trim().min(1).max(200),
       topicId: z.string().optional(),
+      /** Finds the team-only ones too. */
+      teamOnly: z.boolean().default(false),
       limit: z.number().int().min(1).max(50).default(10),
     }),
   )
@@ -212,7 +215,10 @@ const search = reads(PERMISSIONS.kbView)
   .handler(async ({ input, context: { tx } }) => {
     if (input.topicId) await topicFor(tx, input.topicId);
 
-    const { matches, rank } = articleSearch(input.search);
+    const { matches, rank } = articleSearch(
+      input.search,
+      input.teamOnly ? eq(kbArticles.status, 'publish') : undefined,
+    );
 
     const articles = await tx
       .select({ ...rowColumns, topicId: kbCategories.topicId })
