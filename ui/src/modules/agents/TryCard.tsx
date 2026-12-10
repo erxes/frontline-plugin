@@ -35,10 +35,10 @@ const TurnView = ({ turn }: { turn: Turn }) => {
 };
 
 /**
- * A chat with the agent as a customer. `save` keeps the page's changes first, so what is on
- * screen answers; an agent changed since the last message, as `version` tells, starts afresh.
+ * A chat with the agent as a customer. `save` keeps the page's changes first and tells the
+ * version, so what is on screen answers; one changed since the last message starts afresh.
  */
-const useTry = (agentId: string, version: string, save: () => Promise<boolean>) => {
+const useTry = (agentId: string, save: () => Promise<string | undefined>) => {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [asked, setAsked] = useState<string>();
   const ask = useMutation(orpc.agents.try.mutationOptions());
@@ -58,12 +58,13 @@ const useTry = (agentId: string, version: string, save: () => Promise<boolean>) 
   return {
     turns,
     busy: ask.isPending,
-    send: async (text: string, changed: boolean) => {
-      if (!(await save())) return false;
+    send: async (text: string) => {
+      const version = await save();
 
-      // The version the save makes isn't known yet, so the next message starts afresh too.
-      setAsked(changed ? undefined : version);
-      void answer(text, changed || asked !== version);
+      if (!version) return false;
+
+      setAsked(version);
+      void answer(text, asked !== version);
 
       return true;
     },
@@ -115,17 +116,13 @@ const Ask = ({ busy, onSend }: { busy: boolean; onSend: (text: string) => Promis
 /** Try it: ask the agent what a customer would, and read its answer. */
 export const TryCard = ({
   agentId,
-  version,
-  dirty,
   save,
 }: {
   agentId: string;
-  version: string;
-  dirty: boolean;
-  save: () => Promise<boolean>;
+  save: () => Promise<string | undefined>;
 }) => {
   const { t } = useTranslation('frontline');
-  const { turns, busy, send, startOver } = useTry(agentId, version, save);
+  const { turns, busy, send, startOver } = useTry(agentId, save);
 
   return (
     <Form.Section
@@ -161,7 +158,7 @@ export const TryCard = ({
           </li>
         )}
       </ul>
-      <Ask busy={busy} onSend={(text) => send(text, dirty)} />
+      <Ask busy={busy} onSend={send} />
     </Form.Section>
   );
 };

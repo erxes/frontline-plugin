@@ -49,7 +49,7 @@ export const agentById = async (tx: Tx, id: string) => {
 };
 
 /**
- * Every agent, oldest first, with how many integrations it answers and how much it may look up.
+ * Every agent, oldest first, with how many active integrations it answers and how much it may look up.
  * Whoever may pick one for an integration reads them.
  */
 const list = reads([PERMISSIONS.channelView, PERMISSIONS.integrationView])
@@ -61,7 +61,7 @@ const list = reads([PERMISSIONS.channelView, PERMISSIONS.integrationView])
       .select({
         ...listColumns,
         integrationCount: sql<number>`(
-          select count(*)::int from ${integrations} answered where answered.agent_id = ${agents}.id
+          select count(*)::int from ${integrations} answered where answered.agent_id = ${agents}.id and answered.is_active
         )`,
         knowledgeCount: sql<number>`(
           select count(*)::int from ${agentKnowledge} known where known.agent_id = ${agents}.id

@@ -119,6 +119,7 @@ const AgentRow = ({
   onChange: (agentId: string) => void;
 }) => {
   const { t } = useTranslation('frontline');
+  const reads = useCan()('integrationView');
   const label = t('bot-agent', 'Agent');
   const chosen = agents.find((agent) => agent.id === agentId);
   const unlisted = agentId && !chosen ? agentId : null;
@@ -146,7 +147,7 @@ const AgentRow = ({
             ))}
           </Select.Content>
         </Select>
-        {chosen && (
+        {chosen && reads && (
           <Link
             to={agentPath(chosen.id)}
             aria-label={t('agent-open', 'Open {{name}}', { name: chosen.name })}

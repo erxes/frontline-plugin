@@ -99,7 +99,11 @@ const AgentMenu = ({ id }: { id: string }) => {
   );
 };
 
-/** The agent's form, and `save`, which tells whether what it holds is saved. */
+/** What tells one state of an agent from another. */
+const versionOf = ({ updatedAt, knowledge }: Agent) =>
+  JSON.stringify([updatedAt, knowledge.map(({ id }) => id)]);
+
+/** The agent's form, and `save`, which tells the version saved, or nothing when it refused. */
 const useAgentForm = (agent: Agent) => {
   const { t } = useTranslation('frontline');
   const change = useAgentChange();
@@ -117,15 +121,12 @@ const useAgentForm = (agent: Agent) => {
   );
 
   const store = (values: AgentFields) =>
-    update.mutateAsync({ id: agent.id, ...values }).then(
-      () => true,
-      () => false,
-    );
+    update.mutateAsync({ id: agent.id, ...values }).then(versionOf, () => undefined);
 
   const save = async () => {
-    if (!form.formState.isDirty) return true;
+    if (!form.formState.isDirty) return versionOf(agent);
 
-    let saved = false;
+    let saved: string | undefined;
 
     await form.handleSubmit(async (values) => {
       saved = await store(values);
@@ -184,12 +185,7 @@ const AgentEditor = ({ agent }: { agent: Agent }) => {
         </div>
         {editable && (
           <div className="min-w-0 lg:sticky lg:top-0 lg:col-span-2 lg:self-start">
-            <TryCard
-              agentId={agent.id}
-              version={JSON.stringify([agent.updatedAt, agent.knowledge.map(({ id }) => id)])}
-              dirty={isDirty}
-              save={save}
-            />
+            <TryCard agentId={agent.id} save={save} />
           </div>
         )}
       </div>

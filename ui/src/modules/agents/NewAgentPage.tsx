@@ -4,10 +4,9 @@ import { Button, Form, PageContainer, ScrollArea, useConfirm } from 'erxes-ui';
 import { parseAsString, useQueryState } from 'nuqs';
 import { useForm, useFormContext } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
+import { Navigate, useNavigate } from 'react-router-dom';
 import { orpc } from '~/orpc.ts';
 import { AppHeader } from '~/shared/Header.tsx';
-import { ListError } from '~/shared/List.tsx';
 import { useCan } from '~/shared/permissions.ts';
 import { useLeaveGuard } from '~/shared/Settings.tsx';
 import { ApprovalNotice } from './ApprovalNotice.tsx';
@@ -93,6 +92,8 @@ export const NewAgentPage = () => {
 
   useLeaveGuard(form.formState.isDirty, undefined);
 
+  if (!may) return <Navigate to={AGENTS_PATH} replace />;
+
   return (
     <PageContainer>
       <AppHeader
@@ -100,34 +101,26 @@ export const NewAgentPage = () => {
         app={{ label: t('ai-agents', 'AI agents'), to: AGENTS_PATH }}
         levels={[{ label: t('agent-new', 'New agent') }]}
       >
-        {may && (
-          <Button type="submit" form={FORM} disabled={making}>
-            {making ? t('saving', 'Saving…') : t('save', 'Save')}
-          </Button>
-        )}
+        <Button type="submit" form={FORM} disabled={making}>
+          {making ? t('saving', 'Saving…') : t('save', 'Save')}
+        </Button>
       </AppHeader>
-      {may ? (
-        <ScrollArea className="min-h-0 flex-1">
-          <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-6">
-            <ApprovalNotice />
-            <Form {...form}>
-              <form
-                id={FORM}
-                className="contents"
-                onSubmit={(event) => void form.handleSubmit(make)(event)}
-              >
-                <Starters />
-                <WordsCard />
-                <MoreOptions />
-              </form>
-            </Form>
-          </div>
-        </ScrollArea>
-      ) : (
-        <ListError
-          error={new Error(t('agent-no-permission', 'Ask your admin to make an AI agent.'))}
-        />
-      )}
+      <ScrollArea className="min-h-0 flex-1">
+        <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-6">
+          <ApprovalNotice />
+          <Form {...form}>
+            <form
+              id={FORM}
+              className="contents"
+              onSubmit={(event) => void form.handleSubmit(make)(event)}
+            >
+              <Starters />
+              <WordsCard />
+              <MoreOptions />
+            </form>
+          </Form>
+        </div>
+      </ScrollArea>
     </PageContainer>
   );
 };
