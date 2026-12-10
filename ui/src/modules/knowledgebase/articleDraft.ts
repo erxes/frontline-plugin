@@ -1,10 +1,9 @@
 import { fileIdOf } from '@frontline/api/core-file';
-import { useMutation } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 import { z } from 'zod';
 import { orpc } from '~/orpc.ts';
 import { DraftAttachment, draftsOf, useDraft } from '~/shared/drafts.ts';
-import type { Attachment } from '~/shared/Files.tsx';
+import { useIncomingFiles } from './incomingFiles.ts';
 
 /** A new article being written, one per topic, kept in the tab until it is saved or discarded. */
 const articleDrafts = draftsOf(
@@ -36,9 +35,6 @@ const bodyOf = (content: string) => content.replaceAll(/<p>(?:<br\s*\/?>)?<\/p>/
 const written = ({ title, content, attachments }: ArticleDraft) =>
   Boolean(title.trim() || bodyOf(content) || attachments.length);
 
-/** A file dropped on the page until its text is in the article, or why it isn't. */
-export type IncomingFile = { id: string; file: File; stored: boolean; error: string | null };
-
 /**
  * The new article of the topic, and the files that fill it in: each uploads, then its text goes
  * after what is written and its name becomes the title of an article without one. The file itself
@@ -46,33 +42,20 @@ export type IncomingFile = { id: string; file: File; stored: boolean; error: str
  */
 export const useNewArticle = (topicId: string) => {
   const { value, save, clear } = useDraft(articleDrafts, topicId, NO_ARTICLE);
-  const [files, setFiles] = useState<IncomingFile[]>([]);
   const closed = useRef(false);
 
-  const removeFile = (id: string) =>
-    setFiles((current) => current.filter((other) => other.id !== id));
+  const { files, addFiles, removeFile, fileStored } = useIncomingFiles(async (file) => {
+    const { title, content } = await orpc.knowledgebase.articles.readFile.call({
+      fileId: fileIdOf(file.url) ?? '',
+    });
 
-  const change = (id: string, fields: Partial<IncomingFile>) =>
-    setFiles((current) =>
-      current.map((other) => (other.id === id ? { ...other, ...fields } : other)),
-    );
-
-  const read = useMutation({
-    mutationFn: ({ file }: { id: string; file: Attachment }) =>
-      orpc.knowledgebase.articles.readFile.call({ fileId: fileIdOf(file.url) ?? '' }),
-    onSuccess: ({ title, content }, { id, file }) => {
-      removeFile(id);
-
-      if (closed.current) return;
-
+    if (!closed.current)
       save((current) => ({
         ...current,
         title: current.title.trim() ? current.title : title,
         content: bodyOf(current.content) ? current.content + content : content,
         attachments: [...current.attachments, file],
       }));
-    },
-    onError: (error, { id }) => change(id, { error: error.message }),
   });
 
   return {
@@ -84,15 +67,8 @@ export const useNewArticle = (topicId: string) => {
       clear();
     },
     files,
-    addFiles: (added: File[]) =>
-      setFiles((current) => [
-        ...current.filter((other) => !other.error),
-        ...added.map((file) => ({ id: crypto.randomUUID(), file, stored: false, error: null })),
-      ]),
+    addFiles,
     removeFile,
-    fileStored: (id: string, file: Attachment) => {
-      change(id, { stored: true });
-      read.mutate({ id, file });
-    },
+    fileStored,
   };
 };

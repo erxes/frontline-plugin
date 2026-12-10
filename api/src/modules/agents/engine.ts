@@ -1,7 +1,10 @@
-import { type PluginAgentSetupAnswer, verifyCoreAgentSetup } from '@erxes/plugin-sdk';
+import {
+  type PluginAgentSetupAnswer,
+  verifyCoreAgentKnowledge,
+  verifyCoreAgentSetup,
+} from '@erxes/plugin-sdk';
 import { eq } from 'drizzle-orm';
 import express from 'express';
-import { z } from 'zod';
 import { signedByCore } from '#/config.ts';
 import { CUSTOMER_AGENT } from '#/core.ts';
 import { agents } from '#/db/agents.ts';
@@ -35,9 +38,11 @@ const setupOf = (orgId: string, agentId: string, conversationId: string) =>
       .where(eq(conversations.id, conversationId));
 
     const { provider, model, web, portalId } = agent;
+    const titles = await knowledgeTitles(tx, agentId);
 
     return {
-      instructions: toldWith(agent.instructions, await knowledgeTitles(tx, agentId)),
+      instructions: toldWith(agent.instructions, titles),
+      knowledge: titles.length > 0,
       provider,
       model,
       web,
@@ -48,24 +53,23 @@ const setupOf = (orgId: string, agentId: string, conversationId: string) =>
     } satisfies PluginAgentSetupAnswer;
   });
 
-type Asked = Awaited<ReturnType<typeof verifyCoreAgentSetup>>;
-
 /**
- * What core asks of an agent it runs for frontline, signed over the raw body, as `answer` gives
- * it: null for an agent since deleted. A member's own chat in core's assistant is refused: a
- * customer agent knows what its customers may, not what that member may.
+ * What core asks of an agent it runs for frontline, signed over the raw body as `verify` checks,
+ * and as `answer` gives it: null for an agent since deleted. A member's own chat in core's
+ * assistant is refused: a customer agent knows what its customers may, not what that member may.
  */
 const asked =
-  (
+  <Asked extends { key: string; userId?: string | null }>(
     what: string,
-    answer: (request: Asked, body: string) => Promise<unknown>,
+    verify: (...signed: Parameters<typeof verifyCoreAgentSetup>) => Promise<Asked>,
+    answer: (request: Asked) => Promise<unknown>,
   ): express.RequestHandler =>
   async (req, res) => {
     const raw: unknown = req.body;
     const body = typeof raw === 'string' ? raw : '';
 
     const request = await verifiedBy(res, `agent ${what} token`, 'Only core runs agents', () =>
-      verifyCoreAgentSetup(req.headers.authorization, body, signedByCore),
+      verify(req.headers.authorization, body, signedByCore),
     );
 
     if (!request) return;
@@ -77,7 +81,7 @@ const asked =
     }
 
     try {
-      const answered = await answer(request, body);
+      const answered = await answer(request);
 
       if (answered) res.json(answered);
       else res.status(404).json({ message: 'No such agent' });
@@ -86,8 +90,6 @@ const asked =
     }
   };
 
-const Search = z.object({ query: z.string().trim().min(1).max(200) });
-
 /** What core's agent engine asks of a conversation: what it runs with, and what the agent looks up. */
 export const agentRoutes = () =>
   express
@@ -95,11 +97,13 @@ export const agentRoutes = () =>
     .use(express.text({ type: '*/*' }))
     .post(
       `/${CUSTOMER_AGENT}/setup`,
-      asked('setup', ({ orgId, instance, conversation }) => setupOf(orgId, instance, conversation)),
+      asked('setup', verifyCoreAgentSetup, ({ orgId, instance, conversation }) =>
+        setupOf(orgId, instance, conversation),
+      ),
     )
     .post(
       `/${CUSTOMER_AGENT}/knowledge`,
-      asked('knowledge', async ({ orgId, instance }, body) => ({
-        data: await searchKnowledge(orgId, instance, Search.parse(JSON.parse(body)).query),
+      asked('knowledge', verifyCoreAgentKnowledge, async ({ orgId, instance, query }) => ({
+        data: await searchKnowledge(orgId, instance, query),
       })),
     );

@@ -11,6 +11,7 @@ import {
   test,
   unique,
 } from './fixtures.ts';
+import { pdf } from './pdf.ts';
 
 const AGENTS = '/frontline/agents';
 
@@ -58,6 +59,12 @@ test('an agent is made from a starter, given knowledge, put on a messenger and d
   await page.getByRole('option', { name: 'Refunds' }).first().click();
   await expect(known).toHaveCount(2);
   await page.getByRole('button', { name: 'Remove Refunds' }).click();
+  await expect(known).toHaveCount(1);
+
+  // A file is read into an article of its own.
+  await page.locator('input[type="file"]').setInputFiles(pdf('Prices.pdf', 'Jacket 189000'));
+  await expect(known.filter({ hasText: 'Prices' })).toContainText('2 words · read');
+  await page.getByRole('button', { name: 'Remove Prices' }).click();
   await expect(known).toHaveCount(1);
 
   // The stack has no AI provider, so Try it shows why nothing answers.

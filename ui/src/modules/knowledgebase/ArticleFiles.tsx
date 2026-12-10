@@ -3,7 +3,7 @@ import { Button, Spinner } from 'erxes-ui';
 import { type DragEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type Attachment, PendingFile, PickFiles } from '~/shared/Files.tsx';
-import type { IncomingFile } from './articleDraft.ts';
+import type { IncomingFile } from './incomingFiles.ts';
 
 /** The files core reads into an article. */
 const READABLE = '.pdf,.docx,.xlsx';
@@ -85,53 +85,51 @@ const ReadingFile = ({ incoming, onRemove }: { incoming: IncomingFile; onRemove:
   );
 };
 
-/** Where a file is dropped or picked to fill the article in, and the files on their way. */
+/** Where a file is dropped or picked to be read, and the files on their way. */
 export const FileDropZone = ({
+  label,
   files,
   dragging,
   onFiles,
   onStored,
   onRemove,
 }: {
+  label: string;
   files: IncomingFile[];
   dragging: boolean;
   onFiles: (files: File[]) => void;
   onStored: (id: string, file: Attachment) => void;
   onRemove: (id: string) => void;
-}) => {
-  const { t } = useTranslation('frontline');
-
-  return (
-    <div className="flex flex-col gap-2">
-      <PickFiles
-        label={t('kb-drop-file', 'Drop a PDF, Word or Excel file to fill it in')}
-        accept={READABLE}
-        multiple
-        variant="dashed"
-        className="h-16 w-full"
-        selected={dragging || undefined}
-        onPick={onFiles}
-      />
-      {files.length > 0 && (
-        <ul className="flex flex-col gap-1">
-          {files.map((incoming) =>
-            incoming.stored ? (
-              <ReadingFile
-                key={incoming.id}
-                incoming={incoming}
-                onRemove={() => onRemove(incoming.id)}
-              />
-            ) : (
-              <PendingFile
-                key={incoming.id}
-                file={incoming.file}
-                onLanded={(file) => onStored(incoming.id, file)}
-                onRemove={() => onRemove(incoming.id)}
-              />
-            ),
-          )}
-        </ul>
-      )}
-    </div>
-  );
-};
+}) => (
+  <div className="flex flex-col gap-2">
+    <PickFiles
+      label={label}
+      accept={READABLE}
+      multiple
+      variant="dashed"
+      className="h-16 w-full"
+      selected={dragging || undefined}
+      onPick={onFiles}
+    />
+    {files.length > 0 && (
+      <ul className="flex flex-col gap-1">
+        {files.map((incoming) =>
+          incoming.stored ? (
+            <ReadingFile
+              key={incoming.id}
+              incoming={incoming}
+              onRemove={() => onRemove(incoming.id)}
+            />
+          ) : (
+            <PendingFile
+              key={incoming.id}
+              file={incoming.file}
+              onLanded={(file) => onStored(incoming.id, file)}
+              onRemove={() => onRemove(incoming.id)}
+            />
+          ),
+        )}
+      </ul>
+    )}
+  </div>
+);
