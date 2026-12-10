@@ -16,6 +16,10 @@ export const core = {
   restarted: [] as Record<string, unknown>[],
   // The agents made in core, or null while the owner hasn't approved that frontline reads them.
   agents: null as Record<string, unknown>[] | null,
+  // What the team taught them, by agent; core fails to read what they were taught while `down`.
+  skills: {} as Record<string, { name: string; description: string; instructions: string }[]>,
+  memories: {} as Record<string, { content: string; customerId: string | null }[]>,
+  down: false,
 };
 
 /** The runs of an agent that got `messages`, newest first: each answered, its one API call refused. */
@@ -94,6 +98,12 @@ export const coreStandIn = (actual: typeof CoreModule) => ({
 
           return { data: core.agents };
         },
+        skills: async ({ id }: { id: string }) => {
+          if (core.down) throw new Error('core is down');
+
+          return { own: core.skills[id] ?? [] };
+        },
+        memories: async ({ id }: { id: string }) => ({ data: core.memories[id] ?? [] }),
         submit: async (input: Record<string, unknown>) => {
           if (input.text === core.refused) throw new Error('ASSISTANT_BUSY');
 

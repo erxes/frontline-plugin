@@ -30,7 +30,10 @@ const read = async (member: PluginMember, { id, file }: z.output<typeof Input>) 
 };
 
 /** The category agents' files are filed in, made with its knowledge base the first time. */
-const filesCategory = async (tx: Tx, { orgId, userId }: PluginMember) => {
+export const filesCategory = async (
+  tx: Tx,
+  { orgId, userId }: Pick<PluginMember, 'orgId' | 'userId'>,
+) => {
   const row = { orgId, code: FILES, createdBy: userId };
 
   await tx

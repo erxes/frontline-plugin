@@ -41,7 +41,7 @@ const asHtml = (paragraph: string) => {
 };
 
 /** The text of a file as an article: its title, and its body as HTML, as much as one holds. */
-const articleOf = (name: string, text: string) => {
+export const articleOf = (name: string, text: string) => {
   let content = '';
 
   for (const paragraph of paragraphsOf(name, text)) {
