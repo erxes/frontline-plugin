@@ -1,6 +1,15 @@
 import { IconDots, IconRobot, IconTrash } from '@tabler/icons-react';
 import { useMutation } from '@tanstack/react-query';
-import { Badge, Button, Form, PageContainer, ScrollArea, Skeleton, toast } from 'erxes-ui';
+import {
+  Badge,
+  Button,
+  Form,
+  PageContainer,
+  ScrollArea,
+  Skeleton,
+  toast,
+  useMediaQuery,
+} from 'erxes-ui';
 import type { ReactNode } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
@@ -44,13 +53,14 @@ const Page = ({
   children: ReactNode;
 }) => {
   const { t } = useTranslation('frontline');
+  const wide = useMediaQuery('(min-width: 640px)');
 
   return (
     <PageContainer>
       <AppHeader
         icon={IconRobot}
         app={{ label: t('ai-agents', 'AI agents'), to: AGENTS_PATH }}
-        levels={[{ label: name, to: agentPath(id) }]}
+        levels={wide ? [{ label: name, to: agentPath(id) }] : []}
       >
         {actions}
       </AppHeader>
@@ -157,7 +167,9 @@ const AgentEditor = ({ agent }: { agent: Agent }) => {
       name={agent.name}
       actions={
         <>
-          <AnswersBadge id={agent.id} />
+          <span className="max-sm:hidden">
+            <AnswersBadge id={agent.id} />
+          </span>
           {editable && (
             <>
               <AgentMenu id={agent.id} />

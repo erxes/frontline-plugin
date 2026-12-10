@@ -46,6 +46,13 @@ test('an agent is made from a starter, given knowledge, put on a messenger and d
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expectPage(page, name);
 
+  // Save stays on a phone's screen.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeInViewport({
+    ratio: 1,
+  });
+  await page.setViewportSize({ width: 1280, height: 720 });
+
   const known = page.getByRole('list', { name: 'Knowledge' }).getByRole('listitem');
 
   await page.getByRole('button', { name: 'Add', exact: true }).click();
@@ -67,10 +74,17 @@ test('an agent is made from a starter, given knowledge, put on a messenger and d
   await page.getByRole('button', { name: 'Remove Prices' }).click();
   await expect(known).toHaveCount(1);
 
-  // The stack has no AI provider, so Try it shows why nothing answers.
-  await page.getByRole('textbox', { name: 'Ask as a customer' }).fill('Do you ship?');
-  await page.keyboard.press('Enter');
-  await expect(page.getByRole('list', { name: 'Try it' }).getByRole('alert')).toBeVisible();
+  // The stack has no AI provider, so Try it shows why nothing answers, to each message.
+  const ask = page.getByRole('textbox', { name: 'Ask as a customer' });
+  const refusals = page.getByRole('list', { name: 'Try it' }).getByRole('alert');
+
+  await ask.fill('Do you ship?');
+  await ask.press('Enter');
+  await expect(refusals).toHaveCount(1);
+  await expect(ask).toHaveValue('');
+  await ask.fill('And abroad?');
+  await ask.press('Enter');
+  await expect(refusals).toHaveCount(2);
 
   // The messenger's AI agent tab has people answer first until the agent is picked there.
   await page.goto(`/frontline/inbox?panel=/detail/frontline:integration/${messenger?.id}&tab=bot`);
