@@ -57,7 +57,6 @@ const Settings = z.object({
   persistentMenu: z.array(BotMenuItem).max(20),
   iceBreakers: z.array(IceBreaker).max(4),
   getStartedText: z.string().trim().max(30).nullable(),
-  greeting: z.string().trim().max(160).nullable(),
 });
 
 /** What a bot Meta took records. */
@@ -138,7 +137,7 @@ const create = writesWithCore(
   });
 
 /**
- * Changes the bot's menu, ice breakers, button label or greeting. Meta takes them first, outside
+ * Changes the bot's menu, ice breakers or button label. Meta takes them first, outside
  * the transaction, so Meta's refusal changes nothing.
  */
 const update = writesWithCore(
@@ -151,7 +150,7 @@ const update = writesWithCore(
   },
 )
   .route({
-    summary: "Change a bot's menu, ice breakers, button label or greeting; saved at Meta first",
+    summary: "Change a bot's menu, ice breakers or button label; saved at Meta first",
   })
   .output(Bot)
   .handler(async ({ input: { id, ...settings }, context: { tx } }) => {

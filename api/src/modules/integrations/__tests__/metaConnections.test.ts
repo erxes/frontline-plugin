@@ -53,6 +53,7 @@ const changed = async (orgId: string, connectionId: string, change: string, key 
           entityId: connectionId,
           actorType: 'user',
           actorId: 'admin',
+          agentKeyId: null,
           payload: { key, connectionId, change },
           summary: null,
           link: null,

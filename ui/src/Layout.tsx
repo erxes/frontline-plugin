@@ -6,6 +6,7 @@ import {
   IconForms,
   IconHelpCircle,
   IconInbox,
+  IconRobot,
   IconSettings,
   IconSitemap,
   IconTag,
@@ -83,6 +84,7 @@ const MODULES: NavLink[] = [
   [`${ROOT}/forms`, 'forms', 'Forms', IconForms, ['channelView']],
   [`${ROOT}/surveys`, 'surveys', 'Surveys', IconChecklist, ['channelView']],
   [`${ROOT}/knowledgebase`, 'knowledge-base', 'Knowledge Base', IconBook, ['kbView']],
+  [`${ROOT}/agents`, 'ai-agents', 'AI agents', IconRobot, ['integrationView']],
   [`${ROOT}/help-centers`, 'help-centers', 'Help centers', IconHelpCircle, ['helpCenterView']],
 ];
 

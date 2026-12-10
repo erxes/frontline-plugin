@@ -19,6 +19,9 @@ const { orgId: categoryOrg, ...categoryColumns } = getTableColumns(kbCategories)
 /** What procedures return: the rows without `org_id`, which the caller already knows. */
 export { categoryColumns, topicColumns };
 
+/** The longest body an article takes, in characters of HTML. */
+export const CONTENT_MAX = 1_000_000;
+
 /** A short code for embeds and links, unique in the organisation. */
 export const Code = Blank(100);
 
@@ -63,16 +66,17 @@ export const lockTopics = async (tx: Tx, ids: string[]) => {
     .for('update');
 };
 
-/** A search's words, each once and ignoring case, without the punctuation around them. */
-const wordsOf = (term: string) => [
-  ...new Set(
-    term
-      .toLowerCase()
-      .split(/\s+/)
-      .map((word) => word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ''))
-      .filter(Boolean),
-  ),
-];
+/** A search's first ten words, each once and ignoring case, without the punctuation around them. */
+export const wordsOf = (term: string) =>
+  [
+    ...new Set(
+      term
+        .toLowerCase()
+        .split(/\s+/)
+        .map((word) => word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ''))
+        .filter(Boolean),
+    ),
+  ].slice(0, 10);
 
 const inTitle = (pattern: string) => ilike(kbArticles.title, pattern);
 
@@ -80,13 +84,13 @@ const anywhere = (pattern: string) =>
   or(inTitle(pattern), ilike(kbArticles.summary, pattern), ilike(kbArticles.plainText, pattern));
 
 /**
- * Which published public articles a search finds, and in what order. An article holds a word
- * when its title, summary or text does, ignoring case and the body's tags, and it needs one of
+ * Which of the articles `among` a search finds, the published public ones unless it says, and in
+ * what order. An article holds a word when its title, summary or text does, ignoring case and the body's tags, and it needs one of
  * them. Articles with more words in the title come first, then those with more words anywhere,
  * then the newest.
  */
-export const articleSearch = (term: string) => {
-  const words = wordsOf(term).slice(0, 10).map(likeText);
+export const articleSearch = (term: string, among: SQL | undefined = published) => {
+  const words = wordsOf(term).map(likeText);
 
   const holding = (match: (pattern: string) => SQL | undefined) =>
     sql.join(
@@ -95,7 +99,7 @@ export const articleSearch = (term: string) => {
     );
 
   return {
-    matches: words.length ? and(published, or(...words.map(anywhere))) : sql`false`,
+    matches: words.length ? and(among, or(...words.map(anywhere))) : sql`false`,
     rank: words.length
       ? [desc(holding(inTitle)), desc(holding(anywhere)), desc(kbArticles.publishedAt)]
       : [desc(kbArticles.publishedAt)],

@@ -1,6 +1,6 @@
 import { editorText } from 'erxes-ui';
 import { z } from 'zod';
-import { draftsOf, useDraft as useSavedDraft } from '~/shared/drafts.ts';
+import { DraftAttachment, draftsOf, useDraft as useSavedDraft } from '~/shared/drafts.ts';
 import type { Attachment } from '~/shared/Files.tsx';
 import { takesNotesOnly } from '~/shared/kinds.tsx';
 import type { Conversation } from './queries.ts';
@@ -13,14 +13,7 @@ export type Quote = z.infer<typeof Quote>;
 /** One tab's unsent text and files, and for a reply, the message it answers. */
 const Part = z.object({
   html: z.string(),
-  attachments: z.array(
-    z.object({
-      url: z.string(),
-      name: z.string(),
-      type: z.string().optional(),
-      size: z.number().optional(),
-    }),
-  ),
+  attachments: z.array(DraftAttachment),
   quote: Quote.nullable().default(null),
 });
 

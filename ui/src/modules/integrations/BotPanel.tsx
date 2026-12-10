@@ -6,7 +6,6 @@ import {
   IconLetterCase,
   IconLink,
   IconMenu2,
-  IconMessage,
   IconMessageQuestion,
   IconRefresh,
   IconTrash,
@@ -188,24 +187,14 @@ const BotFields = ({ bot }: { bot: Bot }) => {
         </span>
       </PanelField>
       {messenger && (
-        <>
-          <PanelField icon={IconHandClick} label={t('get-started-label', 'Get Started label')}>
-            <TextField
-              scope={`${scope}.getStartedText`}
-              value={bot.getStartedText ?? ''}
-              placeholder={t('get-started', 'Get started')}
-              onSave={(text) => save({ getStartedText: text.trim() || null })}
-            />
-          </PanelField>
-          <PanelField icon={IconMessage} label={t('greeting', 'Greeting')}>
-            <TextField
-              scope={`${scope}.greeting`}
-              value={bot.greeting ?? ''}
-              placeholder={t('greeting', 'Greeting')}
-              onSave={(text) => save({ greeting: text.trim() || null })}
-            />
-          </PanelField>
-        </>
+        <PanelField icon={IconHandClick} label={t('get-started-label', 'Get Started label')}>
+          <TextField
+            scope={`${scope}.getStartedText`}
+            value={bot.getStartedText ?? ''}
+            placeholder={t('get-started', 'Get started')}
+            onSave={(text) => save({ getStartedText: text.trim() || null })}
+          />
+        </PanelField>
       )}
       <PanelField icon={IconLink} label={t('menu-taps', 'Taps')} cell={false}>
         <span className="px-2 text-xs text-muted-foreground">

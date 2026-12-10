@@ -205,6 +205,13 @@ export const coreStandIn = (actual: typeof CoreModule) => ({
 
           return { ok: true };
         },
+        pluginSubmit: async (input: Record<string, unknown>) => {
+          if (input.text === asked.refusedByAgent) throw new Error('ASSISTANT_BUSY');
+
+          asked.submitted.push(input);
+
+          return { ok: true };
+        },
       },
     }),
   },

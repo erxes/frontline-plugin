@@ -4,7 +4,7 @@ import { type SubmitEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { orpc } from '~/orpc.ts';
-import { draftsOf, useDraft } from '~/shared/drafts.ts';
+import { DraftAttachment, draftsOf, useDraft } from '~/shared/drafts.ts';
 import type { Attachment } from '~/shared/Files.tsx';
 import { useInboxChange } from './changes.ts';
 import { useComposerFiles } from './ComposerFiles.tsx';
@@ -12,13 +12,6 @@ import { MailComposeFooter, MailHeaderFields, templateParagraphs } from './MailF
 import { useIntegrations } from './queries.ts';
 import { useSlashItems } from './slashItems.tsx';
 import { useSendShortcut } from './useSendShortcut.ts';
-
-const DraftAttachment = z.object({
-  url: z.string(),
-  name: z.string(),
-  type: z.string().optional(),
-  size: z.number().optional(),
-});
 
 /** The new mail being written, kept until it is sent or discarded. */
 const mailDrafts = draftsOf(

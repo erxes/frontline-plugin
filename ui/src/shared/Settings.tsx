@@ -153,7 +153,7 @@ const leavesPage = (link: HTMLAnchorElement, within: string | undefined) =>
  * a plain `BrowserRouter`, so react-router's `useBlocker` isn't there to stop Back or a page change
  * through `navigate()`, such as core's top bar (erxes/erxes#10802).
  */
-const useLeaveGuard = (dirty: boolean, within: string | undefined) => {
+export const useLeaveGuard = (dirty: boolean, within: string | undefined) => {
   const { t } = useTranslation('frontline');
   const { confirm } = useConfirm();
   const navigate = useNavigate();

@@ -8,6 +8,7 @@ import { PLUGIN } from '~/plugin.ts';
 const TEXT: Record<string, string> = {
   frontline: 'Фронтлайн',
   Account: 'Бүртгэл',
+  'AI agent': 'AI агент',
   Article: 'Нийтлэл',
   Bot: 'Бот',
   Call: 'Дуудлага',

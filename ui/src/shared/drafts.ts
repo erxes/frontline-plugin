@@ -6,6 +6,14 @@ import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { PLUGIN } from '~/plugin.ts';
 
+/** A file a draft keeps, as core's storage holds it. */
+export const DraftAttachment = z.object({
+  url: z.string(),
+  name: z.string(),
+  type: z.string().optional(),
+  size: z.number().optional(),
+});
+
 /** How many drafts of a kind stay, and for how long, once another is saved. */
 const KEEP = 50;
 const KEEP_MS = 7 * 24 * 60 * 60_000;

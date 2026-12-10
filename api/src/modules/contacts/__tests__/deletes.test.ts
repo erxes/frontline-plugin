@@ -60,6 +60,7 @@ const deleted = async (orgId: string, customerId: string) => {
           entityId: customerId,
           actorType: 'user',
           actorId: 'admin',
+          agentKeyId: null,
           payload: {},
           summary: null,
           link: null,

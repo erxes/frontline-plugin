@@ -1,0 +1,138 @@
+import { z } from 'zod';
+import {
+  confirmDelete,
+  expect,
+  expectPage,
+  Id,
+  knowledgeBase,
+  messengerIn,
+  pluginApi,
+  recordPanel,
+  test,
+  unique,
+} from './fixtures.ts';
+import { pdf } from './pdf.ts';
+
+const AGENTS = '/frontline/agents';
+
+const Integrations = z.array(z.object({ id: z.string(), publicKey: z.string() }));
+
+test('an agent is made from a starter, given knowledge, put on a messenger and deleted', async ({
+  page,
+  api,
+  request,
+}) => {
+  const rpc = await pluginApi(api, request);
+  const topic = `Help ${unique()}`;
+  const name = `Seller ${unique()}`;
+  const panel = recordPanel(page);
+
+  await knowledgeBase(rpc, topic);
+
+  const key = await messengerIn(rpc, {});
+
+  const messenger = (await rpc('integrations/list', {}, Integrations)).find(
+    ({ publicKey }) => publicKey === key,
+  );
+
+  await page.goto('/frontline/inbox');
+  await page.getByRole('link', { name: 'AI agents', exact: true }).click();
+  await page.getByRole('button', { name: 'New agent' }).click();
+
+  // A starter fills the form in; the member's own name replaces its.
+  await page.getByRole('button', { name: 'Shop', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Instructions' })).toHaveValue(/online shop/);
+  await page.getByRole('textbox', { name: 'Name' }).fill(name);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expectPage(page, name);
+
+  // Save stays on a phone's screen.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeInViewport({
+    ratio: 1,
+  });
+  await page.setViewportSize({ width: 1280, height: 720 });
+
+  const known = page.getByRole('list', { name: 'Knowledge' }).getByRole('listitem');
+
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByPlaceholder('Knowledge base or article').fill(topic);
+  await page.getByRole('option', { name: topic }).click();
+  await expect(known).toContainText(`${topic}1 article`);
+
+  // An article is found by its words, and listed under the knowledge base.
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByPlaceholder('Knowledge base or article').fill('Refunds');
+  await page.getByRole('option', { name: 'Refunds' }).first().click();
+  await expect(known).toHaveCount(2);
+  await page.getByRole('button', { name: 'Remove Refunds' }).click();
+  await expect(known).toHaveCount(1);
+
+  // A file is read into an article of its own.
+  await page.locator('input[type="file"]').setInputFiles(pdf('Prices.pdf', 'Jacket 189000'));
+  await expect(known.filter({ hasText: 'Prices' })).toContainText('2 words · read');
+  await page.getByRole('button', { name: 'Remove Prices' }).click();
+  await expect(known).toHaveCount(1);
+
+  // The stack has no AI provider, so Try it shows why nothing answers, to each message.
+  const ask = page.getByRole('textbox', { name: 'Ask as a customer' });
+  const refusals = page.getByRole('list', { name: 'Try it' }).getByRole('alert');
+
+  await ask.fill('Do you ship?');
+  await ask.press('Enter');
+  await expect(refusals).toHaveCount(1);
+  await expect(ask).toHaveValue('');
+  await ask.fill('And abroad?');
+  await ask.press('Enter');
+  await expect(refusals).toHaveCount(2);
+
+  // The messenger's AI agent tab has people answer first until the agent is picked there.
+  await page.goto(`/frontline/inbox?panel=/detail/frontline:integration/${messenger?.id}&tab=bot`);
+  await panel.getByRole('tab', { name: 'AI agent' }).click();
+  await panel.getByRole('button', { name: 'AI agent', exact: true }).click();
+
+  const agent = panel.getByRole('combobox', { name: /^Agent/ });
+
+  await agent.click();
+  await page.getByRole('option', { name, exact: true }).click();
+  await expect(agent).toHaveText(name);
+  await expect(panel.getByRole('combobox', { name: 'Answers again after' })).toBeVisible();
+  await panel.getByRole('link', { name: `Open ${name}` }).click();
+
+  // Its page counts the messenger, and the × gives it back to people.
+  await expectPage(page, name);
+  await expect(page.getByText('Answers on 1')).toBeVisible();
+  await page.getByRole('button', { name: 'Remove' }).last().click();
+  await expect(page.getByText('Not answering')).toBeVisible();
+
+  await page.getByRole('button', { name: 'AI agent actions' }).click();
+  await page.getByRole('option', { name: 'Delete' }).click();
+  await confirmDelete(page);
+  await expectPage(page, 'AI agents');
+  await expect(page.getByRole('link', { name, exact: true })).toBeHidden();
+});
+
+test('a member who can’t manage integrations only reads the agents, and one without them sees none', async ({
+  api,
+  newMember,
+  request,
+}) => {
+  const rpc = await pluginApi(api, request);
+  const name = `Reader ${unique()}`;
+
+  await rpc('agents/create', { name, instructions: 'Answer short.' }, Id);
+
+  const reader = await newMember(['frontline.integration.view', 'frontline.inbox.view']);
+
+  await reader.page.goto(AGENTS);
+  await expect(reader.page.getByRole('button', { name: 'New agent' })).toBeHidden();
+  await reader.page.getByRole('link', { name, exact: true }).click();
+  await expect(reader.page.getByRole('textbox', { name: 'Instructions' })).toBeDisabled();
+  await expect(reader.page.getByRole('button', { name: 'Save', exact: true })).toBeHidden();
+
+  const stranger = await newMember(['frontline.inbox.view']);
+
+  await stranger.page.goto(AGENTS);
+  await expect(stranger.page.getByRole('alert')).toContainText('permission');
+  await expect(stranger.page.getByRole('link', { name: 'AI agents', exact: true })).toHaveCount(1);
+});

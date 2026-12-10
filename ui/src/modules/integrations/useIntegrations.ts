@@ -73,7 +73,6 @@ const settingsOf = (bot: Bot): BotSettings => ({
   persistentMenu: bot.persistentMenu,
   iceBreakers: bot.iceBreakers,
   getStartedText: bot.getStartedText,
-  greeting: bot.greeting,
 });
 
 /** Saves a change to the bot's settings at Meta; a refusal leaves the bot as it was. */

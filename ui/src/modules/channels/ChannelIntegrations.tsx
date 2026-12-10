@@ -13,6 +13,7 @@ import {
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
+import { AgentChip } from '@/agents/AgentChip.tsx';
 import type { Integration } from '@/inbox/queries.ts';
 import { ConnectMenu, useCanConnect } from '@/integrations/ConnectMenu.tsx';
 import { messengerPath } from '@/messenger/queries.ts';
@@ -160,6 +161,7 @@ const IntegrationRow = ({ integration }: { integration: Integration }) => {
           {names[integration.kind] ?? integration.kind}
         </span>
       </button>
+      <AgentChip integration={integration} />
       {integration.isActive ? (
         <Badge variant="success">{t('active', 'Active')}</Badge>
       ) : (

@@ -236,6 +236,7 @@ export const kbArticles = table(
       columns: [t.orgId, t.categoryId],
       foreignColumns: [kbCategories.orgId, kbCategories.id],
     }).onDelete('cascade'),
+    unique('frontline_knowledgebase_articles_org_id_key').on(t.orgId, t.id),
     index('frontline_knowledgebase_articles_org_category_created_idx').on(
       t.orgId,
       t.categoryId,

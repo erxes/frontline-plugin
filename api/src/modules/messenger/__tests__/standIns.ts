@@ -14,9 +14,42 @@ export const core = {
   updates: [] as { id: string; primaryEmail?: string; values?: Record<string, unknown> }[],
   submitted: [] as Record<string, unknown>[],
   restarted: [] as Record<string, unknown>[],
+  // The agents made in core, or null while the owner hasn't approved that frontline reads them.
+  agents: null as Record<string, unknown>[] | null,
 };
 
-/** The conversation `key` of agent `id`, as core keeps it: 404 until a message went into it. */
+/** The runs of an agent that got `messages`, newest first: each answered, its one API call refused. */
+const runsOf = (messages: Record<string, unknown>[]) =>
+  messages
+    .map(({ text }) => ({
+      at: '2026-11-24T10:00:00.000Z',
+      text: String(text),
+      answer: 'We do.',
+      model: 'claude-sonnet-5-5',
+      status: 'done',
+      failure: null,
+      handedOff: null,
+      calls: [
+        {
+          id: 'call-1',
+          tool: 'callApi',
+          procedure: 'orders.list',
+          query: null,
+          ok: false,
+          status: 403,
+          code: 'FORBIDDEN',
+          message: 'The key may not list orders',
+          permission: 'orders.view',
+          lacking: 'agent',
+        },
+      ],
+    }))
+    .toReversed();
+
+/** A conversation with one of frontline's own agents. */
+type Chat = { key: string; instance: string; conversation: string };
+
+/** The conversation `key` of core's agent `id`, as core keeps it: 404 until a message went into it. */
 const chatOf = (id: string, key: string) => {
   const got = core.submitted.filter((each) => each.id === id && each.key === key);
 
@@ -52,6 +85,15 @@ export const coreStandIn = (actual: typeof CoreModule) => ({
       },
       notifications: { create: async () => ({ ok: true }) },
       agents: {
+        list: async () => {
+          if (!core.agents)
+            throw new ORPCError('FORBIDDEN', {
+              status: 403,
+              message: 'frontline needs agents:run',
+            });
+
+          return { data: core.agents };
+        },
         submit: async (input: Record<string, unknown>) => {
           if (input.text === core.refused) throw new Error('ASSISTANT_BUSY');
 
@@ -65,34 +107,31 @@ export const coreStandIn = (actual: typeof CoreModule) => ({
               key,
               plugin: 'frontline',
               customerId: null,
-              runs: chatOf(id, key)
-                .map(({ text }) => ({
-                  at: '2026-11-24T10:00:00.000Z',
-                  text: String(text),
-                  answer: 'We do.',
-                  model: 'claude-sonnet-5-5',
-                  status: 'done',
-                  failure: null,
-                  handedOff: null,
-                  calls: [
-                    {
-                      id: 'call-1',
-                      tool: 'callApi',
-                      procedure: 'orders.list',
-                      query: null,
-                      ok: false,
-                      status: 403,
-                      code: 'FORBIDDEN',
-                      message: 'The key may not list orders',
-                    },
-                  ],
-                }))
-                .toReversed(),
+              runs: runsOf(chatOf(id, key)),
             },
           ],
         }),
         restart: async (input: { id: string; key: string }) => {
           chatOf(input.id, input.key);
+          core.restarted.push(input);
+
+          return { ok: true };
+        },
+        pluginSubmit: async (input: Record<string, unknown>) => {
+          if (input.text === core.refused) throw new Error('ASSISTANT_BUSY');
+
+          core.submitted.push(input);
+
+          return { ok: true };
+        },
+        pluginRuns: async ({ instance, conversation }: Chat) => ({
+          data: runsOf(
+            core.submitted.filter(
+              (each) => each.instance === instance && each.conversation === conversation,
+            ),
+          ),
+        }),
+        pluginRestart: async (input: Chat) => {
           core.restarted.push(input);
 
           return { ok: true };

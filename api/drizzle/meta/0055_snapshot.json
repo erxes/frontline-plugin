@@ -1,5 +1,5 @@
 {
-  "id": "33f0dcfb-0250-4612-b592-e28b2d6366aa",
+  "id": "1f8481a7-76b0-422d-a9d5-dce2dc71e8de",
   "prevId": "a0e3bab7-9bc4-4f8e-bd67-e27397b5f862",
   "version": "7",
   "dialect": "postgresql",
@@ -6008,12 +6008,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "greeting": {
-          "name": "greeting",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "status": {
           "name": "status",
           "type": "text",
@@ -6463,13 +6457,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
-        },
-        "shared_customer_ids": {
-          "name": "shared_customer_ids",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'"
         },
         "call_key": {
           "name": "call_key",

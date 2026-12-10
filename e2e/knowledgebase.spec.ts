@@ -9,6 +9,7 @@ import {
   test,
   unique,
 } from './fixtures.ts';
+import { pdf } from './pdf.ts';
 
 const KB = '/frontline/knowledgebase';
 
@@ -47,14 +48,17 @@ const newCategory = async (page: Page, title: string, parent?: string) => {
   await expect(page.getByRole('row', { name: new RegExp(title) })).toBeVisible();
 };
 
-/** Creates a draft article in the open topic's first category; it opens on its own page. */
-const newArticle = async (page: Page, title: string) => {
-  const panel = recordPanel(page);
-
+/** Opens the open topic's New article page. */
+const startArticle = async (page: Page) => {
   await page.getByRole('button', { name: 'New article' }).first().click();
-  await panel.getByRole('textbox', { name: 'Title', exact: true }).fill(title);
-  await panel.getByLabel('Summary').fill('How long a refund takes.');
-  await panel.getByRole('button', { name: 'Create article' }).click();
+  await expectPage(page, 'New article');
+};
+
+/** Saves a draft article in the open topic's first category; it opens on its own page. */
+const newArticle = async (page: Page, title: string) => {
+  await startArticle(page);
+  await page.getByRole('textbox', { name: 'Title', exact: true }).fill(title);
+  await page.getByRole('button', { name: 'Save draft' }).click();
   await expect(page).toHaveURL(/\/knowledgebase\/article\/[^/?]+$/);
   await expect(page.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue(title);
 };
@@ -74,8 +78,8 @@ test('a manager files articles under categories that a reader can only read', as
   await page.goto(articles);
   await newArticle(page, 'Refunds');
 
-  // The article opened on its own page when it was created; it is written there, each part
-  // saved as it is left.
+  // The article opened on its own page when it was saved; it is edited there, each part saved as
+  // it is left.
   await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Card refunds');
   await page.keyboard.press('Tab');
   await page.getByRole('combobox', { name: /^Status / }).click();
@@ -94,6 +98,11 @@ test('a manager files articles under categories that a reader can only read', as
   await page.getByRole('option', { name: 'View articles' }).click();
   await expect(page.getByRole('button', { name: 'Category: Cards' })).toBeVisible();
   await expect(page.getByText('No results found')).toBeVisible();
+  // A new article goes in the category the list shows.
+  await startArticle(page);
+  await expect(page.getByRole('combobox', { name: 'Category', exact: true })).toContainText(
+    'Cards',
+  );
   await page.goto(categories);
   await page.getByRole('button', { name: 'Actions for Billing' }).click();
   await page.getByRole('option', { name: 'View articles' }).click();
@@ -106,6 +115,97 @@ test('a manager files articles under categories that a reader can only read', as
   await expect(reader.page.getByRole('button', { name: 'Actions for Card refunds' })).toBeHidden();
   await reader.page.getByRole('link', { name: 'Card refunds', exact: true }).click();
   await expect(reader.page.getByRole('textbox', { name: 'Title', exact: true })).toBeDisabled();
+  await reader.page.goto(`${articles}/articles/new`);
+  await expect(reader.page.getByText("You can't write articles here")).toBeVisible();
+});
+
+test('a manager writes a whole article on one page, in a category made there', async ({ page }) => {
+  const articles = await newTopic(page, `Guides ${unique()}`);
+  const panel = recordPanel(page);
+  const title = page.getByRole('textbox', { name: 'Title', exact: true });
+  const body = page.getByRole('textbox', { name: 'Article', exact: true });
+  const leave = page.getByRole('alertdialog');
+
+  await startArticle(page);
+
+  // With no category, Publish asks for one.
+  await title.fill('Refunds');
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(page.getByText('Add a category to this topic')).toBeVisible();
+  await page.getByRole('button', { name: 'New category' }).click();
+  await panel.getByRole('textbox', { name: 'Title', exact: true }).fill('Billing');
+  await panel.getByRole('button', { name: 'Create category' }).click();
+  await expect(page.getByRole('combobox', { name: 'Category', exact: true })).toContainText(
+    'Billing',
+  );
+
+  // Enter in the title goes on to the body.
+  await page.goto(`${articles}/articles/new`);
+  await expect(title).toHaveValue('Refunds');
+  await expect(body).toBeVisible();
+  await title.press('Enter');
+  await expect(body).toBeFocused();
+  await page.keyboard.type('Write to us within 30 days.');
+
+  // What is written outlives a reload, and Cancel asks before throwing it away.
+  await page.reload();
+  await expect(body).toContainText('Write to us within 30 days.');
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(leave).toContainText('Throw away what you wrote?');
+  await leave.getByRole('button', { name: 'Cancel' }).click();
+  await expect(title).toHaveValue('Refunds');
+
+  await page.getByRole('combobox', { name: 'Who can read it' }).click();
+  await page.getByRole('option', { name: 'Team only' }).click();
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(page.getByText('Article published')).toBeVisible();
+  await expect(page).toHaveURL(/\/knowledgebase\/article\/[^/?]+$/);
+  await expect(page.getByText('Write to us within 30 days.')).toBeVisible();
+  await expect(page.getByRole('combobox', { name: /^Status / })).toContainText('Published');
+  await expect(page.getByRole('switch', { name: 'Private' })).toBeChecked();
+
+  // The next article starts empty, and Cancel leaves it at once.
+  await page.goto(articles);
+  await startArticle(page);
+  await expect(title).toHaveValue('');
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expectPage(page, 'Articles');
+});
+
+test('a file fills a new article in, and says why when it has no text', async ({ page }) => {
+  const articles = await newTopic(page, `Files ${unique()}`);
+  const title = page.getByRole('textbox', { name: 'Title', exact: true });
+  const body = page.getByRole('textbox', { name: 'Article', exact: true });
+  const file = page.locator('input[type="file"][accept=".pdf,.docx,.xlsx"]');
+
+  await page.goto(`${articles}/categories`);
+  await newCategory(page, 'General');
+  await page.goto(articles);
+  await startArticle(page);
+  await expect(body).toBeVisible();
+
+  await file.setInputFiles(pdf('Scan.pdf'));
+  await expect(page.getByRole('alert').filter({ hasText: 'Scan.pdf' })).toContainText(
+    'its pages are probably scanned',
+  );
+  await page.getByRole('button', { name: 'Remove Scan.pdf' }).click();
+  await expect(title).toHaveValue('');
+
+  await file.setInputFiles(pdf('Refund policy.pdf', 'Money back in 5 days.'));
+  await expect(title).toHaveValue('Refund policy');
+  await expect(body).toContainText('Money back in 5 days.');
+
+  // The next file goes after what is written, under the same title.
+  await file.setInputFiles(pdf('Cards.pdf', 'Cards take 10 days.'));
+  await expect(body).toContainText(/Money back in 5 days\..*Cards take 10 days\./s);
+  await expect(title).toHaveValue('Refund policy');
+
+  // The files stay with the article.
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(page).toHaveURL(/\/knowledgebase\/article\/[^/?]+$/);
+  await expect(page.getByText('Money back in 5 days.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Refund policy.pdf' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Cards.pdf' })).toBeVisible();
 });
 
 test('a manager duplicates and deletes an article, then sets up and deletes its topic', async ({

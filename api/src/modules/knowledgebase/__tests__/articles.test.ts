@@ -4,7 +4,7 @@ import { PERMISSIONS } from '#/permissions.ts';
 import { serve } from '#/test/http.ts';
 import { clientAs } from '#/test/member.ts';
 import { tokenOf } from '../../messenger/session.ts';
-import { publishScheduled } from '../articles.ts';
+import { publishScheduled } from '../publish.ts';
 
 const messenger = serve('/api/public/messenger');
 

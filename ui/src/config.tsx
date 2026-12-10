@@ -117,7 +117,7 @@ export const CONFIG: IUIConfig = {
       title: 'Article',
       icon: IconArticle,
       detailPath: pageOf('knowledgebase/article'),
-      ...slots(async () => (await kb()).Article),
+      ...readSlots(async () => (await kb()).Article),
       tabs: [
         {
           value: 'content',
@@ -206,7 +206,7 @@ export const CONFIG: IUIConfig = {
       tabs: [
         {
           value: 'bot',
-          label: 'Bot',
+          label: 'AI agent',
           icon: IconRobot,
           component: lazy(async () => ({ default: (await integration()).Bot })),
         },

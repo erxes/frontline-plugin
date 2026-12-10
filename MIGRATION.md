@@ -1,7 +1,7 @@
 # Migrating frontline to the new core
 
 From erxes/erxes `origin/main` (f2a56ac961), `frontline_api` and `frontline_ui`.
-1038 items, 1034 ticked: 67 filed gaps and 203 drops. Follow `.agents/skills/plugin-migrate`: one module at a time,
+1038 items, 1034 ticked: 67 filed gaps and 202 drops. Follow `.agents/skills/plugin-migrate`: one module at a time,
 tick an item once it works on the new core and its old bugs and workarounds are gone, tick a gap once filed, ending its line with `(filed <issue url>)`,
 and tick a drop once its code is left out (segments, the client portal and brands are not migrated).
 A ticked item names the code that does its job: a file, a procedure, a table, a setting or a string the manifest sends core.
@@ -117,7 +117,7 @@ Procedures replace the 337 GraphQL types.
 - [x] `frontline_api/src/modules/integrations/mail/utils/cloudflare/worker.ts` (path) → plugin-owned: a job in the API process. Dropped: Cloudflare mail, its drafts and its pipelines are left out (the "Cloudflare email routing with its worker and provisioning, the sending quota, mail drafts, and mail pipelines whose address opened tickets" row in DECISIONS.md)
 - [x] `frontline_api/src/modules/integrations/mail/worker/bundle.generated.ts` (path) → plugin-owned: a job in the API process. Dropped: Cloudflare mail, its drafts and its pipelines are left out (the "Cloudflare email routing with its worker and provisioning, the sending quota, mail drafts, and mail pipelines whose address opened tickets" row in DECISIONS.md)
 - [x] `frontline_api/src/modules/integrations/telegram/meta/automation/workers.ts` (path) → `frontline.telegram.send_message` runs when core calls `/api/automations/actions/:type` (`api/src/modules/integrations/actions.ts`)
-- [x] `frontline_api/src/modules/knowledgebase/utils/scheduledPublish.ts` (createMQWorkerWithListeners) → core's `knowledgebase.publish` job each minute runs `publishScheduled` (`api/src/modules/knowledgebase/articles.ts`, `api/src/jobs.ts`)
+- [x] `frontline_api/src/modules/knowledgebase/utils/scheduledPublish.ts` (createMQWorkerWithListeners) → core's `knowledgebase.publish` job each minute runs `publishScheduled` (`api/src/modules/knowledgebase/publish.ts`, `api/src/jobs.ts`)
 - [x] `frontline_api/src/modules/ticket/utils/slaWorker.ts` (createMQWorkerWithListeners, path) → plugin-owned: a job in the API process. The `tickets.sla` job (`JOBS.sla`)
   - note: waits for notifications; tickets keep their SLA due and met times, which the job will read
 
@@ -321,7 +321,7 @@ Procedures replace the 337 GraphQL types.
 - [x] `usePermissionCheck` (3 files). The API refuses a member without the grant (`reads` and `writes` in `api/src/orpc.ts`), and pages offer changes only in the channels the member manages (`useManagedChannels` in `ui/src/shared/ChannelSelect.tsx`)
 - [x] `AssignMemberInEditor` (2 files). An internal note's `/` menu lists teammates (`ui/src/modules/inbox/slashItems.tsx`), and `conversations.messages.create` tells each one mentioned (`api/src/modules/inbox/messages.ts`). (filed https://github.com/erxes/erxes/issues/10605)
 - [x] `AUTOMATION_UNARY_OPERATORS` (2 files). Core draws automation forms from `manifest.actions` and their `fields`, and triggers from `manifest.events` (`api/src/core.ts`)
-- [x] `AutomationAiKnowledgeSourceSelectorProps` (2 files). **drop**: the new core has no AI agents to give a knowledge source (the "`AutomationAiKnowledgeSourceSelectorProps`, a picker for an AI agent's knowledge source" row in DECISIONS.md)
+- [x] `AutomationAiKnowledgeSourceSelectorProps` (2 files) → an agent's Knowledge card (`ui/src/modules/agents/KnowledgeCard.tsx`): `agents.attach`, `agents.detach`, `agents.addFile`
 - [x] `automationReturnLinkSearch` (2 files) (filed https://github.com/erxes/erxes/issues/10658)
 - [x] `AutomationTemplateRequirementProps` (2 files). Core draws automation forms from `manifest.actions` and their `fields`, and triggers from `manifest.events` (`api/src/core.ts`)
 - [x] `CompaniesInline` (2 files). erxes-ui's `ContactLink` with `contactQueries` (`ui/src/modules/tickets/TicketLinks.tsx`)

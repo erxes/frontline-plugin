@@ -13,6 +13,7 @@ import {
   unique,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
+import { agents } from './agents.ts';
 import { channels } from './schema.ts';
 import { tags } from './tags.ts';
 import { type FieldValues, type StoredFile, id, stamps, table } from './table.ts';
@@ -41,8 +42,9 @@ export const integrations = table(
     /** The connected account it takes conversations through, as `config` names it, or null. */
     accountId: text().generatedAlwaysAs(sql`"config" ->> 'accountId'`),
     /**
-     * The core agent that answers the integration's conversations while their `operator` is
-     * `bot`, or null for none. Core refuses a submit to an agent since deleted.
+     * The agent that answers the integration's conversations while their `operator` is `bot`, or
+     * null for none. A row from before agents were frontline's names a core agent until
+     * `modules/agents/copy.ts` copies it, so the key to `frontline_agents` is not valid yet.
      */
     agentId: text(),
     /**
@@ -58,6 +60,11 @@ export const integrations = table(
       columns: [t.orgId, t.channelId],
       foreignColumns: [channels.orgId, channels.id],
     }).onDelete('cascade'),
+    foreignKey({
+      name: 'frontline_integrations_agent_fkey',
+      columns: [t.agentId],
+      foreignColumns: [agents.id],
+    }).onDelete('set null'),
     unique('frontline_integrations_org_id_key').on(t.orgId, t.id),
     // What a conversation's foreign key names, so a conversation's channel is always its integration's.
     unique('frontline_integrations_org_channel_id_key').on(t.orgId, t.channelId, t.id),
@@ -85,6 +92,8 @@ export const conversations = table(
     integrationId: text().notNull(),
     /** A core customer id, found or made through `customerLinks`. */
     customerId: text().notNull(),
+    /** The signed-in customer the agent may act for, from their first message it got. */
+    agentCustomerId: text(),
     externalId: text(),
     status: text({ enum: CONVERSATION_STATUSES }).notNull().default('new'),
     operator: text({ enum: CONVERSATION_OPERATORS }).notNull().default('bot'),
