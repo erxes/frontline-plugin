@@ -1,17 +1,18 @@
 import { ORPCError } from '@orpc/server';
-import { and, count, eq, getTableColumns, ilike, inArray, lte, or, sql } from 'drizzle-orm';
+import { and, count, eq, getTableColumns, ilike, inArray, or, sql } from 'drizzle-orm';
 import { createSelectSchema } from 'drizzle-zod';
 import { z } from 'zod';
 import { PERMISSIONS } from '#/permissions.ts';
-import { type Tx, withOrg } from '#/db/client.ts';
+import type { Tx } from '#/db/client.ts';
 import { KB_ARTICLE_STATUSES, kbArticles, kbCategories } from '#/db/schema.ts';
 import { Attachment, StoredFile } from '#/db/table.ts';
-import { reads, writes } from '#/orpc.ts';
+import { reads, writes, writesWithCore } from '#/orpc.ts';
 import { Blank, Title } from '../fields.ts';
 import { compileFilter, type FilterFields } from '@erxes/plugin-sdk/filter';
 import { FilterInput, likeText } from '../filter.ts';
 import { firstPageCount, orderOf, PageInput, PageOutput } from '../paging.ts';
-import { articleSearch, categoryFor, topicFor } from './shared.ts';
+import { articleFromFile } from './fileText.ts';
+import { articleSearch, categoryFor, CONTENT_MAX, topicFor } from './shared.ts';
 
 const { orgId, content, reactionChoices, image, attachments, pdfAttachment, ...rowColumns } =
   getTableColumns(kbArticles);
@@ -33,7 +34,7 @@ const Fields = z
     title: Title,
     summary: Blank(2000),
     /** HTML from erxes-ui's Editor. */
-    content: z.string().max(1_000_000),
+    content: z.string().max(CONTENT_MAX),
     status: Status,
     /** When a scheduled article goes live; required, and ahead, for `scheduled`. */
     scheduledAt: z.date().nullable(),
@@ -95,21 +96,6 @@ const ARTICLE_FILTER: FilterFields = {
   'subject.publishedAt': { type: 'date', expr: kbArticles.publishedAt },
   'subject.scheduledAt': { type: 'date', expr: kbArticles.scheduledAt },
 };
-
-/**
- * Publishes the organisation's scheduled articles whose time has come, as of that time. Core runs
- * it every minute as the `knowledgebase.publish` job.
- */
-export const publishScheduled = (organizationId: string) =>
-  withOrg(organizationId, async (tx) => {
-    const published = await tx
-      .update(kbArticles)
-      .set({ status: 'publish', publishedAt: sql`${kbArticles.scheduledAt}`, scheduledAt: null })
-      .where(and(eq(kbArticles.status, 'scheduled'), lte(kbArticles.scheduledAt, sql`now()`)))
-      .returning({ id: kbArticles.id });
-
-    return { published: published.length };
-  });
 
 const articleFor = async (tx: Tx, id: string) => {
   const [article] = await tx
@@ -270,6 +256,16 @@ const create = writes(PERMISSIONS.kbArticleManage)
     },
   );
 
+/** What a file says, as an article's title and body; nothing is saved. */
+const readFile = writesWithCore(
+  PERMISSIONS.kbArticleManage,
+  z.object({ fileId: z.string() }),
+  (member, { fileId }) => articleFromFile(member.orgId, fileId),
+)
+  .route({ summary: 'Read a PDF, Word or Excel file as an article: its title and body' })
+  .output(z.object({ title: z.string(), content: z.string() }))
+  .handler(({ context: { fromCore } }) => fromCore);
+
 /** Changes the fields given; a new status or schedule follows the publishing rules. */
 const update = writes(PERMISSIONS.kbArticleManage)
   .route({ summary: 'Change an article, or publish, schedule or archive it' })
@@ -370,6 +366,7 @@ export const articleProcedures = {
   search,
   get,
   create,
+  readFile,
   update,
   bulkUpdate,
   duplicate,
