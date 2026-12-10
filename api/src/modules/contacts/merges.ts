@@ -135,6 +135,10 @@ const mergeCustomers = async (tx: Tx, orgId: string, keepId: string, mergedIds: 
   const to = { customerId: keepId };
 
   await tx.update(conversations).set(to).where(inArray(conversations.customerId, mergedIds));
+  await tx
+    .update(conversations)
+    .set({ agentCustomerId: keepId })
+    .where(inArray(conversations.agentCustomerId, mergedIds));
   await tx.update(messages).set(to).where(inArray(messages.customerId, mergedIds));
   await tx.update(customerLinks).set(to).where(inArray(customerLinks.customerId, mergedIds));
   await tx.update(tickets).set(to).where(inArray(tickets.customerId, mergedIds));

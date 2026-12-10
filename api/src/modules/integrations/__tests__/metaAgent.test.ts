@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vite-plus/test';
 import { z } from 'zod';
 import { SEND_ATTEMPTS } from '#/core.ts';
 import { asked } from './standIns.ts';
+import { answeredBy } from '#/test/agents.ts';
 import {
   channelFor,
   conversationWith,
@@ -27,21 +28,30 @@ const { connectMeta, deliver, coreEvent } = serve();
 
 const messaging = messagingWith(deliver);
 
-/** `orgId`'s page or Instagram account, answered by core's `agent-1`. */
+/** Each organisation's agent, as core names it in its events. */
+const agents = new Map<string, string>();
+
+/** The conversation `id` with the organisation's agent, as core's events name it. */
+const chatIn = (orgId: string, id: string) => ({
+  plugin: 'frontline',
+  key: 'customer',
+  instance: agents.get(orgId),
+  conversation: id,
+});
+
+/** `orgId`'s page or Instagram account, answered by an agent of its own. */
 const withAgent = async (orgId: string, provider: 'facebook' | 'instagram') => {
   const { owner, integration } = await connectMeta(orgId, provider);
 
-  await owner.integrations.setAgent({ id: integration.id, agentId: 'agent-1' });
+  agents.set(orgId, await answeredBy(owner, integration.id));
 
   return owner;
 };
 
-/** Core's agent answers in conversation `key` with `answer` and the blocks it showed. */
+/** The agent answers in conversation `key` with `answer` and the blocks it showed. */
 const answered = (orgId: string, eventId: string, key: string, answer: string, blocks: object[]) =>
-  coreEvent(orgId, eventId, 'core.agent.finished', {
-    agentId: 'agent-1',
-    plugin: 'frontline',
-    key,
+  coreEvent(orgId, eventId, 'core.plugin_agent.finished', {
+    ...chatIn(orgId, key),
     answer,
     blocks,
   });
@@ -54,14 +64,14 @@ const sentToMeta = (calls: ProviderCall[]) =>
     .filter((call) => call.method === 'POST' && call.url.pathname.endsWith('/me/messages'))
     .map((call) => Sent.parse(call.body).message);
 
-/** What the agent gave core in conversation `key`. */
-const agentGot = (key: string) => asked.submitted.filter((each) => each.key === key);
+/** What frontline gave the agent in conversation `id`. */
+const agentGot = (id: string) => asked.submitted.filter((each) => each.conversation === id);
 
 const template = (payload: Record<string, unknown>) => ({
   attachment: { type: 'template', payload },
 });
 
-describe('a page’s core agent', () => {
+describe('a page’s agent', () => {
   it('gets the customer’s own text, and answers it with each block in Meta’s own form', async () => {
     const calls = fakeProviders(graphApi);
     const owner = await withAgent('org-fb-agent-a', 'facebook');
@@ -82,17 +92,16 @@ describe('a page’s core agent', () => {
     await runQueued();
 
     const id = await conversationWith('org-fb-agent-a', 'psid-1');
-    const { customerId } = await owner.conversations.get({ id });
     const { messages } = await owner.conversations.messages.list({ conversationId: id });
 
     // Once, though Meta delivered it twice.
     expect(agentGot(id)).toEqual([
       {
-        id: 'agent-1',
-        key: id,
+        key: 'customer',
+        instance: agents.get('org-fb-agent-a'),
+        conversation: id,
         text: 'Do you ship to Darkhan?',
         requestId: messages.find((message) => message.externalId === 'm_first')?.id,
-        customerId,
       },
     ]);
 
@@ -172,10 +181,11 @@ describe('a page’s core agent', () => {
     const telegram = await channelFor('org-fb-agent-a', 'telegram', 'account-tg');
     const phone = await channelFor('org-fb-agent-a', 'call', 'account-call');
 
-    await owner.integrations.setAgent({ id: telegram.id, agentId: 'agent-1' });
-    await expect(
-      owner.integrations.setAgent({ id: phone.id, agentId: 'agent-1' }),
-    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    const agentId = await answeredBy(owner, telegram.id);
+
+    await expect(owner.integrations.setAgent({ id: phone.id, agentId })).rejects.toMatchObject({
+      code: 'BAD_REQUEST',
+    });
   });
 
   it('sends the answer’s markdown as plain text, and a block Instagram refuses as text with its link', async () => {
@@ -243,10 +253,8 @@ describe('a page’s core agent', () => {
     const id = await conversationWith('org-fb-agent-c', 'psid-1');
 
     const handedOff = () =>
-      coreEvent('org-fb-agent-c', 'ev-fb-h2', 'core.agent.handed_off', {
-        agentId: 'agent-1',
-        plugin: 'frontline',
-        key: id,
+      coreEvent('org-fb-agent-c', 'ev-fb-h2', 'core.plugin_agent.handed_off', {
+        ...chatIn('org-fb-agent-c', id),
         reason: 'Refunds need a person',
       });
 
@@ -285,10 +293,8 @@ describe('a page’s core agent', () => {
 
     const failing = await conversationWith('org-fb-agent-b', 'psid-2');
 
-    await coreEvent('org-fb-agent-b', 'ev-fb-b', 'core.agent.failed', {
-      agentId: 'agent-1',
-      plugin: 'frontline',
-      key: failing,
+    await coreEvent('org-fb-agent-b', 'ev-fb-b', 'core.plugin_agent.failed', {
+      ...chatIn('org-fb-agent-b', failing),
       reason: 'The model refused',
     });
     expect(await operatorOf('psid-2')).toBe('person');

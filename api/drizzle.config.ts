@@ -14,6 +14,7 @@ export default defineConfig({
     './src/db/forms.ts',
     './src/db/surveys.ts',
     './src/db/public.ts',
+    './src/db/agents.ts',
     './src/db/inbox.ts',
     './src/db/messenger.ts',
     './src/db/integrations.ts',

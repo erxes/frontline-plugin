@@ -1,22 +1,37 @@
 import { AgentRun } from '@erxes/core-contract';
 import type { PluginMember } from '@erxes/plugin-sdk';
 import { ORPCError } from '@orpc/server';
+import { eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { core } from '#/core.ts';
+import { core, CUSTOMER_AGENT } from '#/core.ts';
+import { agents } from '#/db/agents.ts';
 import { PERMISSIONS } from '#/permissions.ts';
 import { withOrg } from '#/db/client.ts';
 import { readsWithCore, writesWithCore } from '#/orpc.ts';
 import { conversationById } from './shared.ts';
 
-/** The core agent of a conversation the member sees: its integration's, or BAD_REQUEST. */
-const agentOf = async (member: PluginMember, id: string) => {
-  const { agentId } = await withOrg(member.orgId, (tx) => conversationById(tx, member, id));
+/**
+ * The agent of a conversation the member sees, its integration's, or BAD_REQUEST, and whether it
+ * is frontline's own.
+ */
+const agentOf = (member: PluginMember, id: string) =>
+  withOrg(member.orgId, async (tx) => {
+    const { agentId } = await conversationById(tx, member, id);
 
-  if (!agentId)
-    throw new ORPCError('BAD_REQUEST', { message: 'No agent answers this conversation' });
+    if (!agentId)
+      throw new ORPCError('BAD_REQUEST', { message: 'No agent answers this conversation' });
 
-  return agentId;
-};
+    const [own] = await tx.select({ id: agents.id }).from(agents).where(eq(agents.id, agentId));
+
+    return { agentId, own: own !== undefined };
+  });
+
+/** A conversation of frontline's own agent, as core's engine names it. */
+const chatOf = (agentId: string, id: string) => ({
+  key: CUSTOMER_AGENT,
+  instance: agentId,
+  conversation: id,
+});
 
 /** Core answers 404 for a conversation its agent never ran in, such as before the agent changed. */
 const neverRan = (error: unknown) => error instanceof ORPCError && error.status === 404;
@@ -28,17 +43,18 @@ const Input = z.object({ id: z.string() });
  * answer, the model, the API calls and whether it handed off. Core reads them for the plugin.
  */
 const agentRuns = readsWithCore(PERMISSIONS.inboxView, Input, async (member, { id }) => {
-  const agentId = await agentOf(member, id);
+  const { agentId, own } = await agentOf(member, id);
+  const { agents: engine } = core.forOrg(member.orgId);
 
-  const runs = await core
-    .forOrg(member.orgId)
-    .agents.runs({ id: agentId, key: id })
-    .then(({ data }) => data[0]?.runs ?? [])
-    .catch((error: unknown) => {
-      if (neverRan(error)) return [];
+  const latest = own
+    ? engine.pluginRuns(chatOf(agentId, id)).then(({ data }) => data)
+    : engine.runs({ id: agentId, key: id }).then(({ data }) => data[0]?.runs ?? []);
 
-      throw error;
-    });
+  const runs = await latest.catch((error: unknown) => {
+    if (neverRan(error)) return [];
+
+    throw error;
+  });
 
   return { agentId, runs };
 })
@@ -54,19 +70,21 @@ const agentRuns = readsWithCore(PERMISSIONS.inboxView, Input, async (member, { i
 
 /** Makes the conversation's agent forget it, so the customer's next message starts afresh. */
 const restartAgent = writesWithCore(PERMISSIONS.inboxView, Input, async (member, { id }) => {
-  const agentId = await agentOf(member, id);
+  const { agentId, own } = await agentOf(member, id);
+  const { agents: engine } = core.forOrg(member.orgId);
 
-  return core
-    .forOrg(member.orgId)
-    .agents.restart({ id: agentId, key: id })
-    .catch((error: unknown) => {
-      if (neverRan(error))
-        throw new ORPCError('BAD_REQUEST', {
-          message: 'The agent has not answered this conversation yet',
-        });
+  const restarted = own
+    ? engine.pluginRestart(chatOf(agentId, id))
+    : engine.restart({ id: agentId, key: id });
 
-      throw error;
-    });
+  return restarted.catch((error: unknown) => {
+    if (neverRan(error))
+      throw new ORPCError('BAD_REQUEST', {
+        message: 'The agent has not answered this conversation yet',
+      });
+
+    throw error;
+  });
 })
   .route({
     summary:

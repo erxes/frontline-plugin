@@ -9,25 +9,28 @@ import { config, PLUGIN } from '#/config.ts';
 export const refusedByCore = (error: unknown) =>
   error instanceof ORPCError && error.status >= 400 && error.status < 500 && error.status !== 401;
 
+const coreWithin = (ms: number) =>
+  createCoreClient({
+    coreUrl: config.coreUrl,
+    plugin: PLUGIN,
+    clientSecret: config.pluginSecret,
+    fetch: (input, init) =>
+      fetch(input, {
+        ...init,
+        signal: AbortSignal.any([AbortSignal.timeout(ms), ...(init?.signal ? [init.signal] : [])]),
+      }),
+  });
+
 /**
  * Core, called as this plugin: `core.forOrg(orgId).customers.get({ id })`.
  * Tokens last 15 minutes and carry the scopes the organisation granted.
  * Call core from the API only, outside request transactions. A call core doesn't answer in
  * `config.outboundMs` fails.
  */
-export const core = createCoreClient({
-  coreUrl: config.coreUrl,
-  plugin: PLUGIN,
-  clientSecret: config.pluginSecret,
-  fetch: (input, init) =>
-    fetch(input, {
-      ...init,
-      signal: AbortSignal.any([
-        AbortSignal.timeout(config.outboundMs),
-        ...(init?.signal ? [init.signal] : []),
-      ]),
-    }),
-});
+export const core = coreWithin(config.outboundMs);
+
+/** Core, for a call that waits on an agent's whole answer (`agents.pluginAsk`). */
+export const patientCore = coreWithin(config.agentMs);
 
 /** `ids`, each once, in lists of 100: core lists at most 100 at a time. */
 export const chunks = (ids: Iterable<string>) => {
@@ -154,6 +157,19 @@ export const AGENT_EVENTS = {
   handedOff: 'core.agent.handed_off',
 } as const;
 
+/**
+ * The kind of agent frontline runs on core's engine (the manifest's `agents`): one row of
+ * `frontline_agents` is one of them, its `instance`.
+ */
+export const CUSTOMER_AGENT = 'customer';
+
+/** What core sends back about a message one of frontline's own agents got, as `AGENT_EVENTS` does. */
+export const OWN_AGENT_EVENTS = {
+  finished: 'core.plugin_agent.finished',
+  failed: 'core.plugin_agent.failed',
+  handedOff: 'core.plugin_agent.handed_off',
+} as const;
+
 /** Tells whoever connected an account that the provider stopped accepting it. */
 export const INTEGRATION_BROKEN = 'frontline.integration.broken';
 
@@ -210,6 +226,15 @@ export const JOBS = {
   replies: { name: 'inbox.replies', cron: '* * * * *' },
   /** Gives the agent back the conversations whose customer waited too long on a person. */
   agentTakeBack: { name: 'inbox.agent-take-back', cron: '*/5 * * * *' },
+  /**
+   * Copies core's customer agents to frontline (`modules/agents/copy.ts`) on install, when the
+   * owner approves `agents:run`.
+   */
+  agentCopy: {
+    name: 'agents.copy',
+    onInstall: true,
+    retry: { attempts: 5, delay: 60, maxDelay: 3600 },
+  },
   /** Sends a channel's away message to a customer who wrote while every member was away. */
   awayReply: { name: 'inbox.away-reply', retry: { attempts: 3, delay: 10, maxDelay: 60 } },
   /** Re-reads pending help center domains from Cloudflare until they are served. */

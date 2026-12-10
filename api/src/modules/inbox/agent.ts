@@ -1,14 +1,24 @@
-import { AgentBlock, AgentFailed, AgentFinished, AgentHandedOff } from '@erxes/core-contract';
+import {
+  AgentBlock,
+  AgentFailed,
+  AgentFinished,
+  AgentHandedOff,
+  PluginAgentFailed,
+  PluginAgentFinished,
+  PluginAgentHandedOff,
+} from '@erxes/core-contract';
 import type { DeliveredEvent } from '@erxes/plugin-sdk';
 import { ORPCError } from '@orpc/server';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
-import { AGENT_EVENTS, core } from '#/core.ts';
+import { AGENT_EVENTS, core, CUSTOMER_AGENT, OWN_AGENT_EVENTS } from '#/core.ts';
 import { PERMISSIONS } from '#/permissions.ts';
+import { agents } from '#/db/agents.ts';
 import { type Tx, withOrg } from '#/db/client.ts';
 import { conversations, integrations, messages } from '#/db/inbox.ts';
 import { logger } from '#/logger.ts';
 import { writes } from '#/orpc.ts';
+import { agentFor } from '../agents/agents.ts';
 import { ADAPTERS } from './adapters.ts';
 import { integrationFor } from './integrations.ts';
 import { takeOver } from './assign.ts';
@@ -40,16 +50,41 @@ const answeredBy = async (tx: Tx, { agentId, key }: { agentId: string; key: stri
   return row ?? null;
 };
 
-/** The agent of the conversation's integration, while the bot still answers the conversation. */
-const agentOf = (orgId: string, conversationId: string) =>
+/**
+ * The agent of the conversation's integration, while the bot still answers the conversation:
+ * whether it is frontline's, or still core's until `modules/agents/copy.ts` copies it, and
+ * whether it would act for a customer other than `customerId`, the sender known for sure. The
+ * first such customer is whom it acts for in the conversation from then on.
+ */
+const agentOf = (orgId: string, conversationId: string, customerId: string | null) =>
   withOrg(orgId, async (tx) => {
     const [row] = await tx
-      .select({ agentId: integrations.agentId })
+      .select({
+        agentId: integrations.agentId,
+        ownId: agents.id,
+        portalId: agents.portalId,
+        actsFor: conversations.agentCustomerId,
+      })
       .from(conversations)
       .innerJoin(integrations, eq(integrations.id, conversations.integrationId))
+      .leftJoin(agents, eq(agents.id, integrations.agentId))
       .where(and(eq(conversations.id, conversationId), eq(conversations.operator, 'bot')));
 
-    return row?.agentId ?? null;
+    if (!row?.agentId) return null;
+
+    const own = row.ownId !== null;
+
+    if (own && customerId && !row.actsFor)
+      await tx
+        .update(conversations)
+        .set({ agentCustomerId: customerId })
+        .where(and(eq(conversations.id, conversationId), isNull(conversations.agentCustomerId)));
+
+    return {
+      agentId: row.agentId,
+      own,
+      forAnother: row.portalId !== null && row.actsFor !== null && row.actsFor !== customerId,
+    };
   });
 
 /** The agent will not answer: a person takes the conversation, and the customer hears so. */
@@ -60,12 +95,43 @@ const handOff = (orgId: string, { agentId, key }: { agentId: string; key: string
     if (conversation) await handToPerson(tx, orgId, [conversation]);
   });
 
+/** Why a message never reached its agent, for the log. */
+class NotTheirs extends Error {}
+
+const submit = (
+  orgId: string,
+  agent: { agentId: string; own: boolean; forAnother: boolean },
+  message: { id: string; conversationId: string; content: string },
+  customerId: string | null,
+) => {
+  const { agents: engine } = core.forOrg(orgId);
+  const sent = { text: message.content, requestId: message.id };
+
+  if (!agent.own)
+    return engine.submit({
+      ...sent,
+      id: agent.agentId,
+      key: message.conversationId,
+      ...(customerId && { customerId }),
+    });
+
+  if (agent.forAnother) return Promise.reject(new NotTheirs('the agent acts for another customer'));
+
+  return engine.pluginSubmit({
+    ...sent,
+    key: CUSTOMER_AGENT,
+    instance: agent.agentId,
+    conversation: message.conversationId,
+  });
+};
+
 /**
- * Gives a customer's message to the core agent of its conversation's integration, after the
- * message committed. The conversation id is core's key for it and the message id makes a retry
- * land once. `customerId` goes when the sender is known for sure, such as a visitor the website
- * signed in or a Meta account, so the agent acts for them. The answer comes back as
- * `core.agent.finished`; when core refuses the message, a person takes the conversation.
+ * Gives a customer's message to the agent of its conversation's integration, after the message
+ * committed. The conversation id is core's key for it and the message id makes a retry land
+ * once. `customerId` goes when the sender is known for sure, such as a visitor the website signed
+ * in or a Meta account, so an agent with a portal acts for them, and only for them. The answer
+ * comes back as an event (`onAgentEvent`); when core refuses the message, a person takes the
+ * conversation.
  */
 export const submitToAgent = async (
   orgId: string,
@@ -74,48 +140,56 @@ export const submitToAgent = async (
 ) => {
   if (!message.content) return;
 
-  const agentId = await agentOf(orgId, message.conversationId);
+  const agent = await agentOf(orgId, message.conversationId, customerId);
 
-  if (!agentId) return;
+  if (!agent) return;
 
-  await core
-    .forOrg(orgId)
-    .agents.submit({
-      id: agentId,
-      key: message.conversationId,
-      text: message.content,
-      requestId: message.id,
-      ...(customerId && { customerId }),
-    })
-    .catch((error: unknown) => {
-      logger.error(
-        {
-          err: error,
-          orgId,
-          agentId,
-          conversationId: message.conversationId,
-          messageId: message.id,
-        },
-        'core agent did not take the message; a person takes the conversation',
-      );
+  const { agentId } = agent;
 
-      return handOff(orgId, { agentId, key: message.conversationId });
-    });
+  await submit(orgId, agent, message, customerId).catch((error: unknown) => {
+    logger.error(
+      {
+        err: error,
+        orgId,
+        agentId,
+        conversationId: message.conversationId,
+        messageId: message.id,
+      },
+      'the agent did not take the message; a person takes the conversation',
+    );
+
+    return handOff(orgId, { agentId, key: message.conversationId });
+  });
 };
 
 /**
- * `core.agent.finished` as this build reads it. A block whose kind is newer than this build's
- * contract is left out, so the answer and the other blocks still post.
+ * An answer's blocks as this build reads them. One whose kind is newer than this build's contract
+ * is left out, so the answer and the other blocks still post.
  */
-const Finished = AgentFinished.extend({
-  blocks: z.array(z.unknown()).transform((blocks) =>
-    blocks.flatMap((block) => {
-      const parsed = AgentBlock.safeParse(block);
+const Blocks = z.array(z.unknown()).transform((blocks) =>
+  blocks.flatMap((block) => {
+    const parsed = AgentBlock.safeParse(block);
 
-      return parsed.success ? [parsed.data] : [];
-    }),
-  ),
+    return parsed.success ? [parsed.data] : [];
+  }),
+);
+
+/** The conversation one of frontline's own agents ran in, named as a core agent's event names it. */
+const asCore = <T extends { instance: string; conversation: string }>(event: T) => ({
+  ...event,
+  agentId: event.instance,
+  key: event.conversation,
 });
+
+// What core says of a message an agent got, one of core's or frontline's own.
+const Finished = z.union([
+  AgentFinished.extend({ blocks: Blocks }),
+  PluginAgentFinished.extend({ blocks: Blocks }).transform(asCore),
+]);
+
+const Failed = z.union([AgentFailed, PluginAgentFailed.transform(asCore)]);
+
+const HandedOff = z.union([AgentHandedOff, PluginAgentHandedOff.transform(asCore)]);
 
 /**
  * Posts the agent's answer, with the blocks it showed below it, into its conversation as the bot,
@@ -146,7 +220,7 @@ const postAnswer = (orgId: string, eventId: string, finished: z.output<typeof Fi
  * message goes out. The note takes the event's id and the change needs the bot to still have the
  * conversation, so a repeated delivery adds nothing. Returns whether it handed the conversation off.
  */
-const handedOff = (orgId: string, eventId: string, event: z.output<typeof AgentHandedOff>) =>
+const handedOff = (orgId: string, eventId: string, event: z.output<typeof HandedOff>) =>
   withOrg(orgId, async (tx) => {
     const conversation = await answeredBy(tx, event);
 
@@ -170,28 +244,28 @@ const handedOff = (orgId: string, eventId: string, event: z.output<typeof AgentH
 
 /** Acts on what core says of a message the plugin gave an agent; other events pass by. */
 export const onAgentEvent = async ({ id, type, organizationId, data }: DeliveredEvent) => {
-  if (type === AGENT_EVENTS.handedOff) {
-    const event = AgentHandedOff.parse(data.payload);
+  if (type === AGENT_EVENTS.handedOff || type === OWN_AGENT_EVENTS.handedOff) {
+    const event = HandedOff.parse(data.payload);
     const handed = await handedOff(organizationId, id, event);
 
     logger.info(
       { eventId: id, orgId: organizationId, conversationId: event.key, handed },
-      'core agent handed the conversation to a person',
+      'the agent handed the conversation to a person',
     );
   }
 
-  if (type === AGENT_EVENTS.finished) {
+  if (type === AGENT_EVENTS.finished || type === OWN_AGENT_EVENTS.finished) {
     const finished = Finished.parse(data.payload);
     const posted = await postAnswer(organizationId, id, finished);
 
     logger.info(
       { eventId: id, orgId: organizationId, conversationId: finished.key, posted },
-      'core agent answered',
+      'the agent answered',
     );
   }
 
-  if (type === AGENT_EVENTS.failed) {
-    const failed = AgentFailed.parse(data.payload);
+  if (type === AGENT_EVENTS.failed || type === OWN_AGENT_EVENTS.failed) {
+    const failed = Failed.parse(data.payload);
 
     logger.warn(
       {
@@ -200,7 +274,7 @@ export const onAgentEvent = async ({ id, type, organizationId, data }: Delivered
         conversationId: failed.key,
         reason: failed.reason,
       },
-      'core agent gave no answer; a person takes the conversation',
+      'the agent gave no answer; a person takes the conversation',
     );
 
     await handOff(organizationId, failed);
@@ -208,8 +282,8 @@ export const onAgentEvent = async ({ id, type, organizationId, data }: Delivered
 };
 
 /**
- * The core agent that answers the integration's conversations while the bot has them, or none
- * with null, for a member who may change it. Core refuses messages to an agent it doesn't have.
+ * The agent that answers the integration's conversations while the bot has them, or none with
+ * null, for a member who may change it.
  */
 const setAgent = writes(PERMISSIONS.channelView)
   .route({
@@ -220,7 +294,7 @@ const setAgent = writes(PERMISSIONS.channelView)
     z
       .object({
         id: z.string(),
-        agentId: z.string().min(1).nullable().optional(),
+        agentId: z.string().nullable().optional(),
         /** Minutes a customer waits on a person before the agent answers again; null never. */
         takeBackMinutes: z.number().int().min(5).max(43_200).nullable().optional(),
       })
@@ -244,6 +318,8 @@ const setAgent = writes(PERMISSIONS.channelView)
       throw new ORPCError('BAD_REQUEST', {
         message: 'An agent answers chats and email, not calls or imported history',
       });
+
+    if (input.agentId) await agentFor(tx, input.agentId);
 
     const [saved] = await tx
       .update(integrations)

@@ -1,4 +1,7 @@
 import type { RouterClient } from '@orpc/server';
+import { agentProcedures as customerAgentProcedures } from '#/modules/agents/agents.ts';
+import { agentKnowledgeProcedures } from '#/modules/agents/knowledge.ts';
+import { agentTryProcedures } from '#/modules/agents/try.ts';
 import { channelProcedures } from '#/modules/channels/channels.ts';
 import { memberProcedures } from '#/modules/channels/members.ts';
 import { formActionProcedures } from '#/modules/forms/actions.ts';
@@ -64,6 +67,7 @@ import { ticketProcedures } from '#/modules/tickets/tickets.ts';
 
 /** Every procedure, served at `/api/rpc/<group>/<name>`. */
 export const router = {
+  agents: { ...customerAgentProcedures, ...agentKnowledgeProcedures, ...agentTryProcedures },
   channels: { ...channelProcedures, ...memberProcedures },
   responseTemplates: responseTemplateProcedures,
   pipelines: { ...pipelineProcedures, statuses: statusProcedures },

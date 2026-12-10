@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vite-plus/test';
 import { z } from 'zod';
+import { answeredBy } from '#/test/agents.ts';
 import { core } from './standIns.ts';
 import { api, connect, messenger, Sent, send, setUp, write } from './visitors.ts';
 
@@ -11,16 +12,20 @@ vi.mock('@erxes/plugin-sdk', async (importOriginal) =>
   (await import('./standIns.ts')).sdkStandIn(await importOriginal()),
 );
 
-/** Core delivers its event `type` about `agent-1`'s conversation `key`, with the rest of `payload`. */
+/** The agent of each organisation's messenger. */
+const agents = new Map<string, string>();
+
+/** Core delivers its event `type` about the organisation's agent in conversation `id`. */
 const agentEvent = (
   orgId: string,
   eventId: string,
   type: string,
-  key: string,
+  conversation: string,
   rest: Record<string, unknown>,
 ) => {
   const at = new Date().toISOString();
-  const payload = { agentId: 'agent-1', plugin: 'frontline', key, ...rest };
+  const instance = agents.get(orgId);
+  const payload = { plugin: 'frontline', key: 'customer', instance, conversation, ...rest };
 
   const data = {
     id: eventId,
@@ -48,14 +53,14 @@ const agentEvent = (
   );
 };
 
-/** `agent-1`'s `answer`, and the `blocks` it showed below it, in the conversation `key`. */
+/** The agent's `answer`, and the `blocks` it showed below it, in the conversation `key`. */
 const agentFinished = (
   orgId: string,
   eventId: string,
   key: string,
   answer: string,
   blocks: Record<string, unknown>[] = [],
-) => agentEvent(orgId, eventId, 'core.agent.finished', key, { answer, blocks });
+) => agentEvent(orgId, eventId, 'core.plugin_agent.finished', key, { answer, blocks });
 
 const Page = z.object({
   items: z.array(
@@ -84,34 +89,35 @@ const blocks = [
 const visitorReads = async (token: string, id: string) =>
   Page.parse((await messenger.get(`/conversations/${id}/messages`, token)).body).items.toReversed();
 
-/** The identity set-up, with its messenger answered by core's `agent-1`. */
+/** The identity set-up, with its messenger answered by an agent. */
 const withAgent = async (orgId: string) => {
   const set = await setUp(orgId);
 
-  await set.owner.integrations.setAgent({ id: set.id, agentId: 'agent-1' });
+  agents.set(orgId, await answeredBy(set.owner, set.id));
 
   return set;
 };
 
-describe("a messenger's core agent", () => {
-  it('gets each visitor message keyed by its conversation, and a signed-in customer', async () => {
+describe("a messenger's agent", () => {
+  it('gets each visitor message, by its conversation', async () => {
     const { owner, id, key, signed, hers, token } = await withAgent('org-id-agent-a');
     const stranger = await send(token, 'Do you ship to Darkhan?');
     const annToken = (await connect({ key, identity: signed() })).token;
     const fromAnn = await send(annToken, 'Where is my order?', hers);
 
+    const chat = { key: 'customer', instance: agents.get('org-id-agent-a') };
+
     expect(core.submitted).toContainEqual({
-      id: 'agent-1',
-      key: stranger.conversationId,
+      ...chat,
+      conversation: stranger.conversationId,
       text: 'Do you ship to Darkhan?',
       requestId: stranger.id,
     });
     expect(core.submitted).toContainEqual({
-      id: 'agent-1',
-      key: hers,
+      ...chat,
+      conversation: hers,
       text: 'Where is my order?',
       requestId: fromAnn.id,
-      customerId: 'customer-ann',
     });
 
     await owner.integrations.setAgent({ id, agentId: null });
@@ -164,7 +170,7 @@ describe("a messenger's core agent", () => {
     await agentFinished('org-id-agent-e', 'ev-e1', id, 'A person will answer you shortly.');
 
     const handedOff = () =>
-      agentEvent('org-id-agent-e', 'ev-e2', 'core.agent.handed_off', id, { reason: why });
+      agentEvent('org-id-agent-e', 'ev-e2', 'core.plugin_agent.handed_off', id, { reason: why });
 
     expect((await handedOff()).status).toBe(204);
     // Core may deliver an event again.
@@ -198,19 +204,18 @@ describe("a messenger's core agent", () => {
 
     const { agentId, runs } = await teammate.conversations.agentRuns({ id });
 
-    expect(agentId).toBe('agent-1');
+    const instance = agents.get('org-id-agent-f');
+
+    expect(agentId).toBe(instance);
     expect(runs.map(({ text }) => text)).toEqual(['To Darkhan?', 'Do you ship?']);
     expect(runs[0]?.calls).toEqual([
       expect.objectContaining({ procedure: 'orders.list', ok: false, status: 403 }),
     ]);
     expect(await teammate.conversations.restartAgent({ id })).toEqual({ ok: true });
-    expect(core.restarted).toContainEqual({ id: 'agent-1', key: id });
+    expect(core.restarted).toContainEqual({ key: 'customer', instance, conversation: id });
 
-    // Ann wrote before the messenger had its agent, so it never ran there: no runs, no restart.
+    // Ann wrote before the messenger had its agent, so it never ran there.
     expect((await teammate.conversations.agentRuns({ id: hers })).runs).toEqual([]);
-    await expect(teammate.conversations.restartAgent({ id: hers })).rejects.toMatchObject({
-      code: 'BAD_REQUEST',
-    });
 
     // Without an agent on the messenger, there is none to ask.
     await owner.integrations.setAgent({ id: integrationId, agentId: null });
@@ -250,8 +255,8 @@ const withFaq = async (orgId: string) => {
   return set;
 };
 
-/** What core's agent was given in conversation `key`. */
-const agentGot = (key: string) => core.submitted.filter((each) => each.key === key);
+/** What the agent was given in conversation `id`. */
+const agentGot = (id: string) => core.submitted.filter((each) => each.conversation === id);
 
 describe("a messenger's common questions", () => {
   it('answers a tapped one as the bot at once, in the open conversation, without the agent', async () => {

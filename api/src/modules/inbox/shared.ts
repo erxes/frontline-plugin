@@ -27,6 +27,7 @@ import { carries, conversationSeenBy } from './shownIn.ts';
 const {
   orgId: _orgId,
   propertiesData: _propertiesData,
+  agentCustomerId: _agentCustomerId,
   ...conversationColumns
 } = getTableColumns(conversations);
 
@@ -55,7 +56,7 @@ export const readSql = (member: PluginMember) =>
 
 /** The row, its inbox kind, its integration's name, its tags, and whether the caller read it. */
 export const Conversation = createSelectSchema(conversations)
-  .omit({ orgId: true, readBy: true, propertiesData: true })
+  .omit({ orgId: true, readBy: true, propertiesData: true, agentCustomerId: true })
   .extend({
     /** Its integration's kind, such as `messenger`, or the thread kind its adapter splits off, such as `facebook-post`. */
     kind: z.string(),
