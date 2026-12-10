@@ -1,4 +1,3 @@
-import { ORPCError } from '@orpc/server';
 import { z } from 'zod';
 import { config } from '#/config.ts';
 import type { MetaProvider } from '#/db/meta.ts';
@@ -6,33 +5,17 @@ import type { StoredFile } from '#/db/table.ts';
 import { attachedFile } from '#/modules/files.ts';
 import { ProviderRefused } from '../providerApi.ts';
 import {
-  AccountRefused,
   defineProvider,
   sendInParts,
-  type OpenAccount,
   type OutboundMessage,
-  type OutboundReaction,
   type ProviderName,
 } from '../provider.ts';
+import { type MetaAccount, reactThrough, typing, watched } from './metaActions.ts';
 import { blockMessages, blockText, plainText, quickReplies, textMessage } from './metaBlocks.ts';
-import { forgetConnection } from './metaConnection.ts';
 import { graph, Secret } from './metaGraph.ts';
 import { metaText } from './metaText.ts';
 import { routeThroughRelay, unrouteFromRelay } from './metaRelay.ts';
 import { postOfThread } from './metaWebhook.ts';
-
-type MetaAccount = OpenAccount<unknown, z.infer<typeof Secret>>;
-
-/**
- * `call` through the account's page token. When Meta refuses the token, the app of the core
- * connection the page came through is read again on its next use.
- */
-const watched = <T>({ row }: MetaAccount, call: Promise<T>) =>
-  call.catch((error: unknown) => {
-    if (error instanceof AccountRefused) forgetConnection(row.connectionId);
-
-    throw error;
-  });
 
 const Sent = z.object({ message_id: z.string() });
 
@@ -234,37 +217,6 @@ const sendThrough = (provider: ProviderName) => (account: MetaAccount, message: 
       : sendMessage(provider, account, message),
   );
 
-/** The only reaction Messenger and Instagram take from a page. */
-const LOVE = '❤';
-
-/**
- * Puts the page's ❤️ on the customer's message, or takes it back when no member has it. A
- * comment takes no reactions this way.
- */
-const reactThrough = async (account: MetaAccount, reaction: OutboundReaction) => {
-  const { secret } = account;
-  const loved = reaction.emojis.some((emoji) => emoji.replaceAll('️', '') === LOVE);
-
-  if (postOfThread(reaction.threadId) || reaction.emoji.replaceAll('️', '') !== LOVE)
-    throw new ORPCError('BAD_REQUEST', { message: 'Meta takes only ❤️ on a message' });
-
-  // Not through askMeta: the inbox names the provider in its refusal, and the adapter needs a
-  // refused token as it is to mark the page broken.
-  await watched(
-    account,
-    graph('me/messages', secret.pageToken, {
-      method: 'POST',
-      body: {
-        recipient: { id: reaction.to },
-        sender_action: loved ? 'react' : 'unreact',
-        payload: loved
-          ? { message_id: reaction.message.externalId, reaction: 'love' }
-          : { message_id: reaction.message.externalId },
-      },
-    }),
-  );
-};
-
 /**
  * The events frontline reads from a page: messages, postbacks, reactions and feed, and the fields
  * the older erxes installs that share the app subscribe. Fields frontline doesn't read are
@@ -398,6 +350,7 @@ export const facebook = defineProvider({
   check: checkToken,
   send: sendThrough('facebook'),
   react: reactThrough,
+  typing,
   disconnect: disconnectFrom('facebook'),
   repair: (account, webhookKey) =>
     resubscribe('facebook', account, account.row.externalId, webhookKey),
@@ -413,6 +366,7 @@ export const instagram = defineProvider({
   check: checkToken,
   send: sendThrough('instagram'),
   react: reactThrough,
+  typing,
   disconnect: disconnectFrom('instagram'),
   repair: (account, webhookKey) =>
     resubscribe('instagram', account, account.config.pageId, webhookKey),

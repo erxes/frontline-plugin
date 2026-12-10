@@ -136,6 +136,11 @@ interface ProviderSpec<Config, Secret> {
   send: (account: OpenAccount<Config, Secret>, message: OutboundMessage) => Promise<string>;
   /** Puts the team's reaction on the customer's message at the provider, for one that takes them. */
   react?: (account: OpenAccount<Config, Secret>, reaction: OutboundReaction) => Promise<void>;
+  /** Shows the customer that an answer is coming, again every `everyMs` as the provider drops it. */
+  typing?: {
+    everyMs: number;
+    show: (account: OpenAccount<Config, Secret>, threadId: string) => Promise<unknown>;
+  };
   /** Stops the provider sending events for an account that is being removed. */
   disconnect?: (account: OpenAccount<Config, Secret>) => Promise<void>;
   /**
@@ -165,7 +170,7 @@ export interface Person {
 export const defineProvider = <Config, Secret>(spec: ProviderSpec<Config, Secret>) => ({
   name: spec.name,
   open: (row: AccountRow) => {
-    const { react, repair, pictureOf } = spec;
+    const { react, typing, repair, pictureOf } = spec;
 
     const account: OpenAccount<Config, Secret> = {
       row,
@@ -178,6 +183,10 @@ export const defineProvider = <Config, Secret>(spec: ProviderSpec<Config, Secret
       check: () => spec.check(account),
       send: (message: OutboundMessage) => spec.send(account, message),
       react: react ? (reaction: OutboundReaction) => react(account, reaction) : null,
+      typing: typing && {
+        everyMs: typing.everyMs,
+        show: (threadId: string) => typing.show(account, threadId),
+      },
       disconnect: async () => {
         await spec.disconnect?.(account);
       },

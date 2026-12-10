@@ -224,6 +224,14 @@ const adapterOf = (provider: ProviderName, label: string): Adapter => ({
         react({ threadId, to: context.to, message: { externalId, providerData }, emoji, emojis }),
       );
   },
+  typing: async (tx, waiting) => {
+    const { row, account, threadId } = await threadOf(tx, provider, waiting);
+    const { typing } = account;
+
+    return typing
+      ? { everyMs: typing.everyMs, show: () => through(row, () => typing.show(threadId)) }
+      : null;
+  },
 });
 
 /** The inbox's adapters for the providers' integrations, by kind. */
