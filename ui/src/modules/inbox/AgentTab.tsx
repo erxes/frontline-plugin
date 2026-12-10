@@ -133,7 +133,7 @@ const AgentRow = ({
             if (typeof next === 'string' && next && next !== agentId) onChange(next);
           }}
         >
-          <Select.Trigger variant="flush" aria-label={label} className="min-w-0 flex-1">
+          <Select.Trigger variant="flush" className="min-w-0 flex-1">
             <Select.Value placeholder={t('agent-choose', 'Choose an agent')}>
               {chosen?.name ?? (unlisted ? t('ai-agent', 'AI agent') : undefined)}
             </Select.Value>
@@ -188,7 +188,7 @@ const TakeBack = ({
           if (typeof next === 'string') onChange(next === NEVER ? null : Number(next));
         }}
       >
-        <Select.Trigger variant="flush" aria-label={label}>
+        <Select.Trigger variant="flush">
           <Select.Value />
         </Select.Trigger>
         <Select.Content>

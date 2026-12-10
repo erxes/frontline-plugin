@@ -152,9 +152,15 @@ const AddKnowledge = ({ agent }: { agent: Agent }) => {
           itemKey={({ id, title }) => ({ id, label: title })}
           renderItem={({ topicId, title, isPrivate }) => (
             <span className="flex min-w-0 items-center gap-2">
-              {topicId ? <IconBook aria-hidden /> : <IconArticle aria-hidden />}
+              {topicId ? (
+                <IconBook className="size-4" aria-hidden />
+              ) : (
+                <IconArticle className="size-4" aria-hidden />
+              )}
               <span className="truncate">{title}</span>
-              {isPrivate && <IconLock aria-label={t('kb-team-only', 'Team only')} />}
+              {isPrivate && (
+                <IconLock className="size-4" aria-label={t('kb-team-only', 'Team only')} />
+              )}
             </span>
           )}
           value={[]}

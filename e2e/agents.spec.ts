@@ -70,7 +70,7 @@ test('an agent is made from a starter, given knowledge, put on a messenger and d
   await panel.getByRole('tab', { name: 'AI agent' }).click();
   await panel.getByRole('button', { name: 'AI agent', exact: true }).click();
 
-  const agent = panel.getByRole('combobox', { name: 'Agent', exact: true });
+  const agent = panel.getByRole('combobox', { name: /^Agent/ });
 
   await agent.click();
   await page.getByRole('option', { name, exact: true }).click();

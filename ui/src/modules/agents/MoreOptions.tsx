@@ -31,7 +31,9 @@ const ModelField = () => {
 
   return (
     <Form.Item>
-      <Form.Label>{label}</Form.Label>
+      <span className="flex h-5 items-center">
+        <Form.Label>{label}</Form.Label>
+      </span>
       <Select
         value={value}
         onValueChange={(next) => {
@@ -74,7 +76,7 @@ const PortalField = () => {
 
   return (
     <Form.Item>
-      <span className="flex items-center gap-1">
+      <span className="flex h-5 items-center gap-1">
         <Form.Label>{label}</Form.Label>
         <InfoTip
           label={t('agent-portal-tip', 'Shows signed-in customers their own orders and bookings')}
