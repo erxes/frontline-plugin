@@ -6,6 +6,7 @@ import {
   FORM_EVENTS,
   FORM_LINK_DAYS,
   INBOX_ACTIONS,
+  META_ACTIONS,
   MESSAGE_RECEIVED,
   MESSAGE_RECEIVED_EVENT,
   SEND_ACTIONS,
@@ -13,7 +14,7 @@ import {
   TICKET_EVENTS,
 } from '#/core.ts';
 import { TICKET_PRIORITIES } from '#/db/tickets.ts';
-import { MESSAGE, META_REPLY } from '#/sendFields.ts';
+import { GET_POST, MESSAGE, META_REPLY, PRIVATE_REPLY } from '#/sendFields.ts';
 import {
   INTEGRATION_RECORDS,
   type IntegrationRecord,
@@ -197,6 +198,26 @@ const SENT: Field[] = [
   text('content', 'Sent message'),
 ];
 
+const PRIVATELY_SENT: Field[] = [
+  { key: 'sent', label: 'Sent', type: 'boolean' },
+  { key: 'alreadySent', label: 'Already sent', type: 'boolean' },
+  text('code', 'Why it was not sent'),
+  { key: 'metaCode', label: 'Meta error code', type: 'number' },
+  text('error', 'Error'),
+  text('metaMessageId', 'Meta message ID'),
+  text('recipientId', 'Recipient ID'),
+  text('conversationId', 'Conversation ID'),
+  text('messageId', 'Sent message ID'),
+];
+
+const POST: Field[] = [
+  text('id', 'Post ID'),
+  text('content', 'Post text'),
+  text('permalink', 'Post link'),
+  text('imageUrl', 'Picture link'),
+  { key: 'createdAt', label: 'Posted at', type: 'date' },
+];
+
 const PRIORITY_OPTIONS = Object.entries(TICKET_PRIORITIES).map(([label, value]) => ({
   value: String(value),
   label: label.charAt(0).toUpperCase() + label.slice(1),
@@ -272,4 +293,13 @@ export const AUTOMATION_ACTIONS: Actions = [
     fields: kind === 'facebook' || kind === 'instagram' ? META_REPLY : MESSAGE,
     outputs: SENT,
   })),
+  ...Object.values(META_ACTIONS).flatMap(({ privateReply, getPost }) => [
+    {
+      ...privateReply,
+      subject: 'customer' as const,
+      fields: PRIVATE_REPLY,
+      outputs: PRIVATELY_SENT,
+    },
+    { ...getPost, subject: 'customer' as const, fields: GET_POST, outputs: POST },
+  ]),
 ];

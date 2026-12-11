@@ -10,6 +10,7 @@ import { conversations } from '#/db/inbox.ts';
 import { fail, verifiedBy } from '../fail.ts';
 import { createFormLink } from '../forms/links.ts';
 import { sendKindOf, sendMessage } from '../integrations/actions.ts';
+import { metaStepOf } from '../integrations/metaSteps.ts';
 import { createTicket } from '../tickets/automation.ts';
 import { assignConversations } from './assign.ts';
 import { addBotMessage, handToPerson, setOperatorOf } from './operator.ts';
@@ -151,6 +152,14 @@ export const runAction = async (req: Request, res: Response) => {
 
     if (req.params.type === FORM_ACTIONS.createLink) {
       res.json(await createFormLink(call, req.body, key));
+
+      return;
+    }
+
+    const metaStep = metaStepOf(String(req.params.type));
+
+    if (metaStep) {
+      res.json(await metaStep(call, req.body, key));
 
       return;
     }

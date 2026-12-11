@@ -38,6 +38,22 @@ describe('the integrations page', () => {
   it('needs frontline.integration.view', async () => {
     await expect(member.integrations.accounts.list({})).rejects.toMatchObject(refusal);
     await expect(member.integrations.meta.bots.list()).rejects.toMatchObject(refusal);
+    await expect(
+      member.integrations.meta.permissions({ accountId: 'account-1' }),
+    ).rejects.toMatchObject(refusal);
+  });
+
+  it('needs frontline.integration.manage to send a private reply without a conversation', async () => {
+    await expect(
+      member.integrations.meta.privateReply({
+        accountId: 'account-1',
+        commentId: 'comment-1',
+        message: 'Hello',
+      }),
+    ).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+      message: 'You need the frontline.integration.manage permission',
+    });
   });
 });
 

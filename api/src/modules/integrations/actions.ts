@@ -6,9 +6,10 @@ import { z } from 'zod';
 import { CONVERSATION_TIMELINE, SEND_ACTIONS } from '#/core.ts';
 import { MAX_CARDS, MessageBlock } from '#/db/blocks.ts';
 import { type Tx, withOrg } from '#/db/client.ts';
-import { conversations, integrations } from '#/db/inbox.ts';
+import { conversations, integrations, messages } from '#/db/inbox.ts';
 import { logger } from '#/logger.ts';
 import { postMessage } from '../inbox/post.ts';
+import { postOfThread } from './providers/metaWebhook.ts';
 import { BUTTON_TEXT, BUTTON_TITLE, CARD_TEXT } from './providers/metaBlocks.ts';
 
 /** A field core may leave out or send empty. */
@@ -66,7 +67,9 @@ const Call = z.object({
         subjectId: z.string().nullish(),
         entityType: z.string().nullish(),
         entityId: z.string().nullish(),
-        payload: z.object({ conversationId: z.string() }).partial().nullish(),
+        payload: z
+          .object({ conversationId: z.string().optional(), messageId: z.string().nullish() })
+          .nullish(),
       })
       .nullish(),
     subject: z.object({ id: z.string() }).nullish(),
@@ -176,6 +179,7 @@ const conversationOf = async (tx: Tx, kind: string, context: z.infer<typeof Call
       id: conversations.id,
       customerId: conversations.customerId,
       integrationId: conversations.integrationId,
+      externalId: conversations.externalId,
     })
     .from(conversations)
     .innerJoin(integrations, eq(integrations.id, conversations.integrationId))
@@ -184,6 +188,23 @@ const conversationOf = async (tx: Tx, kind: string, context: z.infer<typeof Call
     .limit(1);
 
   return found;
+};
+
+const triggerCommentIn = async (
+  tx: Tx,
+  conversation: { id: string; externalId: string | null },
+  { event }: z.infer<typeof Call>['context'],
+) => {
+  const messageId = event?.payload?.messageId;
+
+  if (!messageId || !postOfThread(conversation.externalId)) return null;
+
+  const [found] = await tx
+    .select({ id: messages.id })
+    .from(messages)
+    .where(and(eq(messages.id, messageId), eq(messages.conversationId, conversation.id)));
+
+  return found?.id ?? null;
 };
 
 /** The provider a send step's `type` replies through, or undefined for another action. */
@@ -215,7 +236,7 @@ export const sendMessage = async (call: CoreCall, kind: string, body: unknown, k
       blocks,
       internal: false,
       mentionedUserIds: [],
-      replyToId: null,
+      replyToId: await triggerCommentIn(tx, conversation, context),
     });
 
     return { messageId: message.id, conversationId: conversation.id, content: message.content };

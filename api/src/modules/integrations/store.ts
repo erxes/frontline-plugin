@@ -5,6 +5,7 @@ import { createSelectSchema } from 'drizzle-zod';
 import { z } from 'zod';
 import { type Tx, withOrg } from '#/db/client.ts';
 import { integrationAccounts, PROVIDERS } from '#/db/integrations.ts';
+import { integrations } from '#/db/inbox.ts';
 import { publicKeys } from '#/db/public.ts';
 import { channels } from '#/db/schema.ts';
 import { channelFor } from '../channels/access.ts';
@@ -167,6 +168,23 @@ export const removeWebhookKeys = (tx: Tx, organizationId: string, accountIds: st
     organizationId,
     and(inArray(publicKeys.kind, PROVIDERS), inArray(publicKeys.targetId, accountIds)),
   );
+
+export const activeIntegrationOf = async (tx: Tx, row: Pick<AccountRow, 'id' | 'provider'>) => {
+  const [found] = await tx
+    .select({ id: integrations.id })
+    .from(integrations)
+    .where(
+      and(
+        eq(integrations.kind, row.provider),
+        sql`${integrations.config} ->> 'accountId' = ${row.id}`,
+        eq(integrations.isActive, true),
+      ),
+    )
+    .orderBy(integrations.createdAt, integrations.id)
+    .limit(1);
+
+  return found?.id;
+};
 
 /** The key the account's webhook deliveries name it by, or null for one that takes none. */
 export const webhookKeyOf = async (tx: Tx, row: Pick<AccountRow, 'id' | 'provider'>) => {

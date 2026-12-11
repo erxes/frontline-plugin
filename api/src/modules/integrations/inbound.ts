@@ -1,14 +1,8 @@
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import pLimit from 'p-limit';
 import { MESSAGE_RECEIVED, refusedByCore } from '#/core.ts';
 import { refusedData, type Tx, withOrg } from '#/db/client.ts';
-import {
-  conversations,
-  customerLinks,
-  integrations,
-  messageReactions,
-  messages,
-} from '#/db/inbox.ts';
+import { conversations, customerLinks, messageReactions, messages } from '#/db/inbox.ts';
 import { logger } from '#/logger.ts';
 import { submitToAgent } from '../inbox/agent.ts';
 import { customerFor } from '../inbox/customers.ts';
@@ -25,29 +19,12 @@ import {
   type ProviderName,
 } from './provider.ts';
 import { providerOf } from './providers/index.ts';
+import { activeIntegrationOf } from './store.ts';
 
 /** The event a provider's new message publishes, for the providers that have one. */
 const RECEIVED: Partial<Record<ProviderName, { type: string }>> = MESSAGE_RECEIVED;
 
-/** The active integration whose conversations go through `row`, if a channel has one. */
-const integrationOf = async (row: AccountRow) => {
-  const [found] = await withOrg(row.orgId, (tx) =>
-    tx
-      .select({ id: integrations.id })
-      .from(integrations)
-      .where(
-        and(
-          eq(integrations.kind, row.provider),
-          sql`${integrations.config} ->> 'accountId' = ${row.id}`,
-          eq(integrations.isActive, true),
-        ),
-      )
-      .orderBy(integrations.createdAt, integrations.id)
-      .limit(1),
-  );
-
-  return found?.id;
-};
+const integrationOf = (row: AccountRow) => withOrg(row.orgId, (tx) => activeIntegrationOf(tx, row));
 
 /** How many of a delivery's authors are found or made in core at once. */
 const AUTHORS_AT_ONCE = 4;

@@ -64,13 +64,14 @@ const connections = readsWithCore(PERMISSIONS.integrationManage, z.object({}), a
 const accountsOf = (page: Page) => {
   const secret = { pageToken: page.access_token };
   const linked = page.instagram_business_account;
+  const tasks = page.tasks ?? [];
 
   return [
     {
       provider: 'facebook' as const,
       externalId: page.id,
       name: page.name,
-      config: {},
+      config: { tasks },
       secret,
       webhookKey: metaKey('facebook', page.id),
     },
@@ -80,7 +81,7 @@ const accountsOf = (page: Page) => {
             provider: 'instagram' as const,
             externalId: linked.id,
             name: linked.username ? `@${linked.username}` : page.name,
-            config: { pageId: page.id, username: linked.username },
+            config: { pageId: page.id, username: linked.username, tasks },
             secret,
             webhookKey: metaKey('instagram', linked.id),
           },

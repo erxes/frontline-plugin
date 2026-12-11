@@ -1,14 +1,12 @@
 import type { PluginMember } from '@erxes/plugin-sdk';
 import { ORPCError } from '@orpc/server';
-import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { PERMISSIONS } from '#/permissions.ts';
 import { withOrg } from '#/db/client.ts';
-import { integrations } from '#/db/inbox.ts';
 import { readsWithCore, writesWithCore } from '#/orpc.ts';
 import { conversationById } from '../../inbox/shared.ts';
 import type { ProviderName } from '../provider.ts';
-import { askMeta, graph, metaAccount } from './metaGraph.ts';
+import { askMeta, graph, metaAccount, metaAccountIn } from './metaGraph.ts';
 import { postOfThread } from './metaWebhook.ts';
 
 /** A page's post or an Instagram account's media, as Meta keeps it. */
@@ -96,7 +94,10 @@ const list = readsWithCore(
   .output(z.object({ posts: z.array(Post), next: z.string().nullable() }))
   .handler(({ context: { fromCore } }) => fromCore);
 
-const AccountConfig = z.object({ accountId: z.string() });
+export const postOf = async (
+  { provider, token }: Pick<Awaited<ReturnType<typeof metaAccount>>, 'provider' | 'token'>,
+  postId: string,
+) => GraphPost.parse(await askMeta(graph(postId, token, { query: { fields: FIELDS[provider] } })));
 
 /** The post a comment conversation hangs under, read from Meta; null for a chat. */
 const get = readsWithCore(
@@ -109,23 +110,10 @@ const get = readsWithCore(
 
       if (!postId) return null;
 
-      const [integration] = await tx
-        .select({ config: integrations.config })
-        .from(integrations)
-        .where(eq(integrations.id, conversation.integrationId));
-
-      const { accountId } = AccountConfig.parse(integration?.config);
-
-      return { postId, ...(await metaAccount(tx, accountId)) };
+      return { postId, ...(await metaAccountIn(tx, conversation.integrationId)) };
     });
 
-    if (!found) return null;
-
-    return GraphPost.parse(
-      await askMeta(
-        graph(found.postId, found.token, { query: { fields: FIELDS[found.provider] } }),
-      ),
-    );
+    return found ? postOf(found, found.postId) : null;
   },
 )
   .route({

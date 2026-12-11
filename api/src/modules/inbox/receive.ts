@@ -57,8 +57,9 @@ export type Incoming = {
   event?: string;
   /** A member started it, as with an outgoing call, so no one hears it arrive. */
   outgoing?: boolean;
-  /** The team wrote it outside erxes: kept as sent, with no author, and answers the customer. */
+  /** The team wrote it outside erxes: kept as sent, by `sentBy` if a member did it here, and answers the customer. */
   fromTeam?: boolean;
+  sentBy?: string;
 };
 
 /** The conversation `incoming` belongs to, locked, or a new one with its `started` event. */
@@ -259,6 +260,7 @@ export const receiveIn = async (tx: Tx, orgId: string, incoming: Incoming) => {
       replyToId,
       ...(incoming.fromTeam && {
         customerId: null,
+        userId: incoming.sentBy,
         deliveryStatus: 'sent' as const,
         ...waitEnded(conversation.id),
       }),

@@ -33,7 +33,9 @@ import { discordProcedures } from '#/modules/integrations/providers/discord.ts';
 import { mailProcedures } from '#/modules/integrations/providers/mailConnect.ts';
 import { metaBotProcedures } from '#/modules/integrations/providers/metaBots.ts';
 import { metaConnectProcedures } from '#/modules/integrations/providers/metaConnect.ts';
+import { permissions } from '#/modules/integrations/providers/metaPermissions.ts';
 import { metaPostProcedures } from '#/modules/integrations/providers/metaPosts.ts';
+import { privateReply } from '#/modules/integrations/providers/metaReplies.ts';
 import { telegramProcedures } from '#/modules/integrations/providers/telegram.ts';
 import { callbackProcedures } from '#/modules/calls/callbacks.ts';
 import { callCustomerProcedures } from '#/modules/calls/callCustomer.ts';
@@ -103,6 +105,8 @@ export const router = {
     accounts: accountProcedures,
     meta: {
       ...metaConnectProcedures,
+      privateReply,
+      permissions,
       posts: metaPostProcedures,
       bots: metaBotProcedures,
     },
