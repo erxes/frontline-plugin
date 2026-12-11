@@ -71,6 +71,12 @@ const commentOf = async (tx: Tx, accountId: string, commentId: string) => {
   return rows.find((row) => row.accountId === accountId) ?? rows[0];
 };
 
+const RETRYABLE: ReadonlySet<Code> = new Set([
+  'rate_limited',
+  'token_expired',
+  'missing_permission',
+]);
+
 const heldAt = (provider: MetaProvider, commentId: string) =>
   and(eq(metaPrivateReplies.provider, provider), eq(metaPrivateReplies.commentId, commentId));
 
@@ -100,11 +106,13 @@ const claim = async (
 
   if (held.status !== 'refused') return blocked('uncertain', { error });
 
-  if (codeOf(metaCode) !== 'rate_limited') return blocked(codeOf(metaCode), { metaCode, error });
+  const code = codeOf(metaCode);
+
+  if (!RETRYABLE.has(code)) return blocked(code, { metaCode, error });
 
   const [again] = await tx
     .update(metaPrivateReplies)
-    .set({ status: 'sending', accountId, idempotencyKey })
+    .set({ status: 'sending', accountId, idempotencyKey, updatedAt: sql`now()` })
     .where(and(heldAt(provider, commentId), eq(metaPrivateReplies.status, 'refused')))
     .returning({ commentId: metaPrivateReplies.commentId });
 
@@ -197,7 +205,15 @@ const settle = (
   withOrg(orgId, (tx) =>
     tx
       .update(metaPrivateReplies)
-      .set({ status, metaMessageId, recipientId, metaCode, metaSubcode, error })
+      .set({
+        status,
+        metaMessageId,
+        recipientId,
+        metaCode,
+        metaSubcode,
+        error,
+        updatedAt: sql`now()`,
+      })
       .where(heldAt(provider, commentId)),
   );
 

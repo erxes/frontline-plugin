@@ -73,11 +73,8 @@ describe('a private reply that is not sent', () => {
   });
 
   it.each([
-    [10, 'missing_permission'],
-    [200, 'missing_permission'],
-    [230, 'missing_permission'],
     [10900, 'already_sent'],
-    [10903, 'window_expired'],
+    [10903, 'reply_not_allowed'],
     [551, 'unsupported_recipient'],
     [2018001, 'unsupported_recipient'],
     [100, 'meta_refused'],
@@ -124,23 +121,37 @@ describe('a private reply that is not sent', () => {
     ]);
   });
 
-  it.each([4, 17, 32, 613])('may be tried again after the rate limit %i', async (metaCode) => {
-    let limited = true;
+  it.each([
+    [4, 'rate_limited'],
+    [17, 'rate_limited'],
+    [32, 'rate_limited'],
+    [613, 'rate_limited'],
+    [10, 'missing_permission'],
+    [200, 'missing_permission'],
+    [230, 'missing_permission'],
+    [190, 'token_expired'],
+  ])('is sent on a retry once Meta stops refusing with %i: %s', async (metaCode, code) => {
+    const orgId = `org-pr-retry-${metaCode}`;
+    let refusing = true;
 
-    const { calls, reply } = await commented(`org-pr-rate-${metaCode}`, 'facebook', () =>
-      limited ? metaRefusal(metaCode) : { recipient_id: 'psid-7', message_id: 'm_late' },
+    const { calls, owner, account, reply } = await commented(orgId, 'facebook', () =>
+      refusing ? metaRefusal(metaCode) : { recipient_id: 'psid-7', message_id: 'm_late' },
     );
 
-    expect(await reply('Here', 'key-1')).toMatchObject({
-      sent: false,
-      code: 'rate_limited',
-      metaCode,
-    });
+    const refusal = { sent: false, code, metaCode };
 
-    limited = false;
-    expect(await reply('Here', 'key-1')).toMatchObject({ sent: true, metaMessageId: 'm_late' });
-    expect(privateReplies(calls)).toHaveLength(2);
-    expect(await heldFor(`org-pr-rate-${metaCode}`)).toEqual([
+    expect(await reply('Here', 'key-1')).toMatchObject(refusal);
+    expect(await reply('Here', 'key-1')).toMatchObject(refusal);
+
+    refusing = false;
+
+    const { accounts } = await owner.integrations.meta.connect({ connectionId: 'fb-conn' });
+
+    expect(accounts).toContainEqual(expect.objectContaining({ id: account.id, status: 'healthy' }));
+    expect(await reply('Here', 'key-2')).toMatchObject({ sent: true, metaMessageId: 'm_late' });
+    expect(await reply('Here', 'key-3')).toMatchObject({ sent: false, code: 'already_sent' });
+    expect(privateReplies(calls)).toHaveLength(3);
+    expect(await heldFor(orgId)).toEqual([
       { status: 'sent', meta_code: null, meta_subcode: null, error: null },
     ]);
   });

@@ -100,7 +100,7 @@ const getPost: Step = async (call, provider, body) => {
   return postOf(account, PostId.parse(postId));
 };
 
-const STEPS = new Map(
+const STEPS = new Map<string, { provider: MetaProvider; run: Step }>(
   META_PROVIDERS.flatMap((provider) => [
     [META_ACTIONS[provider].privateReply.type, { provider, run: privateReply }] as const,
     [META_ACTIONS[provider].getPost.type, { provider, run: getPost }] as const,
@@ -108,7 +108,7 @@ const STEPS = new Map(
 );
 
 export const metaStepOf = (type: string) => {
-  const step = new Map<string, { provider: MetaProvider; run: Step }>(STEPS).get(type);
+  const step = STEPS.get(type);
 
   return (
     step &&
