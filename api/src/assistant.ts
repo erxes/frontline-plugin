@@ -44,4 +44,14 @@ export const ASSISTANT_SKILLS = [
 2. \`frontline:knowledgebase.articles.list\` for the topic with \`search\` first, drafts included, so you update an article that already covers it rather than writing a second one.
 3. \`frontline:knowledgebase.articles.create\` with \`categoryId\` and \`title\`. It starts as a draft. \`status: 'publish'\` shows it in help centers now, and \`'scheduled'\` with \`scheduledAt\` shows it later. Publish only when the member says so.`,
   },
+  {
+    name: 'reply-to-comment',
+    description:
+      'Answer a Facebook or Instagram comment in private, in public, or both, knowing its post',
+    instructions: `1. Read the comment with \`frontline:conversations.messages.list\`, and its post with \`frontline:integrations.meta.posts.get\`.
+2. Each comment takes one private reply, within 7 days. Show the member the text and wait for their OK.
+3. Send it with \`frontline:integrations.meta.privateReply\` (\`conversationId\`, \`commentId\`, \`message\`).
+4. Only when it answers \`sent: true\` may a public reply say the customer has a message. Post that with \`frontline:conversations.messages.create\` and the comment's message id as \`replyToId\`.
+5. When \`sent\` is false, tell the member why from \`code\` and \`error\`, do not try again on \`already_sent\` or \`uncertain\`, and offer a public reply that asks the customer to message the page and never says a message was sent.`,
+  },
 ] satisfies Skill[];

@@ -75,6 +75,13 @@ export const metaSecretsOf = async (row: Pick<AccountRow, 'orgId' | 'connectionI
     (secret) => typeof secret === 'string',
   );
 
+export const metaAppOf = async (row: Pick<AccountRow, 'orgId' | 'connectionId'>) => {
+  const own = await connectionApp(row);
+  const { appId, appSecret } = own?.appId && own.appSecret ? own : config.meta;
+
+  return appId && appSecret ? { appId, appSecret } : null;
+};
+
 /** The Meta apps erxes sends an account's replies through: the install's and its connection's. */
 export const metaAppIdsOf = async (row: Pick<AccountRow, 'orgId' | 'connectionId'>) =>
   new Set(

@@ -6,6 +6,27 @@ export const MESSAGE: ActionField[] = [
   { key: 'message', label: 'Message', type: 'longtext', required: true },
 ];
 
+export const PRIVATE_REPLY: ActionField[] = [
+  ...MESSAGE,
+  {
+    key: 'commentId',
+    label: 'Comment ID',
+    type: 'text',
+    required: false,
+    placeholder: "The trigger's comment",
+  },
+];
+
+export const GET_POST: ActionField[] = [
+  {
+    key: 'postId',
+    label: 'Post ID',
+    type: 'text',
+    required: false,
+    placeholder: "The trigger's post",
+  },
+];
+
 /**
  * What a Messenger or Instagram reply can show besides its text (`actions.ts` reads them): a
  * picture, buttons under the text, a carousel of cards and quick replies. A button's value is

@@ -11,10 +11,19 @@ const answered = (status: number) => `it answered ${status}`;
  */
 export class ProviderRefused extends Error {
   readonly status: number;
+  readonly code: number | undefined;
+  readonly subcode: number | undefined;
 
-  constructor(name: string, status: number, why: string | undefined) {
+  constructor(
+    name: string,
+    status: number,
+    why: string | undefined,
+    { code, subcode }: Pick<Refusal, 'code' | 'subcode'> = {},
+  ) {
     super(`${name} refused: ${why ?? answered(status)}`);
     this.status = status;
+    this.code = code;
+    this.subcode = subcode;
   }
 }
 
@@ -22,6 +31,8 @@ export class ProviderRefused extends Error {
 export interface Refusal {
   why?: string;
   deadToken?: boolean;
+  code?: number;
+  subcode?: number;
 }
 
 /** Why a connection failed, by the code Node gives it, in words a member can act on. */
@@ -95,11 +106,11 @@ export const providerApi = ({
         ({ error }) => {
           if (error instanceof HTTPError) {
             const { status } = error.response;
-            const { why, deadToken } = readError?.(error.data, status) ?? {};
+            const { why, deadToken, code, subcode } = readError?.(error.data, status) ?? {};
 
             return deadToken
               ? new AccountRefused(why ?? answered(status))
-              : new ProviderRefused(name, status, why);
+              : new ProviderRefused(name, status, why, { code, subcode });
           }
 
           if (error instanceof TimeoutError) return new Error(`${name} did not answer in time`);

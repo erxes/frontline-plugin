@@ -146,6 +146,33 @@ export const SEND_ACTIONS = {
   },
 } as const;
 
+export const META_ACTIONS = {
+  facebook: {
+    privateReply: {
+      type: 'frontline.facebook.private_reply',
+      label: 'Send a private reply on Facebook',
+      description: 'Answers a comment with one Messenger message, within 7 days',
+    },
+    getPost: {
+      type: 'frontline.facebook.get_post',
+      label: 'Get a Facebook post',
+      description: 'Reads the post a comment is under',
+    },
+  },
+  instagram: {
+    privateReply: {
+      type: 'frontline.instagram.private_reply',
+      label: 'Send a private reply on Instagram',
+      description: 'Answers a comment with one direct message, within 7 days',
+    },
+    getPost: {
+      type: 'frontline.instagram.get_post',
+      label: 'Get an Instagram post',
+      description: 'Reads the post a comment is under',
+    },
+  },
+} as const;
+
 /**
  * What core sends back to the plugin about a message it gave a core agent
  * (`modules/inbox/agent.ts`): the answer, or why there is none, and that the agent gave the

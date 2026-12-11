@@ -1,5 +1,15 @@
 import { sql } from 'drizzle-orm';
-import { check, foreignKey, jsonb, text, timestamp, unique } from 'drizzle-orm/pg-core';
+import {
+  check,
+  foreignKey,
+  index,
+  integer,
+  jsonb,
+  primaryKey,
+  text,
+  timestamp,
+  unique,
+} from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import { integrationAccounts } from './integrations.ts';
 import { id, stamps, table } from './table.ts';
@@ -65,5 +75,53 @@ export const metaBots = table(
     }).onDelete('cascade'),
     unique(BOT_ACCOUNT_INDEX).on(t.orgId, t.accountId),
     check('frontline_meta_bots_status_check', sql`${t.status} in ('healthy', 'broken')`),
+  ],
+);
+
+export const PRIVATE_REPLY_STATUSES = ['sending', 'sent', 'refused', 'unknown'] as const;
+
+export const metaPrivateReplies = table(
+  'meta_private_replies',
+  {
+    orgId: text().notNull(),
+    provider: text({ enum: META_PROVIDERS }).notNull(),
+    commentId: text().notNull(),
+    accountId: text().notNull(),
+    idempotencyKey: text().notNull(),
+    status: text({ enum: PRIVATE_REPLY_STATUSES }).notNull(),
+    metaMessageId: text(),
+    recipientId: text(),
+    metaCode: integer(),
+    metaSubcode: integer(),
+    error: text(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp({ withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    primaryKey({
+      name: 'frontline_meta_private_replies_pkey',
+      columns: [t.orgId, t.provider, t.commentId],
+    }),
+    foreignKey({
+      name: 'frontline_meta_private_replies_account_fkey',
+      columns: [t.orgId, t.accountId],
+      foreignColumns: [integrationAccounts.orgId, integrationAccounts.id],
+    }).onDelete('cascade'),
+    index('frontline_meta_private_replies_org_account_created_idx').on(
+      t.orgId,
+      t.accountId,
+      t.createdAt,
+    ),
+    check(
+      'frontline_meta_private_replies_provider_check',
+      sql`${t.provider} in ('facebook', 'instagram')`,
+    ),
+    check(
+      'frontline_meta_private_replies_status_check',
+      sql`${t.status} in ('sending', 'sent', 'refused', 'unknown')`,
+    ),
   ],
 );

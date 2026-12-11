@@ -33,6 +33,7 @@ import { InfoRow } from '~/shared/Panel.tsx';
 import { ActionsMenu } from '~/shared/Records.tsx';
 import { StatusBadge } from './parts.tsx';
 import { CallProSettings } from './CallProSettings.tsx';
+import { MetaPermissions } from './MetaPermissions.tsx';
 import { PbxSettings } from './PbxSettings.tsx';
 import {
   type Account,
@@ -278,6 +279,7 @@ export const AccountDetail = ({ contentId }: TRecordSlotProps) => {
           </InfoRow>
         )}
       </PanelSection>
+      {isMeta(data) && <MetaPermissions account={data} />}
       {data.provider === 'telegram' && <TelegramWebhook account={data} />}
       {data.provider === 'discord' && <DiscordInvite account={data} />}
       {(data.provider === 'call' || data.provider === 'callpro') && (

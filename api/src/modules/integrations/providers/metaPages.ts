@@ -5,10 +5,13 @@ import { graph } from './metaGraph.ts';
 /** What frontline reads of a page: its token, and its linked Instagram account. */
 const PAGE_FIELDS = 'id,name,access_token,instagram_business_account{id,username}';
 
+const LISTED_FIELDS = `${PAGE_FIELDS},tasks`;
+
 export const Page = z.object({
   id: z.string(),
   name: z.string(),
   access_token: z.string(),
+  tasks: z.array(z.string()).optional(),
   instagram_business_account: z
     .object({ id: z.string(), username: z.string().optional() })
     .optional(),
@@ -27,11 +30,19 @@ const Listed = z.object({ data: z.array(Page) });
 
 const Debugged = z.object({
   data: z.object({
+    is_valid: z.boolean().optional(),
+    scopes: z.array(z.string()).optional(),
     granular_scopes: z
       .array(z.object({ scope: z.string(), target_ids: z.array(z.string()).optional() }))
       .optional(),
+    error: z.object({ message: z.string() }).optional(),
   }),
 });
+
+export const debugToken = async (token: string, app: { appId: string; appSecret: string }) =>
+  Debugged.parse(
+    await graph('debug_token', `${app.appId}|${app.appSecret}`, { query: { input_token: token } }),
+  ).data;
 
 export const reasonOf = (error: unknown) =>
   error instanceof Error ? error.message : 'Meta did not answer';
@@ -46,16 +57,12 @@ interface App {
  * The pages the login granted, by id: Meta names each page the person ticked in its "choose
  * pages" step under `pages_show_list`. Asked with the connection's own app.
  */
-const grantedIds = async (accessToken: string, app: App) => {
-  if (!app.appId || !app.appSecret) return [];
+const grantedIds = async (accessToken: string, { appId, appSecret }: App) => {
+  if (!appId || !appSecret) return [];
 
-  const debugged = Debugged.parse(
-    await graph('debug_token', `${app.appId}|${app.appSecret}`, {
-      query: { input_token: accessToken },
-    }),
-  );
+  const debugged = await debugToken(accessToken, { appId, appSecret });
 
-  return (debugged.data.granular_scopes ?? [])
+  return (debugged.granular_scopes ?? [])
     .filter((granted) => granted.scope === 'pages_show_list')
     .flatMap((granted) => granted.target_ids ?? []);
 };
@@ -71,7 +78,7 @@ export const pagesOf = async (
   app: App,
 ): Promise<{ pages: Page[]; refused: RefusedPage[] }> => {
   const listed = Listed.parse(
-    await graph('me/accounts', accessToken, { query: { fields: PAGE_FIELDS, limit: '100' } }),
+    await graph('me/accounts', accessToken, { query: { fields: LISTED_FIELDS, limit: '100' } }),
   ).data;
 
   const granted = await grantedIds(accessToken, app).catch((error: unknown) => {

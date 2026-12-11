@@ -1,6 +1,8 @@
 import { ORPCError } from '@orpc/server';
+import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Tx } from '#/db/client.ts';
+import { integrations } from '#/db/inbox.ts';
 import { providerApi, ProviderRefused } from '../providerApi.ts';
 import { AccountRefused } from '../provider.ts';
 import { openSecret } from '../secrets.ts';
@@ -10,19 +12,28 @@ import { accountRow } from '../store.ts';
 const GRAPH_VERSION = 'v23.0';
 
 const GraphFailure = z.object({
-  error: z.object({ message: z.string(), code: z.number().optional() }),
+  error: z.object({
+    message: z.string(),
+    code: z.number().optional(),
+    error_subcode: z.number().optional(),
+  }),
 });
 
 /** Meta's code for an access token it no longer takes: expired, revoked or the password changed. */
-const TOKEN_REFUSED = 190;
+export const TOKEN_REFUSED = 190;
 
 const graphApi = providerApi({
   name: 'Meta',
   prefix: `https://graph.facebook.com/${GRAPH_VERSION}`,
   readError: (body) => {
-    const { data } = GraphFailure.safeParse(body);
+    const failure = GraphFailure.safeParse(body).data?.error;
 
-    return { why: data?.error.message, deadToken: data?.error.code === TOKEN_REFUSED };
+    return {
+      why: failure?.message,
+      deadToken: failure?.code === TOKEN_REFUSED,
+      code: failure?.code,
+      subcode: failure?.error_subcode,
+    };
   },
 });
 
@@ -64,6 +75,18 @@ export const metaAccount = async (tx: Tx, id: string) => {
     provider: row.provider,
     token: openSecret(row.orgId, row.secret, Secret).pageToken,
   };
+};
+
+export const metaAccountIn = async (tx: Tx, integrationId: string) => {
+  const [integration] = await tx
+    .select({ accountId: integrations.accountId })
+    .from(integrations)
+    .where(eq(integrations.id, integrationId));
+
+  if (!integration?.accountId)
+    throw new ORPCError('NOT_FOUND', { message: 'No such Facebook page or Instagram account' });
+
+  return metaAccount(tx, integration.accountId);
 };
 
 /** `call`, with Meta's refusal as a BAD_REQUEST the member reads. */

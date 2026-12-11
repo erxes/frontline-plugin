@@ -42,6 +42,26 @@ const linkOf = async (tx: Tx, { source, externalId }: Sender) => {
   return link?.customerId;
 };
 
+export const linkCustomer = async (
+  tx: Tx,
+  orgId: string,
+  { source, externalId }: Pick<Sender, 'source' | 'externalId'>,
+  customerId: string,
+) => {
+  const [link] = await tx
+    .insert(customerLinks)
+    .values({ orgId, source, externalId, customerId })
+    .onConflictDoUpdate({
+      target: [customerLinks.orgId, customerLinks.source, customerLinks.externalId],
+      set: { customerId: sql`${customerLinks.customerId}` },
+    })
+    .returning({ customerId: customerLinks.customerId });
+
+  if (!link) throw new ORPCError('INTERNAL_SERVER_ERROR');
+
+  return link.customerId;
+};
+
 /**
  * The core customer behind a provider's user id: the linked one, else core's customer with that
  * email, else a new lead in core, and its link. Calls core outside any transaction. Two first
@@ -61,28 +81,12 @@ export const customerFor = async (orgId: string, sender: Sender) => {
     : { customer: await customers.create(lead), created: true };
 
   // Returns the link that stays: this one, or the one another first message made meanwhile.
-  const [link] = await withOrg(orgId, (tx) =>
-    tx
-      .insert(customerLinks)
-      .values({
-        orgId,
-        source: sender.source,
-        externalId: sender.externalId,
-        customerId: customer.id,
-      })
-      .onConflictDoUpdate({
-        target: [customerLinks.orgId, customerLinks.source, customerLinks.externalId],
-        set: { customerId: sql`${customerLinks.customerId}` },
-      })
-      .returning({ customerId: customerLinks.customerId }),
-  );
+  const customerId = await withOrg(orgId, (tx) => linkCustomer(tx, orgId, sender, customer.id));
 
-  if (!link) throw new ORPCError('INTERNAL_SERVER_ERROR');
-
-  if (created && link.customerId !== customer.id)
+  if (created && customerId !== customer.id)
     await customers.remove({ ids: [customer.id] }).catch((error: unknown) => {
       logger.error({ err: error, orgId, customerId: customer.id }, 'unlinked lead stays in core');
     });
 
-  return link.customerId;
+  return customerId;
 };
