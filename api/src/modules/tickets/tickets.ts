@@ -54,6 +54,7 @@ const TICKET_FILTER: FilterFields = {
   'subject.companyId': { type: 'select', expr: tickets.companyId },
   'subject.conversationId': { type: 'select', expr: tickets.conversationId },
   'subject.state': { type: 'select', expr: tickets.state },
+  'subject.isPublic': { type: 'select', expr: sql`${tickets.isPublic}::text` },
   'subject.firstResponseSla': { type: 'select', expr: firstResponseSla },
   'subject.resolutionSla': { type: 'select', expr: resolutionSla },
   'subject.createdBy': { type: 'member', expr: tickets.createdBy },

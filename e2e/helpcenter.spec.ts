@@ -112,7 +112,7 @@ test('the owner creates a help center, edits it on its page, sees its domain and
   await expect(
     page.getByRole('list', { name: 'Tools' }).getByRole('link', { name: 'Help centers' }),
   ).toBeVisible();
-  await page.getByRole('button', { name: 'Add help center' }).first().click();
+  await page.getByRole('button', { name: 'Create help center' }).first().click();
   await panel.getByLabel('Title').fill(title);
   await panel.getByRole('button', { name: 'Create help center' }).click();
 
@@ -223,7 +223,7 @@ test('a reader sees help centers read-only, and a member without the permission 
   const panel = recordPanel(page);
 
   await page.goto(HELP_CENTERS);
-  await page.getByRole('button', { name: 'Add help center' }).first().click();
+  await page.getByRole('button', { name: 'Create help center' }).first().click();
   await panel.getByLabel('Title').fill(title);
   await panel.getByRole('button', { name: 'Create help center' }).click();
   await expect(page).toHaveURL(new RegExp(`${HELP_CENTERS}/[^/?]+$`));
@@ -231,7 +231,7 @@ test('a reader sees help centers read-only, and a member without the permission 
 
   // A reader opens its page and changes nothing: no Save, no Delete.
   await reader.page.goto(HELP_CENTERS);
-  await expect(reader.page.getByRole('button', { name: 'Add help center' })).toBeHidden();
+  await expect(reader.page.getByRole('button', { name: 'Create help center' })).toBeHidden();
   await reader.page.getByRole('link', { name: title, exact: true }).click();
   await expect(reader.page.getByRole('textbox', { name: 'Title' })).toBeDisabled();
   await expect(reader.page.getByRole('button', { name: 'Save', exact: true })).toBeHidden();

@@ -16,6 +16,7 @@ import {
 import { visitors } from '#/db/messenger.ts';
 import { kbArticleReactions } from '#/db/schema.ts';
 import { surveyVotes } from '#/db/surveys.ts';
+import { ticketComments } from '#/db/ticketComments.ts';
 import { tickets } from '#/db/tickets.ts';
 import { notifyVisitors } from '../inbox/shared.ts';
 
@@ -142,6 +143,7 @@ const mergeCustomers = async (tx: Tx, orgId: string, keepId: string, mergedIds: 
   await tx.update(messages).set(to).where(inArray(messages.customerId, mergedIds));
   await tx.update(customerLinks).set(to).where(inArray(customerLinks.customerId, mergedIds));
   await tx.update(tickets).set(to).where(inArray(tickets.customerId, mergedIds));
+  await tx.update(ticketComments).set(to).where(inArray(ticketComments.customerId, mergedIds));
   await tx.update(calls).set(to).where(inArray(calls.customerId, mergedIds));
   await tx.update(formSubmissions).set(to).where(inArray(formSubmissions.customerId, mergedIds));
   await moveUnique(tx, messageReactions, 'customer_id', ['message_id', 'emoji'], keepId, mergedIds);

@@ -12,6 +12,7 @@ import {
   IconMessage,
   IconProgressCheck,
   IconUserCircle,
+  IconWorld,
 } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -19,6 +20,7 @@ import {
   PanelSection,
   Skeleton,
   Spinner,
+  Switch,
   TextField,
   type TRecordSlotProps,
   useFormat,
@@ -129,11 +131,15 @@ const TicketRecord = ({ ticket }: { ticket: Ticket }) => {
   );
 };
 
-/** The ticket's own fields, edited in place by its channel's members. */
+/**
+ * The ticket's own fields, edited in place by its channel's members. In a pipeline that shows its
+ * tickets publicly, a switch shows this one, as a customer's waits for.
+ */
 const TicketFields = ({ ticket }: { ticket: Ticket }) => {
   const { t } = useTranslation('frontline');
   const edit = useEditTicket(ticket.id);
   const scope = `frontline-ticket.${ticket.id}`;
+  const pipeline = useChoices().pipelines.find((row) => row.id === ticket.pipelineId);
 
   return (
     <PanelSection title={t('ticket', 'Ticket')}>
@@ -154,24 +160,35 @@ const TicketFields = ({ ticket }: { ticket: Ticket }) => {
           {ticket.number}
         </InfoRow>
       )}
-      <PanelField icon={IconProgressCheck} label={t('status', 'Status')} cell={false}>
+      <PanelField icon={IconProgressCheck} label={t('status', 'Status')}>
         <StatusSelect
           pipelineId={ticket.pipelineId}
           value={ticket.statusId}
           onChange={(statusId) => edit({ statusId })}
           label={t('status', 'Status')}
-          variant="flush"
+          variant="field"
           disabled={!ticket.canMove}
         />
       </PanelField>
-      <PanelField icon={IconAlertSquareRounded} label={t('priority', 'Priority')} cell={false}>
+      <PanelField icon={IconAlertSquareRounded} label={t('priority', 'Priority')}>
         <PrioritySelect
           value={ticket.priority}
           onChange={(priority) => edit({ priority })}
           label={t('priority', 'Priority')}
-          variant="flush"
+          variant="field"
         />
       </PanelField>
+      {pipeline?.publicTickets && (
+        <PanelField icon={IconWorld} label={t('ticket-public', 'Show publicly')}>
+          <Switch
+            aria-label={t('ticket-public', 'Show publicly')}
+            checked={ticket.isPublic}
+            disabled={!ticket.canEdit}
+            onCheckedChange={(isPublic) => edit({ isPublic })}
+            className="mx-2"
+          />
+        </PanelField>
+      )}
     </PanelSection>
   );
 };

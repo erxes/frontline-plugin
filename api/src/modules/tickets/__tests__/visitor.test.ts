@@ -122,7 +122,7 @@ describe("a messenger visitor's tickets", () => {
       { comments: [{ id: comment.id, body: 'Sent a new one today.' }] },
     ]);
     await expect(owner.tickets.comments({ ticketId })).resolves.toMatchObject([
-      { body: 'Sent a new one today.', createdBy: 'teammate', mine: false },
+      { body: 'Sent a new one today.', createdBy: 'teammate', canRemove: false },
     ]);
 
     // Only the channel's members write on its tickets, and only the author takes one back.

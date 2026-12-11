@@ -33,7 +33,7 @@ export const FormNew = ({ defaults, onCancel }: TRecordDraftProps) => {
 
   const into = textOf(defaults.channelId);
 
-  // A channel's New form keeps its own draft, so one left in another channel doesn't take its place.
+  // A channel's Create form keeps its own draft, so one left in another channel doesn't take its place.
   const draft = useDraft(formDrafts, into ? `new:${into}` : 'new', {
     channelId: into,
     name: '',

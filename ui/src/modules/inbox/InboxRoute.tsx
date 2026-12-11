@@ -30,10 +30,14 @@ const ChannelInboxRedirect = () => {
   return <Navigate to={`${channelPath(channelId, 'inbox')}${open}`} replace />;
 };
 
-/** The inbox of the channel the page is inside, or the main one for a member who may use it. */
+/**
+ * The inbox of the channel the page is inside, or the main one for a member who may use it. A
+ * member without any inbox gets the main one's refusal.
+ */
 export const InboxRoute = () => {
   const inChannel = useChannelScope() !== null;
-  const main = useCan()('inboxAll');
+  const can = useCan();
+  const channelsOnly = can('inboxView') && !can('inboxAll');
 
-  return inChannel || main ? <Inbox /> : <ChannelInboxRedirect />;
+  return !inChannel && channelsOnly ? <ChannelInboxRedirect /> : <Inbox />;
 };

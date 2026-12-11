@@ -37,7 +37,7 @@ test('an agent is made from a starter, given knowledge, put on a messenger and d
 
   await page.goto('/frontline/inbox');
   await page.getByRole('link', { name: 'AI agents', exact: true }).click();
-  await page.getByRole('button', { name: 'New agent' }).click();
+  await page.getByRole('button', { name: 'Create agent' }).click();
 
   // A starter fills the form in; the member's own name replaces its.
   await page.getByRole('button', { name: 'Shop', exact: true }).click();
@@ -125,7 +125,7 @@ test('a member who can’t manage integrations only reads the agents, and one wi
   const reader = await newMember(['frontline.integration.view', 'frontline.inbox.view']);
 
   await reader.page.goto(AGENTS);
-  await expect(reader.page.getByRole('button', { name: 'New agent' })).toBeHidden();
+  await expect(reader.page.getByRole('button', { name: 'Create agent' })).toBeHidden();
   await reader.page.getByRole('link', { name, exact: true }).click();
   await expect(reader.page.getByRole('textbox', { name: 'Instructions' })).toBeDisabled();
   await expect(reader.page.getByRole('button', { name: 'Save', exact: true })).toBeHidden();

@@ -84,7 +84,9 @@ const Fields = ({ call }: { call: Call }) => {
         {directions[call.direction]}
       </InfoRow>
       <PanelField icon={IconUserCircle} label={t('customer', 'Customer')} cell={false}>
-        <ContactChip contentId={call.customerId} placeholder={call.customerPhone} />
+        <span className="flex min-w-0 px-2">
+          <ContactChip contentId={call.customerId} placeholder={call.customerPhone} />
+        </span>
       </PanelField>
       <InfoRow icon={CALL_ICONS.customerPhone} label={t('customer-phone', 'Customer phone')}>
         {call.customerPhone}
@@ -113,7 +115,7 @@ const Fields = ({ call }: { call: Call }) => {
       <InfoRow icon={CALL_ICONS.durationSec} label={t('duration', 'Duration')}>
         {durationText(call.durationSec)}
       </InfoRow>
-      <PanelField icon={CALL_ICONS.tagIds} label={t('tags', 'Tags')} cell={false}>
+      <PanelField icon={CALL_ICONS.tagIds} label={t('tags', 'Tags')}>
         <CallTags call={call} />
       </PanelField>
       <PanelField icon={IconMessage} label={t('conversation', 'Conversation')} cell={false}>

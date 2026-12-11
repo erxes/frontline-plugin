@@ -55,11 +55,12 @@ const TicketList = ({
             {ticket.description && <p>{ticket.description}</p>}
             {ticket.attachments.length > 0 && <Files files={ticket.attachments} urlOf={urlOf} />}
             {ticket.comments.length > 0 && (
-              <ol class="fl-comments" aria-label={t('From the team')}>
+              <ol class="fl-comments" aria-label={t('Comments')}>
                 {ticket.comments.map((comment) => (
                   <li key={comment.id}>
                     <small>
-                      {t('The team')} · {timeOf(comment.createdAt, settings.language, t)}
+                      {comment.byTeam ? t('The team') : (comment.name ?? t('Customer'))} ·{' '}
+                      {timeOf(comment.createdAt, settings.language, t)}
                     </small>
                     <p>{comment.body}</p>
                   </li>

@@ -16,6 +16,7 @@ import { reactionProcedures as articleReactionProcedures } from '#/modules/knowl
 import { categoryProcedures } from '#/modules/knowledgebase/categories.ts';
 import { topicProcedures } from '#/modules/knowledgebase/topics.ts';
 import { pipelineProcedures } from '#/modules/pipelines/pipelines.ts';
+import { portalProcedures } from '#/modules/pipelines/portals.ts';
 import { statusProcedures } from '#/modules/pipelines/statuses.ts';
 import { callReport } from '#/modules/reports/calls.ts';
 import { conversationReport } from '#/modules/reports/conversations.ts';
@@ -63,6 +64,7 @@ import { commentProcedures } from '#/modules/tickets/comments.ts';
 import { followProcedures } from '#/modules/tickets/follow.ts';
 import { propertyProcedures } from '#/modules/tickets/properties.ts';
 import { responseProcedures } from '#/modules/tickets/responses.ts';
+import { publicTicketProcedures } from '#/modules/tickets/public.ts';
 import { ticketProcedures } from '#/modules/tickets/tickets.ts';
 
 /** Every procedure, served at `/api/rpc/<group>/<name>`. */
@@ -75,7 +77,12 @@ export const router = {
   },
   channels: { ...channelProcedures, ...memberProcedures },
   responseTemplates: responseTemplateProcedures,
-  pipelines: { ...pipelineProcedures, statuses: statusProcedures },
+  pipelines: {
+    ...pipelineProcedures,
+    ...publicTicketProcedures,
+    ...portalProcedures,
+    statuses: statusProcedures,
+  },
   tickets: {
     ...ticketProcedures,
     ...changeProcedures,

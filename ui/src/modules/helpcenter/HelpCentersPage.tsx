@@ -225,7 +225,7 @@ export const HelpCentersPage = () => {
       <AppHeader icon={IconHelpCircle} app={{ label: t('help-centers', 'Help centers') }}>
         <CreateButton
           allowed={manage}
-          label={t('add-help-center', 'Add help center')}
+          label={t('create-help-center', 'Create help center')}
           onClick={() => openNew(HELP_CENTER_TYPE)}
         />
       </AppHeader>
@@ -251,7 +251,7 @@ export const HelpCentersPage = () => {
             manage && (
               // The header's button holds the C shortcut; this one only clicks.
               <Button onClick={() => openNew(HELP_CENTER_TYPE)}>
-                {t('add-help-center', 'Add help center')}
+                {t('create-help-center', 'Create help center')}
               </Button>
             )
           }

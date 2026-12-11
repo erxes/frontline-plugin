@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import {
   createChannel,
   expectAccessible,
@@ -90,6 +91,58 @@ test("a pipeline's statuses, SLA and permissions", async ({ page, api, request }
   await expectAccessible(page, panel.getByText('Who sees it'));
 });
 
+test("a pipeline's public tickets", async ({ page, api, request }) => {
+  const pipeline = await pipelineIn(await pluginApi(api, request));
+  const list = `${SETTINGS}/channels/${pipeline.channelId}/pipelines/all`;
+  const label = `Street ${unique()}`;
+  const recordType = 'frontline.ticket';
+
+  const group = await api.dataFieldGroups.create({
+    recordType,
+    label,
+    code: `street${unique()}`,
+    appliesTo: { pipeline: [pipeline.id] },
+  });
+
+  const key = `street${unique()}`;
+
+  await api.dataFields.create({ recordType, groupId: group.id, key, label, type: 'text' });
+
+  const panel = recordPanel(page);
+  const confirm = page.getByRole('alertdialog').getByRole('button', { name: 'Show publicly' });
+
+  await page.goto(recordPath(list, 'frontline:pipeline', pipeline.id));
+  await panel.getByRole('tab', { name: 'Permissions' }).click();
+  await panel.getByRole('switch', { name: /^Show tickets of/ }).click();
+  await expectAccessible(page, confirm);
+  await confirm.click();
+  await expectAccessible(page, panel.getByText(/\/api\/public\//));
+  await expectAccessible(page, panel.getByRole('switch', { name: `Show ${label} publicly` }));
+});
+
+test("a pipeline's portals and a ticket to show publicly", async ({ page, api, request }) => {
+  const rpc = await pluginApi(api, request);
+  const pipeline = await pipelineIn(rpc);
+  const list = `${SETTINGS}/channels/${pipeline.channelId}/pipelines/all`;
+  const portal = { name: `City app ${unique()}` };
+  const panel = recordPanel(page);
+
+  await api.portals.create(portal);
+  await rpc('pipelines/update', { id: pipeline.id, publicTickets: true }, z.unknown());
+
+  const ticket = await rpc('tickets/create', { pipelineId: pipeline.id, name: 'Light' }, Id);
+
+  await page.goto(recordPath(list, 'frontline:pipeline', pipeline.id));
+  await panel.getByRole('tab', { name: 'Permissions' }).click();
+
+  const customers = { name: `Customers of ${portal.name} file tickets` };
+
+  await panel.getByRole('switch', customers).scrollIntoViewIfNeeded();
+  await expectAccessible(page, panel.getByRole('switch', customers));
+  await page.goto(recordPath('/frontline/tickets', 'frontline:ticket', ticket.id));
+  await expectAccessible(page, panel.getByRole('switch', { name: 'Show publicly' }));
+});
+
 test("a ticket's draft, the ticket it saves and its activity", async ({ page, api, request }) => {
   const { channel, name: pipeline, id } = await pipelineIn(await pluginApi(api, request));
   const panel = recordPanel(page);
@@ -116,6 +169,14 @@ test("a ticket's comments for its customer", async ({ page, api, request }) => {
   await page.goto(recordPath('/frontline/tickets', 'frontline:ticket', id));
   await panel.getByRole('tab', { name: 'Comments' }).click();
   await expectAccessible(page, panel.getByText('A new zip is on its way.'));
+
+  // On a public ticket, with a comment everyone reads.
+  await rpc('pipelines/update', { id: pipeline.id, publicTickets: true }, Id);
+  await rpc('tickets/addComment', { ticketId: id, body: 'Anyone else?', isPublic: true }, Id);
+  await page.reload();
+  await panel.getByRole('tab', { name: 'Comments' }).click();
+  await panel.getByRole('switch', { name: 'Show publicly' }).click();
+  await expectAccessible(page, panel.getByText('Anyone else?'));
 });
 
 test('a ticket drafted from a conversation', async ({ page, api, plugin, request }) => {
@@ -169,7 +230,7 @@ test('tags and their sheet', async ({ page }) => {
   const tag = `VIP ${unique()}`;
 
   await page.goto(`${SETTINGS}/tags`);
-  await page.getByRole('button', { name: 'Add tag' }).click();
+  await page.getByRole('button', { name: 'Add tag' }).first().click();
   await sheet.getByLabel('Name', { exact: true }).fill(tag);
   await expectAccessible(page, sheet.getByLabel('Name', { exact: true }));
   await sheet.getByRole('button', { name: 'Create' }).click();

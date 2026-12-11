@@ -13,7 +13,7 @@ import {
   IconClockCheck,
   IconEye,
   IconHash,
-  IconLayoutKanban,
+  IconGitBranch,
   IconLetterCase,
   IconProgressCheck,
   IconSortAscending,
@@ -22,6 +22,7 @@ import {
   IconTag,
   IconUser,
   IconUsers,
+  IconWorld,
 } from '@tabler/icons-react';
 import { Button, type TListFilterField } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
@@ -59,7 +60,7 @@ const usePipelineFields = (): TListFilterField[] => {
       path: 'subject.pipelineId',
       label: t('pipeline', 'Pipeline'),
       type: 'select',
-      icon: IconLayoutKanban,
+      icon: IconGitBranch,
       options: pipelines.map((pipeline) => ({ value: pipeline.id, label: pipeline.name })),
     },
     {
@@ -170,6 +171,16 @@ const useCommonFields = (status: TListFilterField[]): TListFilterField[] => {
       options: [
         { value: 'active', label: t('active', 'Active') },
         { value: 'archived', label: t('archived', 'Archived') },
+      ],
+    },
+    {
+      path: 'subject.isPublic',
+      label: t('ticket-public', 'Show publicly'),
+      type: 'select',
+      icon: IconWorld,
+      options: [
+        { value: 'true', label: t('yes', 'Yes') },
+        { value: 'false', label: t('no', 'No') },
       ],
     },
     {

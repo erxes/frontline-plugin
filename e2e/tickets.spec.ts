@@ -193,7 +193,7 @@ test('a member changes tickets in one go, sees them on the board and deletes the
 /** Adds a settings row by its page's Add button and Name field. */
 const addSetting = async (page: Page, path: string, button: string, name: string) => {
   await page.goto(`/frontline/settings/${path}`);
-  await page.getByRole('button', { name: button }).click();
+  await page.getByRole('button', { name: button }).first().click();
   await page.getByRole('dialog').getByLabel('Name', { exact: true }).fill(name);
   await page.getByRole('dialog').getByRole('button', { name: 'Create' }).click();
   await expect(page.getByRole('row', { name: new RegExp(name) })).toBeVisible();
@@ -322,12 +322,12 @@ test('a visitor files a ticket from the widget in a pipeline the messenger offer
   const reply = `A new zip is on its way ${unique()}`;
 
   await record.getByRole('tab', { name: 'Comments' }).click();
-  await record.getByRole('textbox', { name: 'Comment for the customer' }).fill(reply);
+  await record.getByRole('textbox', { name: 'Comment' }).fill(reply);
   await record.getByRole('button', { name: 'Send to customer' }).click();
   await expect(record.getByRole('listitem').filter({ hasText: reply })).toBeVisible();
 
   await panel.getByText(subject).click();
-  await expect(panel.getByRole('list', { name: 'From the team' })).toContainText(reply);
+  await expect(panel.getByRole('list', { name: 'Comments' })).toContainText(reply);
 });
 
 test('a member without frontline permissions is refused the tickets', async ({ newMember }) => {

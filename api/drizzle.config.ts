@@ -8,6 +8,7 @@ export default defineConfig({
     './src/db/schema.ts',
     './src/db/tickets.ts',
     './src/db/ticketComments.ts',
+    './src/db/ticketProperties.ts',
     './src/db/teams.ts',
     './src/db/tags.ts',
     './src/db/helpcenter.ts',

@@ -111,7 +111,7 @@ const NoAgents = ({ manage }: { manage: boolean }) => {
       {manage && (
         <Empty.Content>
           <Link to={newAgentPath()} className={buttonVariants()}>
-            {t('agent-new', 'New agent')}
+            {t('agent-new', 'Create agent')}
           </Link>
         </Empty.Content>
       )}
@@ -132,7 +132,7 @@ export const AgentsPage = () => {
       <AppHeader icon={IconRobot} app={{ label: t('ai-agents', 'AI agents') }}>
         <CreateButton
           allowed={manage}
-          label={t('agent-new', 'New agent')}
+          label={t('agent-new', 'Create agent')}
           onClick={() => void navigate(newAgentPath())}
         />
       </AppHeader>

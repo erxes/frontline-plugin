@@ -31,3 +31,26 @@ services:
       TRUST_PROXY: 'true'
     depends_on:
       api: { condition: service_healthy }
+      web: { condition: service_started }
+
+  # Core gives a file's address on web, http://localhost:8080, where the plugin downloads it:
+  # this takes that address to web inside core's network namespace, as the published port does
+  # for the browser.
+  web:
+    image: ${FRONTLINE_IMAGE:-frontline-plugin:ci}
+    network_mode: service:api
+    healthcheck: { disable: true }
+    command:
+      - node
+      - -e
+      - |
+        const { connect, createServer } = require('node:net');
+        createServer((from) => {
+          const to = connect(8080, 'ui');
+          from.on('error', () => to.destroy());
+          to.on('error', () => from.destroy());
+          from.pipe(to).pipe(from);
+        }).listen(8080);
+    depends_on:
+      api: { condition: service_started }
+      ui: { condition: service_healthy }

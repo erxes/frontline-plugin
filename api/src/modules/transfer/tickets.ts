@@ -12,6 +12,7 @@ import { updateTicket } from '../tickets/changes.ts';
 import { checkProperties, propertyFilter } from '../tickets/properties.ts';
 import { fileTicket, ticketsMatching } from '../tickets/tickets.ts';
 import { customersOf, membersByEmail, namesOf } from './people.ts';
+import { descriptionText } from '../tickets/description.ts';
 import { propertyCells, propertyPatchOf, ticketFieldsFor } from './properties.ts';
 import { dateOf, type ImportRequest, listOf, refuse, rowOf, runImport } from './shared.ts';
 import {
@@ -45,29 +46,6 @@ export const TICKET_COLUMNS = [
   { key: 'createdAt', label: 'Created', importable: false },
   { key: 'updatedAt', label: 'Updated', importable: false, default: false },
 ];
-
-/** A description as text: the words of erxes-ui's editor blocks, or the text a visitor sent. */
-const textOf = (description: string) => {
-  const words = (node: unknown): string[] => {
-    if (Array.isArray(node)) return node.flatMap(words);
-
-    if (typeof node !== 'object' || node === null) return [];
-
-    const text = 'text' in node && typeof node.text === 'string' ? [node.text] : [];
-    const content = 'content' in node ? words(node.content) : [];
-    const children = 'children' in node ? words(node.children) : [];
-
-    return [[...text, ...content].join(''), ...children].filter(Boolean);
-  };
-
-  try {
-    const blocks: unknown = JSON.parse(description);
-
-    return Array.isArray(blocks) ? words(blocks).join('\n') : description;
-  } catch {
-    return description;
-  }
-};
 
 /**
  * A page of the tickets the member sees, archived ones too, oldest first, narrowed as their list
@@ -132,7 +110,7 @@ export const exportTickets = async (request: z.infer<typeof PluginExportRequest>
     rows: items.map(({ assigneeId, memberIds, customerId, companyId, ...row }) =>
       rowOf(request.columns, {
         ...row,
-        description: textOf(row.description),
+        description: descriptionText(row.description),
         priority: PRIORITY_NAMES[row.priority] ?? null,
         assignee: nameOf(assigneeId),
         members: memberIds.map((id) => nameOf(id) ?? id),
@@ -204,7 +182,9 @@ export const importTickets = async (request: ImportRequest) => {
         )
       : undefined;
 
-    const described = row.description && row.description !== textOf(found?.description ?? '');
+    const described =
+      row.description && row.description !== descriptionText(found?.description ?? '');
+
     const customerId = row.customer ? customerOf(row.customer, Boolean(found)) : undefined;
 
     const values = {
