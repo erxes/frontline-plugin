@@ -5,8 +5,7 @@ import { conversations } from '#/db/inbox.ts';
 import { publishConversationEvents, signalConversations } from './shared.ts';
 
 /**
- * A member replied in the conversations or was assigned them, so the bot stops answering. The
- * reply or the assignee speaks for itself: the customer gets no hand-off message.
+ * A member replied in the conversations or was assigned them, so the bot stops answering.
  */
 export const takeOver = (tx: Tx, ids: string[]) =>
   tx

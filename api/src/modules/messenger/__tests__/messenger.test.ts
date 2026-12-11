@@ -260,8 +260,7 @@ describe('messenger', () => {
     expect((await messenger.post(`/conversations/${id}/person`, {}, token)).status).toBe(204);
     expect(await teammate.conversations.get({ id })).toMatchObject({ operator: 'person' });
 
-    // Asking twice tells the visitor once.
-    await messenger.post(`/conversations/${id}/person`, {}, token);
+    await write(token, 'Anyone there?', id);
 
     const Page = z.object({
       items: z.array(z.object({ content: z.string(), fromVisitor: z.boolean() })),
@@ -273,9 +272,7 @@ describe('messenger', () => {
       (await messenger.get(`/conversations/${id}/messages?limit=1`, token)).body,
     );
 
-    expect(latest.items).toEqual([
-      { content: 'A person from the team will answer you here.', fromVisitor: false },
-    ]);
+    expect(latest.items).toEqual([{ content: 'Anyone there?', fromVisitor: true }]);
 
     const earlier = Page.parse(
       (

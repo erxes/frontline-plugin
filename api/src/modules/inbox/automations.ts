@@ -79,7 +79,7 @@ const reply = (call: CoreCall, body: Body, key: string) =>
   });
 
 /**
- * Stops automated replies and tells the customer; assigns the first member the step names, else
+ * Stops automated replies; assigns the first member the step names, else
  * the channel's auto-assignment picks one.
  */
 const handOff = async (call: CoreCall, body: Body) => {

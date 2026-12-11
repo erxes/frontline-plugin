@@ -1,6 +1,5 @@
 import { sql } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vite-plus/test';
-import { SEND_ATTEMPTS } from '#/core.ts';
 import { withOrg } from '#/db/client.ts';
 import { takeBackWaiting } from '#/modules/inbox/agentTakeBack.ts';
 import { asked } from './standIns.ts';
@@ -92,36 +91,6 @@ describe('the agent answers again', () => {
       said('psid-1', 'page-1', 'm_new', { text: 'One more thing' }),
     ]);
     expect(agentGot(id).at(-1)).toMatchObject({ text: 'One more thing' });
-  });
-
-  it('without telling the customer again that a person will answer, when that never reached them', async () => {
-    fakeProviders((call) =>
-      JSON.stringify(call.body).includes('A person from the team')
-        ? Response.json({ error: { message: 'Invalid parameter' } }, { status: 400 })
-        : graphApi(call),
-    );
-    const { owner } = await withAgent('org-fb-agent-unsent');
-
-    await messaging('page', 'page-1', [said('psid-1', 'page-1', 'm_hi', { text: 'Hi' })]);
-
-    const id = await conversationWith('org-fb-agent-unsent', 'psid-1');
-
-    const handOffs = async () =>
-      (await owner.conversations.messages.list({ conversationId: id })).messages.filter(
-        ({ content }) => content === 'A person from the team will answer you here.',
-      );
-
-    await owner.conversations.setOperator({ ids: [id], operator: 'person' });
-    await owner.conversations.setOperator({ ids: [id], operator: 'bot' });
-    await expect(runQueued(SEND_ATTEMPTS)).rejects.toThrow('Invalid parameter');
-
-    expect(await owner.conversations.get({ id })).toMatchObject({ operator: 'person' });
-    expect(await handOffs()).toHaveLength(1);
-
-    await messaging('page', 'page-1', [said('psid-1', 'page-1', 'm_more', { text: 'Hello?' })]);
-    await owner.conversations.setOperator({ ids: [id], operator: 'bot' });
-    await owner.conversations.setOperator({ ids: [id], operator: 'person' });
-    expect(await handOffs()).toHaveLength(2);
   });
 
   it('once the customer waited on a person as long as the integration says', async () => {
