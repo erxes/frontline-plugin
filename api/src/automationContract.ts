@@ -235,7 +235,7 @@ export const AUTOMATION_ACTIONS: Actions = [
   {
     type: INBOX_ACTIONS.handOff,
     label: 'Hand off to a person',
-    description: 'Stops automated replies, tells the customer and can assign a member',
+    description: 'Stops automated replies and can assign a member',
     subject: 'customer',
     fields: [{ key: 'assigneeIds', label: 'Assign to', type: 'members', required: false }],
     outputs: [text('operator', 'Answered by'), member('assigneeId', 'Assignee')],

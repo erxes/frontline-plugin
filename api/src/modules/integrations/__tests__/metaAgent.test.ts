@@ -274,10 +274,9 @@ describe('a page’s agent', () => {
     ).toEqual(['The agent handed this conversation to a person: Refunds need a person']);
   });
 
-  it('hands the conversation to a person when core refuses, the agent fails or Meta never takes the answer', async () => {
+  it('hands the conversation to a person, without a message, when core refuses, the agent fails or Meta never takes the answer', async () => {
     let calls = fakeProviders(graphApi);
     const owner = await withAgent('org-fb-agent-b', 'facebook');
-    const handOff = { text: 'A person from the team will answer you here.' };
 
     const operatorOf = async (sender: string) =>
       (await owner.conversations.get({ id: await conversationWith('org-fb-agent-b', sender) }))
@@ -291,7 +290,7 @@ describe('a page’s agent', () => {
     await runQueued();
 
     expect(await operatorOf('psid-1')).toBe('person');
-    expect(sentToMeta(calls)).toEqual([handOff]);
+    expect(sentToMeta(calls)).toEqual([]);
 
     const failing = await conversationWith('org-fb-agent-b', 'psid-2');
 
@@ -319,15 +318,9 @@ describe('a page’s agent', () => {
         ({ content, deliveryStatus }) => ({ content, deliveryStatus }),
       ),
     ).toEqual([
-      { content: handOff.text, deliveryStatus: 'queued' },
       { content: 'Yes, size 40 is in.', deliveryStatus: 'failed' },
       { content: 'Size 40?', deliveryStatus: null },
     ]);
-    // psid-2 hears that a person took over; Meta refused the answer to psid-3. The two queued
-    // sends run at once, so their order varies.
-    const sent = sentToMeta(calls);
-
-    expect(sent).toHaveLength(2);
-    expect(sent).toEqual(expect.arrayContaining([handOff, { text: 'Yes, size 40 is in.' }]));
+    expect(sentToMeta(calls)).toEqual([{ text: 'Yes, size 40 is in.' }]);
   });
 });

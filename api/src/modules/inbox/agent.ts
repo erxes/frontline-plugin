@@ -113,7 +113,7 @@ const agentOf = (orgId: string, conversationId: string, customerId: string | nul
     };
   });
 
-/** The agent will not answer: a person takes the conversation, and the customer hears so. */
+/** The agent will not answer: a person takes the conversation. */
 const handOff = (orgId: string, { agentId, key }: { agentId: string; key: string }) =>
   withOrg(orgId, async (tx) => {
     const conversation = await answeredBy(tx, { agentId, key });
@@ -251,8 +251,7 @@ const postAnswer = (orgId: string, eventId: string, finished: z.output<typeof Fi
 
 /**
  * The agent gave the conversation to a person: a person takes it, and the team reads why in an
- * internal note. The customer reads the agent's own line in its answer, so no hand-off message
- * goes out. The note takes the event's id and the change needs the bot to still have the
+ * internal note. The customer reads the agent's own line in its answer. The note takes the event's id and the change needs the bot to still have the
  * conversation, so a repeated delivery adds nothing. Returns whether it handed the conversation off.
  */
 const handedOff = (orgId: string, eventId: string, event: z.output<typeof HandedOff>) =>
