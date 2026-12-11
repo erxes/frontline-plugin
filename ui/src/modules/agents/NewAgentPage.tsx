@@ -99,7 +99,7 @@ export const NewAgentPage = () => {
       <AppHeader
         icon={IconRobot}
         app={{ label: t('ai-agents', 'AI agents'), to: AGENTS_PATH }}
-        levels={[{ label: t('agent-new', 'New agent') }]}
+        levels={[{ label: t('agent-new', 'Create agent') }]}
       >
         <Button type="submit" form={FORM} disabled={making}>
           {making ? t('saving', 'Saving…') : t('save', 'Save')}

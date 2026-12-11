@@ -15,6 +15,8 @@ import { useTranslation } from 'react-i18next';
 import { orpc } from '~/orpc.ts';
 import { ReadOnly } from '~/shared/Panel.tsx';
 import { MembersField } from '~/shared/MemberPicker.tsx';
+import { CustomerComments, PipelinePortals } from './PipelinePortals.tsx';
+import { PublicFields, PublicTickets } from './PipelinePublic.tsx';
 import { WithPipeline } from './PipelinePanel.tsx';
 import {
   type Pipeline,
@@ -28,7 +30,7 @@ type Check = 'isCheckUser' | 'isCheckDepartment' | 'isCheckBranch' | 'isCheckDat
 
 /**
  * Whether the pipeline, its statuses and its tickets show to every member of its channel, or only
- * to the ones it lists.
+ * to the ones it lists, whether its tickets show to anyone, and whether customers comment on them.
  */
 const PipelineAccess = ({ pipeline }: { pipeline: Pipeline }) => {
   const { t } = useTranslation('frontline');
@@ -55,6 +57,8 @@ const PipelineAccess = ({ pipeline }: { pipeline: Pipeline }) => {
           />
         </PanelField>
       )}
+      <PublicTickets pipeline={pipeline} />
+      <CustomerComments pipeline={pipeline} />
     </PanelSection>
   );
 };
@@ -64,26 +68,30 @@ const VisibilityFields = ({ pipeline }: { pipeline: Pipeline }) => {
   const { t } = useTranslation('frontline');
   const edit = useEditPipeline(pipeline.id);
 
-  const checks: { field: Check; icon: typeof IconUser; label: string }[] = [
+  const checks: { field: Check; icon: typeof IconUser; label: string; hint: string }[] = [
     {
       field: 'isCheckUser',
       icon: IconUser,
-      label: t('check-user', 'Members see only tickets they created, hold or follow'),
+      label: t('check-user-short', 'Own tickets only'),
+      hint: t('check-user', 'Members see only tickets they created, hold or follow'),
     },
     {
       field: 'isCheckDepartment',
       icon: IconSitemap,
-      label: t('check-department', "Members see only their departments' tickets"),
+      label: t('check-department-short', 'Department only'),
+      hint: t('check-department', "Members see only their departments' tickets"),
     },
     {
       field: 'isCheckBranch',
       icon: IconBuildingStore,
-      label: t('check-branch', "Members see only their branches' tickets"),
+      label: t('check-branch-short', 'Branch only'),
+      hint: t('check-branch', "Members see only their branches' tickets"),
     },
     {
       field: 'isCheckDate',
       icon: IconCalendar,
-      label: t('check-date', 'Members see only tickets created today'),
+      label: t('check-date-short', "Today's only"),
+      hint: t('check-date', 'Members see only tickets created today'),
     },
   ];
 
@@ -92,7 +100,8 @@ const VisibilityFields = ({ pipeline }: { pipeline: Pipeline }) => {
       {checks.map((check) => (
         <PanelField key={check.field} icon={check.icon} label={check.label}>
           <Switch
-            aria-label={check.label}
+            aria-label={check.hint}
+            title={check.hint}
             checked={pipeline[check.field]}
             disabled={!pipeline.canManage}
             onCheckedChange={(on) => edit({ [check.field]: on })}
@@ -182,15 +191,17 @@ const StatusesRights = ({ pipelineId, disabled }: { pipelineId: string; disabled
 };
 
 /**
- * The pipeline's Permissions tab: who sees it, which tickets its channel's members see, and per
- * status who sees it, who edits its tickets and who moves them. Nobody listed means every member
- * of the channel. Only the channel's admins change it.
+ * The pipeline's Permissions tab: who sees it, which customers file tickets in it, which tickets
+ * its channel's members see, and per status who sees it, edits its tickets and moves them. Nobody
+ * listed means every member of the channel. Only the channel's admins change it.
  */
 export const PipelinePermissions = ({ contentId }: TRecordSlotProps) => (
   <WithPipeline id={contentId}>
     {(pipeline) => (
       <ReadOnly when={!pipeline.canManage}>
         <PipelineAccess pipeline={pipeline} />
+        <PublicFields pipeline={pipeline} />
+        <PipelinePortals pipeline={pipeline} />
         <VisibilityFields pipeline={pipeline} />
         <StatusesRights pipelineId={pipeline.id} disabled={!pipeline.canManage} />
       </ReadOnly>

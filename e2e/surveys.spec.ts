@@ -25,7 +25,7 @@ const newSurvey = async (page: Page, channel: string, title: string) => {
   const panel = recordPanel(page);
 
   await page.goto(SURVEYS);
-  await page.getByRole('button', { name: 'New survey' }).first().click();
+  await page.getByRole('button', { name: 'Create survey' }).first().click();
   await pick(page, panel.getByRole('combobox', { name: 'Channel' }), channel);
   await panel.getByRole('textbox', { name: 'Title', exact: true }).fill(title);
   await panel.getByRole('textbox', { name: 'Question', exact: true }).fill('How did we do?');
@@ -121,7 +121,7 @@ test('an admin writes a survey and edits its questions on its page, which a memb
 
   // A channel member opens the survey and its sections, but can't change it.
   await teammate.page.goto(SURVEYS);
-  await expect(teammate.page.getByRole('button', { name: 'New survey' })).toBeHidden();
+  await expect(teammate.page.getByRole('button', { name: 'Create survey' })).toBeHidden();
   await teammate.page.getByRole('button', { name: `Actions for ${title}` }).click();
   await expect(teammate.page.getByRole('option', { name: 'Results' })).toBeVisible();
   await expect(teammate.page.getByRole('option', { name: 'Delete' })).toBeHidden();
@@ -141,11 +141,11 @@ test('an admin archives, reactivates and deletes surveys', async ({ page }) => {
 
   // An option typed into a new survey stays when the member leaves, until Cancel throws it away.
   await page.goto(SURVEYS);
-  await page.getByRole('button', { name: 'New survey' }).first().click();
+  await page.getByRole('button', { name: 'Create survey' }).first().click();
   await panel.getByPlaceholder('Type an option and press Enter').fill('Maybe');
   await page.keyboard.press('Enter');
   await page.goto(SURVEYS);
-  await page.getByRole('button', { name: 'New survey' }).first().click();
+  await page.getByRole('button', { name: 'Create survey' }).first().click();
   await expect(panel.getByText('Maybe', { exact: true })).toBeVisible();
 
   // One option is refused in plain words, and the refusal goes once another is added.

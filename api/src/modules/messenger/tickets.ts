@@ -1,15 +1,14 @@
-import { type DataExtensionField, groupApplies } from '@erxes/core-contract';
 import { ORPCError } from '@orpc/server';
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
-import { core, TICKET_TIMELINE } from '#/core.ts';
 import { type Tx, withOrg } from '#/db/client.ts';
 import { tags } from '#/db/tags.ts';
-import { ticketComments } from '#/db/ticketComments.ts';
 import { FieldValuesPatch } from '#/db/table.ts';
 import { pipelineStatuses, pipelines, tickets } from '#/db/tickets.ts';
 import { logger } from '#/logger.ts';
-import { checkProperties } from '../tickets/properties.ts';
+import { commentsOf } from '../tickets/commentRows.ts';
+import { customerFieldsOf, formOf } from '../tickets/customerFields.ts';
+import { checkProperties, type TicketField } from '../tickets/properties.ts';
 import { fileTicket } from '../tickets/tickets.ts';
 import { attachmentsOf, type Visitor } from './session.ts';
 import { asVisitor, messengerIntegration } from './threads.ts';
@@ -28,7 +27,12 @@ type Settings = Awaited<ReturnType<typeof openMessenger>>;
 /** The pipelines a messenger takes tickets in: the public ones it picks, of its own channel. */
 const offered = (tx: Tx, settings: Settings) =>
   tx
-    .select({ id: pipelines.id, name: pipelines.name, channelId: pipelines.channelId })
+    .select({
+      id: pipelines.id,
+      name: pipelines.name,
+      channelId: pipelines.channelId,
+      approvePublic: pipelines.approvePublic,
+    })
     .from(pipelines)
     .where(
       and(
@@ -39,70 +43,10 @@ const offered = (tx: Tx, settings: Settings) =>
     )
     .orderBy(asc(pipelines.name));
 
-/** How the messenger draws each type of core's Data Extensions fields; it offers no other. */
-const WIDGET_TYPES = {
-  text: 'text',
-  email: 'text',
-  phone: 'text',
-  url: 'text',
-  longText: 'textarea',
-  number: 'number',
-  percent: 'number',
-  rating: 'number',
-  date: 'date',
-  boolean: 'boolean',
-  select: 'select',
-  multiSelect: 'multiselect',
-} as const;
-
-const isWidgetType = (type: string): type is keyof typeof WIDGET_TYPES => type in WIDGET_TYPES;
-
-/**
- * Whether a visitor fills the field in: it shows on create forms, and no role or data-model
- * right guards its value.
- */
-const visitorFills = ({ settings }: DataExtensionField) =>
-  !settings.hidden &&
-  settings.showInCreate !== false &&
-  !settings.readOnly &&
-  !settings.visibleTo?.length &&
-  !settings.editableBy?.length;
-
-/**
- * The ticket fields core shows on a new ticket, each with the groups that say which pipelines
- * show it, and its required and show rules (`../tickets/conditions.ts`). A visitor can still
- * file a ticket while core can't answer, with no fields to fill in.
- */
+/** The ticket fields a visitor fills in: none while core can't answer, so they file without. */
 const ticketFields = async (orgId: string) => {
-  const client = core.forOrg(orgId);
-
   try {
-    const [fields, groups] = await Promise.all([
-      client.dataFields.list({ recordType: TICKET_TIMELINE }),
-      client.dataFieldGroups.list({ recordType: TICKET_TIMELINE }),
-    ]);
-
-    const appliesTo = new Map(groups.data.map((group) => [group.id, group.appliesTo]));
-
-    return fields.data.flatMap((field) =>
-      isWidgetType(field.type) && visitorFills(field)
-        ? [
-            {
-              id: field.id,
-              key: field.key,
-              label: field.label,
-              description: field.description,
-              type: WIDGET_TYPES[field.type],
-              options: field.options.map(({ value, label }) => ({ value, label })),
-              required: field.settings.required ?? false,
-              visibleWhen: field.settings.visibleWhen ?? null,
-              hiddenWhen: field.settings.hiddenWhen ?? null,
-              requiredWhen: field.settings.requiredWhen ?? null,
-              appliesTo: appliesTo.get(field.groupId ?? '') ?? {},
-            },
-          ]
-        : [],
-    );
+    return await customerFieldsOf(orgId);
   } catch (error) {
     logger.warn({ err: error, orgId }, 'ticket fields unavailable for the messenger');
 
@@ -111,17 +55,11 @@ const ticketFields = async (orgId: string) => {
 };
 
 /** What the visitor fills in to file a ticket: each pipeline with its fields, and the tags. */
-const formsOf = async (
-  tx: Tx,
-  settings: Settings,
-  fields: Awaited<ReturnType<typeof ticketFields>>,
-) => {
+const formsOf = async (tx: Tx, settings: Settings, fields: TicketField[]) => {
   const forms = (await offered(tx, settings)).map(({ id, name }) => ({
     id,
     name,
-    properties: fields
-      .filter((field) => groupApplies(field.appliesTo, { pipeline: [id] }))
-      .map(({ appliesTo, ...field }) => field),
+    properties: formOf(fields, id),
   }));
 
   const ticketTags = await tx
@@ -142,17 +80,6 @@ const ticketForms = asVisitor(async (visitor, _req, res) => {
 
   res.json(await withOrg(visitor.orgId, (tx) => formsOf(tx, settings, fields)));
 });
-
-/**
- * What the team wrote to the visitor on the ticket, oldest first: only `frontline_ticket_comments`,
- * never core's notes, which are the team's own. The old app showed the visitor every note.
- */
-const commentsOf = sql<{ id: string; body: string; createdAt: string }[]>`coalesce((
-  select jsonb_agg(jsonb_build_object('id', said.id, 'body', said.body, 'createdAt', said.created_at)
-    order by said.created_at, said.id)
-  from ${ticketComments} said
-  where said.ticket_id = ${tickets}.id
-), '[]'::jsonb)`;
 
 /** The visitor's tickets through this messenger's channel, newest first, with no member's ids. */
 const ticketsOf = (tx: Tx, visitor: Visitor, channelId: string, id?: string) =>
@@ -230,6 +157,7 @@ const createTicket = asVisitor(async (visitor, req, res) => {
       propertiesData: properties,
       attachments,
       customerId: visitor.customerId,
+      isPublic: !pipeline.approvePublic,
     });
 
     const [ticket] = await ticketsOf(tx, visitor, pipeline.channelId, id);

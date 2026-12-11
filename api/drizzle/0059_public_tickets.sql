@@ -1,0 +1,1 @@
+ALTER TABLE "frontline_pipelines" ADD COLUMN "public_tickets" boolean DEFAULT false NOT NULL;

@@ -400,6 +400,34 @@
       "when": 1796922342939,
       "tag": "0058_agent_carried",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1796979044270,
+      "tag": "0059_public_tickets",
+      "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1796981419880,
+      "tag": "0060_public_fields",
+      "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1796986195803,
+      "tag": "0061_customer_tickets",
+      "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1796989220387,
+      "tag": "0062_customer_comments",
+      "breakpoints": true
     }
   ]
 }

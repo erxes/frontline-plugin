@@ -110,7 +110,12 @@ export const SettingsList = <TRow extends object>({
     {error ? (
       <p className="m-3 text-sm text-destructive-text">{error.message}</p>
     ) : !isPending && rows.length === 0 ? (
-      <ListEmpty icon={empty.icon} title={empty.title} description={empty.description} />
+      <ListEmpty
+        icon={empty.icon}
+        title={empty.title}
+        description={empty.description}
+        action={canManage && action}
+      />
     ) : (
       <ReadOnly when={readOnly}>
         <RecordTable.Provider

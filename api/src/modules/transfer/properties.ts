@@ -1,32 +1,14 @@
 import { type DataExtensionField, groupApplies } from '@erxes/core-contract';
 import type { JSONType } from 'zod';
-import { core, TICKET_TIMELINE } from '#/core.ts';
+import { type TicketField, ticketFieldsOf } from '../tickets/properties.ts';
 import { labelledOf, refuse, tickOf } from './shared.ts';
 
 /**
- * Core's Data Extensions ticket fields, in their order, each with the pipelines its group applies
- * to, asked for only when the file has a Properties column. Fields are each organisation's own, so they share
- * one column, as a form's answers do.
+ * Core's ticket fields, asked for only when the file has a Properties column. Fields are each
+ * organisation's own, so they share one column, as a form's answers do.
  */
-export const ticketFieldsFor = async (orgId: string, wanted: boolean) => {
-  if (!wanted) return [];
-
-  const client = core.forOrg(orgId);
-
-  const [fields, groups] = await Promise.all([
-    client.dataFields.list({ recordType: TICKET_TIMELINE }),
-    client.dataFieldGroups.list({ recordType: TICKET_TIMELINE }),
-  ]);
-
-  const appliesTo = new Map(groups.data.map((group) => [group.id, group.appliesTo]));
-
-  return fields.data.map((field) => ({
-    ...field,
-    appliesTo: appliesTo.get(field.groupId ?? '') ?? {},
-  }));
-};
-
-type TicketField = Awaited<ReturnType<typeof ticketFieldsFor>>[number];
+export const ticketFieldsFor = async (orgId: string, wanted: boolean) =>
+  wanted ? ticketFieldsOf(orgId) : [];
 
 const textOf = (value: JSONType): string => {
   if (Array.isArray(value)) return value.map(textOf).join(', ');

@@ -1,12 +1,18 @@
-import type { Page } from '@playwright/test';
+import type { APIRequestContext, Page } from '@playwright/test';
+import { z } from 'zod';
 import {
   confirmDelete,
+  type coreClient,
   createPipeline,
   expect,
+  Id,
   moveByKeys,
   openChannelPipelines,
+  pluginApi,
   recordPanel,
+  recordPath,
   test,
+  unique,
 } from './fixtures.ts';
 
 /**
@@ -23,6 +29,28 @@ const editField = async (page: Page, field: RegExp, value: string) => {
   await expect(editor).toBeHidden();
 };
 
+/** The photo as a ticket keeps it: in core's storage, which gives it to members only. */
+const stored = async (
+  photo: Buffer,
+  api: ReturnType<typeof coreClient>,
+  request: APIRequestContext,
+) => {
+  const taken = { name: 'lamp.png', contentType: 'image/png', size: photo.length };
+  const { file, upload } = await api.files.createUpload(taken);
+  const { method, headers } = upload;
+
+  await request.fetch(upload.url, { method, headers, data: photo });
+
+  const { url, name } = await api.files.complete({ id: file.id });
+
+  return { url, name };
+};
+
+/** The photos of a pipeline's public tickets. */
+const PublicPhotos = z.object({
+  tickets: z.array(z.object({ attachments: z.array(z.object({ url: z.string() })) })),
+});
+
 test('a channel admin creates a pipeline and sets its ticket numbers; a member reads them', async ({
   page,
   newMember,
@@ -32,7 +60,7 @@ test('a channel admin creates a pipeline and sets its ticket numbers; a member r
 
   await openChannelPipelines(page, teammate.fullName);
 
-  await page.getByRole('button', { name: 'Create pipeline' }).click();
+  await page.getByRole('button', { name: 'Create pipeline' }).first().click();
   await panel.getByLabel('Name').fill('Returns');
   await panel.getByLabel('Description').fill('Refunds and exchanges');
 
@@ -187,6 +215,107 @@ test('a channel admin sets who sees a pipeline and its tickets and who moves the
   await expect(isPrivate).toBeChecked();
   await teammate.page.reload();
   await expect(theirPanel.getByRole('heading', { name: 'No such pipeline' })).toBeVisible();
+});
+
+test("a channel admin shows a pipeline's tickets to everyone, which a member only reads", async ({
+  page,
+  api,
+  request,
+  newMember,
+}) => {
+  const teammate = await newMember(['frontline.channel.view']);
+  const rpc = await pluginApi(api, request);
+  const channel = { name: `City ${unique()}`, memberIds: [teammate.id] };
+  const { id: channelId } = await rpc('channels/create', channel, Id);
+  const name = `Requests ${unique()}`;
+  const { id } = await rpc('pipelines/create', { channelId, name }, Id);
+  const list = `/frontline/settings/channels/${channelId}/pipelines/all`;
+  const panel = recordPanel(page);
+  const isPublic = panel.getByRole('switch', { name: `Show tickets of ${name} publicly` });
+  const isPrivate = panel.getByRole('switch', { name: `${name} is private` });
+  const address = panel.getByText(/\/api\/public\//);
+  const label = `Street ${unique()}`;
+
+  // A group of this pipeline's alone, so no other spec's ticket shows its field.
+  const group = await api.dataFieldGroups.create({
+    recordType: 'frontline.ticket',
+    label,
+    code: `street${unique()}`,
+    appliesTo: { pipeline: [id] },
+  });
+
+  const street = await api.dataFields.create({
+    recordType: 'frontline.ticket',
+    groupId: group.id,
+    key: `street${unique()}`,
+    label,
+    type: 'text',
+  });
+
+  const photo = await page.screenshot();
+
+  const light = {
+    pipelineId: id,
+    name: 'Broken street light',
+    description: 'The lamp by the gate is out',
+    attachments: [await stored(photo, api, request)],
+    propertiesData: { [street.id]: 'Peace Avenue' },
+  };
+
+  const isShown = panel.getByRole('switch', { name: `Show ${label} publicly` });
+
+  await rpc('tickets/create', light, Id);
+  await page.goto(recordPath(list, 'frontline:pipeline', id));
+  await panel.getByRole('tab', { name: 'Permissions' }).click();
+
+  // It asks first, and stays off when refused.
+  await isPublic.click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
+  await expect(isPublic).not.toBeChecked();
+  await isPublic.click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Show publicly' }).click();
+  await expect(isPublic).toBeChecked();
+
+  // Anyone reads the tickets at its address, without signing in.
+  const url = (await address.textContent()) ?? '';
+  const shown = await fetch(url);
+  const text = await shown.text();
+
+  expect(shown.status).toBe(200);
+  expect(text).toContain('Broken street light');
+  expect(text).toContain('The lamp by the gate is out');
+  expect(text).not.toContain('Peace Avenue');
+
+  const [seen] = PublicPhotos.parse(JSON.parse(text)).tickets;
+  const opened = await fetch(seen?.attachments[0]?.url ?? '');
+
+  expect(opened.headers.get('content-type')).toBe('image/png');
+  expect(Buffer.from(await opened.arrayBuffer()).equals(photo)).toBe(true);
+
+  // A field shows once the admin picks it.
+  await isShown.click();
+  await expect(isShown).toBeChecked();
+  await expect.poll(async () => (await fetch(url)).text()).toContain('Peace Avenue');
+  await page.reload();
+  await panel.getByRole('tab', { name: 'Permissions' }).click();
+  await expect(isShown).toBeChecked();
+
+  const theirPanel = recordPanel(teammate.page);
+
+  await teammate.page.goto(recordPath(list, 'frontline:pipeline', id));
+  await theirPanel.getByRole('tab', { name: 'Permissions' }).click();
+  await expect(theirPanel.getByRole('switch', { name: /^Show tickets of/ })).toBeDisabled();
+  await expect(theirPanel.getByRole('switch', { name: `Show ${label} publicly` })).toBeDisabled();
+
+  // A private pipeline shows to nobody outside, and doesn't again when it opens.
+  await isPrivate.click();
+  await expect(isPublic).toBeDisabled();
+  await expect(address).toBeHidden();
+  await expect(isShown).toBeHidden();
+  await isPrivate.click();
+  await expect(isPublic).toBeEnabled();
+  await expect(isPublic).not.toBeChecked();
+  expect((await fetch(url)).status).toBe(404);
 });
 
 test('a channel admin moves a pipeline to another channel and deletes it there', async ({

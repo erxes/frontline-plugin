@@ -100,11 +100,18 @@ export const sendIpLimit = byIp(limiter('ip-send', 30));
  */
 export const uploadIpLimit = byIp(limiter('ip-upload', 10));
 
-const perKey = { write: limiter('key-write', 3000), connect: limiter('key-connect', 1200) };
+const perKey = {
+  write: limiter('key-write', 3000),
+  connect: limiter('key-connect', 1200),
+  portalRead: limiter('portal-read', 600),
+  portalWrite: limiter('portal-write', 60),
+  portalUpload: limiter('portal-upload', 30),
+};
 
 /**
- * Counts a write against the messenger or form key it goes to, from all its visitors together:
- * 3000 a minute, or 1200 connects. Answers 429 once the key is over, and is false once it has.
+ * Counts a write against the messenger or form key it goes to, from all its visitors together
+ * (3000 a minute, or 1200 connects), or a portal's call against its caller (600 reads, 60 changes
+ * or 30 uploads). Answers 429 once the key is over, and is false once it has.
  */
 export const underKeyLimit = async (res: Response, key: string, which: keyof typeof perKey) => {
   try {

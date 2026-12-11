@@ -25,6 +25,9 @@ import { pipelineSeen, statusRights } from './rights.ts';
 /** Core user ids a setting lists. */
 export const UserIds = z.array(z.string()).max(1000);
 
+/** The ids of the ticket fields a setting lists. */
+const FieldIds = z.array(z.string().max(100)).max(500);
+
 const { orgId, ...pipelineColumns } = getTableColumns(pipelines);
 
 /** What a pipeline's fields accept, the SLA checked as its column stores it. */
@@ -37,6 +40,7 @@ const refine = {
   slaPolicy: () => SlaPolicy,
   excludeCheckUserIds: () => UserIds,
   memberIds: () => UserIds,
+  publicFieldIds: () => FieldIds,
 };
 
 /** The row, and whether the caller may change it, which the query selects. */
@@ -234,6 +238,10 @@ const update = writes(PERMISSIONS.channelView)
         excludeCheckUserIds: true,
         visibility: true,
         memberIds: true,
+        publicTickets: true,
+        publicFieldIds: true,
+        approvePublic: true,
+        customerComments: true,
       })
       .extend({ id: z.string() }),
   )
@@ -244,7 +252,13 @@ const update = writes(PERMISSIONS.channelView)
     if (fields.channelId && fields.channelId !== pipeline.channelId)
       await channelFor(tx, member, fields.channelId, { change: true });
 
-    await tx.update(pipelines).set(fields).where(eq(pipelines.id, id));
+    // Going private turns its public tickets off for good, so opening it again shows nobody outside.
+    const isPrivate = (fields.visibility ?? pipeline.visibility) === 'private';
+
+    await tx
+      .update(pipelines)
+      .set({ ...fields, ...(isPrivate && { publicTickets: false }) })
+      .where(eq(pipelines.id, id));
 
     return pipelineById(tx, member, id);
   });
@@ -284,7 +298,12 @@ const remove = writes(PERMISSIONS.channelView)
     return { ids: removed.map((row) => row.id) };
   });
 
-const Choice = createSelectSchema(pipelines).pick({ id: true, channelId: true, name: true });
+const Choice = createSelectSchema(pipelines).pick({
+  id: true,
+  channelId: true,
+  name: true,
+  publicTickets: true,
+});
 
 const StatusChoice = createSelectSchema(pipelineStatuses)
   .pick({ id: true, pipelineId: true, name: true, color: true, type: true })
@@ -310,7 +329,12 @@ const choices = reads(PERMISSIONS.channelView)
     const rights = statusRights(member);
 
     const pipelineList = await tx
-      .select({ id: pipelines.id, channelId: pipelines.channelId, name: pipelines.name })
+      .select({
+        id: pipelines.id,
+        channelId: pipelines.channelId,
+        name: pipelines.name,
+        publicTickets: pipelines.publicTickets,
+      })
       .from(pipelines)
       .leftJoin(channelMembers, membership(member, pipelines.channelId))
       .where(and(seen, pipelineSeen(member)))

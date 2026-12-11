@@ -1,9 +1,11 @@
 import { IconTrash } from '@tabler/icons-react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
+  Badge,
   Button,
   PanelSection,
   Spinner,
+  Switch,
   Textarea,
   type TRecordSlotProps,
   useConfirm,
@@ -11,31 +13,88 @@ import {
 } from 'erxes-ui';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useChoices, useTicket } from '@/tickets/queries.ts';
 import { orpc } from '~/orpc.ts';
 import { useChange } from '~/shared/hooks.ts';
-import { MemberLine } from '~/shared/Person.tsx';
+import { ContactChip, MemberChip } from '~/shared/Person.tsx';
 
 /**
- * The ticket's Comments tab: what the team wrote to its customer, who reads it with the ticket in
- * the messenger, and a box to write more. The team's own notes stay in core's Activity tab.
+ * Writes a comment on the ticket, to its customer or, while it shows publicly, to everyone once
+ * the member asks so.
+ */
+const CommentForm = ({ ticketId }: { ticketId: string }) => {
+  const { t } = useTranslation('frontline');
+  const [body, setBody] = useState('');
+  const [toEveryone, setToEveryone] = useState(false);
+  const { data: ticket } = useTicket(ticketId);
+  const { pipelines } = useChoices();
+
+  const add = useMutation(
+    orpc.tickets.addComment.mutationOptions(useChange(orpc.tickets.comments.key())),
+  );
+
+  const pipeline = pipelines.find((row) => row.id === ticket?.pipelineId);
+  const canShow = Boolean(ticket?.isPublic && pipeline?.publicTickets);
+  const isPublic = canShow && toEveryone;
+
+  return (
+    <form
+      className="flex flex-col gap-2 pt-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        add.mutate({ ticketId, body, isPublic }, { onSuccess: () => setBody('') });
+      }}
+    >
+      <Textarea
+        aria-label={t('ticket-comment-body', 'Comment')}
+        placeholder={
+          isPublic
+            ? t('ticket-comment-placeholder-public', 'Write a public comment')
+            : t('ticket-comment-placeholder', 'Write to the customer')
+        }
+        value={body}
+        maxLength={5000}
+        onChange={(event) => setBody(event.target.value)}
+      />
+      <div className="flex items-center justify-end gap-3">
+        {canShow && (
+          <span className="flex items-center gap-2 text-xs">
+            <Switch
+              aria-label={t('ticket-public', 'Show publicly')}
+              checked={toEveryone}
+              onCheckedChange={setToEveryone}
+            />
+            <span aria-hidden>{t('ticket-public', 'Show publicly')}</span>
+          </span>
+        )}
+        <Button type="submit" disabled={!body.trim() || add.isPending}>
+          {isPublic
+            ? t('ticket-comment-publish', 'Comment publicly')
+            : t('ticket-comment-send', 'Send to customer')}
+        </Button>
+      </div>
+    </form>
+  );
+};
+
+/**
+ * The ticket's Comments tab: what the team and customers wrote on it, and a box to write more, to
+ * the ticket's customer or, on a public ticket, to everyone. The team's own notes stay in core's
+ * Activity tab.
  */
 export const TicketComments = ({ contentId }: TRecordSlotProps) => {
   const { t } = useTranslation('frontline');
   const format = useFormat();
   const { confirm } = useConfirm();
-  const [body, setBody] = useState('');
   const change = useChange(orpc.tickets.comments.key());
   const query = useQuery(orpc.tickets.comments.queryOptions({ input: { ticketId: contentId } }));
-  const add = useMutation(orpc.tickets.addComment.mutationOptions(change));
   const remove = useMutation(orpc.tickets.removeComment.mutationOptions(change));
 
-  const send = () => add.mutate({ ticketId: contentId, body }, { onSuccess: () => setBody('') });
-
-  const takeBack = async (id: string) => {
+  const removeOne = async (id: string) => {
     await confirm({
       message: t(
         'ticket-comment-remove-confirm',
-        'Take this comment back? The customer no longer sees it.',
+        'Remove this comment? Customers no longer see it.',
       ),
       options: { okLabel: t('remove', 'Remove') },
     });
@@ -53,53 +112,46 @@ export const TicketComments = ({ contentId }: TRecordSlotProps) => {
 
   return (
     <PanelSection title={t('ticket-comments', 'Comments')}>
-      <p className="px-2 text-xs text-muted-foreground">
+      <p className="text-xs text-muted-foreground">
         {t(
           'ticket-comments-hint',
-          'The customer reads these with the ticket in the messenger. Notes in Activity stay with the team.',
+          "The ticket's customer reads these, and everyone reads the public ones. Notes in Activity stay with the team.",
         )}
       </p>
-      <ol className="flex flex-col gap-2 py-2">
+      <ol className="flex flex-col gap-2 pt-2 empty:hidden">
         {query.data.map((comment) => (
-          <li key={comment.id} className="flex flex-col gap-1 rounded-lg bg-muted p-2 text-xs">
-            <div className="flex items-center justify-between gap-2">
-              <MemberLine id={comment.createdBy} size="sm" />
-              <span className="flex shrink-0 items-center gap-1 text-muted-foreground">
-                {format.dateTime(comment.createdAt)}
-                {comment.mine && (
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={t('ticket-comment-remove', 'Take back')}
-                    onClick={() => void takeBack(comment.id)}
-                  >
-                    <IconTrash />
-                  </Button>
+          <li key={comment.id} className="flex flex-col gap-1 rounded-lg border p-2 text-xs">
+            <div className="flex min-h-7 items-center justify-between gap-2">
+              <span className="flex min-w-0 items-center gap-2">
+                {comment.customerId ? (
+                  <ContactChip
+                    contentId={comment.customerId}
+                    placeholder={comment.customerName ?? undefined}
+                  />
+                ) : (
+                  <MemberChip id={comment.createdBy} />
+                )}
+                {comment.isPublic && (
+                  <Badge variant="info">{t('ticket-comment-is-public', 'Public')}</Badge>
                 )}
               </span>
+              {comment.canRemove && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={t('ticket-comment-remove', 'Remove comment')}
+                  onClick={() => void removeOne(comment.id)}
+                >
+                  <IconTrash className="text-muted-foreground" />
+                </Button>
+              )}
             </div>
             <p className="whitespace-pre-wrap">{comment.body}</p>
+            <span className="text-muted-foreground">{format.dateTime(comment.createdAt)}</span>
           </li>
         ))}
       </ol>
-      <form
-        className="flex flex-col gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          send();
-        }}
-      >
-        <Textarea
-          aria-label={t('ticket-comment-body', 'Comment for the customer')}
-          placeholder={t('ticket-comment-placeholder', 'Write to the customer')}
-          value={body}
-          maxLength={5000}
-          onChange={(event) => setBody(event.target.value)}
-        />
-        <Button type="submit" className="self-end" disabled={!body.trim() || add.isPending}>
-          {t('ticket-comment-send', 'Send to customer')}
-        </Button>
-      </form>
+      <CommentForm ticketId={contentId} />
     </PanelSection>
   );
 };

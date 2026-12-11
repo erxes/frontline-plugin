@@ -41,7 +41,7 @@ export const ChannelForms = ({ channel }: { channel: Channel }) => {
             onClick={() => openNew(FORM_TYPE, { channelId: channel.id })}
           >
             <IconPlus />
-            {t('new-form', 'New form')}
+            {t('create-form', 'Create form')}
           </Button>
         )}
       </TabBar>

@@ -5,7 +5,7 @@ const SETTINGS = '/frontline/settings';
 
 /** Opens the page's Add sheet with `button`, fills its Name and creates the row. */
 const addNamed = async (page: Page, button: string, name: string) => {
-  await page.getByRole('button', { name: button }).click();
+  await page.getByRole('button', { name: button }).first().click();
   const sheet = page.getByRole('dialog');
 
   await sheet.getByLabel('Name', { exact: true }).fill(name);
@@ -44,7 +44,7 @@ test('core’s Settings open Frontline’s at its channels, where an admin adds 
   await page.goto('/settings');
   await page.getByRole('link', { name: 'Frontline', exact: true }).click();
   await expect(page).toHaveURL(`${SETTINGS}/channels`);
-  await expect(page.getByRole('button', { name: 'Create channel' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Create channel' }).first()).toBeVisible();
 });
 
 test('the sidebar opens every Frontline page, and Settings opens its own sidebar', async ({
@@ -57,7 +57,7 @@ test('the sidebar opens every Frontline page, and Settings opens its own sidebar
     ['Tickets', '/frontline/tickets'],
     ['Forms', '/frontline/forms', 'Forms'],
     ['Surveys', '/frontline/surveys', 'Surveys'],
-    ['Knowledge Base', '/frontline/knowledgebase', 'Knowledge Base'],
+    ['Knowledge base', '/frontline/knowledgebase', 'Knowledge base'],
     ['Help centers', '/frontline/help-centers', 'Help centers'],
     ['Overview', '/frontline/reports', 'Overview', 'Reports'],
     ['History', '/frontline/calls/history', 'Call history', 'Calls'],
@@ -109,7 +109,7 @@ test('the sidebar opens every Frontline page, and Settings opens its own sidebar
   // A record's address without its id opens the channels, not a blank page.
   await page.goto(`${SETTINGS}/response-templates`);
   await expect(page).toHaveURL(`${SETTINGS}/channels`);
-  await expect(page.getByRole('button', { name: 'Create channel' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Create channel' }).first()).toBeVisible();
 
   // The knowledge base under its spelled-out name opens it, and an unknown page the inbox.
   await page.goto('/frontline/knowledge-base');

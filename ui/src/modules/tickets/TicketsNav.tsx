@@ -1,4 +1,4 @@
-import { IconChevronRight, IconLayoutKanban, IconTicket } from '@tabler/icons-react';
+import { IconChevronRight, IconGitBranch, IconTicket } from '@tabler/icons-react';
 import type { QueryClient } from '@tanstack/react-query';
 import { cn, Sidebar, stored } from 'erxes-ui';
 import { useAtom } from 'jotai';
@@ -72,7 +72,7 @@ export const TicketsNav = () => {
                   <Link to={ticketsPath(pipeline.id)} {...prefetch(ticketsPath(pipeline.id))} />
                 }
               >
-                <IconLayoutKanban />
+                <IconGitBranch />
                 <span className="min-w-0 truncate">{pipeline.name}</span>
               </Sidebar.SubButton>
             </Sidebar.SubItem>
