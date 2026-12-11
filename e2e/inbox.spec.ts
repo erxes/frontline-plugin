@@ -331,6 +331,32 @@ test('a member without the inbox permission is refused the inbox', async ({ newM
   await expect(page.getByRole('list', { name: 'Work queue' })).toBeHidden();
 });
 
+test('the inbox keeps its refusal up while it refetches for a new message', async ({
+  page,
+  plugin,
+  request,
+  newMember,
+}) => {
+  const channel = await createChannel(page);
+  const visitor = await visitorOf(request, plugin, await addMessenger(page, channel));
+  const conversationId = await visitor.write(`Hello ${unique()}`);
+  const outsider = await newMember(['frontline.channel.view']);
+  const refusal = outsider.page.getByText('You need the frontline.inbox.view permission');
+
+  await outsider.page.goto(`${INBOX}?conversationId=${conversationId}`);
+  await expect(refusal).toBeVisible();
+
+  // The message makes every page ask for the inbox's counts again, which never come.
+  await outsider.page.route('**/rpc/conversations/counts', () => {});
+
+  const asked = outsider.page.waitForRequest('**/rpc/conversations/counts');
+
+  await visitor.write(`Hello again ${unique()}`, conversationId);
+  await asked;
+  await outsider.page.evaluate(() => new Promise(requestAnimationFrame));
+  expect(await refusal.isVisible()).toBe(true);
+});
+
 test("a member without the main inbox works each channel's inbox", async ({ page, newMember }) => {
   const member = await newMember(['frontline.inbox.view']);
   const channel = await createChannel(page, member.fullName);
