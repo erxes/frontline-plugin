@@ -16,6 +16,8 @@ export const tags = table(
     orgId: text().notNull(),
     type: text({ enum: TAG_TYPES }).notNull(),
     name: text().notNull(),
+    groupName: text().notNull().default(''),
+    description: text().notNull().default(''),
     /** A hex colour, from erxes-ui's ColorPicker. */
     colorCode: text(),
     ...stamps(),

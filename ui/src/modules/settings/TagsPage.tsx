@@ -57,19 +57,27 @@ const DEFAULT_COLOR = '#6366F1';
 
 const useUpdateTag = () => useMutation(orpc.tags.update.mutationOptions(useTagChange()));
 
-const NameCell = ({ tag }: { tag: Tag }) => {
-  const { t } = useTranslation('frontline');
+const TagField = ({
+  tag,
+  field,
+  label,
+}: {
+  tag: Tag;
+  field: 'name' | 'groupName' | 'description';
+  label: string;
+}) => {
   const update = useUpdateTag();
 
   return (
     <TextField
-      scope={`frontline-tags.${tag.id}.name`}
-      value={tag.name}
-      placeholder={t('name', 'Name')}
+      scope={`frontline-tags.${tag.id}.${field}`}
+      value={tag[field]}
+      placeholder={label}
       onSave={(name) => {
         const next = name.trim();
 
-        if (next && next !== tag.name) update.mutate({ id: tag.id, name: next });
+        if ((next || field !== 'name') && next !== tag[field])
+          update.mutate({ id: tag.id, [field]: next });
       }}
     />
   );
@@ -137,11 +145,23 @@ const AddTag = () => {
         submitting={create.isPending}
         error={create.error}
         onSubmit={(form) =>
-          create.mutate({ type, name: textOf(form.get('name')).trim(), colorCode })
+          create.mutate({
+            type,
+            groupName: textOf(form.get('groupName')),
+            description: textOf(form.get('description')),
+            name: textOf(form.get('name')).trim(),
+            colorCode,
+          })
         }
       >
         <SheetField label={t('name', 'Name')}>
           <Input name="name" required aria-label={t('name', 'Name')} />
+        </SheetField>
+        <SheetField label={t('tag-group', 'Group')}>
+          <Input name="groupName" maxLength={100} aria-label={t('tag-group', 'Group')} />
+        </SheetField>
+        <SheetField label={t('description', 'Description')}>
+          <Input name="description" maxLength={1000} aria-label={t('description', 'Description')} />
         </SheetField>
         <SheetField label={t('tags-for', 'For')}>
           <Select
@@ -180,7 +200,15 @@ const useColumns = (canManage: boolean) => {
   return [
     ...(canManage ? [column<Tag>('more', '', IconDots, 33, (tag) => <MoreCell tag={tag} />)] : []),
     column<Tag>('color', t('color', 'Colour'), IconPalette, 80, (tag) => <ColorCell tag={tag} />),
-    column<Tag>('name', t('name', 'Name'), IconLetterCase, 280, (tag) => <NameCell tag={tag} />),
+    column<Tag>('name', t('name', 'Name'), IconLetterCase, 280, (tag) => (
+      <TagField tag={tag} field="name" label={t('name', 'Name')} />
+    )),
+    column<Tag>('groupName', t('tag-group', 'Group'), IconCategory, 160, (tag) => (
+      <TagField tag={tag} field="groupName" label={t('tag-group', 'Group')} />
+    )),
+    column<Tag>('description', t('description', 'Description'), IconLetterCase, 280, (tag) => (
+      <TagField tag={tag} field="description" label={t('description', 'Description')} />
+    )),
     column<Tag>('type', t('tags-for', 'For'), IconCategory, 140, (tag) => (
       <TextCell value={types[tag.type]} />
     )),
@@ -209,6 +237,18 @@ export const TagsPage = () => {
       allLabel={t('all-tags', 'All tags')}
       action={<AddTag />}
       fields={[
+        {
+          path: 'subject.groupName',
+          label: t('tag-group', 'Group'),
+          type: 'text',
+          icon: IconCategory,
+        },
+        {
+          path: 'subject.description',
+          label: t('description', 'Description'),
+          type: 'text',
+          icon: IconLetterCase,
+        },
         { path: 'subject.name', label: t('name', 'Name'), type: 'text', icon: IconLetterCase },
         {
           path: 'subject.type',

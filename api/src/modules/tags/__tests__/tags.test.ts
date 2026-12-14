@@ -80,8 +80,18 @@ describe('tags', () => {
   it('lets members read tags and only settings managers change them', async () => {
     const owner = clientAs('org-tg-c');
     const agent = clientAs('org-tg-c', [PERMISSIONS.channelView], 'agent');
-    const tag = await owner.tags.create({ type: 'ticket', name: 'VIP' });
 
+    const tag = await owner.tags.create({
+      type: 'ticket',
+      name: 'VIP',
+      groupName: 'Priority',
+      description: 'Same day reply',
+    });
+
+    for (const search of ['priority', 'day reply'])
+      await expect(agent.tags.list({ search })).resolves.toMatchObject({
+        data: [{ id: tag.id, groupName: 'Priority', description: 'Same day reply' }],
+      });
     await expect(agent.tags.get({ id: tag.id })).resolves.toMatchObject({ name: 'VIP' });
     await expect(agent.tags.update({ id: tag.id, name: 'Gold' })).rejects.toMatchObject({
       code: 'FORBIDDEN',
