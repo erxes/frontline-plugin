@@ -260,6 +260,7 @@ type BubbleProps = {
   emailComposer?: ReactNode;
   /** A comment on a Facebook post, which reads as one and shows its comment actions. */
   facebookPost?: boolean;
+  commentActions?: ReactNode;
 };
 
 const isFormCard = (message: Message) =>
@@ -281,6 +282,7 @@ export const Bubble = ({
   onEmailAction,
   emailComposer,
   facebookPost = false,
+  commentActions,
 }: BubbleProps) => {
   const { t } = useTranslation('frontline');
   const format = useFormat();
@@ -334,6 +336,7 @@ export const Bubble = ({
             onReply={onReply}
           />
         ) : null}
+        {commentActions}
         {facebookComment && <FacebookCommentActions />}
         {!fromCustomer && !message.internal && <Delivery message={message} />}
         <Carried message={message} />
