@@ -1,8 +1,9 @@
 import { TZDateMini } from '@date-fns/tz';
 import { DatePicker, Input, Select } from 'erxes-ui';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Look } from './look.ts';
-import { type Period, usePeriodNames, useReportZone } from './period.ts';
+import { minuteEnd, type Period, rangeOf, usePeriodNames, useReportZone } from './period.ts';
 
 export type PeriodLook = Pick<Look, 'period' | 'from' | 'to'>;
 
@@ -22,10 +23,12 @@ type Selection = {
 const CustomRange = ({ look, change }: Selection) => {
   const { t } = useTranslation('frontline');
   const zone = useReportZone();
+  const [start, setStart] = useState<Date>();
   const from = look.from && new TZDateMini(look.from, zone);
   const to = look.to && new TZDateMini(look.to, zone);
 
   const lastDay = to && new TZDateMini(to.getTime() - 1, zone);
+  const range = from && lastDay ? { from: calendarDay(from), to: calendarDay(lastDay) } : undefined;
 
   const atTime = (date: Date, time: string) => {
     const [hour = 0, minute = 0] = time.split(':').map(Number);
@@ -41,14 +44,26 @@ const CustomRange = ({ look, change }: Selection) => {
         mode="range"
         variant="outline"
         aria-label={t('custom-period', 'Custom')}
-        value={from && lastDay ? { from: calendarDay(from), to: calendarDay(lastDay) } : undefined}
+        defaultMonth={range?.to}
+        clearable={!!start}
+        popoverContentProps={{
+          finalFocus: () => {
+            setStart(undefined);
+
+            return true;
+          },
+        }}
+        value={start ? { from: start } : range}
         onChange={(dates) => {
-          if (dates && !(dates instanceof Date) && !Array.isArray(dates) && dates.from && dates.to)
+          if (dates instanceof Date || Array.isArray(dates)) return;
+          setStart(dates?.to ? undefined : dates?.from);
+
+          if (dates?.from && dates.to)
             // Whole days, until a time narrows them.
             change({ from: atTime(dates.from, '00:00'), to: atTime(dates.to, '24:00') });
         }}
       />
-      {from && to && lastDay && (
+      {!start && from && to && lastDay && (
         <>
           <Input
             type="time"
@@ -86,6 +101,7 @@ export const PeriodPick = ({
 }) => {
   const { t } = useTranslation('frontline');
   const names = usePeriodNames();
+  const zone = useReportZone();
   const periods = Object.keys(names).filter((key): key is Period => key in names);
 
   return (
@@ -95,7 +111,9 @@ export const PeriodPick = ({
         onValueChange={(value) => {
           const period = periods.find((key) => key === value);
 
-          if (period) change({ period });
+          if (period === 'custom' && (!look.from || !look.to))
+            change({ period, ...rangeOf(look.period, minuteEnd(), zone) });
+          else if (period) change({ period });
         }}
       >
         <Select.Trigger

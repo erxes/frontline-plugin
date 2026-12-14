@@ -42,7 +42,7 @@ export const minuteEnd = () => {
 };
 
 /** Resolve preset days in the office zone. The picker already converted custom bounds. */
-const rangeOf = (
+export const rangeOf = (
   period: Period,
   now: number,
   timeZone: string,

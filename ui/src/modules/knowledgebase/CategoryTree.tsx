@@ -21,7 +21,7 @@ export const CategoryLabel = ({ row, depth = 0 }: { row: CategoryRow; depth?: nu
   <span className="flex min-w-0 items-center">
     <Indent depth={depth} />
     <IconComponent name={categoryIcon(row.icon)} className="mr-2 size-4 shrink-0" />
-    <span className="min-w-0 wrap-anywhere">{row.title}</span>
+    <span className="min-w-0 wrap-anywhere in-[button]:truncate">{row.title}</span>
   </span>
 );
 

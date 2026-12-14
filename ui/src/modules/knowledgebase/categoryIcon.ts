@@ -13,7 +13,7 @@ const legacy = new Map<string, IconName>([
   ['scale', 'IconGauge'],
   ['megaphone', 'IconSpeakerphone'],
   ['tools', 'IconSettings'],
-  ['umbrella', 'IconWorld'],
+  ['umbrella', 'IconBolt'],
   ['bar-chart', 'IconChartCandle'],
   ['chart', 'IconChartCandle'],
   ['star', 'IconNorthStar'],

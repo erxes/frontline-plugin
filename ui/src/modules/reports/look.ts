@@ -91,11 +91,13 @@ const cardLook = storedFamily({
 /** The page period applies to the summary and cards without an override. */
 export const pagePeriod = storedFamily({
   key: `${PLUGIN}:report-kpi-period`,
-  schema: z.object({
-    period: z.enum(PERIODS),
-    from: z.coerce.date().nullable(),
-    to: z.coerce.date().nullable(),
-  }),
+  schema: z
+    .object({
+      period: z.enum(PERIODS),
+      from: z.coerce.date().nullable(),
+      to: z.coerce.date().nullable(),
+    })
+    .refine(({ period, from, to }) => period !== 'custom' || (from && to && from < to)),
   initial: { period: '30', from: null, to: null },
 });
 
@@ -155,12 +157,7 @@ export const useLook = (spec: CardSpec, chart?: SavedChart) => {
       !chart && kept.period
         ? () => setKept({ visual: look.visual, filter: look.filter, fieldId: look.fieldId })
         : undefined,
-    change: (patch: Partial<Look>) => {
-      const next =
-        patch.period === 'custom' && (!look.from || !look.to)
-          ? { from: range.from, to: range.to, ...patch }
-          : patch;
-
+    change: (next: Partial<Look>) => {
       if (chart) return update.mutate({ id: chart.id, ...next });
       setKept((current) => ({
         ...current,
