@@ -105,17 +105,11 @@ const InboxSwitcher = () => {
   return (
     <Popover>
       <Popover.Trigger
-        render={
-          <Button
-            variant="ghost"
-            size="sm"
-            className="w-full justify-start"
-            aria-label={t('switch-workspace', 'Switch workspace')}
-          />
-        }
+        render={<Button variant="ghost" size="sm" className="w-full justify-start" />}
       >
         <IconInbox />
         {t('inbox', 'Inbox')}
+        <span className="sr-only">{t('switch-workspace', 'Switch workspace')}</span>
         <IconSelector className="ml-auto text-muted-foreground" />
       </Popover.Trigger>
       <Popover.Content align="start" className="max-h-96 w-64 overflow-y-auto">
