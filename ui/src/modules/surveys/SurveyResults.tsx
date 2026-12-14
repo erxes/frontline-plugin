@@ -36,7 +36,12 @@ export const SurveyResults = ({ survey }: { survey: Survey }) => {
                     {t('survey-option-votes', '{{votes}} · {{percent}}%', { votes, percent })}
                   </span>
                 </span>
-                <progress className="h-1.5 w-full" value={votes} max={Math.max(voters, 1)}>
+                <progress
+                  aria-label={option.text}
+                  className="h-1.5 w-full appearance-none overflow-hidden rounded-full bg-muted [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:bg-primary"
+                  value={votes}
+                  max={Math.max(voters, 1)}
+                >
                   {percent}%
                 </progress>
               </div>

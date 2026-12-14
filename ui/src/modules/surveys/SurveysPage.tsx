@@ -24,7 +24,7 @@ import { SURVEY_TYPE } from '~/plugin.ts';
 import { useManagedChannels } from '~/shared/ChannelSelect.tsx';
 import { ArchiveButtons } from '~/shared/ArchiveButtons.tsx';
 import { AppHeader } from '~/shared/Header.tsx';
-import { CreateButton, ListEmpty, ListError, LoadPage } from '~/shared/List.tsx';
+import { CreateButton, ListEmpty, ListError, PagedRows } from '~/shared/List.tsx';
 import { DeleteButton, ListSelectionBar, SelectionBar } from '~/shared/Records.tsx';
 import { SurveyList, SurveysTable } from './SurveyRows.tsx';
 import {
@@ -151,8 +151,9 @@ export const SurveysPage = () => {
         </SurveysTable>
       ) : (
         <RecordList.Provider listId={LIST}>
-          {isPending ? <RecordList.Skeleton /> : <SurveyList surveys={surveys} />}
-          <LoadPage paging={list} />
+          <PagedRows paging={list}>
+            {isPending ? <RecordList.Skeleton /> : <SurveyList surveys={surveys} />}
+          </PagedRows>
           {manage && (
             <ListSelectionBar shown={surveys.map((survey) => survey.id)}>{bulk}</ListSelectionBar>
           )}

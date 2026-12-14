@@ -26,7 +26,7 @@ import { FORM_TYPE } from '~/plugin.ts';
 import { useManagedChannels } from '~/shared/ChannelSelect.tsx';
 import { ArchiveButtons } from '~/shared/ArchiveButtons.tsx';
 import { AppHeader } from '~/shared/Header.tsx';
-import { CreateButton, ListEmpty, ListError, LoadPage } from '~/shared/List.tsx';
+import { CreateButton, ListEmpty, ListError, PagedRows } from '~/shared/List.tsx';
 import { DeleteButton, ListSelectionBar, SelectionBar } from '~/shared/Records.tsx';
 import { useSetFormStatus } from './FormCells.tsx';
 import { FormList, FormsTable } from './FormRows.tsx';
@@ -176,8 +176,9 @@ export const FormsPage = () => {
         </FormsTable>
       ) : (
         <RecordList.Provider listId={LIST}>
-          {isPending ? <RecordList.Skeleton /> : <FormList forms={forms} />}
-          <LoadPage paging={list} />
+          <PagedRows paging={list}>
+            {isPending ? <RecordList.Skeleton /> : <FormList forms={forms} />}
+          </PagedRows>
           {manage && (
             <ListSelectionBar shown={forms.map((form) => form.id)}>{bulk}</ListSelectionBar>
           )}

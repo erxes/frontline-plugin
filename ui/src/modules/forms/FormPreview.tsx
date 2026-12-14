@@ -195,10 +195,12 @@ export const FormPreview = ({ form, fields }: { form: Form; fields: FormField[] 
           />
         ))}
       </div>
-      <div className="flex justify-between gap-2">
-        <Button variant="ghost" disabled={step === 1} onClick={() => setStep(step - 1)}>
-          {t('back', 'Back')}
-        </Button>
+      <div className="flex justify-end gap-2">
+        {step > 1 && (
+          <Button className="mr-auto" variant="ghost" onClick={() => setStep(step - 1)}>
+            {t('back', 'Back')}
+          </Button>
+        )}
         {step < steps ? (
           <FormButton form={form} label={t('next', 'Next')} onClick={() => setStep(step + 1)} />
         ) : (

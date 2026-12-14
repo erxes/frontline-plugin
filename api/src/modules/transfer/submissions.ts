@@ -9,6 +9,7 @@ import { channelMembers } from '#/db/schema.ts';
 import { askedMember, membership } from '../channels/access.ts';
 import { FILE_FIELDS, typeError } from '../forms/answers.ts';
 import { pastConversations } from '../forms/conversations.ts';
+import { fieldColumns } from '../forms/fields.ts';
 import { answered, SUBMISSION_FILTER, submissionRows } from '../forms/submissions.ts';
 import { orderOf } from '../paging.ts';
 import { customersOf, namesOf } from './people.ts';
@@ -50,10 +51,10 @@ const formsWithFields = async (tx: Tx, ids: string[]) => {
   if (!ids.length) return [];
 
   const fields = await tx
-    .select()
+    .select(fieldColumns)
     .from(formFields)
     .where(inArray(formFields.formId, ids))
-    .orderBy(asc(formFields.order));
+    .orderBy(asc(formFields.pageNumber), asc(formFields.order), asc(formFields.createdAt));
 
   const rows = await tx
     .select({ id: forms.id, name: forms.name })

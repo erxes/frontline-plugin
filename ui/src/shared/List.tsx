@@ -14,6 +14,14 @@ import { type ReactNode, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Paging } from './paging.ts';
 
+/** Keep the page trigger inside the scrolling rows and bulk actions outside. */
+export const PagedRows = ({ paging, children }: { paging: Paging; children: ReactNode }) => (
+  <div className="min-h-0 flex-1 overflow-y-auto">
+    {children}
+    <LoadPage paging={paging} />
+  </div>
+);
+
 /** What an empty list says: "No results" while filtered, otherwise `title` and how to start. */
 export const ListEmpty = ({
   icon,

@@ -11,6 +11,7 @@ import { compileFilter, type FilterFields } from '@erxes/plugin-sdk/filter';
 import { FilterInput, likeText } from '../filter.ts';
 import { firstPageCount, orderOf, PageInput, PageOutput } from '../paging.ts';
 import { Answer, typeError } from './answers.ts';
+import { fieldColumns } from './fields.ts';
 import { Ids } from '../fields.ts';
 import { formFor, formsFor } from './shared.ts';
 
@@ -154,7 +155,7 @@ const update = writes(PERMISSIONS.channelView)
     const submission = await submissionFor(tx, member, input.id, true);
 
     const [field] = await tx
-      .select()
+      .select(fieldColumns)
       .from(formFields)
       .where(and(eq(formFields.id, input.fieldId), eq(formFields.formId, submission.formId)));
 
