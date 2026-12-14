@@ -1,7 +1,7 @@
 import { listFilterQuery, storedFamily } from 'erxes-ui';
 import { useAtom } from 'jotai';
-import { createSerializer, parseAsString, useQueryStates } from 'nuqs';
-import { type RefObject, useEffect, useLayoutEffect, useRef } from 'react';
+import { createLoader, createSerializer, parseAsString, useQueryStates } from 'nuqs';
+import { type RefObject, useLayoutEffect, useRef } from 'react';
 import type { VirtualizerHandle } from 'virtua';
 import { z } from 'zod';
 import { PLUGIN } from '~/plugin.ts';
@@ -32,6 +32,7 @@ const positions = storedFamily({
 
 const params = { ...listFilterQuery, conversationId: parseAsString };
 const serialize = createSerializer(params);
+const parse = createLoader(params);
 
 /** Keep the filter and thread in this tab, without carrying an unrelated record panel across teams. */
 export const useRememberInbox = (channelId: string) => {
@@ -41,10 +42,21 @@ export const useRememberInbox = (channelId: string) => {
   const [values] = useQueryStates(params);
   const search = serialize(values);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     setLast(channelId);
 
-    if (channelId) setSearch(search);
+    if (!channelId) return;
+    setSearch(search);
+
+    // A reload can follow a queue link before its new list finishes rendering.
+    const remember = () => {
+      if (location.pathname === channelPath(channelId, 'inbox'))
+        setSearch(serialize(parse(new URL(location.href))));
+    };
+
+    window.addEventListener('pagehide', remember);
+
+    return () => window.removeEventListener('pagehide', remember);
   }, [channelId, search, setLast, setSearch]);
 };
 

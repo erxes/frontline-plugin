@@ -78,7 +78,7 @@ const useColumns = (): RecordTableColumnDef<Call>[] => {
     )),
     column('status', t('status', 'Status'), CALL_ICONS.status, 120, (call) => (
       <RecordTableInlineCell>
-        <CallStatus call={call} />
+        <CallStatus {...call} />
       </RecordTableInlineCell>
     )),
     column('number', t('line', 'Line'), CALL_ICONS.number, 120, (call) => (

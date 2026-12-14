@@ -73,7 +73,7 @@ const useOutcome = ({ direction, status }: Outcome) => {
     : names[status];
 };
 
-export const CallStatus = ({ call }: { call: Outcome }) => (
+export const CallStatus = (call: Outcome) => (
   <Badge variant={OUTCOMES[call.status].variant}>{useOutcome(call)}</Badge>
 );
 

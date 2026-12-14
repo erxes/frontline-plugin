@@ -190,13 +190,13 @@ export const MemberAvatarPicker = ({
     <Popover open={open} onOpenChange={setOpen}>
       <IconTip label={title}>
         <Combobox.Trigger
-          aria-label={title}
           variant="ghost"
           hideChevron
           size="icon"
           disabled={disabled}
           className="w-auto min-w-7 shrink-0"
         >
+          <span className="sr-only">{title}</span>
           {assignee ? (
             <PersonAvatar
               name={memberName(assignee)}
