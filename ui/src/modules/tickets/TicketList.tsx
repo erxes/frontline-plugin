@@ -1,6 +1,6 @@
 import { IconChevronDown, IconChevronRight, IconPlus } from '@tabler/icons-react';
 import { Button, Checkbox, cn, RecordList, Skeleton, stored, useOpenRecord } from 'erxes-ui';
-import { useAtom } from 'jotai';
+import { useAtom, useAtomValue } from 'jotai';
 import { memo, type RefObject, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
@@ -213,9 +213,11 @@ const StatusGroup = memo(function StatusGroup({
 });
 
 /** The bulk bar for the picked tickets the status groups' lists hold. */
-const TicketSelection = () => {
+const TicketSelection = ({ statuses }: { statuses: Status[] }) => {
   const selection = RecordList.useSelection();
-  const picked = usePickedTickets(selection.ids);
+  const folded = useAtomValue(foldedGroups);
+  const open = statuses.map((status) => status.id).filter((id) => !folded.includes(id));
+  const picked = usePickedTickets(open, selection.ids);
 
   useRowKeys(selection);
 
@@ -223,6 +225,7 @@ const TicketSelection = () => {
     <ListSelectionBar shown={picked.map((ticket) => ticket.id)}>
       {(selected, clear) => (
         <TicketBulkActions
+          key={JSON.stringify(selected)}
           tickets={picked.filter((ticket) => selected.includes(ticket.id))}
           clear={clear}
         />
@@ -248,7 +251,7 @@ export const TicketList = () => {
           <StatusGroup key={status.id} status={status} act={act} root={root} />
         ))}
       </div>
-      <TicketSelection />
+      <TicketSelection statuses={statuses} />
     </>
   );
 };

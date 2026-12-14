@@ -45,12 +45,15 @@ test('each status of the list loads its own tickets, more as it scrolls', async 
   await expect(fresh.getByRole('listitem')).toHaveCount(50);
 
   // The group's end coming into view loads its next page.
+  await fresh.getByRole('checkbox', { name: 'Select Ask 50', exact: true }).click();
   await fresh.getByRole('listitem').last().scrollIntoViewIfNeeded();
   await expect(fresh.getByRole('listitem')).toHaveCount(51);
+  await expect(page.getByText('1 selected')).toBeVisible();
 
   // A folded group keeps its count and shows no rows; unfolded, it shows them again.
   await fresh.getByRole('button', { name: header(51) }).click();
   await expect(fresh.getByRole('listitem')).toHaveCount(0);
+  await expect(page.getByText('1 selected')).toBeHidden();
   await fresh.getByRole('button', { name: header(51) }).click();
   await expect(fresh.getByRole('listitem')).toHaveCount(51);
 });

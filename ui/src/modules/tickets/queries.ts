@@ -2,8 +2,10 @@ import type { InferClientInputs, InferClientOutputs } from '@orpc/client';
 import {
   type InfiniteData,
   type QueryClient,
+  queryOptions,
   useInfiniteQuery,
   useMutation,
+  useQueries,
   useQuery,
   useQueryClient,
   useSuspenseInfiniteQuery,
@@ -12,7 +14,7 @@ import {
 import type { Client } from '@frontline/api';
 import { toast, useLiveSignal } from 'erxes-ui';
 import { parseAsStringLiteral, useQueryState, useQueryStates } from 'nuqs';
-import { useDeferredValue } from 'react';
+import { useDeferredValue, useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { orpc } from '~/orpc.ts';
 import { PLUGIN } from '~/plugin.ts';
@@ -204,31 +206,37 @@ const TICKET_ROWS = [orpc.tickets.list.key(), orpc.tickets.get.key()];
 const columnKey = (statusId: string) =>
   orpc.tickets.list.key({ type: 'infinite', input: { statusId } });
 
-/** The tickets the lists hold, by id; `active` keeps those of the lists on screen. */
-const loadedTickets = (queryClient: QueryClient, type: 'all' | 'active' = 'all') =>
-  new Map(
-    queryClient
-      .getQueriesData<TicketPages>({ queryKey: orpc.tickets.list.key({ type: 'infinite' }), type })
-      .flatMap(([, data]) => data?.pages ?? [])
-      .flatMap((page) => page.tickets)
-      .map((ticket) => [ticket.id, ticket]),
-  );
-
 /** A loaded ticket, from any list that holds it. */
-const cachedTicket = (queryClient: QueryClient, id: string) => loadedTickets(queryClient).get(id);
+const cachedTicket = (queryClient: QueryClient, id: string) =>
+  queryClient
+    .getQueriesData<TicketPages>({ queryKey: orpc.tickets.list.key({ type: 'infinite' }) })
+    .flatMap(([, data]) => data?.pages ?? [])
+    .flatMap(rowsOf)
+    .findLast((ticket) => ticket.id === id);
 
-/** Of `ids`, the tickets a list on screen holds, such as a status group's of the list display. */
-const shownTicketsOf = (queryClient: QueryClient, ids: string[]) => {
-  const loaded = loadedTickets(queryClient, 'active');
+/** Observe only the open groups' loaded pages. The groups themselves fetch them. */
+export const usePickedTickets = (open: string[], ids: string[]) => {
+  const input = useListInput();
+  const picked = new Set(ids);
 
-  return ids.flatMap((id) => loaded.get(id) ?? []);
+  return useQueries({
+    queries: ids.length
+      ? open.map((statusId) =>
+          queryOptions<TicketPages>({
+            queryKey: ticketsOptions({ ...input, statusId }).queryKey,
+            enabled: false,
+          }),
+        )
+      : [],
+    combine: (groups) =>
+      groups.flatMap(
+        ({ data }, index) =>
+          data?.pages
+            .flatMap(rowsOf)
+            .filter((ticket) => ticket.statusId === open[index] && picked.has(ticket.id)) ?? [],
+      ),
+  });
 };
-
-/**
- * The picked tickets the lists on screen hold. It reads the cache on each pick, as `ids` change,
- * since the cache itself tells React nothing.
- */
-export const usePickedTickets = (ids: string[]) => shownTicketsOf(useQueryClient(), ids);
 
 /** The first page's count moved by `by`; later pages carry none. */
 const recount = (pages: TicketPages['pages'], by: number) =>
@@ -374,6 +382,16 @@ export const useDeleteTickets = () => {
   const { t } = useTranslation('frontline');
   const confirm = useConfirmDelete();
   const change = useTicketChange();
+  // The confirmation dialog has its own root and can outlive the selection that opened it.
+  const mounted = useRef(false);
+
+  useLayoutEffect(() => {
+    mounted.current = true;
+
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const remove = useMutation(
     orpc.tickets.bulkRemove.mutationOptions({
@@ -399,7 +417,8 @@ export const useDeleteTickets = () => {
         count: ids.length,
       }),
     );
-    remove.mutate({ ids }, { onSuccess: done });
+
+    if (mounted.current) remove.mutate({ ids }, { onSuccess: done });
   };
 
   return { deleteTickets, isPending: remove.isPending };
