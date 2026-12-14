@@ -9,7 +9,7 @@ import { PLUGIN, TICKET_TYPE } from '~/plugin.ts';
 import { LoadPage } from '~/shared/List.tsx';
 import { type Paging, useLoadMore } from '~/shared/paging.ts';
 import { ListSelectionBar } from '~/shared/Records.tsx';
-import { TicketMenu } from './TicketCells.tsx';
+import { TicketMenu, TicketNumber } from './TicketCells.tsx';
 import {
   AssigneeRowPicker,
   PriorityRowPicker,
@@ -41,16 +41,11 @@ const TicketLine = ({ ticket, act }: { ticket: TicketRow; act: TicketRowActions 
     <span className="hidden md:flex">
       <PriorityRowPicker ticket={ticket} act={act} />
     </span>
-    {ticket.number && (
-      <span
-        aria-hidden
-        className="hidden w-16 shrink-0 truncate text-muted-foreground tabular-nums md:block"
-      >
-        {ticket.number}
-      </span>
-    )}
     <StatusRowPicker ticket={ticket} act={act} />
-    <TicketRowName ticket={ticket} />
+    <div className="flex min-w-0 flex-1 flex-col items-start">
+      <TicketRowName ticket={ticket} />
+      <TicketNumber number={ticket.number} />
+    </div>
     <span className="hidden max-w-48 @3xl:flex">
       <TicketTags tagIds={ticket.tagIds} />
     </span>

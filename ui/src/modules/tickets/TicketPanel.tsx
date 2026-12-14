@@ -68,13 +68,7 @@ export const TicketTitle = ({ contentId }: TRecordSlotProps) => {
 
   if (ticket.isPending) return <Skeleton className="h-4 w-32" />;
 
-  return (
-    <span className="truncate">
-      {ticket.data
-        ? [ticket.data.number, ticket.data.name].filter(Boolean).join(' ')
-        : ticket.error?.message}
-    </span>
-  );
+  return <span className="truncate">{ticket.data ? ticket.data.name : ticket.error?.message}</span>;
 };
 
 /** The header's menu, a row's (`useTicketActions`). */
@@ -172,6 +166,7 @@ const TicketFields = ({ ticket }: { ticket: Ticket }) => {
       </PanelField>
       <PanelField icon={IconAlertSquareRounded} label={t('priority', 'Priority')}>
         <PrioritySelect
+          disabled={!ticket.canEdit}
           value={ticket.priority}
           onChange={(priority) => edit({ priority })}
           label={t('priority', 'Priority')}
@@ -240,12 +235,12 @@ export const TicketDetail = ({ contentId }: TRecordSlotProps) => (
     {(ticket) => (
       <>
         <TicketFields ticket={ticket} />
+        <TicketContent ticket={ticket} />
+        <TicketSla ticket={ticket} />
         <TicketPeople ticket={ticket} />
         <TicketContacts ticket={ticket} />
         <TicketLabels ticket={ticket} />
         <TicketPlan ticket={ticket} />
-        <TicketSla ticket={ticket} />
-        <TicketContent ticket={ticket} />
         <TicketResponses ticketId={ticket.id} />
         <TicketRecord ticket={ticket} />
       </>

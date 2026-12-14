@@ -28,7 +28,7 @@ import { ContactChip } from '~/shared/Person.tsx';
 import { useDebounce } from 'use-debounce';
 import { PickerField, SEARCH_PAUSE_MS, TagBadges, TagsField } from '~/shared/Pickers.tsx';
 import { tagsOf } from '~/shared/reference.ts';
-import { type Ticket, useEditTicket } from './queries.ts';
+import { type Ticket, type TicketRow, type TicketRowActions, useEditTicket } from './queries.ts';
 
 /** The organisation's ticket tags, as erxes-ui's tag lookups take them. */
 export const ticketTags = tagsOf('ticket');
@@ -198,6 +198,17 @@ const TeamField = ({
 export const TicketTags = ({ tagIds, max }: { tagIds: string[]; max?: number }) => (
   <TagBadges tags={ticketTags} tagIds={tagIds} max={max} />
 );
+
+export const TicketTagCell = ({ ticket, act }: { ticket: TicketRow; act: TicketRowActions }) =>
+  ticket.canEdit ? (
+    <TagsField
+      tags={ticketTags}
+      value={ticket.tagIds}
+      onChange={(tagIds) => act.edit(ticket.id, { tagIds })}
+    />
+  ) : (
+    <TicketTags tagIds={ticket.tagIds} />
+  );
 
 /** Its tags, branch and department. */
 export const TicketLabels = ({ ticket }: { ticket: Ticket }) => {
