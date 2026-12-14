@@ -45,31 +45,39 @@ export const PickerField = ({
   loading?: boolean;
   error?: Error | null;
   onSearchChange?: (search: string) => void;
-}) => (
-  <Popover>
-    <RecordTableInlineCell.Trigger variant="field" empty={value.length === 0}>
-      {value.length === 0 ? (
-        <span className="truncate text-muted-foreground">{placeholder}</span>
-      ) : (
-        display
-      )}
-    </RecordTableInlineCell.Trigger>
-    <RecordTableInlineCell.Content>
-      <EntityPicker
-        items={options}
-        itemKey={(option) => ({ id: option.value, label: option.label })}
-        value={value}
-        onValueChange={onValueChange}
-        multiple={multiple}
-        noneLabel={noneLabel}
-        loading={loading}
-        error={error}
-        onSearchChange={onSearchChange}
-        searchPlaceholder={label}
-      />
-    </RecordTableInlineCell.Content>
-  </Popover>
-);
+}) => {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <RecordTableInlineCell.Trigger variant="field" empty={value.length === 0}>
+        {value.length === 0 ? (
+          <span className="truncate text-muted-foreground">{placeholder}</span>
+        ) : (
+          display
+        )}
+      </RecordTableInlineCell.Trigger>
+      <RecordTableInlineCell.Content>
+        <EntityPicker
+          items={options}
+          itemKey={(option) => ({ id: option.value, label: option.label })}
+          value={value}
+          onValueChange={(ids) => {
+            onValueChange(ids);
+
+            if (!multiple) setOpen(false);
+          }}
+          multiple={multiple}
+          noneLabel={noneLabel}
+          loading={loading}
+          error={error}
+          onSearchChange={onSearchChange}
+          searchPlaceholder={label}
+        />
+      </RecordTableInlineCell.Content>
+    </Popover>
+  );
+};
 
 type RowOption<V extends string> = { value: V; label: string; icon: ReactNode };
 

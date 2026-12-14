@@ -273,12 +273,21 @@ test('a member labels a ticket with tags, a department and a property, and filte
   await page.getByRole('button', { name: 'Create ticket' }).first().click();
   await pick(page, panel.getByRole('combobox', { name: 'Pipeline' }), `${channel} › ${pipeline}`);
   await panel.getByLabel('Name').fill(name);
-  await pick(page, panel.getByLabel(property, { exact: true }), 'Gold');
+  const plan = panel.getByLabel(property, { exact: true });
+  await plan.click();
+  const search = page.getByPlaceholder(property);
+  await search.fill('Silver');
+  await expect(page.getByRole('option', { name: 'Silver', exact: true })).toBeVisible();
+  await search.press('Enter');
+  await expect(search).toBeHidden();
+  await expect(plan).toContainText('Silver');
+  await pick(page, plan, 'Gold');
   await panel.getByRole('button', { name: 'Create ticket' }).click();
   await expect(panel.getByRole('button', { name: `Name ${name}` })).toBeVisible();
 
   await panel.getByRole('button', { name: 'Tags' }).click();
   await page.getByRole('option', { name: tag }).click();
+  await expect(page.getByRole('option', { name: tag })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(panel.getByRole('button', { name: 'Tags' })).toContainText(tag);
   await panel.getByRole('button', { name: 'Department' }).click();
