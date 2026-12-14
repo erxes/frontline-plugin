@@ -26,7 +26,11 @@ const newTopic = async (page: Page, title: string) => {
 
   // The topic opens on its own page, at its articles; its card on the topics leads there too.
   await expectPage(page, 'Articles');
-  await page.goto(KB);
+  await page
+    .getByRole('navigation', { name: 'Breadcrumb' })
+    .getByRole('link', { name: 'Knowledge base' })
+    .click();
+  await expectPage(page, 'Knowledge base');
   await page.getByRole('link', { name: title, exact: true }).click();
   await expectPage(page, 'Articles');
 
@@ -68,14 +72,17 @@ const newArticle = async (page: Page, title: string) => {
 test('a manager files articles under categories', async ({ page }) => {
   const articles = await newTopic(page, `Help ${unique()}`);
   const categories = `${articles}/categories`;
+  const tree = page.getByRole('navigation', { name: 'Topic' });
+  const categoriesLink = tree.getByRole('link', { name: /^Categories/ });
 
-  await page.goto(categories);
+  await categoriesLink.click();
+  await expectPage(page, 'Categories');
   await newCategory(page, 'Billing');
   await newCategory(page, 'Cards', 'Billing');
   await newCategory(page, 'Statements', 'Cards');
 
-  await page.goto(articles);
-  const tree = page.getByRole('navigation', { name: 'Topic' });
+  await tree.getByRole('link', { name: /^Articles/ }).click();
+  await expectPage(page, 'Articles');
   await tree.getByRole('link', { name: /^Statements/ }).press('Enter');
   await expect(page.getByRole('button', { name: 'Category: Statements' })).toBeVisible();
   await tree.getByRole('link', { name: /^Billing/ }).click();
@@ -98,7 +105,8 @@ test('a manager files articles under categories', async ({ page }) => {
   await expect(page.getByRole('region', { name: 'Draft' })).toBeHidden();
 
   // A category's articles are the ones in it and under it: Cards has none, Billing has Refunds.
-  await page.goto(categories);
+  await categoriesLink.click();
+  await expectPage(page, 'Categories');
   await page.getByRole('button', { name: 'Actions for Cards' }).click();
   await page.getByRole('option', { name: 'View articles' }).click();
   await expect(page.getByRole('button', { name: 'Category: Cards' })).toBeVisible();
