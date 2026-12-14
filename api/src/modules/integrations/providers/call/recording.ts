@@ -1,9 +1,9 @@
 import type { PluginJobDelivery } from '@erxes/core-contract';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { withOrg } from '#/db/client.ts';
 import { callLegs, calls } from '#/db/calls.ts';
-import { integrationAccounts } from '#/db/integrations.ts';
+import { connectedAccount, integrationAccounts } from '#/db/integrations.ts';
 import { storeFile } from '#/modules/files.ts';
 import { call, callpro, pbxOf } from './call.ts';
 import { downloadCallProRecording } from './callpro.ts';
@@ -74,7 +74,7 @@ export const copyRecording = async (job: PluginJobDelivery) => {
       })
       .from(calls)
       .innerJoin(integrationAccounts, eq(integrationAccounts.id, calls.accountId))
-      .where(eq(calls.id, callId));
+      .where(and(connectedAccount, eq(calls.id, callId)));
 
     const legs = await tx
       .select({ cdr: callLegs.cdr })

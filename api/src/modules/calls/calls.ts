@@ -1,13 +1,13 @@
 import type { PluginMember } from '@erxes/plugin-sdk';
 import { ORPCError } from '@orpc/server';
-import { and, count, desc, eq, exists, getTableColumns, gt, ilike, or } from 'drizzle-orm';
+import { and, count, desc, eq, exists, getTableColumns, gt, ilike, inArray, or } from 'drizzle-orm';
 import { createSelectSchema } from 'drizzle-zod';
 import { z } from 'zod';
 import { PERMISSIONS } from '#/permissions.ts';
 import type { Tx } from '#/db/client.ts';
 import { CALL_DIRECTIONS, CALL_STATUSES, callOperators, callQueues, calls } from '#/db/calls.ts';
 import { conversations } from '#/db/inbox.ts';
-import { integrationAccounts } from '#/db/integrations.ts';
+import { connectedAccount, integrationAccounts } from '#/db/integrations.ts';
 import { StoredFile } from '#/db/table.ts';
 import { reads, writes } from '#/orpc.ts';
 import { channelIdsOf, conversationSeenBy } from '../inbox/shownIn.ts';
@@ -111,7 +111,7 @@ const list = reads(PERMISSIONS.callView)
   });
 
 /**
- * The calls that are the member's to know of: their channels', one they answered, or one on their
+ * The calls that are the member's to know of: their channels', a live call they answered, or one ringing on their
  * extension, as the softphone's current call is.
  */
 export const theirCall = (tx: Tx, member: PluginMember) => {
@@ -128,7 +128,21 @@ export const theirCall = (tx: Tx, member: PluginMember) => {
       ),
   );
 
-  return or(conversationSeenBy(member), eq(calls.answeredBy, member.userId), onTheirPhone);
+  const connected = exists(
+    tx
+      .select({ id: integrationAccounts.id })
+      .from(integrationAccounts)
+      .where(and(connectedAccount, eq(integrationAccounts.id, calls.accountId))),
+  );
+
+  return or(
+    conversationSeenBy(member),
+    and(
+      connected,
+      inArray(calls.status, ['ringing', 'active']),
+      or(eq(calls.answeredBy, member.userId), onTheirPhone),
+    ),
+  );
 };
 
 /** How many calls with this customer are the member's to know of (`theirCall`). */
@@ -178,7 +192,15 @@ const fetchRecording = writes(PERMISSIONS.callView)
     if (row.provider !== 'call' || row.status !== 'answered')
       throw new ORPCError('BAD_REQUEST', { message: 'Only an answered PBX call has a recording' });
 
-    if (!row.recording) await queueRecording(tx, member.orgId, row.id);
+    if (!row.recording) {
+      const [line] = await tx
+        .select({ id: integrationAccounts.id })
+        .from(integrationAccounts)
+        .where(and(connectedAccount, eq(integrationAccounts.id, row.accountId)));
+
+      if (!line) throw new ORPCError('BAD_REQUEST', { message: 'Reconnect this phone line first' });
+      await queueRecording(tx, member.orgId, row.id);
+    }
 
     return row;
   });
@@ -226,6 +248,7 @@ const ringing = reads(PERMISSIONS.callView)
     callRows(tx)
       .where(
         and(
+          connectedAccount,
           eq(integrationAccounts.provider, 'callpro'),
           eq(calls.status, 'ringing'),
           gt(calls.startedAt, new Date(Date.now() - CALLPRO_RING_MS)),

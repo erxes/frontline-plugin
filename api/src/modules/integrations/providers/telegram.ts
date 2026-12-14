@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { ORPCError } from '@orpc/server';
 import { z } from 'zod';
 import { config } from '#/config.ts';
+import { reportSoon } from '../catalog.ts';
 import { PERMISSIONS } from '#/permissions.ts';
 import { withOrg } from '#/db/client.ts';
 import { attachedFile } from '#/modules/files.ts';
@@ -247,10 +248,13 @@ const connect = writesWithCore(
       context: {
         tx,
         member,
+        afterCommit,
         fromCore: { bot, key, webhookSecret },
       },
-    }) =>
-      saveAccount(
+    }) => {
+      afterCommit(() => reportSoon(member.orgId));
+
+      return saveAccount(
         tx,
         member,
         {
@@ -262,7 +266,8 @@ const connect = writesWithCore(
           webhookKey: key,
         },
         await intoChannel(tx, member, input.channelId),
-      ),
+      );
+    },
   );
 
 /** A bot's webhook: where updates go, how many wait, and its last failure. */

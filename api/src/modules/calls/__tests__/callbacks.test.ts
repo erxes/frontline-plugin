@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vite-plus/test';
 import { PERMISSIONS } from '#/permissions.ts';
 import { clientAs } from '#/test/member.ts';
-import { fakePbx, pbxServer } from './pbx.ts';
+import { runQueued } from '../../integrations/__tests__/fakes.ts';
+import { fakePbx, fixture, PBX, pbxServer } from './pbx.ts';
 
 vi.mock('#/core.ts', async (importOriginal) =>
   (await import('../../integrations/__tests__/standIns.ts')).coreStandIn(await importOriginal()),
@@ -53,6 +54,86 @@ const ring = async (
 };
 
 describe('callbacks', () => {
+  it('retains the channel history and recordings while disconnect revokes the line', async () => {
+    fakePbx();
+    const orgId = 'org-retained';
+    const { owner, account, post } = await connectPbx(orgId);
+    const accountId = account.id;
+    const [integration] = await owner.integrations.list({});
+    const members = { id: integration?.channelId ?? '', userIds: ['user-saraa'] };
+    await owner.channels.addMembers(members);
+    const saraa = clientAs(orgId, [PERMISSIONS.callView], 'user-saraa');
+    const queues = [{ queue: '6500', name: 'Sales' }];
+    await owner.integrations.call.saveSettings({
+      ...PBX,
+      accountId,
+      queues,
+      operators: [{ userId: 'user-saraa', extension: '1002', sipPassword: 'sip-password' }],
+    });
+    const settings = await owner.integrations.call.settings({ accountId });
+    expect(await saraa.calls.phone.lines({})).toHaveLength(1);
+    await ring(post, { id: 'miss', phone: '88112233', at: '2026-11-15 09:00:00', queue: '6500' });
+    expect(await post('cdr', fixture('cdr-answered.json'))).toBe(200);
+    await runQueued();
+
+    const range = {
+      from: new Date('2026-11-14'),
+      to: new Date('2026-11-17'),
+      timeZone: PBX.timeZone,
+    };
+
+    const history = await saraa.calls.list({});
+    const callbacks = await saraa.calls.callbacks.list({});
+    const report = await saraa.reports.calls(range);
+    const recorded = history.calls.find((row) => row.recording);
+    const id = recorded?.id ?? '';
+    expect(recorded?.recording?.name).toContain('.wav');
+    expect(callbacks.totalCount).toBe(1);
+    expect(report.total).toBe(2);
+
+    await owner.integrations.accounts.remove({ ids: [accountId] });
+    await owner.integrations.accounts.remove({ ids: [accountId] });
+    expect(await post('cdr', fixture('cdr-answered.json'))).toBe(404);
+    await expect(owner.integrations.accounts.repair({ id: accountId })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    await expect(owner.integrations.call.settings({ accountId })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    expect(await saraa.calls.phone.lines({})).toEqual([]);
+    expect(await saraa.calls.agents.mine({})).toEqual([]);
+    expect(await saraa.calls.queues.list({})).toEqual([]);
+    expect(await saraa.calls.list({})).toEqual(history);
+    expect(await saraa.calls.callbacks.list({})).toEqual(callbacks);
+    expect(await saraa.reports.calls(range)).toEqual(report);
+    expect(await saraa.calls.get({ id })).toEqual(recorded);
+    await owner.channels.removeMembers(members);
+    expect((await saraa.calls.list({})).totalCount).toBe(0);
+    expect((await saraa.calls.callbacks.list({})).totalCount).toBe(0);
+    expect((await saraa.reports.calls(range)).total).toBe(0);
+    await expect(saraa.calls.get({ id })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(saraa.calls.setTags({ id, tagIds: [] })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+
+    const reconnect = () => owner.integrations.call.connect({ ...PBX, queues });
+    expect((await reconnect()).id).toBe(accountId);
+    expect((await reconnect()).id).toBe(accountId);
+    const reconnected = await owner.integrations.call.settings({ accountId });
+    expect(reconnected.webhookUrl).not.toBe(settings.webhookUrl);
+    expect(reconnected.operators).toMatchObject([
+      { id: settings.operators[0]?.id, hasSipPassword: false },
+    ]);
+    expect(reconnected.queues).toEqual(settings.queues);
+    expect(await owner.calls.list({})).toEqual(history);
+    expect(await owner.calls.callbacks.list({})).toEqual(callbacks);
+    expect(await owner.reports.calls(range)).toEqual(report);
+    await expect(saraa.calls.setTags({ id, tagIds: [] })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    await expect(saraa.calls.get({ id })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(await post('cdr', fixture('cdr-answered.json'))).toBe(404);
+  });
   it('lists each caller nobody has talked to since, and drops them once someone does', async () => {
     fakePbx();
     const { owner, post } = await connectPbx('org-callback-a');

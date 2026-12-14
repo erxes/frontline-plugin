@@ -1,12 +1,13 @@
 import type { DeliveredEvent, PluginMember } from '@erxes/plugin-sdk';
 import { ORPCError } from '@orpc/server';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { config } from '#/config.ts';
 import { core, refusedByCore } from '#/core.ts';
+import { reportSoon } from '../catalog.ts';
 import { PERMISSIONS } from '#/permissions.ts';
 import { type Tx, withOrg } from '#/db/client.ts';
-import { integrationAccounts } from '#/db/integrations.ts';
+import { connectedAccount, integrationAccounts } from '#/db/integrations.ts';
 import { readsWithCore, writesWithCore } from '#/orpc.ts';
 import { recordCheck } from '../accounts.ts';
 import { inOrder } from '../provider.ts';
@@ -251,10 +252,14 @@ const connect = writesWithCore(
       ),
     }),
   )
-  .handler(async ({ input, context: { tx, member, fromCore } }) => ({
-    accounts: await savePages(tx, member, input.connectionId, fromCore.accounts, input.channelId),
-    refused: fromCore.refused,
-  }));
+  .handler(async ({ input, context: { tx, member, afterCommit, fromCore } }) => {
+    afterCommit(() => reportSoon(member.orgId));
+
+    return {
+      accounts: await savePages(tx, member, input.connectionId, fromCore.accounts, input.channelId),
+      refused: fromCore.refused,
+    };
+  });
 
 export const metaConnectProcedures = { connections, pages, connect };
 
@@ -278,8 +283,13 @@ const connectSignedIn = async (orgId: string, connectionId: string, userId: stri
   try {
     const { accounts } = await subscribePages(orgId, connectionId);
 
-    return (await withOrg(orgId, (tx) => savePages(tx, { orgId, userId }, connectionId, accounts)))
-      .length;
+    const saved = await withOrg(orgId, (tx) =>
+      savePages(tx, { orgId, userId }, connectionId, accounts),
+    );
+
+    reportSoon(orgId);
+
+    return saved.length;
   } catch (error) {
     if (!(error instanceof ORPCError)) throw error;
 
@@ -295,7 +305,7 @@ const stopConnection = async (orgId: string, connectionId: string, stopped: stri
     const found = await tx
       .select()
       .from(integrationAccounts)
-      .where(eq(integrationAccounts.connectionId, connectionId));
+      .where(and(connectedAccount, eq(integrationAccounts.connectionId, connectionId)));
 
     if (found.length)
       await removeWebhookKeys(

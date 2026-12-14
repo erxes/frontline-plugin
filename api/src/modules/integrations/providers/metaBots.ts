@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import type { PluginMember } from '@erxes/plugin-sdk';
 import { ORPCError } from '@orpc/server';
-import { eq, getTableColumns, sql } from 'drizzle-orm';
+import { and, eq, getTableColumns, sql } from 'drizzle-orm';
 import { createSelectSchema } from 'drizzle-zod';
 import { z } from 'zod';
 import { PERMISSIONS } from '#/permissions.ts';
 import { type Tx, uniqueViolation, withOrg } from '#/db/client.ts';
-import { integrationAccounts } from '#/db/integrations.ts';
+import { connectedAccount, integrationAccounts } from '#/db/integrations.ts';
 import {
   BOT_ACCOUNT_INDEX,
   BotMenuItem,
@@ -41,7 +41,10 @@ const botRows = (tx: Tx) =>
       provider: sql<MetaProvider>`${integrationAccounts.provider}`,
     })
     .from(metaBots)
-    .innerJoin(integrationAccounts, eq(integrationAccounts.id, metaBots.accountId))
+    .innerJoin(
+      integrationAccounts,
+      and(connectedAccount, eq(integrationAccounts.id, metaBots.accountId)),
+    )
     .$dynamic();
 
 const botById = async (tx: Tx, id: string) => {

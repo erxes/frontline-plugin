@@ -19,7 +19,7 @@ import {
   type ProviderName,
 } from './provider.ts';
 import { providerOf } from './providers/index.ts';
-import { activeIntegrationOf } from './store.ts';
+import { activeIntegrationOf, stillConnected } from './store.ts';
 
 /** The event a provider's new message publishes, for the providers that have one. */
 const RECEIVED: Partial<Record<ProviderName, { type: string }>> = MESSAGE_RECEIVED;
@@ -182,6 +182,8 @@ export const deliverInbound = async <T extends InboundMessage>(
       const { content, attachments } = await withFiles(row, integrationId, message);
 
       const kept = await withOrg(row.orgId, async (tx) => {
+        if (!(await stillConnected(tx, row))) return null;
+
         const received = await receiveIn(tx, row.orgId, {
           integrationId,
           customerId,
@@ -239,6 +241,8 @@ export const deliverReactions = async (row: AccountRow, reactions: InboundReacti
   if (!integrationId) return;
 
   await withOrg(row.orgId, async (tx) => {
+    if (!(await stillConnected(tx, row))) return;
+
     // One transaction: the changes go one after another on its connection.
     const changed = await inOrder(reactions, async (reaction) => {
       const [found] = await tx

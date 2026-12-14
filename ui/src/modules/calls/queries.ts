@@ -31,7 +31,7 @@ export const PHONE_PATH = `${CALLS_PATH}/phone`;
 
 /**
  * The member's SIP lines, which the softphone signs in to. A refetch would sign the phone in
- * again, so they last as long as the page.
+ * again, so they refresh only when the lines change.
  */
 export const phoneLinesQuery = {
   ...orpc.calls.phone.lines.queryOptions({ input: {} }),

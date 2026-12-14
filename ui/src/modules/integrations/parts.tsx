@@ -3,11 +3,14 @@ import { Badge, Button, Input } from 'erxes-ui';
 import { type ChangeEvent, type KeyboardEvent, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import type { Account } from './useIntegrations.ts';
 // What the integrations page and the account and bot panels share.
 
 /** Whether the provider last answered for the account or bot. */
-export const StatusBadge = ({ status }: { status: 'healthy' | 'broken' }) => {
+export const StatusBadge = ({ status }: { status: Account['status'] }) => {
   const { t } = useTranslation('frontline');
+
+  if (status === 'disconnected') return <Badge>{t('disconnected', 'Disconnected')}</Badge>;
 
   return (
     <Badge variant={status === 'healthy' ? 'success' : 'destructive'}>

@@ -1,4 +1,6 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useLiveSignal } from 'erxes-ui';
+import { PLUGIN } from '~/plugin.ts';
 import { lazy, Suspense } from 'react';
 import { phoneLinesQuery } from '@/calls/queries.ts';
 import { CallProRing } from './CallProRing.tsx';
@@ -14,6 +16,10 @@ const SipPhone = lazy(async () => ({ default: (await import('./SipPhone.tsx')).S
  * loads for no member without a line, or without `call.view`.
  */
 export const Softphone = () => {
+  const client = useQueryClient();
+  useLiveSignal(PLUGIN, 'phone.lines', () => {
+    void client.invalidateQueries({ queryKey: phoneLinesQuery.queryKey });
+  });
   const [first, ...more] = useQuery(phoneLinesQuery).data ?? [];
 
   return (

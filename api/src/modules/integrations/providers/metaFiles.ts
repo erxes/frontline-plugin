@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { JOBS } from '#/core.ts';
 import { type Tx, withOrg } from '#/db/client.ts';
 import { conversations, integrations, messages } from '#/db/inbox.ts';
-import { integrationAccounts } from '#/db/integrations.ts';
+import { connectedAccount, integrationAccounts } from '#/db/integrations.ts';
 import type { StoredFile } from '#/db/table.ts';
 import { logger } from '#/logger.ts';
 import { downloadFile, FileRefused, storeFile } from '#/modules/files.ts';
@@ -66,6 +66,10 @@ export const queueMetaBackfill = async (
     .from(messages)
     .innerJoin(conversations, eq(conversations.id, messages.conversationId))
     .innerJoin(integrations, eq(integrations.id, conversations.integrationId))
+    .innerJoin(
+      integrationAccounts,
+      and(connectedAccount, eq(integrationAccounts.id, integrations.accountId)),
+    )
     .where(
       and(
         sql`${integrations.config} ->> 'accountId' = ${accountId}`,
@@ -195,6 +199,10 @@ const backfillAccount = async (orgId: string, accountId: string, after?: string)
       .from(messages)
       .innerJoin(conversations, eq(conversations.id, messages.conversationId))
       .innerJoin(integrations, eq(integrations.id, conversations.integrationId))
+      .innerJoin(
+        integrationAccounts,
+        and(connectedAccount, eq(integrationAccounts.id, integrations.accountId)),
+      )
       .where(
         and(
           sql`${integrations.config} ->> 'accountId' = ${accountId}`,
@@ -263,9 +271,9 @@ export const copyMetaFiles = async (job: PluginJobDelivery) => {
       .from(messages)
       .innerJoin(conversations, eq(conversations.id, messages.conversationId))
       .innerJoin(integrations, eq(integrations.id, conversations.integrationId))
-      .leftJoin(
+      .innerJoin(
         integrationAccounts,
-        sql`${integrationAccounts.id} = ${integrations.config} ->> 'accountId'`,
+        and(connectedAccount, eq(integrationAccounts.id, integrations.accountId)),
       )
       .where(eq(messages.id, messageId)),
   );
