@@ -1,10 +1,12 @@
-// Use the same PGHOST, PGPORT, PGDATABASE and PGUSER as psql.
+// Use the target plugin's API environment, including DATA_URL, CORE_URL and PLUGIN_SECRET.
 // node tools/reconcile-tickets.ts --org ORG [--apply] < snapshot.json
 // Feed a dated export with core member/customer ids and field options. Never replay a later edit.
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { Client } from 'pg';
 import { type JSONType, z } from 'zod';
+import { config } from '../api/src/config.ts';
+import { chunks, core } from '../api/src/core.ts';
 import { ticketOption } from '../api/src/modules/tickets/conditions.ts';
 
 const id = z.string().min(1);
@@ -59,7 +61,23 @@ const org = id.parse(target);
 
 if (snapshot.orgId !== org) throw new Error('The snapshot belongs to another organisation');
 
-const client = new Client();
+const targetCore = core.forOrg(org);
+
+const verifiedIds = async (kind: 'users' | 'customers', ids: string[]) => {
+  const found = new Set<string>();
+
+  for (const list of chunks(ids)) {
+    const { data } = await targetCore[kind].list({ ids: list.join(','), limit: list.length });
+
+    for (const row of data) found.add(row.id);
+  }
+
+  return found;
+};
+
+const members = await verifiedIds('users', snapshot.memberIds);
+const customers = await verifiedIds('customers', snapshot.customerIds);
+const client = new Client({ connectionString: config.dataUrl });
 const fields = new Map(snapshot.fields.map((field) => [field.sourceId ?? field.id, field]));
 const unmatched: string[] = [];
 const edits: string[] = [];
@@ -94,11 +112,10 @@ const reconcile = async (ticket: (typeof snapshot.tickets)[number]) => {
   const before = unmatched.length;
   const properties = mapFields(ticket);
 
-  if (ticket.customerId && !snapshot.customerIds.includes(ticket.customerId))
+  if (ticket.customerId && !customers.has(ticket.customerId))
     unmatched.push(`customer/${ticket.id}`);
 
-  if (ticket.assigneeId && !snapshot.memberIds.includes(ticket.assigneeId))
-    unmatched.push(`member/${ticket.id}`);
+  if (ticket.assigneeId && !members.has(ticket.assigneeId)) unmatched.push(`member/${ticket.id}`);
 
   const {
     rows: [current],
@@ -129,7 +146,8 @@ const reconcile = async (ticket: (typeof snapshot.tickets)[number]) => {
   else if (current.changed && unmatched.length === before) {
     changes.push(ticket.id);
     await client.query(
-      `update frontline_tickets set department_id=$3,assignee_id=$4,customer_id=$5,properties_data=properties_data || $6::jsonb where org_id=$1 and id=$2`,
+      `update frontline_tickets set department_id=$3,assignee_id=$4,customer_id=$5,
+        properties_data=properties_data || $6::jsonb, updated_at=$7 where org_id=$1 and id=$2`,
       [
         org,
         ticket.id,
@@ -137,6 +155,7 @@ const reconcile = async (ticket: (typeof snapshot.tickets)[number]) => {
         ticket.assigneeId,
         ticket.customerId,
         JSON.stringify(properties),
+        snapshot.capturedAt,
       ],
     );
   }
@@ -167,6 +186,11 @@ try {
   for (const move of snapshot.moves) {
     if (Date.parse(move.createdAt) > Date.parse(snapshot.capturedAt)) {
       edits.push(move.id);
+      continue;
+    }
+
+    if (move.createdBy && !members.has(move.createdBy)) {
+      unmatched.push(`actor/${move.id}`);
       continue;
     }
 

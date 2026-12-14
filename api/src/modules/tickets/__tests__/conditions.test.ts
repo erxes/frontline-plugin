@@ -15,9 +15,10 @@ it('keeps stable choices ahead of ambiguous labels and resolves imported ids', (
   const options = [
     { value: 's', label: 'Small', sourceId: '123' },
     { value: 'm', label: 'Small' },
+    { value: 'l', label: '123' },
   ];
 
-  expect(ticketOption(options, 's')?.label).toBe('Small');
+  expect(ticketOption(options, 's')?.value).toBe('s');
   expect(ticketOption(options, 123)?.value).toBe('s');
   expect(ticketOption(options, 'Small')).toBeUndefined();
   expect(ticketOption(options, 'missing')).toBeUndefined();

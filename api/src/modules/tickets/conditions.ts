@@ -28,7 +28,8 @@ export const ticketOption = <T extends { value: string; label: string; sourceId?
   const exact = options.find((option) => option.value === text);
 
   if (exact) return exact;
-  const matches = options.filter((option) => option.sourceId === text || option.label === text);
+  const byId = options.filter((option) => option.sourceId === text);
+  const matches = byId.length ? byId : options.filter((option) => option.label === text);
 
   return matches.length === 1 ? matches[0] : undefined;
 };
