@@ -173,7 +173,7 @@ const TemplatesTable = ({ channel, onCreate }: { channel: Channel; onCreate: () 
       ) : !isPending && templates.length === 0 ? (
         <ListEmpty
           icon={<IconMessageReply />}
-          title={t('no-responses-yet', 'No responses yet')}
+          title={t('no-responses-yet', 'No response templates yet')}
           description={t(
             'response-templates-description',
             'Saved replies that members of this channel insert into a conversation.',

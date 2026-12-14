@@ -83,7 +83,7 @@ const Links = ({ items }: { items: NavLink[] }) => {
 const MODULES: NavLink[] = [
   [`${ROOT}/forms`, 'forms', 'Forms', IconForms, ['channelView']],
   [`${ROOT}/surveys`, 'surveys', 'Surveys', IconChecklist, ['channelView']],
-  [`${ROOT}/knowledgebase`, 'knowledge-base', 'Knowledge Base', IconBook, ['kbView']],
+  [`${ROOT}/knowledgebase`, 'knowledge-base', 'Knowledge base', IconBook, ['kbView']],
   [`${ROOT}/agents`, 'ai-agents', 'AI agents', IconRobot, ['integrationView']],
   [`${ROOT}/help-centers`, 'help-centers', 'Help centers', IconHelpCircle, ['helpCenterView']],
 ];

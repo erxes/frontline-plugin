@@ -1,6 +1,6 @@
 import { expect, expectAccessible, Id, pluginApi, recordPanel, test, unique } from './fixtures.ts';
 
-test('a channel’s settings list its own forms, and New form there drafts one in it', async ({
+test('a channel’s settings list its own forms, and Create form there drafts one in it', async ({
   page,
   api,
   request,
@@ -27,8 +27,8 @@ test('a channel’s settings list its own forms, and New form there drafts one i
   await page.goto(`/frontline/channels/${id}/forms`);
   await expect(page).toHaveURL(new RegExp(`/frontline/settings/channels/${id}/forms$`));
 
-  // New form starts in the channel.
-  await page.getByRole('button', { name: 'New form' }).first().click();
+  // Create form starts in the channel.
+  await page.getByRole('button', { name: 'Create form' }).first().click();
   await expect(panel.getByRole('combobox', { name: 'Channel' })).toContainText(mine.name);
 });
 

@@ -92,16 +92,49 @@ const openerOf = (defaults: Record<string, unknown>): Opener => ({
 });
 
 /**
- * Starts the draft from an opener that differs from it: another conversation, or another pipeline
- * or status for a draft from none. A written draft asks once to be dropped, as the old create
- * sheet did, and keeping it shows the draft where it was; a panel reopened without an opener, as
- * after a reload, just shows it. Returns how many times the draft started over, so the form
- * remounts with the new values.
+ * Whether `opener` starts another draft than `held`: another conversation or customer, or another
+ * pipeline or status for a draft from none. A panel reopened without an opener, as after a
+ * reload, starts none and shows the draft.
  */
-const useOpener = (draft: Draft, opener: Opener) => {
+const startsElsewhere = (held: TicketDraft, opener: Opener) => {
+  const { pipelineId, statusId, conversationId, customerId } = opener;
+
+  if (!pipelineId && !conversationId && !customerId) return false;
+
+  // A customer's panel opens a draft for them alone: it starts over for another customer.
+  const filedElsewhere = customerId
+    ? customerId !== held.customerId
+    : pipelineId !== held.pipelineId || (statusId !== '' && statusId !== held.statusId);
+
+  return conversationId !== held.conversationId || (conversationId === null && filedElsewhere);
+};
+
+/** The draft `opener` starts. */
+const startOf = (opener: Opener): TicketDraft => ({
+  ...NO_TICKET,
+  ...opener,
+  opened:
+    opener.conversationId || opener.customerId
+      ? { name: opener.name, customerId: opener.customerId }
+      : null,
+});
+
+/**
+ * The draft the panel shows: an unwritten one opened elsewhere starts over from `opener` as it
+ * renders, so what the member types into the panel from its first frame is kept.
+ */
+const shownOf = (held: TicketDraft, opener: Opener) =>
+  !written(held) && startsElsewhere(held, opener) ? startOf(opener) : held;
+
+/**
+ * A written draft opened elsewhere asks once to be dropped, as the old create sheet did, and
+ * keeping it shows the draft where it was. Returns how many times the draft was dropped, so the
+ * form remounts with the new values.
+ */
+const useDropElsewhere = (draft: Draft, opener: Opener) => {
   const { t } = useTranslation('frontline');
   const { confirm } = useConfirm();
-  const [starts, setStarts] = useState(0);
+  const [drops, setDrops] = useState(0);
 
   const ask = useEffectEvent(
     (
@@ -110,40 +143,19 @@ const useOpener = (draft: Draft, opener: Opener) => {
       conversationId: string | null,
       customerId: string | null,
     ) => {
-      const held = draft.value;
+      const from = { ...opener, pipelineId, statusId, conversationId, customerId };
 
-      // A customer's panel opens a draft for them alone: it starts over for another customer.
-      const filedElsewhere = customerId
-        ? customerId !== held.customerId
-        : pipelineId !== held.pipelineId || (statusId !== '' && statusId !== held.statusId);
+      if (!written(draft.value) || !startsElsewhere(draft.value, from)) return;
 
-      const elsewhere =
-        conversationId !== held.conversationId || (conversationId === null && filedElsewhere);
-
-      if ((!pipelineId && !conversationId && !customerId) || !elsewhere) return;
-
-      const start = () => {
-        draft.save(() => ({
-          ...NO_TICKET,
-          ...opener,
-          opened:
-            conversationId || customerId
-              ? { name: opener.name, customerId: opener.customerId }
-              : null,
-        }));
-        setStarts((count) => count + 1);
+      const drop = () => {
+        draft.save(() => startOf(from));
+        setDrops((count) => count + 1);
       };
-
-      if (!written(held)) {
-        start();
-
-        return;
-      }
 
       void confirm({
         message: t('discard-ticket-elsewhere', 'Drop the new ticket you started elsewhere?'),
         options: { okLabel: t('discard', 'Discard') },
-      }).then(start);
+      }).then(drop);
     },
   );
 
@@ -154,12 +166,12 @@ const useOpener = (draft: Draft, opener: Opener) => {
     [pipelineId, statusId, conversationId, customerId],
   );
 
-  return starts;
+  return `${drops}:${pipelineId}:${statusId}:${conversationId}:${customerId}`;
 };
 
 /**
  * The new ticket's draft as its form shows it, started from `openNew(TICKET_TYPE, defaults)`
- * (`useOpener`): filed in the draft's pipeline, else the opener's, else the first one, except
+ * (`shownOf`, `useDropElsewhere`): filed in the draft's pipeline, else the opener's, else the first one, except
  * that a ticket from a conversation waits for the member to pick. `save` pins that filing with
  * every change, so the draft's properties never follow another pipeline.
  */
@@ -167,9 +179,10 @@ export const useTicketForm = (defaults: Record<string, unknown>) => {
   const { pipelines } = useChoices();
   const draft = useTicketDraft();
   const opener = openerOf(defaults);
-  const starts = useOpener(draft, opener);
+  const starts = useDropElsewhere(draft, opener);
+  const shown = shownOf(draft.value, opener);
   // What the conversation filled in only tells `written` apart; the ticket doesn't take it.
-  const { pipelineId: picked, statusId: pickedStatus, opened, ...fields } = draft.value;
+  const { pipelineId: picked, statusId: pickedStatus, opened, ...fields } = shown;
   const firstPipeline = fields.conversationId ? '' : (pipelines[0]?.id ?? '');
   const pipelineId = picked || opener.pipelineId || firstPipeline;
   const statusId = picked ? pickedStatus : opener.statusId;
@@ -181,17 +194,21 @@ export const useTicketForm = (defaults: Record<string, unknown>) => {
     statusId,
     fields,
     save: (patch: Partial<TicketDraft>) =>
-      draft.save((last) => ({ ...last, pipelineId, statusId, ...patch })),
+      draft.save((last) => ({ ...shownOf(last, opener), pipelineId, statusId, ...patch })),
     /**
      * Files the draft in another pipeline, under its first status. Its properties follow the old
      * pipeline, so they go; ones typed before any pipeline apply to every pipeline, so they stay.
      */
     pickPipeline: (next: string) =>
-      draft.save((last) => ({
-        ...last,
-        pipelineId: next,
-        statusId: '',
-        propertiesData: pipelineId ? {} : last.propertiesData,
-      })),
+      draft.save((last) => {
+        const held = shownOf(last, opener);
+
+        return {
+          ...held,
+          pipelineId: next,
+          statusId: '',
+          propertiesData: pipelineId ? {} : held.propertiesData,
+        };
+      }),
   };
 };

@@ -8,12 +8,13 @@ import {
   IconInbox,
   IconMessageReply,
   IconPlugConnected,
-  IconSitemap,
+  IconGitBranch,
   IconTrash,
   IconUser,
   IconUsers,
 } from '@tabler/icons-react';
 import {
+  Button,
   buttonVariants,
   cn,
   IconComponent,
@@ -142,7 +143,7 @@ const useColumns = (): RecordTableColumnDef<Channel>[] => {
       <IntegrationBadges channelId={channel.id} />
     )),
     // Each count leads to the list of what it counts, as the knowledge base's topics do.
-    column('pipelineCount', t('pipelines', 'Pipelines'), IconSitemap, 110, (channel) => (
+    column('pipelineCount', t('pipelines', 'Pipelines'), IconGitBranch, 110, (channel) => (
       <CountCell
         to={channelSettingsPath(channel.id, 'pipelines/all')}
         count={channel.pipelineCount}
@@ -155,7 +156,7 @@ const useColumns = (): RecordTableColumnDef<Channel>[] => {
       'templateCount',
       t('response-templates', 'Response templates'),
       IconMessageReply,
-      110,
+      170,
       (channel) => (
         <CountCell
           to={channelSettingsPath(channel.id, 'templates/all')}
@@ -193,19 +194,10 @@ const ChannelsCommandBar = () => {
   );
 };
 
-/**
- * The channels the member works in, by name, under core's list bar: the filter (`F`) on the
- * fields below, whose rules the API applies (`api/src/modules/channels/channels.ts`). A channel
- * opens in core's side panel; Create channel opens a new one there.
- */
-export const ChannelsPage = () => {
+const useFields = (): TListFilterField[] => {
   const { t } = useTranslation('frontline');
-  const { openNew } = useOpenRecord();
-  const { data, isPending, error } = useChannels();
-  const channels = data?.channels ?? [];
-  const columns = useColumns();
 
-  const fields: TListFilterField[] = [
+  return [
     { path: 'subject.name', label: t('name', 'Name'), type: 'text', icon: IconAlignLeft },
     {
       path: 'subject.description',
@@ -219,7 +211,7 @@ export const ChannelsPage = () => {
       path: 'subject.pipelineCount',
       label: t('pipelines', 'Pipelines'),
       type: 'number',
-      icon: IconSitemap,
+      icon: IconGitBranch,
     },
     { path: 'subject.formCount', label: t('forms', 'Forms'), type: 'number', icon: IconForms },
     {
@@ -235,6 +227,19 @@ export const ChannelsPage = () => {
       icon: IconCalendarPlus,
     },
   ];
+};
+
+/**
+ * The channels the member works in, by name, under core's list bar: the filter (`F`) on the
+ * fields above, whose rules the API applies (`api/src/modules/channels/channels.ts`). A channel
+ * opens in core's side panel; Create channel opens a new one there.
+ */
+export const ChannelsPage = () => {
+  const { t } = useTranslation('frontline');
+  const { openNew } = useOpenRecord();
+  const { data, isPending, error } = useChannels();
+  const channels = data?.channels ?? [];
+  const columns = useColumns();
 
   const create = () => openNew(CHANNEL_TYPE);
 
@@ -250,7 +255,7 @@ export const ChannelsPage = () => {
       <ViewBar allLabel={t('all-channels', 'All channels')}>
         <ListFilter
           id="frontline-channels"
-          fields={fields}
+          fields={useFields()}
           members={memberQueries}
           totalCount={isPending ? undefined : channels.length}
         />
@@ -265,6 +270,11 @@ export const ChannelsPage = () => {
             'no-channels-description',
             'A channel groups the inboxes, pipelines and members a team works with.',
           )}
+          action={
+            data?.canCreate && (
+              <Button onClick={create}>{t('create-channel', 'Create channel')}</Button>
+            )
+          }
         />
       ) : (
         <RecordTable.Provider

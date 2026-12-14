@@ -87,6 +87,25 @@ export const pipelines = table(
       .notNull()
       .default(sql`'{}'`),
     /**
+     * Anyone, signed out, reads its tickets' name, description, files, status, dates and
+     * `publicFieldIds` (`modules/tickets/public.ts`), while it and the ticket's status aren't private.
+     */
+    publicTickets: boolean().notNull().default(false),
+    /** The Data Extensions fields (`frontline.ticket`) its public tickets show, by id. */
+    publicFieldIds: text()
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
+    /** A ticket a customer files stays out of the public list until a member shows it. */
+    approvePublic: boolean().notNull().default(true),
+    /** Customers of its portals comment on its tickets they read (`modules/portal/comments.ts`). */
+    customerComments: boolean().notNull().default(false),
+    /** Core's portals, by id, whose customers file tickets in it (`modules/portal`). */
+    portalIds: text()
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
+    /**
      * Narrow what members see of its tickets to their own (created or assigned), plus those they
      * follow or nobody holds (`isCheckUser`), their departments' (`isCheckDepartment`) and their
      * branches' (`isCheckBranch`). Channel admins and `excludeCheckUserIds` see every ticket.
@@ -250,6 +269,8 @@ export const tickets = table(
     targetDate: timestamp({ withTimezone: true }),
     state: text({ enum: TICKET_STATES }).notNull().default('active'),
     attachments: jsonb().$type<StoredFile[]>().notNull().default([]),
+    /** Whether the public list shows it, when its pipeline has one (`publicTickets`). */
+    isPublic: boolean().notNull().default(true),
     statusChangedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     statusChangedBy: text(),
     /** When the pipeline's SLA wants a first response and a resolution, counted from creation. */
@@ -264,7 +285,7 @@ export const tickets = table(
     resolutionWarnedAt: timestamp({ withTimezone: true }),
     resolutionBreachedAt: timestamp({ withTimezone: true }),
     ...stamps(),
-    /** The member who made it, or null when the customer filed it from the messenger. */
+    /** The member who made it, or null when the customer filed it. */
     createdBy: text(),
   },
   (t) => [
@@ -325,50 +346,5 @@ export const tickets = table(
     index('frontline_tickets_tag_ids_idx').using('gin', t.tagIds),
     check('frontline_tickets_priority_check', sql`${t.priority} between 0 and 4`),
     check('frontline_tickets_state_check', sql`${t.state} in ('active', 'archived')`),
-  ],
-);
-
-export const PROPERTY_TYPES = [
-  'text',
-  'textarea',
-  'number',
-  'date',
-  'select',
-  'multiselect',
-  'boolean',
-] as const;
-
-/**
- * Retired: ticket fields are core's Data Extensions fields on `frontline.ticket` now, and no code
- * reads these rows (the "`/frontline/settings/ticket-properties` and
- * `frontline_ticket_properties`" row in DECISIONS.md).
- */
-export const ticketProperties = table(
-  'ticket_properties',
-  {
-    id: id(),
-    orgId: text().notNull(),
-    label: text().notNull(),
-    description: text(),
-    type: text({ enum: PROPERTY_TYPES }).notNull(),
-    /** The choices of a `select` or `multiselect`. */
-    options: text()
-      .array()
-      .notNull()
-      .default(sql`'{}'`),
-    isRequired: boolean().notNull().default(false),
-    pipelineIds: text()
-      .array()
-      .notNull()
-      .default(sql`'{}'`),
-    order: integer().notNull().default(0),
-    ...stamps(),
-  },
-  (t) => [
-    index('frontline_ticket_properties_org_order_idx').on(t.orgId, t.order),
-    check(
-      'frontline_ticket_properties_type_check',
-      sql`${t.type} in ('text', 'textarea', 'number', 'date', 'select', 'multiselect', 'boolean')`,
-    ),
   ],
 );

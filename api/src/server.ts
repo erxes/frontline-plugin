@@ -5,13 +5,12 @@ import {
   verifyPublicCall,
 } from '@erxes/plugin-sdk';
 import { pluginOpenApi, pluginRestHandler } from '@erxes/plugin-sdk/openapi';
-import { onError, ORPCError, ValidationError } from '@orpc/server';
+import { onError } from '@orpc/server';
 import { RPCHandler } from '@orpc/server/node';
 import { resolve, sep } from 'node:path';
 import compression from 'compression';
 import cors from 'cors';
 import express from 'express';
-import { z } from 'zod';
 
 import { config, PLUGIN, signedByCore } from '#/config.ts';
 import { JOB_RUNS } from '#/jobs.ts';
@@ -25,6 +24,7 @@ import { formsPublicRouter } from '#/modules/forms/embed.ts';
 import { formLinkPage } from '#/modules/forms/linkPage.ts';
 import { formChoices } from '#/modules/forms/links.ts';
 import { pipelineChoices } from '#/modules/tickets/automation.ts';
+import { publicTicketsRouter } from '#/modules/tickets/public.ts';
 import { publicRouter } from '#/modules/helpcenter/public.ts';
 import { siteByHost, siteByKey } from '#/modules/helpcenter/site/routes.ts';
 import { runAction } from '#/modules/inbox/automations.ts';
@@ -41,44 +41,21 @@ import { applyMerge } from '#/modules/contacts/merges.ts';
 import { syncUnits } from '#/modules/teams/sync.ts';
 import { timelineRoutes } from '#/modules/timelines.ts';
 import { transferRoutes } from '#/modules/transfer/routes.ts';
+import { firstIssue, everyIssue, logFailure } from '#/orpcErrors.ts';
+import { portalDoc, portalRoutes } from '#/modules/portal/routes.ts';
 import { router } from '#/router.ts';
-
-const logFailure = (error: unknown) => {
-  if (!(error instanceof ORPCError) || error.status >= 500) logger.error(error);
-};
-
-type Issues = ValidationError['issues'];
-
-/**
- * Refused input says what is wrong, by `explain`, where oRPC says "Input validation failed".
- */
-const explainInput = (explain: (issues: Issues) => string) => (error: unknown) => {
-  if (
-    error instanceof ORPCError &&
-    error.code === 'BAD_REQUEST' &&
-    error.cause instanceof ValidationError
-  ) {
-    throw new ORPCError('BAD_REQUEST', {
-      message: explain(error.cause.issues),
-      data: error.data,
-      cause: error.cause,
-    });
-  }
-};
 
 // The same procedures twice: RPC for the plugin UI, REST (documented below) for scripts. The UI
 // shows a member the first issue's own words; a script gets every issue and where, as zod's
 // pretty error ("✖ A question needs at least 2 options → at steps[0].options").
 const rpc = new RPCHandler(router, {
   interceptors: [onError(logFailure)],
-  clientInterceptors: [
-    onError(explainInput((issues) => issues[0]?.message ?? 'Input validation failed')),
-  ],
+  clientInterceptors: [onError(firstIssue)],
 });
 
 const rest = pluginRestHandler(router, {
   interceptors: [onError(logFailure)],
-  clientInterceptors: [onError(explainInput((issues) => z.prettifyError({ issues })))],
+  clientInterceptors: [onError(everyIssue)],
 });
 
 /** Settings › Developer › API reference in core shows it (the manifest's `api.docs`). */
@@ -247,7 +224,8 @@ export const createApp = () => {
   app.use('/api/public/webhooks', webhookRoutes());
   // What websites load and call signed out answers any origin, and counts against the visitor's
   // IP: the messenger, forms (found by the key frontline gave the organisation), a help center
-  // and its knowledge base embed (by the key or domain frontline issued). Websites embed them
+  // and its knowledge base embed (by the key or domain frontline issued), and the tickets of the
+  // pipelines that show them publicly. Websites embed them
   // anywhere, and a token in a header, never a cookie, is the visitor. At `/widget`, the embeds'
   // scripts.
   app.use('/api/public', cors({ maxAge: 600 }), visitorIpLimit);
@@ -255,15 +233,21 @@ export const createApp = () => {
   app.get('/api/public/desktop', desktopApi);
   app.use('/api/public', publicRouter());
   app.use('/api/public/:key', formsPublicRouter);
+  app.use('/api/public/:key', publicTicketsRouter);
 
   if (config.widgetDir)
     app.use('/widget', cors({ maxAge: 600 }), ...builtFiles(config.widgetDir, 'chunks'));
 
   // Core's API reference fetches the document from web at the organisation's own address.
-  // It holds no secrets, so any origin may read it.
+  // They hold no secrets, so any origin may read them.
   app.get('/api/openapi/member.json', anyOrigin, async (_req, res) => {
     res.json(await memberDoc);
   });
+  app.get('/api/openapi/portal.json', anyOrigin, async (_req, res) => {
+    res.json(await portalDoc);
+  });
+  // The organisation's own websites and apps, for the customers signed in to its portals.
+  app.use('/portal/v1', portalRoutes());
   // The plugin UI calls this API from web, at whatever address the organisation
   // uses (acme.os.erxes.io, its own domain). Any origin may: access is the
   // Bearer session token core issues, never a cookie, so CORS guards nothing here.

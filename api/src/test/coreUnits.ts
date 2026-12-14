@@ -132,9 +132,13 @@ const importUnits = (orgId: string, units: Required<UnitInput>[]) => {
 /**
  * Core's Data Extensions fields of `frontline.ticket` in a test: Size and Labels in a group on
  * every pipeline, Seats in one on `seatsPipelineIds`. The fields of `required` are required on
- * the create form. Each field's key is its id.
+ * the create form, and only admins see the ones of `guarded`. Each field's key is its id.
  */
-export const coreTicketFields = { seatsPipelineIds: [] as string[], required: [] as string[] };
+export const coreTicketFields = {
+  seatsPipelineIds: [] as string[],
+  required: [] as string[],
+  guarded: [] as string[],
+};
 
 const ticketField = (id: string, label: string, type: string, groupId: string) => ({
   id,
@@ -147,7 +151,11 @@ const ticketField = (id: string, label: string, type: string, groupId: string) =
   options:
     type === 'number'
       ? []
-      : ['S', 'M', 'vip'].map((value) => ({ value, label: value, color: 'gray' })),
+      : [
+          { value: 'S', label: 'Small', color: 'gray' },
+          { value: 'M', label: 'Medium', color: 'gray' },
+          { value: 'vip', label: 'VIP', color: 'gray' },
+        ],
 });
 
 const ticketFields = [
@@ -207,17 +215,59 @@ const checkFields = async (input: {
 
 /** Core's calls for ticket fields, answered by `coreTicketFields`, for any stand-in of core. */
 export const ticketFieldCalls = {
-  dataFields: { list: async () => ({ data: ticketFields }) },
+  dataFields: {
+    list: async () => ({
+      data: ticketFields.map((field) => ({
+        ...field,
+        settings: {
+          ...(coreTicketFields.required.includes(field.id) && { required: true }),
+          ...(coreTicketFields.guarded.includes(field.id) && { visibleTo: ['admin'] }),
+        },
+      })),
+    }),
+  },
   dataFieldGroups: { list: async () => ({ data: ticketGroups() }) },
   dataValues: { check: checkFields },
 };
+
+/**
+ * Core's portals in a test: those of every organisation, the ones `frontline` is attached to,
+ * and whether the owner approved `portals:write`.
+ */
+export const corePortals = {
+  all: [] as { id: string; name: string }[],
+  attached: [] as string[],
+  approved: true,
+};
+
+const approvedPortals = async () => {
+  const { ORPCError } = await import('@orpc/server');
+
+  if (!corePortals.approved) throw new ORPCError('SCOPE_REQUIRED', { status: 403 });
+
+  return corePortals.all.map((portal) => ({
+    ...portal,
+    plugins: corePortals.attached.includes(portal.id) ? ['frontline'] : [],
+  }));
+};
+
+const portalCalls = {
+  list: async () => ({ data: await approvedPortals() }),
+  attach: async ({ id }: { id: string; recordId: string }) => {
+    await approvedPortals();
+    corePortals.attached.push(id);
+  },
+};
+
+/** Core's customers in a test, each with the first name it has here, or none. */
+export const coreCustomerNames: Record<string, string> = {};
 
 /** Core's roles of the users a test names; anyone else is a `member`. */
 export const coreRoles: Record<string, string> = {};
 
 /**
- * `#/core.ts` with core's units answered by `coreUnits`, ticket fields by `coreTicketFields` and
- * users' roles by `coreRoles`: `vi.mock('#/core.ts', …unitsStandIn)`.
+ * `#/core.ts` with core's units answered by `coreUnits`, ticket fields by `coreTicketFields`,
+ * portals by `corePortals`, customers by `coreCustomerNames` and users' roles by `coreRoles`: `vi.mock('#/core.ts', …unitsStandIn)`.
  */
 export const unitsStandIn = (actual: typeof CoreModule) => ({
   ...actual,
@@ -228,6 +278,13 @@ export const unitsStandIn = (actual: typeof CoreModule) => ({
       units: {
         list: async () => list(orgId),
         import: async ({ units }: { units: Required<UnitInput>[] }) => importUnits(orgId, units),
+      },
+      portals: portalCalls,
+      customers: {
+        get: async ({ id }: { id: string }) => ({
+          id,
+          firstName: coreCustomerNames[id] ?? null,
+        }),
       },
       ...ticketFieldCalls,
     }),

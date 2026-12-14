@@ -35,7 +35,8 @@ export type Kind = (typeof KINDS)[keyof typeof KINDS];
 
 const known = (type: string): type is keyof typeof KINDS => Object.hasOwn(KINDS, type);
 
-export const kindOf = (field: Field): Kind | null => (known(field.type) ? KINDS[field.type] : null);
+export const kindOf = (field: Pick<Field, 'type'>): Kind | null =>
+  known(field.type) ? KINDS[field.type] : null;
 
 export const ICONS = {
   text: IconLetterCase,
@@ -48,7 +49,7 @@ export const ICONS = {
   records: IconArrowsLeftRight,
 } satisfies Record<Kind, unknown>;
 
-export const iconOf = (field: Field) =>
+export const iconOf = (field: Pick<Field, 'type'>) =>
   field.type === 'member' ? IconUserCircle : ICONS[kindOf(field) ?? 'text'];
 
 /** The strings a field value carries; a single value's array, or none. */
