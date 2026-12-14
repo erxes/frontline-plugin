@@ -6,6 +6,9 @@ import {
   IconCalendarUp,
   IconForms,
   IconHelpCircle,
+  IconLanguage,
+  IconMessage,
+  IconExternalLink,
   IconLetterCase,
   IconTrash,
   IconUser,
@@ -40,6 +43,8 @@ import {
   useDeleteHelpCenters,
   useEditHelpCenter,
   useHelpCenters,
+  useMessengerOptions,
+  useSiteLanguage,
   useTopicOptions,
 } from './queries.ts';
 
@@ -64,7 +69,7 @@ const TopicCell = ({ center, manage }: { center: HelpCenter; manage: boolean }) 
   const { t } = useTranslation('frontline');
   const topics = useTopicOptions();
   const edit = useEditHelpCenter(center.id);
-  const name = topics.find((topic) => topic.value === center.kbTopicId)?.label;
+  const name = topics.find((topic) => topic.value === center.kbTopicId)?.label ?? t('none', 'None');
 
   if (!manage)
     return (
@@ -89,7 +94,7 @@ const TopicCell = ({ center, manage }: { center: HelpCenter; manage: boolean }) 
 const DomainCell = ({ center }: { center: HelpCenter }) => {
   const { t } = useTranslation('frontline');
 
-  if (!center.hostname) return <RecordTableInlineCell />;
+  if (!center.hostname) return <RecordTableInlineCell>{t('none', 'None')}</RecordTableInlineCell>;
 
   const active = center.domainStatus === 'active' && center.sslStatus === 'active';
 
@@ -136,8 +141,10 @@ const MoreCell = ({ center, manage }: { center: HelpCenter; manage: boolean }) =
   );
 };
 
-const useColumns = (manage: boolean): RecordTableColumnDef<HelpCenter>[] => {
+const useColumns = (manage: boolean, domains: boolean): RecordTableColumnDef<HelpCenter>[] => {
   const { t } = useTranslation('frontline');
+  const language = useSiteLanguage();
+  const messengers = useMessengerOptions();
 
   return [
     {
@@ -150,14 +157,53 @@ const useColumns = (manage: boolean): RecordTableColumnDef<HelpCenter>[] => {
     column('title', t('title', 'Title'), IconLetterCase, 240, (center) => (
       <TitleCell center={center} />
     )),
+    column('site', t('hc-site', 'Site'), IconExternalLink, 132, (center) => (
+      <RecordTableInlineCell>
+        <a
+          href={center.siteUrl}
+          title={center.siteUrl}
+          target="_blank"
+          rel="noreferrer"
+          className="flex items-center gap-1 hover:underline"
+        >
+          {t('hc-open-site', 'Open the site')} <IconExternalLink className="size-3.5" />
+        </a>
+      </RecordTableInlineCell>
+    )),
+    column('language', t('hc-site-language', 'Site language'), IconLanguage, 160, (center) => (
+      <RecordTableInlineCell>{language(center.languageCode)}</RecordTableInlineCell>
+    )),
     column('topic', t('kb-topic', 'Knowledge base topic'), IconBook, 200, (center) => (
       <TopicCell center={center} manage={manage} />
     )),
+    column(
+      'channel',
+      t('hc-messenger-channel', 'Messenger channel'),
+      IconMessage,
+      184,
+      (center) => {
+        const messenger = messengers.data?.find((one) => one.value === center.messengerId);
+
+        return (
+          <RecordTableInlineCell>
+            <span className="truncate" title={messenger?.label}>
+              {center.messengerId
+                ? (messenger?.channel ?? t('unavailable', 'Unavailable'))
+                : t('none', 'None')}
+            </span>
+          </RecordTableInlineCell>
+        );
+      },
+    ),
+    ...(domains
+      ? [
+          column('domain', t('domain', 'Domain'), IconWorldWww, 240, (center) => (
+            <DomainCell center={center} />
+          )),
+        ]
+      : []),
     column('forms', t('forms', 'Forms'), IconForms, 100, (center) => (
       <RecordTableInlineCell>{center.formIds.length}</RecordTableInlineCell>
-    )),
-    column('domain', t('domain', 'Domain'), IconWorldWww, 240, (center) => (
-      <DomainCell center={center} />
     )),
     column('createdBy', t('created-by', 'Created by'), IconUser, 200, (center) => (
       <RecordTableInlineCell>
@@ -171,7 +217,7 @@ const useColumns = (manage: boolean): RecordTableColumnDef<HelpCenter>[] => {
 };
 
 /** What the list's filter bar offers; the API applies it (`helpCenters.ts`). */
-const useFields = (): TListFilterField[] => {
+const useFields = (domains: boolean): TListFilterField[] => {
   const { t } = useTranslation('frontline');
 
   return [
@@ -183,7 +229,16 @@ const useFields = (): TListFilterField[] => {
       icon: IconBook,
       options: useTopicOptions(),
     },
-    { path: 'subject.hostname', label: t('domain', 'Domain'), type: 'text', icon: IconWorldWww },
+    ...(domains
+      ? [
+          {
+            path: 'subject.hostname',
+            label: t('domain', 'Domain'),
+            type: 'text' as const,
+            icon: IconWorldWww,
+          },
+        ]
+      : []),
     { path: 'subject.createdBy', label: t('created-by', 'Created by'), type: 'member' },
     {
       path: 'subject.createdAt',
@@ -218,7 +273,8 @@ export const HelpCentersPage = () => {
   const manage = useCanManageHelpCenters();
   const list = useHelpCenters();
   const { rows: centers, totalCount, isPending, error } = list;
-  const columns = useColumns(manage);
+  const domains = Boolean(centers[0]?.domainsAvailable);
+  const columns = useColumns(manage, domains);
 
   return (
     <PageContainer>
@@ -232,7 +288,7 @@ export const HelpCentersPage = () => {
       <ViewBar allLabel={t('all-help-centers', 'All help centers')}>
         <ListFilter
           id={LIST}
-          fields={useFields()}
+          fields={useFields(domains)}
           members={memberQueries}
           totalCount={totalCount}
         />
