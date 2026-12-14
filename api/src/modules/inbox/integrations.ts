@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { PERMISSIONS } from '#/permissions.ts';
 import type { Tx } from '#/db/client.ts';
 import { integrations } from '#/db/inbox.ts';
+import { integrationConnected } from './shownIn.ts';
 import { publicKeys } from '#/db/public.ts';
 import { channelMembers } from '#/db/schema.ts';
 import { reads, writes } from '#/orpc.ts';
@@ -32,11 +33,16 @@ const Integration = createSelectSchema(integrations, {
   config: () => z.record(z.string(), z.unknown()),
 })
   .omit({ orgId: true })
-  .extend({ publicKey: z.string(), canManage: z.boolean() });
+  .extend({ isConnected: z.boolean(), publicKey: z.string(), canManage: z.boolean() });
 
 const integrationRows = (tx: Tx, member: PluginMember) =>
   tx
-    .select({ ...integrationColumns, publicKey: publicKeys.key, canManage: canChangeSql(member) })
+    .select({
+      ...integrationColumns,
+      isConnected: integrationConnected,
+      publicKey: publicKeys.key,
+      canManage: canChangeSql(member),
+    })
     .from(integrations)
     .innerJoin(
       publicKeys,
@@ -185,7 +191,11 @@ const addToChannels = writes(PERMISSIONS.channelView)
 /** The integration `id` a channel admin may change, locked. */
 export const integrationFor = async (tx: Tx, member: PluginMember, id: string) => {
   const [row] = await tx
-    .select({ channelId: integrations.channelId, kind: integrations.kind })
+    .select({
+      channelId: integrations.channelId,
+      kind: integrations.kind,
+      accountId: integrations.accountId,
+    })
     .from(integrations)
     .where(eq(integrations.id, id))
     .for('update');
@@ -222,10 +232,15 @@ const update = writes(PERMISSIONS.channelView)
     if (change.channelId && change.channelId !== row.channelId)
       await channelFor(tx, member, change.channelId, { change: true });
 
+    const settings = config && configOf(row.kind, config);
+
+    if (settings && row.accountId && ThroughAccount.parse(settings).accountId !== row.accountId)
+      throw new ORPCError('BAD_REQUEST', { message: 'Connect a different account separately' });
+
     // Its conversations follow it: their key to it cascades on update.
     await tx
       .update(integrations)
-      .set({ ...change, ...(config ? { config: configOf(row.kind, config) } : {}) })
+      .set({ ...change, ...(settings ? { config: settings } : {}) })
       .where(eq(integrations.id, id));
 
     afterCommit(async () => {

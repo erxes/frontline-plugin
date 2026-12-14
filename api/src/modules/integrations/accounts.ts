@@ -1,17 +1,32 @@
 import { ORPCError } from '@orpc/server';
-import { eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { enqueueJob } from '@erxes/plugin-sdk';
 import { INTEGRATION_BROKEN, JOBS } from '#/core.ts';
 import { PERMISSIONS } from '#/permissions.ts';
 import { withOrg } from '#/db/client.ts';
-import { integrationAccounts, PROVIDERS } from '#/db/integrations.ts';
+import { callOperators } from '#/db/calls.ts';
+import {
+  connectedAccount,
+  currentConnection,
+  integrationAccounts,
+  PROVIDERS,
+} from '#/db/integrations.ts';
 import { logger } from '#/logger.ts';
 import { reads, writes, writesWithCore } from '#/orpc.ts';
+import { signalLines } from './providers/call/lines.ts';
+import { holdMetaRoutes } from './providers/metaRelay.ts';
 import { notifyMembers } from '../notify.ts';
 import { AccountRefused, type AccountRow } from './provider.ts';
 import { providerOf } from './providers/index.ts';
-import { Account, accountColumns, accountRow, removeWebhookKeys, webhookKeyOf } from './store.ts';
+import {
+  Account,
+  accountColumns,
+  accountRow,
+  metaKey,
+  removeWebhookKeys,
+  webhookKeyOf,
+} from './store.ts';
 import { integrationPage, reportSoon } from './catalog.ts';
 
 /**
@@ -42,19 +57,19 @@ export const recordCheck = async (row: AccountRow, error: string | null) => {
     const [locked] = await tx
       .select({ status: integrationAccounts.status })
       .from(integrationAccounts)
-      .where(eq(integrationAccounts.id, row.id))
+      .where(currentConnection(row))
       .for('update');
 
     const [updated] = await tx
       .update(integrationAccounts)
       .set({ status: error ? 'broken' : 'healthy', error, checkedAt: sql`now()` })
-      .where(eq(integrationAccounts.id, row.id))
+      .where(currentConnection(row))
       .returning(accountColumns);
 
     return { checked: updated, wasHealthy: locked?.status === 'healthy' };
   });
 
-  if (!checked) throw new ORPCError('NOT_FOUND', { message: 'No such integration account' });
+  if (!checked) return;
 
   reportSoon(row.orgId);
 
@@ -102,7 +117,12 @@ const list = reads(PERMISSIONS.integrationView)
     const accounts = await tx
       .select(accountColumns)
       .from(integrationAccounts)
-      .where(input.provider ? eq(integrationAccounts.provider, input.provider) : undefined)
+      .where(
+        and(
+          connectedAccount,
+          input.provider ? eq(integrationAccounts.provider, input.provider) : undefined,
+        ),
+      )
       .orderBy(integrationAccounts.provider, integrationAccounts.name, integrationAccounts.id);
 
     return { accounts, canManage: member.can(PERMISSIONS.integrationManage) };
@@ -136,6 +156,8 @@ const repair = writesWithCore(
   })
   .output(Account)
   .handler(async ({ context: { tx, member, fromCore } }) => {
+    if (!fromCore) throw new ORPCError('NOT_FOUND', { message: 'No such integration account' });
+
     if (fromCore.status === 'healthy')
       await enqueueJob(tx, {
         orgId: member.orgId,
@@ -147,10 +169,37 @@ const repair = writesWithCore(
     return fromCore;
   });
 
-/**
- * Disconnects the accounts: their keys go, then the provider stops sending their events. A
- * provider that can't be reached doesn't keep an account: it is removed anyway and logged.
- */
+/** Claim cleanup under the same locks as connect. A failure rolls back the claim for retry. */
+const disconnect = async (row: AccountRow) => {
+  const stop = providerOf(row.provider).disconnect;
+
+  if (!stop) return;
+
+  try {
+    await withOrg(row.orgId, async (tx) => {
+      if (row.provider === 'facebook' || row.provider === 'instagram')
+        await holdMetaRoutes(tx, [metaKey(row.provider, row.externalId)]);
+
+      const [claimed] = await tx
+        .update(integrationAccounts)
+        .set({ syncState: {} })
+        .where(
+          and(
+            eq(integrationAccounts.id, row.id),
+            eq(integrationAccounts.status, 'disconnected'),
+            sql`${integrationAccounts.syncState} ? 'cleanup'`,
+          ),
+        )
+        .returning({ id: integrationAccounts.id });
+
+      if (claimed) await stop(tx, row);
+    });
+  } catch (error) {
+    logger.warn({ err: error, accountId: row.id, provider: row.provider }, 'disconnect failed');
+  }
+};
+
+/** Revoke access first. A repeated removal retries unfinished relay work without credentials. */
 const remove = writes(PERMISSIONS.integrationManage)
   .route({
     summary: 'Disconnect accounts: delete their keys and stop the provider sending their events',
@@ -161,34 +210,50 @@ const remove = writes(PERMISSIONS.integrationManage)
     const rows = await tx
       .select()
       .from(integrationAccounts)
-      .where(inArray(integrationAccounts.id, input.ids));
+      .where(inArray(integrationAccounts.id, input.ids))
+      .orderBy(integrationAccounts.id)
+      .for('update');
 
     if (rows.length !== new Set(input.ids).size)
       throw new ORPCError('NOT_FOUND', { message: 'No such integration account' });
 
+    const active = rows.filter((row) => row.status !== 'disconnected');
+
     for (const row of rows)
-      afterCommit(() =>
-        providerOf(row.provider)
-          .open(row)
-          .disconnect()
-          .catch((error: unknown) => {
-            logger.warn(
-              { err: error, accountId: row.id, provider: row.provider },
-              'disconnect failed',
-            );
-          }),
-      );
+      if (row.status !== 'disconnected' || (row.syncState.cleanup && row.provider !== 'telegram'))
+        afterCommit(() => disconnect(row));
 
-    await removeWebhookKeys(tx, member.orgId, input.ids);
+    const ids = rows.map((row) => row.id);
 
-    const removed = await tx
-      .delete(integrationAccounts)
-      .where(inArray(integrationAccounts.id, input.ids))
-      .returning({ id: integrationAccounts.id });
+    if (!active.length) return { ids };
 
-    reportSoon(member.orgId);
+    const activeIds = active.map((row) => row.id);
+    await removeWebhookKeys(tx, member.orgId, activeIds);
 
-    return { ids: removed.map((row) => row.id) };
+    await tx
+      .update(callOperators)
+      .set({ sipSecret: null, status: 'unavailable' })
+      .where(inArray(callOperators.accountId, activeIds));
+
+    if (active.some((row) => row.provider === 'call' || row.provider === 'callpro'))
+      await signalLines(tx, member.orgId);
+
+    await tx
+      .update(integrationAccounts)
+      .set({
+        status: 'disconnected',
+        secret: '',
+        connectionId: null,
+        syncState: sql`case when ${integrationAccounts.provider} in ('call','telegram','facebook','instagram')
+          then '{"cleanup":true}'::jsonb else '{}'::jsonb end`,
+        error: null,
+        checkedAt: null,
+      })
+      .where(inArray(integrationAccounts.id, activeIds));
+
+    afterCommit(() => reportSoon(member.orgId));
+
+    return { ids };
   });
 
 export const accountProcedures = { list, repair, remove };

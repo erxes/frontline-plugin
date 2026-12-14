@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { config } from '#/config.ts';
+import type { Tx } from '#/db/client.ts';
 import type { MetaProvider } from '#/db/meta.ts';
 import type { StoredFile } from '#/db/table.ts';
 import { attachedFile } from '#/modules/files.ts';
@@ -342,10 +343,8 @@ const pictureOn = async ({ secret }: MetaAccount, id: string) =>
  * Removes the account's meta-relay route. The app stays subscribed to the page: core's
  * automations, or another erxes install sharing the app, may still read it.
  */
-const disconnectFrom =
-  (provider: MetaProvider) =>
-  ({ row }: MetaAccount) =>
-    unrouteFromRelay(provider, row.externalId);
+const disconnectFrom = (provider: MetaProvider) => (tx: Tx, row: MetaAccount['row']) =>
+  unrouteFromRelay(tx, provider, row.externalId);
 
 /** A Facebook page: Messenger conversations, and the comments on its posts. */
 export const facebook = defineProvider({

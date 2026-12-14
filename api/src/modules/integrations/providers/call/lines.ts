@@ -1,5 +1,6 @@
 import { and, eq, inArray, ne, notInArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { PLUGIN } from '#/config.ts';
 import type { Tx } from '#/db/client.ts';
 import { callOperators, callQueues, type OPERATOR_STATUSES, type QueueLive } from '#/db/calls.ts';
 import { sealSecret } from '../../secrets.ts';
@@ -42,6 +43,12 @@ export const Lines = {
 
 type Lines = { [K in keyof typeof Lines]: z.infer<(typeof Lines)[K]> };
 
+/** Open softphones must drop revoked SIP credentials, even when no call is in progress. */
+export const signalLines = (tx: Tx, orgId: string) =>
+  tx.execute(
+    sql`select core_live_signal(${orgId}, ${PLUGIN}, 'phone.lines'), core_live_signal(${orgId}, ${PLUGIN}, 'calls')`,
+  );
+
 /**
  * Makes the account's queues and operators these. Queues and operators not listed go; a kept
  * queue keeps its counters, and a kept operator its status and SIP password unless a new one is
@@ -51,8 +58,9 @@ export const saveLines = async (
   tx: Tx,
   orgId: string,
   accountId: string,
-  { queues, operators }: Lines,
+  { queues, operators }: { queues: Lines['queues']; operators?: Lines['operators'] },
 ) => {
+  await signalLines(tx, orgId);
   await tx.delete(callQueues).where(
     and(
       eq(callQueues.accountId, accountId),
@@ -71,6 +79,8 @@ export const saveLines = async (
         target: [callQueues.orgId, callQueues.accountId, callQueues.queue],
         set: { name: sql`excluded.name` },
       });
+
+  if (!operators) return;
 
   // An operator whose extension changed goes first, so the unique keys hold; one that stayed
   // keeps its status.

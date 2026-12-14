@@ -403,6 +403,7 @@
   "discard-ticket-elsewhere": "Өөр газар эхлүүлсэн шинэ тикетээ хаях уу?",
   "disconnect": "Салгах",
   "disconnect-account-confirm": "{{name}}-г салгах уу?",
+  "disconnected": "Салгасан",
   "discord-add-bot-to-server": "Энэ ботыг сервертээ нэмэх",
   "discord-bot": "Discord бот",
   "discord-token-hint": "Discord-ийн developer portal дээр апп-аа нээж Bot хуудсанд токеноо шинэчлэн хуулаад ботоо сервертээ нэмнэ. Ботод ирсэн шууд мессеж, серверт ботыг дурдсан мессеж inbox-д ирнэ.",

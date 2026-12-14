@@ -3,6 +3,7 @@ import { ORPCError } from '@orpc/server';
 import { RouteBases, Routes } from 'discord-api-types/v10';
 import { z } from 'zod';
 import { JOBS } from '#/core.ts';
+import { reportSoon } from '../catalog.ts';
 import { PERMISSIONS } from '#/permissions.ts';
 import { writesWithCore } from '#/orpc.ts';
 import { attachedFile } from '#/modules/files.ts';
@@ -126,9 +127,12 @@ const connect = writesWithCore(
       context: {
         tx,
         member,
+        afterCommit,
         fromCore: [bot, application],
       },
     }) => {
+      afterCommit(() => reportSoon(member.orgId));
+
       const account = await saveAccount(
         tx,
         member,

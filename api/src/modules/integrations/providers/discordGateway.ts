@@ -10,7 +10,7 @@ import {
 } from 'discord-api-types/v10';
 import { and, eq, or, sql } from 'drizzle-orm';
 import { withOrg } from '#/db/client.ts';
-import { integrationAccounts } from '#/db/integrations.ts';
+import { connectedAccount, currentConnection, integrationAccounts } from '#/db/integrations.ts';
 import { logger } from '#/logger.ts';
 import { recordCheck } from '../accounts.ts';
 import { deliverInbound } from '../inbound.ts';
@@ -69,7 +69,7 @@ const lease = async (row: AccountRow) => {
       })
       .where(
         and(
-          eq(integrationAccounts.id, row.id),
+          currentConnection(row),
           or(
             sql`${gateway} is null`,
             sql`${gateway}->>'holder' = ${REPLICA}`,
@@ -93,7 +93,7 @@ const letGo = async (row: AccountRow) => {
     tx
       .update(integrationAccounts)
       .set({ syncState: sql`${integrationAccounts.syncState} - 'gateway'` })
-      .where(and(eq(integrationAccounts.id, row.id), sql`${gateway}->>'holder' = ${REPLICA}`)),
+      .where(and(currentConnection(row), sql`${gateway}->>'holder' = ${REPLICA}`)),
   );
 };
 
@@ -219,7 +219,10 @@ const refresh = async (row: AccountRow) => {
  */
 export const keepDiscordGateways = async (job: PluginJobDelivery) => {
   const rows = await withOrg(job.orgId, (tx) =>
-    tx.select().from(integrationAccounts).where(eq(integrationAccounts.provider, 'discord')),
+    tx
+      .select()
+      .from(integrationAccounts)
+      .where(and(connectedAccount, eq(integrationAccounts.provider, 'discord'))),
   );
 
   const ids = new Set(rows.map(({ id }) => id));

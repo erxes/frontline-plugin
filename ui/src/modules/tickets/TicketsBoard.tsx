@@ -77,10 +77,15 @@ const StatusColumn = memo(function StatusColumn({ status }: { status: Status }) 
       title={status.name}
       color={status.color ?? undefined}
       count={column.totalCount ?? '·'}
-      add={{
-        label: t('add-ticket-to', 'Add a ticket to {{status}}', { status: status.name }),
-        onClick: () => openNew(TICKET_TYPE, { pipelineId: status.pipelineId, statusId: status.id }),
-      }}
+      add={
+        status.canMove
+          ? {
+              label: t('add-ticket-to', 'Add a ticket to {{status}}', { status: status.name }),
+              onClick: () =>
+                openNew(TICKET_TYPE, { pipelineId: status.pipelineId, statusId: status.id }),
+            }
+          : undefined
+      }
       loading={column.isPending}
       error={column.error?.message}
       empty={t('no-tickets-in-status', 'No tickets here')}
@@ -103,7 +108,13 @@ export const TicketsBoard = () => {
   const act = useTicketRowActions();
 
   const move = ({ id, columnId, fromColumnId }: BoardMove) => {
-    if (columnId !== fromColumnId) act.edit(id, { statusId: columnId });
+    if (
+      columnId !== fromColumnId &&
+      [columnId, fromColumnId].every((target) =>
+        statuses.some((status) => status.id === target && status.canMove),
+      )
+    )
+      act.edit(id, { statusId: columnId });
   };
 
   return (

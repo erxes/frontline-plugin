@@ -1,6 +1,7 @@
 import { and, eq, isNotNull, lte, ne, sql } from 'drizzle-orm';
 import { withOrg } from '#/db/client.ts';
 import { conversations, integrations } from '#/db/inbox.ts';
+import { holdConnection } from './shownIn.ts';
 import { handBack } from './handBack.ts';
 
 /** How many conversations one run gives back at most; the rest go on the next run. */
@@ -25,6 +26,7 @@ export const takeBackWaiting = async (orgId: string) => {
         and(
           eq(conversations.operator, 'person'),
           ne(conversations.status, 'resolved'),
+          holdConnection,
           isNotNull(integrations.agentId),
           isNotNull(integrations.agentTakeBackMinutes),
           lte(

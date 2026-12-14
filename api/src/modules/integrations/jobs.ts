@@ -1,9 +1,9 @@
 import type { PluginJobDelivery } from '@erxes/core-contract';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import pLimit from 'p-limit';
 import { z } from 'zod';
 import { type Tx, withOrg } from '#/db/client.ts';
-import { integrationAccounts } from '#/db/integrations.ts';
+import { connectedAccount, currentConnection, integrationAccounts } from '#/db/integrations.ts';
 import { logger } from '#/logger.ts';
 import { checkAccount, recordCheck } from './accounts.ts';
 import { reportIntegrations } from './catalog.ts';
@@ -13,6 +13,7 @@ import { providerOf } from './providers/index.ts';
 import { mail, pullMail } from './providers/mail.ts';
 import { queueMetaBackfill } from './providers/metaFiles.ts';
 import { SyncState, syncFailure } from './providers/mailSync.ts';
+import { stillConnected } from './store.ts';
 import { suppress } from './providers/mailSuppressions.ts';
 
 const accountsOf = (orgId: string, provider?: 'mail') =>
@@ -20,7 +21,9 @@ const accountsOf = (orgId: string, provider?: 'mail') =>
     tx
       .select()
       .from(integrationAccounts)
-      .where(provider ? eq(integrationAccounts.provider, provider) : undefined),
+      .where(
+        and(connectedAccount, provider ? eq(integrationAccounts.provider, provider) : undefined),
+      ),
   );
 
 /** imapflow's mark on an error for a login the server refused. */
@@ -37,11 +40,11 @@ const eachAccount = async (rows: AccountRow[], step: (row: AccountRow) => Promis
 };
 
 /** Notes that the mailbox was read up to `state`, so the next run starts after it. */
-const saveSyncState = (tx: Tx, accountId: string, state: z.infer<typeof SyncState>) =>
+const saveSyncState = (tx: Tx, row: AccountRow, state: z.infer<typeof SyncState>) =>
   tx
     .update(integrationAccounts)
     .set({ syncState: state, status: 'healthy', error: null, checkedAt: sql`now()` })
-    .where(eq(integrationAccounts.id, accountId));
+    .where(currentConnection(row));
 
 /**
  * Logs a failed sync of `row` and counts it, with its error, in its sync state; once the mailbox
@@ -57,7 +60,7 @@ const failedSync = async (row: AccountRow, error: unknown) => {
       .set({
         syncState: sql`${integrationAccounts.syncState} || jsonb_build_object('failedRuns', coalesce((${integrationAccounts.syncState}->>'failedRuns')::int, 0) + 1, 'failure', ${error instanceof Error ? error.message : String(error)}::text)`,
       })
-      .where(eq(integrationAccounts.id, row.id))
+      .where(currentConnection(row))
       .returning({ syncState: integrationAccounts.syncState }),
   );
 
@@ -99,13 +102,15 @@ export const syncMail = async (job: PluginJobDelivery) => {
 
     const { uidValidity } = pulled.state;
 
-    await withOrg(job.orgId, (tx) => suppress(tx, job.orgId, row.id, pulled.suppressed));
+    await withOrg(job.orgId, async (tx) => {
+      if (await stillConnected(tx, row)) await suppress(tx, job.orgId, row.id, pulled.suppressed);
+    });
     await deliverInbound(
       row,
       pulled.messages.map(({ uid, message }) => ({ ...message, uid })),
-      (tx, { uid }) => saveSyncState(tx, row.id, { uidValidity, lastUid: uid }),
+      (tx, { uid }) => saveSyncState(tx, row, { uidValidity, lastUid: uid }),
     );
-    await withOrg(job.orgId, (tx) => saveSyncState(tx, row.id, pulled.state));
+    await withOrg(job.orgId, (tx) => saveSyncState(tx, row, pulled.state));
   };
 
   await eachAccount(await accountsOf(job.orgId, 'mail'), (row) =>
@@ -128,7 +133,10 @@ export const loadHistory = async (job: PluginJobDelivery) => {
   const { accountId, since } = History.parse(job.payload);
 
   const [row] = await withOrg(job.orgId, (tx) =>
-    tx.select().from(integrationAccounts).where(eq(integrationAccounts.id, accountId)),
+    tx
+      .select()
+      .from(integrationAccounts)
+      .where(and(connectedAccount, eq(integrationAccounts.id, accountId))),
   );
 
   const history = row && providerOf(row.provider).open(row).history;

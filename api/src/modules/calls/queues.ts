@@ -6,8 +6,9 @@ import { z } from 'zod';
 import { PERMISSIONS } from '#/permissions.ts';
 import { type Tx, withOrg } from '#/db/client.ts';
 import { callOperators, callQueues, OPERATOR_STATUSES, QueueLive } from '#/db/calls.ts';
-import { integrationAccounts } from '#/db/integrations.ts';
+import { connectedAccount, integrationAccounts } from '#/db/integrations.ts';
 import { reads, writesWithCore } from '#/orpc.ts';
+import { stillConnected } from '../integrations/store.ts';
 import { managesAll } from '../channels/access.ts';
 import { call, pbxOf } from '../integrations/providers/call/call.ts';
 import { pbxAction, pbxFailed } from '../integrations/providers/call/pbx.ts';
@@ -33,7 +34,10 @@ const queueRows = (tx: Tx, member: PluginMember) =>
   tx
     .select({ ...queueColumns, accountName: integrationAccounts.name })
     .from(callQueues)
-    .innerJoin(integrationAccounts, eq(integrationAccounts.id, callQueues.accountId))
+    .innerJoin(
+      integrationAccounts,
+      and(connectedAccount, eq(integrationAccounts.id, callQueues.accountId)),
+    )
     .where(answersSql(member))
     .$dynamic();
 
@@ -55,7 +59,10 @@ const get = reads(PERMISSIONS.callView)
     const [row] = await tx
       .select({ ...queueColumns, accountName: integrationAccounts.name, live: callQueues.live })
       .from(callQueues)
-      .innerJoin(integrationAccounts, eq(integrationAccounts.id, callQueues.accountId))
+      .innerJoin(
+        integrationAccounts,
+        and(connectedAccount, eq(integrationAccounts.id, callQueues.accountId)),
+      )
       .where(and(eq(callQueues.id, input.id), answersSql(member)));
 
     if (!row) throw new ORPCError('NOT_FOUND', { message: 'No such queue' });
@@ -118,7 +125,10 @@ const mine = reads(PERMISSIONS.callView)
     tx
       .select({ ...operatorColumns, accountName: integrationAccounts.name, ...today })
       .from(callOperators)
-      .innerJoin(integrationAccounts, eq(integrationAccounts.id, callOperators.accountId))
+      .innerJoin(
+        integrationAccounts,
+        and(connectedAccount, eq(integrationAccounts.id, callOperators.accountId)),
+      )
       .where(eq(callOperators.userId, member.userId))
       .orderBy(integrationAccounts.name),
   );
@@ -135,7 +145,10 @@ const setStatus = writesWithCore(
       const [row] = await tx
         .select({ operator: operatorColumns, account: integrationAccounts })
         .from(callOperators)
-        .innerJoin(integrationAccounts, eq(integrationAccounts.id, callOperators.accountId))
+        .innerJoin(
+          integrationAccounts,
+          and(connectedAccount, eq(integrationAccounts.id, callOperators.accountId)),
+        )
         .where(
           and(
             eq(callOperators.accountId, input.accountId),
@@ -158,7 +171,7 @@ const setStatus = writesWithCore(
       },
     ).catch(pbxFailed);
 
-    return { operatorId: found.operator.id, accountName: found.account.name };
+    return { operatorId: found.operator.id, account: found.account };
   },
 )
   .route({
@@ -166,6 +179,8 @@ const setStatus = writesWithCore(
   })
   .output(Agent)
   .handler(async ({ input, context: { tx, member, fromCore } }) => {
+    if (!(await stillConnected(tx, fromCore.account))) throw new ORPCError('NOT_FOUND');
+
     const [saved] = await tx
       .update(callOperators)
       .set({ status: input.status })
@@ -176,7 +191,7 @@ const setStatus = writesWithCore(
 
     await signalCalls(tx, member.orgId);
 
-    return { ...saved, accountName: fromCore.accountName };
+    return { ...saved, accountName: fromCore.account.name };
   });
 
 export const queueProcedures = { list, get };
