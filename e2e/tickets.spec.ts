@@ -5,6 +5,7 @@ import {
   createPipeline,
   expect,
   expectAccessible,
+  expectPage,
   filterBy,
   INBOX,
   openChannelPipelines,
@@ -34,6 +35,7 @@ const openPipeline = async (page: Page, pipeline: string) => {
   const sidebar = page.getByRole('complementary').first();
   await sidebar.getByRole('link', { name: pipeline, exact: true }).click();
   await expect(page).toHaveURL(/[?&]pipeline=/);
+  await expectPage(page, pipeline);
 };
 
 /** Picks the list's display in its Display menu. */
@@ -143,6 +145,11 @@ test('a draft opened from another pipeline asks before it drops what the member 
   await drop.getByRole('button', { name: 'Discard' }).click();
   await expect(draftName).toHaveValue('');
   await expect(filing).toHaveText(`${channel} › ${second}`);
+
+  // A manual choice sticks even before the member types a name.
+  await pick(page, filing, `${channel} › ${first}`);
+  await draftName.fill('Refiled');
+  await expect(filing).toHaveText(`${channel} › ${first}`);
 });
 
 test('a member changes tickets in one go, sees them on the board and deletes them in the table', async ({

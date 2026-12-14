@@ -174,17 +174,22 @@ const update = writes(PERMISSIONS.channelView)
 
       if (message) throw new ORPCError('BAD_REQUEST', { message });
 
+      const value = field.type === 'number' ? Number(input.value) : input.value;
+
+      if (typeof value === 'number' && !Number.isFinite(value))
+        throw new ORPCError('BAD_REQUEST', { message: 'Enter a number' });
+
       await tx
         .insert(formAnswers)
         .values({
           orgId: member.orgId,
           submissionId: input.id,
           fieldId: input.fieldId,
-          value: input.value,
+          value,
         })
         .onConflictDoUpdate({
           target: [formAnswers.orgId, formAnswers.submissionId, formAnswers.fieldId],
-          set: { value: input.value },
+          set: { value },
         });
     }
 

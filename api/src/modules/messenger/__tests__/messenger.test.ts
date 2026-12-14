@@ -181,7 +181,7 @@ describe('messenger', () => {
   });
 
   it('serves a visitor the files of their conversations, attached only by receipt', async () => {
-    const { key, token } = await setUp('org-ms-g');
+    const { key, token, owner, integration } = await setUp('org-ms-g');
 
     const Uploaded = z.object({ url: z.string(), name: z.string(), receipt: z.string() });
     const fileUrl = (id: string, as: string) => messenger.url(`/files/${id}?token=${as}`);
@@ -217,6 +217,23 @@ describe('messenger', () => {
     expect((await messenger.post('/messages', { files: [other] }, other)).status).toBe(400);
     await messenger.post('/messages', { content: 'Mine', attachments: [file] }, other);
     expect((await fetch(fileUrl(id, other))).status).toBe(404);
+
+    // A survey attachment becomes readable only through a message sent to this visitor.
+    const attachments = [{ name: 'guide.txt', url: '/core/v1/files/guide/download' }];
+    const options = [{ text: 'Yes' }, { text: 'No' }];
+
+    const survey = await owner.surveys.create({
+      channelId: integration.channelId,
+      title: 'Review',
+      steps: [{ question: 'Helpful?', attachments, options }],
+    });
+
+    expect((await fetch(fileUrl('guide', token))).status).toBe(404);
+    const conversationId = await write(token, 'Send survey');
+
+    await owner.surveys.send({ id: survey.id, conversationId });
+    expect((await fetch(fileUrl('guide', token))).status).toBe(200);
+    expect((await fetch(fileUrl('guide', other))).status).toBe(404);
   });
 
   it('keeps visitor sessions and counts the replies a visitor hasn’t read', async () => {
@@ -268,20 +285,13 @@ describe('messenger', () => {
     });
 
     // Newest first, a page at a time.
-    const latest = Page.parse(
-      (await messenger.get(`/conversations/${id}/messages?limit=1`, token)).body,
-    );
+    const url = `/conversations/${id}/messages?limit=1`;
+    const latest = Page.parse((await messenger.get(url, token)).body);
 
     expect(latest.items).toEqual([{ content: 'Anyone there?', fromVisitor: true }]);
 
-    const earlier = Page.parse(
-      (
-        await messenger.get(
-          `/conversations/${id}/messages?limit=1&cursor=${latest.nextCursor ?? ''}`,
-          token,
-        )
-      ).body,
-    );
+    const next = `${url}&cursor=${latest.nextCursor ?? ''}`;
+    const earlier = Page.parse((await messenger.get(next, token)).body);
 
     expect(earlier).toEqual({
       items: [{ content: 'I want a human', fromVisitor: true }],

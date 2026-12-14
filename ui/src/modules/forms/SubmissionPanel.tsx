@@ -6,7 +6,7 @@ import {
   IconTrash,
   IconUser,
 } from '@tabler/icons-react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Button,
   PanelField,
@@ -23,7 +23,7 @@ import { ContactChip } from '~/shared/Person.tsx';
 import { ActionsMenu, useConfirmDelete } from '~/shared/Records.tsx';
 import { useAnswerText } from './answers.ts';
 import { DraftAttachment } from '~/shared/drafts.ts';
-import { FileList, FilePicker } from '~/shared/Files.tsx';
+import { type Attachment, FileList, FilePicker } from '~/shared/Files.tsx';
 import { FormInput } from './FormPreview.tsx';
 import { SELECT_TYPES } from './fieldTypes.ts';
 import {
@@ -103,16 +103,39 @@ export const SubmissionActions = ({ contentId }: TRecordSlotProps) => {
   );
 };
 
+type Answer = Parameters<typeof orpc.forms.submissions.update.call>[0]['value'];
+
+/** Queue edits and apply each upload to the files the previous save returned. */
+const useAnswerChange = (id: string, fieldId: string) => {
+  const cache = useQueryClient();
+  const key = orpc.forms.submissions.get.queryKey({ input: { id } });
+  const change = useFormChange();
+
+  return useMutation({
+    scope: { id: `frontline-submission.${id}` },
+    mutationFn: (next: Answer | ((files: Attachment[]) => Attachment[])) => {
+      const value =
+        typeof next === 'function'
+          ? next(DraftAttachment.array().parse(cache.getQueryData(key)?.answers[fieldId] ?? []))
+          : next;
+
+      return orpc.forms.submissions.update.call({ id, fieldId, value });
+    },
+    onSuccess: (saved) => {
+      cache.setQueryData(key, saved);
+      change.onSuccess();
+    },
+    onError: change.onError,
+  });
+};
+
 /** Use the field definition even when the visitor left the answer blank. */
 const AnswerRow = ({ submission, field }: { submission: Submission; field: FormField }) => {
   const { t } = useTranslation('frontline');
   const answerText = useAnswerText();
-  const update = useMutation(orpc.forms.submissions.update.mutationOptions(useFormChange()));
+  const { mutate: save, isPending } = useAnswerChange(submission.id, field.id);
   const value = submission.answers[field.id];
   const text = answerText(value);
-
-  const save = (next: Parameters<typeof update.mutate>[0]['value']) =>
-    update.mutate({ id: submission.id, fieldId: field.id, value: next });
 
   const avatar = field.type === 'core:customer:avatar';
 
@@ -122,18 +145,19 @@ const AnswerRow = ({ submission, field }: { submission: Submission; field: FormF
     return (
       <PanelField icon={IconMessage} label={field.label ?? ''} cell={false}>
         {files ? (
-          <fieldset disabled={update.isPending} className="flex min-w-0 flex-col gap-1">
+          <fieldset disabled={isPending} className="flex min-w-0 flex-col gap-1">
             <FileList
               files={files}
               onRemove={(file) =>
-                save(files.length === 1 ? null : files.filter((item) => item !== file))
+                save((current) => current.filter((item) => item.url !== file.url))
               }
             />
             {files.length < (avatar ? 1 : 10) && (
               <FilePicker
                 label={t('attach-file', 'Attach file')}
                 accept={avatar ? 'image/*' : undefined}
-                onUploaded={(file) => save([...files, file])}
+                multiple={!avatar && files.length < 9}
+                onUploaded={(file) => save((current) => [...current, file])}
               />
             )}
           </fieldset>
@@ -147,7 +171,7 @@ const AnswerRow = ({ submission, field }: { submission: Submission; field: FormF
   if (SELECT_TYPES.includes(field.type) || ['radio', 'boolean', 'check'].includes(field.type))
     return (
       <PanelField icon={IconMessage} label={field.label ?? ''} cell={false}>
-        <fieldset disabled={update.isPending} className="flex min-w-0 flex-col gap-1">
+        <fieldset disabled={isPending} className="flex min-w-0 flex-col gap-1">
           <FormInput field={field} value={value} onChange={save} />
           {value !== undefined && (
             <Button variant="ghost" size="sm" onClick={() => save(null)}>

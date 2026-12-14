@@ -44,35 +44,30 @@ const order = orderOf(surveys);
 
 const Results = z.object({ voterCount: z.number(), options: z.record(z.string(), z.number()) });
 
-/** Count voters once per survey and per option, in two queries for the whole visible page. */
+/** A null pick for every vote counts voters in the same snapshot, even with no options picked. */
 const resultsFor = async (tx: Tx, ids: string[]) => {
   const counts = new Map<string, z.infer<typeof Results>>();
 
   if (ids.length) {
-    const filter = inArray(surveyVotes.surveyId, ids);
-
-    const voters = await tx
-      .select({ id: surveyVotes.surveyId, value: countDistinct(surveyVotes.voterId) })
-      .from(surveyVotes)
-      .where(filter)
-      .groupBy(surveyVotes.surveyId);
-
-    for (const row of voters) counts.set(row.id, { voterCount: row.value, options: {} });
-
-    const options = await tx
+    const rows = await tx
       .select({
         id: sql<string>`${surveyVotes.surveyId}`,
-        optionId: sql<string>`pick`,
+        optionId: sql<string | null>`pick`,
         votes: countDistinct(surveyVotes.voterId),
       })
-      .from(sql`${surveyVotes} cross join lateral unnest(${surveyVotes.optionIds}) pick`)
-      .where(filter)
+      .from(
+        sql`${surveyVotes} cross join lateral unnest(array_append(${surveyVotes.optionIds}, null)) pick`,
+      )
+      .where(inArray(surveyVotes.surveyId, ids))
       .groupBy(surveyVotes.surveyId, sql`pick`);
 
-    for (const row of options) {
-      const result = counts.get(row.id);
+    for (const row of rows) {
+      const result = counts.get(row.id) ?? { voterCount: 0, options: {} };
 
-      if (result) result.options[row.optionId] = row.votes;
+      if (row.optionId === null) result.voterCount = row.votes;
+      else result.options[row.optionId] = row.votes;
+
+      counts.set(row.id, result);
     }
   }
 

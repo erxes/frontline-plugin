@@ -1,12 +1,12 @@
 import { IconChevronDown, IconChevronRight, IconPlus } from '@tabler/icons-react';
 import { Button, Checkbox, cn, RecordList, Skeleton, stored, useOpenRecord } from 'erxes-ui';
 import { useAtom } from 'jotai';
-import { memo, type RefObject, useRef } from 'react';
+import { memo, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { StageIcon } from '@/pipelines/StageIcon.tsx';
 import { PLUGIN, TICKET_TYPE } from '~/plugin.ts';
-import { LoadPage } from '~/shared/List.tsx';
+import { LoadPage, useListScroll } from '~/shared/List.tsx';
 import { type Paging, useLoadMore } from '~/shared/paging.ts';
 import { ListSelectionBar } from '~/shared/Records.tsx';
 import { TicketMenu } from './TicketCells.tsx';
@@ -243,11 +243,11 @@ const TicketSelection = () => {
 export const TicketList = () => {
   const statuses = usePipelineStatuses();
   const act = useTicketRowActions();
-  const root = useRef<HTMLDivElement>(null);
+  const { root, restore, onScroll } = useListScroll();
 
   return (
     <>
-      <div ref={root} className="min-h-0 flex-1 overflow-y-auto">
+      <div ref={restore} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto">
         {statuses.map((status) => (
           <StatusGroup key={status.id} status={status} act={act} root={root} />
         ))}

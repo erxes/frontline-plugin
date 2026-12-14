@@ -188,6 +188,7 @@ export const FilePicker = ({
 }: {
   label: string;
   accept?: string;
+  multiple?: boolean;
   icon?: ReactNode;
   onUploaded: (file: Attachment) => void;
 }) => {
