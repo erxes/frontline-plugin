@@ -73,6 +73,8 @@ test('the sidebar opens every Frontline page, and Settings opens its own sidebar
 
   for (const [name, path, heading, group] of pages) {
     // A folded group opens before its link shows; it stays open on its own pages.
+    if (name === 'Tickets') await page.getByRole('button', { name: 'Switch workspace' }).click();
+
     if (group) await page.getByRole('button', { name: group, exact: true }).click();
 
     // A link with counts says how many: "Inbox 12 unread", "History 14 calls".

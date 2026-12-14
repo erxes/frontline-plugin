@@ -22,7 +22,7 @@ import { firstPageCount, orderOf, PageInput, PageOutput } from '../paging.ts';
 import { assignConversations } from './assign.ts';
 import { ANSWERED } from './replyClock.ts';
 import { conversationKind } from './kinds.ts';
-import { channelIdsOf, conversationSeenBy, holdConnection, shownIn } from './shownIn.ts';
+import { channelIdsOf, conversationSeenBy, holdConnection } from './shownIn.ts';
 import {
   Conversation,
   conversationById,
@@ -93,8 +93,7 @@ type ListInput = z.infer<typeof ListInput>;
  */
 const shown = (member: PluginMember, { filter, channelId }: ListInput) =>
   and(
-    conversationSeenBy(member),
-    channelId ? shownIn(channelId) : undefined,
+    conversationSeenBy(member, channelId),
     filtersBy(filter, 'subject.status') ? undefined : ne(conversations.status, 'resolved'),
     compileFilter(conversationFilter(member), filter, { me: member.userId }),
   );

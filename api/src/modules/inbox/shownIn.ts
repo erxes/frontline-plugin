@@ -72,7 +72,7 @@ export const shownIn = (channelId: Column | string) =>
  * Whether `member` sees the conversation: it shows in a channel of theirs, or in any channel for
  * one who manages them all, but never through someone else's personal inbox.
  */
-export const conversationSeenBy = (member: PluginMember) => {
+export const conversationSeenBy = (member: PluginMember, channelId?: string) => {
   const through = new QueryBuilder()
     .select({ id: shown.id })
     .from(shown)
@@ -90,6 +90,7 @@ export const conversationSeenBy = (member: PluginMember) => {
     theirs.where(
       and(
         carries(shown),
+        channelId ? eq(shown.channelId, channelId) : undefined,
         or(isNull(shownChannels.ownerId), eq(shownChannels.ownerId, member.userId)),
       ),
     ),

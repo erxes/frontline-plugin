@@ -125,6 +125,7 @@ describe('inbox list', () => {
       unread: 2,
       assignedToMe: 0,
       mentioned: 0,
+      participated: 0,
       unassigned: 2,
       awaitingResponse: 2,
       overdue: 0,
@@ -173,6 +174,14 @@ describe('inbox list', () => {
 
     // Answering reads it, so it leaves every count.
     await teammate.conversations.messages.create({ conversationId: first, content: 'On it' });
+
+    expect(
+      (
+        await teammate.conversations.list({
+          filter: rule('participantIds', 'in', ['me']),
+        })
+      ).conversations.map((row) => row.id),
+    ).toEqual([first]);
 
     expect(await teammate.conversations.counts({})).toMatchObject({
       unread: 1,
