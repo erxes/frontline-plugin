@@ -76,13 +76,17 @@ export const privateReply = writesWithCore(PERMISSIONS.inboxView, Input, async (
   const target = await targetOf(member, input);
   const { message } = input;
 
-  return sendPrivateReply({
+  const result = await sendPrivateReply({
     ...target,
     orgId: member.orgId,
     message,
     idempotencyKey: input.idempotencyKey ?? keyOf(member.userId, target.commentId, message),
     actorUserId: member.userId,
   });
+
+  if (!result) throw new ORPCError('NOT_FOUND');
+
+  return result;
 })
   .route({
     summary:

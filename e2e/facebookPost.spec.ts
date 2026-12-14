@@ -22,6 +22,7 @@ type PostThread = {
   plugin: string;
   request: APIRequestContext;
   includePost?: boolean;
+  instagram?: boolean;
 };
 
 const mockFacebookPost = async (
@@ -31,7 +32,9 @@ const mockFacebookPost = async (
   postText: string,
   externalId: string,
   includePost: boolean,
+  instagram: boolean,
 ) => {
+  const kind = instagram ? 'instagram' : 'facebook-post';
   await page.route('**/rpc/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
 
@@ -55,6 +58,30 @@ const mockFacebookPost = async (
       return;
     }
 
+    if (path.endsWith('/conversations/messages/list')) {
+      const response = await route.fetch();
+      const envelope = Envelope.parse(await response.json());
+      const data = RecordValue.parse(envelope.json);
+
+      const rows = z.array(RecordValue).parse(data.messages);
+
+      const messages = rows.map((message, index) =>
+        message.conversationId === conversationId && message.customerId
+          ? {
+              ...message,
+              externalId: instagram && rows.length === 1 ? null : `comment-${rows.length - index}`,
+            }
+          : message,
+      );
+
+      await route.fulfill({
+        response,
+        body: JSON.stringify({ ...envelope, json: { ...data, messages } }),
+      });
+
+      return;
+    }
+
     if (!path.endsWith('/conversations/get') && !path.endsWith('/conversations/list')) {
       await route.continue();
 
@@ -69,7 +96,7 @@ const mockFacebookPost = async (
       const current = RecordValue.parse(data);
 
       const json =
-        current.id === conversationId ? facebookConversation(current, externalId) : current;
+        current.id === conversationId ? commentConversation(current, externalId, kind) : current;
 
       await route.fulfill({ response, body: JSON.stringify({ ...envelope, json }) });
 
@@ -81,7 +108,7 @@ const mockFacebookPost = async (
     const rows = conversations.map((item) => {
       const row = RecordValue.parse(item);
 
-      return row.id === conversationId ? facebookConversation(row, externalId) : item;
+      return row.id === conversationId ? commentConversation(row, externalId, kind) : item;
     });
 
     await route.fulfill({
@@ -91,9 +118,13 @@ const mockFacebookPost = async (
   });
 };
 
-const facebookConversation = (conversation: Record<string, unknown>, externalId: string) => ({
+const commentConversation = (
+  conversation: Record<string, unknown>,
+  externalId: string,
+  kind: string,
+) => ({
   ...conversation,
-  kind: 'facebook-post',
+  kind,
   integrationName: 'Example Facebook Page',
   externalId,
 });
@@ -103,6 +134,7 @@ const prepareFacebookPostThread = async ({
   plugin,
   request,
   includePost = true,
+  instagram = false,
 }: PostThread) => {
   const channel = await createChannel(page);
 
@@ -122,11 +154,20 @@ const prepareFacebookPostThread = async ({
   const postId = `post-${suffix}`;
   const externalId = `comment:${postId}:person-${suffix}`;
 
-  await mockFacebookPost(page, conversationId, postId, postText, externalId, includePost);
+  await mockFacebookPost(
+    page,
+    conversationId,
+    postId,
+    postText,
+    externalId,
+    includePost,
+    instagram,
+  );
   await page.goto(`${INBOX}?conversationId=${conversationId}`);
 
   return {
     conversationId,
+    visitor,
     customerName,
     postText,
     preview: page.getByRole('region', { name: 'Facebook post preview' }),
@@ -173,13 +214,81 @@ test('a Facebook Post thread shows its parent, comment actions and the reply box
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.keyboard.press('Escape');
 
-  // The composer offers Reply and Internal note, as on a Messenger chat.
-  await expect(page.getByRole('tab', { name: 'Reply' })).toBeVisible();
-  await expect(page.getByRole('tab', { name: 'Private message' })).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: 'Public reply' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(page.getByText('Everyone who can see this post')).toBeVisible();
+  await page.getByRole('textbox', { name: 'Reply' }).fill('Public answer');
+  await expect(page.getByRole('button', { name: 'Post publicly' })).toBeEnabled();
+  await thread.getByRole('button', { name: 'Reply privately' }).click();
+  await expect(page.getByText('Only this person on Messenger')).toBeVisible();
+  const privateBox = page.getByRole('textbox', { name: 'Private message' });
+  await expect(privateBox).toHaveValue('');
+  await privateBox.fill('Private answer');
   await page.getByRole('tab', { name: 'Internal note' }).click();
-  await expect(page.getByRole('button', { name: 'Add note' })).toBeVisible();
-  await page.getByRole('tab', { name: 'Reply' }).click();
-  await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Add note' })).toBeDisabled();
+  await page.getByRole('textbox', { name: 'Internal note' }).fill('For our team');
+  await page.getByRole('tab', { name: 'Public reply' }).click();
+  await expect(page.getByRole('textbox', { name: 'Reply' })).toHaveText('Public answer');
+  await expect(page.getByRole('button', { name: 'Post publicly' })).toBeEnabled();
+  await page.getByRole('tab', { name: 'Private message' }).click();
+  await expect(privateBox).toHaveValue('Private answer');
+  await expectAccessible(page, page.locator('[data-composer]'));
+  await page.route('**/rpc/integrations/meta/privateReply', async (route) => {
+    await route.fulfill({ json: { json: { sent: true, conversationId: 'private-chat' } } });
+  });
+  await page.getByRole('button', { name: 'Send privately' }).click();
+  await expect(page.getByText('Sent privately')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Open private chat' })).toBeVisible();
+  await expect(thread).not.toContainText('Private answer');
+});
+
+test('Instagram keeps each private draft on its comment and never posts an uncertain reply', async ({
+  page,
+  plugin,
+  request,
+}) => {
+  const { conversationId, thread, visitor } = await prepareFacebookPostThread({
+    page,
+    plugin,
+    request,
+    instagram: true,
+  });
+
+  await expect(page.getByText('Select a customer comment to reply.')).toBeVisible();
+  await visitor.write('Another question', conversationId);
+  await expect(thread.getByRole('button', { name: 'Reply privately' })).toHaveCount(2);
+  await expect(page.getByText('Everyone who can see this post').locator('..')).toContainText(
+    'Another question',
+  );
+  const sends: unknown[] = [];
+  await page.route('**/rpc/integrations/meta/privateReply', async (route) => {
+    sends.push(Envelope.parse(route.request().postDataJSON()).json);
+    await route.fulfill({ json: { json: { sent: false, code: 'uncertain' } } });
+  });
+  const actions = thread.getByRole('button', { name: 'Reply privately' });
+  const box = page.getByRole('textbox', { name: 'Private message' });
+  await actions.first().click();
+  await expect(page.getByText('Only this person on Instagram')).toBeVisible();
+  await box.fill('Private details');
+  await actions.last().click();
+  await expect(box).toHaveValue('');
+  await box.fill('Other details');
+  await actions.first().click();
+  await expect(box).toHaveValue('Private details');
+  await visitor.write('One more thing', conversationId);
+  await expect(thread).toContainText('One more thing');
+  await expect(box).toHaveValue('Private details');
+  const send = page.getByRole('button', { name: 'Send privately' });
+  await send.click();
+  await expect(page.getByText(/Delivery unconfirmed/)).toBeVisible();
+  await expect(send).toBeDisabled();
+  await expect(box).toHaveValue('Private details');
+  expect(sends).toEqual([{ conversationId, commentId: 'comment-1', message: 'Private details' }]);
+  await page.getByRole('tab', { name: 'Public reply' }).click();
+  await expect(page.getByRole('button', { name: 'Post publicly' })).toBeDisabled();
+  await expect(thread).not.toContainText('Private details');
 });
 
 test('a deleted Facebook post shows an unavailable fallback', async ({ page, plugin, request }) => {
