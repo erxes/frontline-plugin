@@ -64,6 +64,11 @@ test('a channel admin sets its reply rules, and a waiting customer’s conversat
   ).toBeVisible();
   await expect(header.getByText(/Reply due in (29|30) min/)).toBeVisible();
 
+  // Parallel tests ring the same owner. Silence the incoming call if it covers Send.
+  await page.addLocatorHandler(page.getByRole('region', { name: 'Incoming call' }), (card) =>
+    card.getByRole('button', { name: 'Silence' }).click(),
+  );
+
   // A reply stops the clock.
   await page.getByRole('textbox', { name: 'Reply' }).fill('It ships today.');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
