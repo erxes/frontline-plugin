@@ -34,6 +34,7 @@ import { orpc } from '~/orpc.ts';
 import { conversationPath, FORM_SUBMISSION_TYPE } from '~/plugin.ts';
 import { PrioritySelect, StatusSelect, TicketMenu } from './TicketCells.tsx';
 import { TicketContent, TicketPlan, TicketSla } from './TicketFields.tsx';
+import { TicketPropertyBadges } from './TicketProperties.tsx';
 import { TicketContacts, TicketLabels, TicketPeople } from './TicketLinks.tsx';
 import {
   type Ticket,
@@ -236,6 +237,9 @@ export const TicketDetail = ({ contentId }: TRecordSlotProps) => (
       <>
         <TicketFields ticket={ticket} />
         <TicketContent ticket={ticket} />
+        <div className="px-3 empty:hidden">
+          <TicketPropertyBadges ticket={ticket} />
+        </div>
         <TicketSla ticket={ticket} />
         <TicketPeople ticket={ticket} />
         <TicketContacts ticket={ticket} />

@@ -17,7 +17,7 @@ import {
   recordSourceOf,
   useRecordOptions,
 } from '~/shared/recordOptions.ts';
-import { type Field, kindOf, optionLabel, textsOf } from './fieldKinds.ts';
+import { type Field, kindOf, useOptionLabel, textsOf } from './fieldKinds.ts';
 
 /** A day as core stores a date value, `YYYY-MM-DD`. */
 const dayText = (day: Date) =>
@@ -73,6 +73,7 @@ export const FieldInput = ({
   onChange: (value: TDataValue) => void;
 }) => {
   const { t } = useTranslation('frontline');
+  const optionLabel = useOptionLabel();
   const options = field.options.map(({ value: option, label }) => ({ value: option, label }));
   const empty = t('empty', 'Empty');
   const scope = `frontline-ticket-new.fields.${field.id}`;

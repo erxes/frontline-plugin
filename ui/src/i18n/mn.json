@@ -1542,6 +1542,7 @@
   "ticket-pipelines": "Тикетийн урсгалууд",
   "ticket-public": "Нийтэд харуулах",
   "ticket-sla": "Тикетийн SLA",
+  "ticket-unknown-option": "Тодорхойгүй ({{value}})",
   "ticket-visibility": "Тикетийн харагдац",
   "tickets": "Тикет",
   "tickets-by-assignee": "Нээлттэй тикет хариуцагчаар",
