@@ -133,16 +133,18 @@ const AccountHealth = ({ id }: { id: string }) => {
   const accounts = useAccounts();
   const account = accounts.data?.accounts.find((row) => row.id === id);
 
-  if (!account) return null;
+  if (!accounts.isEnabled || !account) return null;
 
   return (
     <Button
       variant="ghost"
       size="sm"
-      aria-label={t('account-health', 'Account health for {{name}}', { name: account.name })}
       onClick={() => open({ contentType: ACCOUNT_TYPE, contentId: id })}
     >
       <StatusBadge status={account.status} checkedAt={account.checkedAt} />
+      <span className="sr-only">
+        {t('account-health', 'Account health for {{name}}', { name: account.name })}
+      </span>
     </Button>
   );
 };
@@ -180,7 +182,7 @@ const IntegrationRow = ({ integration }: { integration: Integration }) => {
       {!integration.isConnected ? (
         <StatusBadge status="disconnected" />
       ) : integration.isActive ? (
-        <Badge variant="success">{t('active', 'Active')}</Badge>
+        !integration.accountId && <Badge variant="success">{t('active', 'Active')}</Badge>
       ) : (
         <Badge variant="secondary">{t('archived', 'Archived')}</Badge>
       )}

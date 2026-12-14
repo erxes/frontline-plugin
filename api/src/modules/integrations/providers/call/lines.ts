@@ -1,9 +1,26 @@
-import { and, eq, inArray, ne, notInArray, sql } from 'drizzle-orm';
+import { and, type Column, eq, getTableColumns, inArray, ne, notInArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { PLUGIN } from '#/config.ts';
 import type { Tx } from '#/db/client.ts';
 import { callOperators, callQueues, type OPERATOR_STATUSES, type QueueLive } from '#/db/calls.ts';
 import { sealSecret } from '../../secrets.ts';
+
+// Before migration 0063, a queue without a statistics report held seven default zeroes.
+const reported = (column: Column) =>
+  sql<number | null>`case when ${callQueues.statsAt} is not null then ${column} end`;
+
+const { orgId: _orgId, live: _live, ...columns } = getTableColumns(callQueues);
+
+export const queueColumns = {
+  ...columns,
+  totalCalls: reported(callQueues.totalCalls),
+  answeredCalls: reported(callQueues.answeredCalls),
+  abandonedCalls: reported(callQueues.abandonedCalls),
+  transferredCalls: reported(callQueues.transferredCalls),
+  avgWait: reported(callQueues.avgWait),
+  avgTalk: reported(callQueues.avgTalk),
+  slaRate: reported(callQueues.slaRate),
+};
 
 /**
  * A PBX extension: the number the operator's phone signs in with (the SIP username), such as 3001.

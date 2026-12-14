@@ -297,26 +297,29 @@ describe('a PBX routed through pbx-relay', () => {
     expect(relayed(actions).at(-1)).toMatchObject({ method: 'DELETE', path });
   });
 
-  it('takes its route down again when the account fails to save', async () => {
+  it('leaves the relay untouched when a new account or an existing route fails to save', async () => {
     const actions = fakePbx();
     const owner = clientAs('org-pbx-relay-unsaved');
 
-    // One queue twice: saving its queues fails once the route is up.
+    const queues = [
+      { queue: '6526', name: '' },
+      { queue: '6526', name: 'Again' },
+    ];
+
+    await expect(owner.integrations.call.connect({ ...PBX, queues })).rejects.toBeTruthy();
+    expect(relayed(actions)).toEqual([]);
+    expect((await owner.integrations.accounts.list({})).accounts).toEqual([]);
+
+    const account = await owner.integrations.call.connect({ ...PBX, srcTrunk: 'working' });
     await expect(
-      owner.integrations.call.connect({
+      owner.integrations.call.saveSettings({
         ...PBX,
-        queues: [
-          { queue: '6526', name: '' },
-          { queue: '6526', name: 'Again' },
-        ],
+        accountId: account.id,
+        queues,
+        operators: [],
       }),
     ).rejects.toBeTruthy();
-
-    const [put, taken] = relayed(actions);
-
-    expect(put).toMatchObject({ method: 'PUT' });
-    expect(taken).toMatchObject({ method: 'DELETE', path: put?.path });
-    expect((await owner.integrations.accounts.list({})).accounts).toEqual([]);
+    expect(relayed(actions)).toMatchObject([{ method: 'PUT', body: { trunks: ['working'] } }]);
   });
 
   it('refuses a trunk or queue another install routes, or a PBX the relay does not serve', async () => {
@@ -361,6 +364,12 @@ describe('a PBX routed through pbx-relay', () => {
     // Removing it removes it here, though the relay fails.
     fakePbx({ relay: relayRefuses(500, {}) });
     await owner.integrations.accounts.remove({ ids: [account.id] });
+    const retry = fakePbx();
+    await owner.integrations.accounts.remove({ ids: [account.id] });
+    await owner.integrations.accounts.remove({ ids: [account.id] });
+    expect(relayed(retry)).toMatchObject([
+      { method: 'DELETE', path: `/v1/routes/pbx/${account.id}` },
+    ]);
     expect((await owner.integrations.accounts.list({})).accounts).toEqual([]);
   });
 });

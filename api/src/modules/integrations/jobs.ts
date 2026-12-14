@@ -1,20 +1,18 @@
 import type { PluginJobDelivery } from '@erxes/core-contract';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import pLimit from 'p-limit';
 import { z } from 'zod';
-import { type Tx, withOrg } from '#/db/client.ts';
-import { connectedAccount, currentConnection, integrationAccounts } from '#/db/integrations.ts';
+import { withOrg } from '#/db/client.ts';
+import { connectedAccount, integrationAccounts } from '#/db/integrations.ts';
 import { logger } from '#/logger.ts';
-import { checkAccount, recordCheck } from './accounts.ts';
+import { checkAccount, failedSync } from './accounts.ts';
 import { reportIntegrations } from './catalog.ts';
 import { deliverInbound } from './inbound.ts';
 import type { AccountRow } from './provider.ts';
 import { providerOf } from './providers/index.ts';
-import { checkMail, mail, pullMail } from './providers/mail.ts';
 import { queueMetaBackfill } from './providers/metaFiles.ts';
-import { MAIL_REPAIR, retryState, SyncState } from './providers/mailSync.ts';
-import { stillConnected } from './store.ts';
-import { suppress } from './providers/mailSuppressions.ts';
+import { retryState } from './health.ts';
+import { pullInbox } from './providers/mailSync.ts';
 
 const accountsOf = (orgId: string, provider?: 'mail') =>
   withOrg(orgId, (tx) =>
@@ -36,69 +34,22 @@ const eachAccount = async (rows: AccountRow[], step: (row: AccountRow) => Promis
   await Promise.all(rows.map((row) => limit(() => step(row))));
 };
 
-/** Notes that the mailbox was read up to `state`, so the next run starts after it. */
-const saveSyncState = (
-  tx: Tx,
-  row: AccountRow,
-  state: z.infer<typeof SyncState>,
-  complete = false,
-) =>
-  tx
-    .update(integrationAccounts)
-    .set({
-      syncState: complete
-        ? state
-        : sql`${integrationAccounts.syncState} || ${JSON.stringify(state)}::jsonb`,
-      ...(complete && { status: 'healthy', error: null, checkedAt: sql`now()` }),
-    })
-    .where(currentConnection(row));
+/** An IMAP pull alone can advance the cursor, but only a full check can repair a mailbox. */
+const sync = async (row: AccountRow) => {
+  if (row.status === 'broken' || retryState(row.syncState)?.failedRuns) return checkAccount(row);
 
-/** Keep the last delivered UID. Retry after 2, 4, 8, ... minutes, at most once an hour. */
-const failedSync = async (row: AccountRow, error: unknown) => {
-  logger.error({ err: error, accountId: row.id }, 'mail sync failed');
-  const failedRuns = (retryState(row.syncState)?.failedRuns ?? 0) + 1;
-  const retryAt = Date.now() + Math.min(60, 2 ** failedRuns) * 60_000;
+  return pullInbox(row).catch((error: unknown) => {
+    logger.error({ err: error, accountId: row.id }, 'mail sync failed');
 
-  await recordCheck(row, MAIL_REPAIR, { failedRuns, retryAt });
+    return failedSync(row);
+  });
 };
 
-/** A broken mailbox needs both servers working and a completed pull before it recovers. */
 export const syncMail = async (job: PluginJobDelivery) => {
-  const sync = async (row: AccountRow) => {
-    if ((retryState(row.syncState)?.retryAt ?? 0) > Date.now()) return;
-
-    const { account } = mail.open(row);
-    const state = SyncState.parse(row.syncState);
-
-    if (row.status === 'broken' && (await checkMail(account.config, account.secret)))
-      throw new Error(MAIL_REPAIR);
-
-    const pulled = await pullMail(
-      account.config.imap,
-      account.secret.imapPassword,
-      row.externalId,
-      state,
-    );
-
-    const { uidValidity } = pulled.state;
-
-    await withOrg(job.orgId, async (tx) => {
-      if (await stillConnected(tx, row)) await suppress(tx, job.orgId, row.id, pulled.suppressed);
-    });
-    await deliverInbound(
-      row,
-      pulled.messages.map(({ uid, message }) => ({ ...message, uid })),
-      (tx, { uid }) => saveSyncState(tx, row, { uidValidity, lastUid: uid }),
-    );
-    await withOrg(job.orgId, (tx) => saveSyncState(tx, row, pulled.state, true));
-  };
-
   await eachAccount(await accountsOf(job.orgId, 'mail'), (row) =>
-    sync(row)
-      .catch((error: unknown) => failedSync(row, error))
-      .catch((error: unknown) => {
-        logger.error({ err: error, accountId: row.id }, 'failed mail sync not recorded');
-      }),
+    sync(row).catch((error: unknown) => {
+      logger.error({ err: error, accountId: row.id }, 'failed mail sync not recorded');
+    }),
   );
 };
 

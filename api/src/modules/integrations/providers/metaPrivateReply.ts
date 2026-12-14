@@ -8,7 +8,7 @@ import { logger } from '#/logger.ts';
 import { customerFor, linkCustomer } from '../../inbox/customers.ts';
 import { receiveIn } from '../../inbox/receive.ts';
 import { signalConversations } from '../../inbox/shared.ts';
-import { markRefused } from '../accounts.ts';
+import { markRefused } from '../health.ts';
 import { AccountRefused, type AccountRow } from '../provider.ts';
 import { ProviderRefused } from '../providerApi.ts';
 import { activeIntegrationOf } from '../store.ts';

@@ -2,25 +2,37 @@ import { ORPCError } from '@orpc/server';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { enqueueJob } from '@erxes/plugin-sdk';
-import { INTEGRATION_BROKEN, JOBS } from '#/core.ts';
+import { JOBS } from '#/core.ts';
 import { PERMISSIONS } from '#/permissions.ts';
 import { withOrg } from '#/db/client.ts';
 import { callOperators } from '#/db/calls.ts';
-import {
-  connectedAccount,
-  currentConnection,
-  integrationAccounts,
-  PROVIDERS,
-} from '#/db/integrations.ts';
+import { connectedAccount, integrationAccounts, PROVIDERS } from '#/db/integrations.ts';
 import { logger } from '#/logger.ts';
 import { reads, writes, writesWithCore } from '#/orpc.ts';
-import { MAIL_REPAIR, retryState } from './providers/mailSync.ts';
+import { MAIL_REPAIR } from './providers/mail.ts';
+import { pullInbox } from './providers/mailSync.ts';
 import { signalLines } from './providers/call/lines.ts';
-import { notifyMembers } from '../notify.ts';
+import { holdMetaRoutes } from './providers/metaRelay.ts';
+import { recordCheck, retryState } from './health.ts';
 import { AccountRefused, type AccountRow } from './provider.ts';
 import { providerOf } from './providers/index.ts';
-import { Account, accountColumns, accountRow, removeWebhookKeys, webhookKeyOf } from './store.ts';
-import { integrationPage, reportSoon } from './catalog.ts';
+import {
+  Account,
+  accountColumns,
+  accountRow,
+  metaKey,
+  removeWebhookKeys,
+  webhookKeyOf,
+} from './store.ts';
+import { reportSoon } from './catalog.ts';
+
+/** Keep the last delivered UID and retry after 2, 4, 8, ... minutes, up to an hour. */
+export const failedSync = (row: AccountRow) => {
+  const failedRuns = (retryState(row.syncState)?.failedRuns ?? 0) + 1;
+  const retryAt = Date.now() + Math.min(60, 2 ** failedRuns) * 60_000;
+
+  return recordCheck(row, MAIL_REPAIR, { failedRuns, retryAt });
+};
 
 /**
  * Asks the provider whether `row` still works and records the answer, after pointing its events
@@ -38,7 +50,12 @@ export const checkAccount = async (row: AccountRow, repair?: { webhookKey: strin
 
       if (repair) await provider.repair(repair.webhookKey);
 
-      return provider.check();
+      const refused = await provider.check();
+
+      if (!refused && row.provider === 'mail' && (repair || row.status === 'broken' || retry))
+        await pullInbox(row);
+
+      return refused;
     })
     .catch((failure: unknown) => {
       logger.warn({ err: failure, accountId: row.id }, 'account check failed');
@@ -48,7 +65,7 @@ export const checkAccount = async (row: AccountRow, repair?: { webhookKey: strin
         : 'Check the account settings and reconnect.';
     });
 
-  if (error && row.provider === 'mail') return recordCheck(row, MAIL_REPAIR);
+  if (row.provider === 'mail') return error ? failedSync(row) : recordCheck(row, null, null);
 
   if (phone) {
     // The automatic check runs daily. An explicit repair always checks the new route immediately.
@@ -65,74 +82,6 @@ export const checkAccount = async (row: AccountRow, repair?: { webhookKey: strin
   }
 
   return recordCheck(row, error);
-};
-
-/**
- * Records in its own transaction whether `row` works: healthy, or broken with `error`. Whoever
- * connected an account that just broke hears of it once: the row stays locked while it changes,
- * so of two replies that find the token refused at once, only the first tells.
- */
-export const recordCheck = async (
-  row: AccountRow,
-  error: string | null,
-  retry?: { failedRuns: number; retryAt: number } | null,
-) => {
-  const { checked, wasHealthy } = await withOrg(row.orgId, async (tx) => {
-    const [locked] = await tx
-      .select({ status: integrationAccounts.status })
-      .from(integrationAccounts)
-      .where(currentConnection(row))
-      .for('update');
-
-    const [updated] = await tx
-      .update(integrationAccounts)
-      .set({
-        status: error ? 'broken' : 'healthy',
-        error,
-        checkedAt: sql`now()`,
-        syncState:
-          retry === null
-            ? sql`${integrationAccounts.syncState} - 'failedRuns' - 'retryAt'`
-            : retry &&
-              sql`(${integrationAccounts.syncState} - 'failure') || ${JSON.stringify(retry)}::jsonb`,
-      })
-      .where(currentConnection(row))
-      .returning(accountColumns);
-
-    return { checked: updated, wasHealthy: locked?.status === 'healthy' };
-  });
-
-  if (!checked) return;
-
-  reportSoon(row.orgId);
-
-  if (error && wasHealthy)
-    await notifyMembers(row.orgId, {
-      kind: INTEGRATION_BROKEN,
-      title: 'An integration stopped working',
-      body: `${row.name}: ${error}`,
-      link: integrationPage(row.provider),
-      userIds: [row.createdBy],
-      dedupeKey: `integration-broken:${row.id}:${checked.checkedAt?.toISOString() ?? ''}`,
-    });
-
-  return checked;
-};
-
-/**
- * Marks `row` broken when `error` is the provider refusing its token, or wraps one, as a reply
- * the provider took part of does. A failure to record it is logged, so `error` stays the one the
- * caller sees.
- */
-export const markRefused = async (row: AccountRow, error: unknown) => {
-  const refused =
-    error instanceof Error && error.cause instanceof AccountRefused ? error.cause : error;
-
-  if (!(refused instanceof AccountRefused)) return;
-
-  await recordCheck(row, refused.message).catch((failure: unknown) => {
-    logger.error({ err: failure, accountId: row.id }, 'refused account not marked broken');
-  });
 };
 
 /**
@@ -205,10 +154,37 @@ const repair = writesWithCore(
     return fromCore;
   });
 
-/**
- * Disconnects the accounts: their keys go, then the provider stops sending their events. A
- * provider failure is logged. The account stays for history with no usable credentials.
- */
+/** Claim cleanup under the same locks as connect. A failure rolls back the claim for retry. */
+const disconnect = async (row: AccountRow) => {
+  const stop = providerOf(row.provider).disconnect;
+
+  if (!stop) return;
+
+  try {
+    await withOrg(row.orgId, async (tx) => {
+      if (row.provider === 'facebook' || row.provider === 'instagram')
+        await holdMetaRoutes(tx, [metaKey(row.provider, row.externalId)]);
+
+      const [claimed] = await tx
+        .update(integrationAccounts)
+        .set({ syncState: {} })
+        .where(
+          and(
+            eq(integrationAccounts.id, row.id),
+            eq(integrationAccounts.status, 'disconnected'),
+            sql`${integrationAccounts.syncState} ? 'cleanup'`,
+          ),
+        )
+        .returning({ id: integrationAccounts.id });
+
+      if (claimed) await stop(tx, row);
+    });
+  } catch (error) {
+    logger.warn({ err: error, accountId: row.id, provider: row.provider }, 'disconnect failed');
+  }
+};
+
+/** Revoke access first. A repeated removal retries unfinished relay work without credentials. */
 const remove = writes(PERMISSIONS.integrationManage)
   .route({
     summary: 'Disconnect accounts: delete their keys and stop the provider sending their events',
@@ -228,46 +204,41 @@ const remove = writes(PERMISSIONS.integrationManage)
 
     const active = rows.filter((row) => row.status !== 'disconnected');
 
-    if (!active.length) return { ids: rows.map((row) => row.id) };
+    for (const row of rows)
+      if (row.status !== 'disconnected' || (row.syncState.cleanup && row.provider !== 'telegram'))
+        afterCommit(() => disconnect(row));
 
-    for (const row of active)
-      afterCommit(async () => {
-        try {
-          await providerOf(row.provider).open(row).disconnect();
-        } catch (error) {
-          logger.warn(
-            { err: error, accountId: row.id, provider: row.provider },
-            'disconnect failed',
-          );
-        }
-      });
+    const ids = rows.map((row) => row.id);
 
-    await removeWebhookKeys(tx, member.orgId, input.ids);
+    if (!active.length) return { ids };
+
+    const activeIds = active.map((row) => row.id);
+    await removeWebhookKeys(tx, member.orgId, activeIds);
 
     await tx
       .update(callOperators)
       .set({ sipSecret: null, status: 'unavailable' })
-      .where(inArray(callOperators.accountId, input.ids));
+      .where(inArray(callOperators.accountId, activeIds));
 
     if (active.some((row) => row.provider === 'call' || row.provider === 'callpro'))
       await signalLines(tx, member.orgId);
 
-    const removed = await tx
+    await tx
       .update(integrationAccounts)
       .set({
         status: 'disconnected',
         secret: '',
         connectionId: null,
-        syncState: {},
+        syncState: sql`case when ${integrationAccounts.provider} in ('call','telegram','facebook','instagram')
+          then '{"cleanup":true}'::jsonb else '{}'::jsonb end`,
         error: null,
         checkedAt: null,
       })
-      .where(inArray(integrationAccounts.id, input.ids))
-      .returning({ id: integrationAccounts.id });
+      .where(inArray(integrationAccounts.id, activeIds));
 
     afterCommit(() => reportSoon(member.orgId));
 
-    return { ids: removed.map((row) => row.id) };
+    return { ids };
   });
 
 export const accountProcedures = { list, repair, remove };

@@ -11,10 +11,9 @@ import { reads, writesWithCore } from '#/orpc.ts';
 import { stillConnected } from '../integrations/store.ts';
 import { managesAll } from '../channels/access.ts';
 import { call, pbxOf } from '../integrations/providers/call/call.ts';
+import { queueColumns } from '../integrations/providers/call/lines.ts';
 import { pbxAction, pbxFailed } from '../integrations/providers/call/pbx.ts';
 import { signalCalls } from '../integrations/providers/call/record.ts';
-
-const { orgId: _orgId, live: _live, ...queueColumns } = getTableColumns(callQueues);
 
 const Queue = createSelectSchema(callQueues)
   .omit({ orgId: true, live: true })

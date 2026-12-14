@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { CoreCall, PluginMember } from '@erxes/plugin-sdk';
 import { ORPCError } from '@orpc/server';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { PERMISSIONS } from '#/permissions.ts';
 import { withOrg } from '#/db/client.ts';
@@ -49,11 +49,18 @@ export const createTicket = async (call: CoreCall, body: unknown, key: string) =
   const member = askedMember(call.orgId, call.userId);
 
   return withOrg(call.orgId, async (tx) => {
+    // Two deliveries of one step must agree before either takes a ticket number.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${id}, 0))`);
+
     const [existing] = await tx
-      .select({ id: tickets.id, number: tickets.number })
+      .select({
+        id: tickets.id,
+        // A retry still succeeds after a move, without disclosing a hidden destination's number.
+        number: sql<string | null>`case when ${ticketsSeenBy(member)} then ${tickets.number} end`,
+      })
       .from(tickets)
       .leftJoin(channelMembers, membership(member, tickets.channelId))
-      .where(and(eq(tickets.id, id), ticketsSeenBy(member)));
+      .where(eq(tickets.id, id));
 
     if (existing) return { ticketId: existing.id, number: existing.number };
 

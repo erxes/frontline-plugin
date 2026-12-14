@@ -3,6 +3,7 @@ import type {
   Identity,
   TicketForms as TicketFormsReply,
   VisitorConversation,
+  VisitorData,
   VisitorMessage,
   VisitorMessages,
   VisitorNewTicket as NewTicket,
@@ -35,9 +36,10 @@ declare global {
     /**
      * The visitor the website names before the script loads: an `email`, `phone` or `userId`
      * and its `hash`, signed on the website's server. Unsigned, an email or phone only fills in
-     * the visitor's own contact. `/connect` checks it.
+     * the visitor's own contact. `values` fill the customer's fields by key and `company` links
+     * the company they work at. `/connect` checks it.
      */
-    frontlineMessenger?: Identity;
+    frontlineMessenger?: Partial<Identity> & VisitorData;
   }
 }
 
@@ -73,13 +75,18 @@ export const messengerApi = (base: URL, key: string) => {
     settings: () =>
       http.get(`settings?key=${encodeURIComponent(key)}`).json<Pick<Connected, 'messenger'>>(),
     /** Connects the visitor, as who they typed, else as whom the website names. */
-    connect: (token: string | null, typed?: Identity) =>
-      http
+    connect: (token: string | null, typed?: Identity) => {
+      const { values, company, ...named } = window.frontlineMessenger ?? {};
+      const identity = typed ?? (named.email || named.phone || named.userId ? named : undefined);
+
+      return http
         .post(
           {
             key,
             token: token ?? undefined,
-            identity: typed ?? window.frontlineMessenger,
+            identity,
+            values,
+            company,
             browser: {
               url: location.href,
               hostname: location.hostname,
@@ -89,7 +96,8 @@ export const messengerApi = (base: URL, key: string) => {
           },
           'connect',
         )
-        .json<Connected>(),
+        .json<Connected>();
+    },
     conversations: (token: string) => as(token).get('conversations').json<Conversation[]>(),
     messages: (token: string, id: string, cursor?: string) =>
       as(token)

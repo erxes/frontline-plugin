@@ -141,11 +141,9 @@ describe('calls through a PBX', () => {
       error: 'Check the phone settings and webhook, then reconnect the line and verify calls.',
     });
     fakePbx();
-    await expect(owner.integrations.accounts.repair({ id: account.id })).resolves.toMatchObject({
-      status: 'healthy',
-      error: null,
-      syncState: {},
-    });
+    const repaired = await owner.integrations.accounts.repair({ id: account.id });
+    expect(repaired).toMatchObject({ status: 'healthy', error: null });
+    expect(repaired.syncState).toEqual({});
 
     // The ringing event names no queue, as when the UCM sends it before the queue answers.
     const ringing = JSON.stringify({

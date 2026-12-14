@@ -13,6 +13,9 @@ const SIGNED_VISITOR = `<script>
     email: 'ann@example.com',
     // On your server: HMAC-SHA256 of the email in hex, keyed with the identity secret.
     hash: '<hash>',
+    // Optional: the customer's fields by their key, and the company they work at.
+    values: { plan: 'premium' },
+    company: { name: 'Acme LLC', website: 'https://acme.mn' },
   };
 </script>`;
 
@@ -46,7 +49,7 @@ const IdentitySecret = ({ id, secret }: { id: string; secret: string | null }) =
       <p className="text-sm text-muted-foreground">
         {t(
           'messenger-secret-description',
-          'To sign visitors in, set window.frontlineMessenger before the script with their email, phone or userId and its hash. Without a hash, an email or phone only fills in the visitor’s own contact and never opens an existing customer’s conversations.',
+          'To sign visitors in, set window.frontlineMessenger before the script with their email, phone or userId and its hash. Without a hash, an email or phone only fills in the visitor’s own contact and never opens an existing customer’s conversations. Add values to fill the customer’s fields by key, and company to link the company they work at.',
         )}
       </p>
       {secret && (

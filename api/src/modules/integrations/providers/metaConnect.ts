@@ -9,7 +9,7 @@ import { PERMISSIONS } from '#/permissions.ts';
 import { type Tx, withOrg } from '#/db/client.ts';
 import { connectedAccount, integrationAccounts } from '#/db/integrations.ts';
 import { readsWithCore, writesWithCore } from '#/orpc.ts';
-import { recordCheck } from '../accounts.ts';
+import { recordCheck } from '../health.ts';
 import { inOrder } from '../provider.ts';
 import { providerOf } from './index.ts';
 import { Account, checkInto, Into, metaKey, removeWebhookKeys, saveAccount } from '../store.ts';
@@ -19,7 +19,7 @@ import { askMeta } from './metaGraph.ts';
 import { queueMetaBackfill } from './metaFiles.ts';
 import { type Page, pagesOf, reasonOf, type RefusedPage } from './metaPages.ts';
 import { credentialsOf, FACEBOOK, FACEBOOK_SETTINGS, forgetConnection } from './metaConnection.ts';
-import { routeThroughRelay } from './metaRelay.ts';
+import { holdMetaRoutes, routeThroughRelay } from './metaRelay.ts';
 
 /** Core's event that a connection was added, changed, turned off or removed. */
 export const CONNECTION_CHANGED = 'core.integration.changed';
@@ -149,11 +149,24 @@ const connectionPages = async (orgId: string, connectionId: string) => {
  * Instagram account linked to each. A page Meta refuses is left out and named in `refused`; only
  * when no page connects does it fail.
  */
-const subscribePages = async (orgId: string, connectionId: string, pageIds?: string[]) => {
+const pickedPages = async (orgId: string, connectionId: string, pageIds?: string[]) => {
   const found = await connectionPages(orgId, connectionId);
   const picked = pageIds && new Set(pageIds);
   const pages = picked ? found.pages.filter((page) => picked.has(page.id)) : found.pages;
   const refused = picked ? found.refused.filter((page) => picked.has(page.pageId)) : found.refused;
+
+  return { pages, refused };
+};
+
+const subscribePages = async (
+  tx: Tx,
+  orgId: string,
+  { pages, refused }: Awaited<ReturnType<typeof pickedPages>>,
+) => {
+  await holdMetaRoutes(
+    tx,
+    pages.flatMap(accountsOf).map((account) => account.webhookKey),
+  );
   const done = await subscribeEach(orgId, pages, refused);
 
   if (done.accounts.length === 0)
@@ -217,8 +230,8 @@ const pages = readsWithCore(
   }));
 
 /**
- * Connects the connection's pages (`subscribePages`): those in `pageIds`, or every one. Meta and
- * meta-relay are asked before the transaction opens. Each account records the connection, whose
+ * Connects the connection's pages (`subscribePages`): those in `pageIds`, or every one. The relay
+ * routes stay locked until the webhook keys commit. Each account records the connection, whose
  * app checks its webhooks. Pages connected before are refreshed and linked to it. Started from a
  * channel, the member picks the pages, and only they join it.
  */
@@ -237,7 +250,7 @@ const connect = writesWithCore(
   async (member, input) => {
     await checkInto(member, input.channelId);
 
-    return subscribePages(member.orgId, input.connectionId, input.pageIds);
+    return pickedPages(member.orgId, input.connectionId, input.pageIds);
   },
 )
   .route({
@@ -254,10 +267,11 @@ const connect = writesWithCore(
   )
   .handler(async ({ input, context: { tx, member, afterCommit, fromCore } }) => {
     afterCommit(() => reportSoon(member.orgId));
+    const { accounts, refused } = await subscribePages(tx, member.orgId, fromCore);
 
     return {
-      accounts: await savePages(tx, member, input.connectionId, fromCore.accounts, input.channelId),
-      refused: fromCore.refused,
+      accounts: await savePages(tx, member, input.connectionId, accounts, input.channelId),
+      refused,
     };
   });
 
@@ -281,11 +295,13 @@ const STARTED = new Set(['connected', 'active']);
  */
 const connectSignedIn = async (orgId: string, connectionId: string, userId: string) => {
   try {
-    const { accounts } = await subscribePages(orgId, connectionId);
+    const picked = await pickedPages(orgId, connectionId);
 
-    const saved = await withOrg(orgId, (tx) =>
-      savePages(tx, { orgId, userId }, connectionId, accounts),
-    );
+    const saved = await withOrg(orgId, async (tx) => {
+      const { accounts } = await subscribePages(tx, orgId, picked);
+
+      return savePages(tx, { orgId, userId }, connectionId, accounts);
+    });
 
     reportSoon(orgId);
 
@@ -305,7 +321,9 @@ const stopConnection = async (orgId: string, connectionId: string, stopped: stri
     const found = await tx
       .select()
       .from(integrationAccounts)
-      .where(and(connectedAccount, eq(integrationAccounts.connectionId, connectionId)));
+      .where(and(connectedAccount, eq(integrationAccounts.connectionId, connectionId)))
+      .orderBy(integrationAccounts.id)
+      .for('update');
 
     if (found.length)
       await removeWebhookKeys(
@@ -323,7 +341,7 @@ const stopConnection = async (orgId: string, connectionId: string, stopped: stri
         row,
         `Its Facebook connection in erxes ${stopped}: connect it again through erxes's Facebook connection`,
       );
-      await providerOf(row.provider).open(row).disconnect();
+      await withOrg(orgId, async (tx) => providerOf(row.provider).disconnect?.(tx, row));
     }),
   );
 

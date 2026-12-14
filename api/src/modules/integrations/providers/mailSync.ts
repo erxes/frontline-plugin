@@ -1,18 +1,40 @@
-import { z } from 'zod';
+import { sql } from 'drizzle-orm';
+import { type Tx, withOrg } from '#/db/client.ts';
+import { currentConnection, integrationAccounts } from '#/db/integrations.ts';
+import { deliverInbound } from '../inbound.ts';
+import type { AccountRow } from '../provider.ts';
+import { stillConnected } from '../store.ts';
+import { mail, pullMail, SyncState } from './mail.ts';
+import { suppress } from './mailSuppressions.ts';
+import type { z } from 'zod';
 
-/** Where the last pull left off in INBOX. A new `uidValidity` means the uids started over. */
-export const SyncState = z.object({
-  uidValidity: z.string().min(1),
-  lastUid: z.number().int().nonnegative(),
-});
+/** Preserve any failure a concurrent SMTP check recorded while IMAP was reading. */
+const saveSyncState = (tx: Tx, row: AccountRow, state: z.infer<typeof SyncState>) =>
+  tx
+    .update(integrationAccounts)
+    .set({ syncState: sql`${integrationAccounts.syncState} || ${JSON.stringify(state)}::jsonb` })
+    .where(currentConnection(row));
 
-export const MAIL_REPAIR =
-  'Check IMAP and SMTP settings, then reconnect the mailbox and verify delivery.';
+export const pullInbox = async (row: AccountRow) => {
+  const { account } = mail.open(row);
+  const state = SyncState.parse(row.syncState);
 
-export const retryState = (state: unknown) =>
-  z
-    .object({ failedRuns: z.number().int().nonnegative(), retryAt: z.number().optional() })
-    .safeParse(state).data;
+  const pulled = await pullMail(
+    account.config.imap,
+    account.secret.imapPassword,
+    row.externalId,
+    state,
+  );
 
-export const syncFailure = (state: unknown) =>
-  !SyncState.safeParse(state).success || retryState(state)?.failedRuns ? MAIL_REPAIR : null;
+  const { uidValidity } = pulled.state;
+
+  await withOrg(row.orgId, async (tx) => {
+    if (await stillConnected(tx, row)) await suppress(tx, row.orgId, row.id, pulled.suppressed);
+  });
+  await deliverInbound(
+    row,
+    pulled.messages.map(({ uid, message }) => ({ ...message, uid })),
+    (tx, { uid }) => saveSyncState(tx, row, { uidValidity, lastUid: uid }),
+  );
+  await withOrg(row.orgId, (tx) => saveSyncState(tx, row, pulled.state));
+};

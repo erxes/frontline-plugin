@@ -17,7 +17,11 @@ import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
 import { PLUGIN } from '~/plugin.ts';
 import { type Permission, useCan } from '~/shared/permissions.ts';
-import type { CallCountBadges } from '@/calls/CallCounts.tsx';
+import { CallCounts, type CallCountBadges } from '@/calls/CallCounts.tsx';
+import { InboxNav } from '@/inbox/InboxNav.tsx';
+import { TicketsNav } from '@/tickets/TicketsNav.tsx';
+
+export { InboxGroups } from '@/inbox/InboxNav.tsx';
 
 const CALLS = `/${PLUGIN}/calls`;
 const REPORTS = `/${PLUGIN}/reports`;
@@ -85,7 +89,7 @@ const NavGroup = ({
  * The Calls group: the member's phone, the call history, who to call back and the queues, the
  * last three with their counts once they load.
  */
-export const CallsGroup = ({ counts }: { counts?: CallCountBadges }) => {
+const CallsGroup = ({ counts }: { counts?: CallCountBadges }) => {
   const { t } = useTranslation('frontline');
 
   return (
@@ -124,7 +128,7 @@ export const CallsGroup = ({ counts }: { counts?: CallCountBadges }) => {
  * The Reports group: the overview of conversations, then tickets, Facebook and calls, named as the
  * old pages were, apart from the Tickets and Calls modules' own links.
  */
-export const ReportsGroup = () => {
+const ReportsGroup = () => {
   const { t } = useTranslation('frontline');
 
   return (
@@ -159,5 +163,34 @@ export const ReportsGroup = () => {
         },
       ]}
     />
+  );
+};
+
+/** The same app links fill the Inbox switcher and the sidebar on other pages. */
+export const AppLinks = ({ switcher, children }: { switcher: boolean; children: ReactNode }) => {
+  const { t } = useTranslation('frontline');
+  const can = useCan();
+
+  return (
+    <>
+      <Sidebar.Group variant="flush">
+        <Sidebar.GroupContent>
+          <Sidebar.Menu>
+            {!switcher && can('inboxView') && <InboxNav />}
+            {can('channelView') && <TicketsNav />}
+          </Sidebar.Menu>
+        </Sidebar.GroupContent>
+      </Sidebar.Group>
+      <Sidebar.Group variant="compact">
+        <Sidebar.GroupLabel>{t('tools', 'Tools')}</Sidebar.GroupLabel>
+        <Sidebar.GroupContent>
+          <Sidebar.Menu aria-label={t('tools', 'Tools')}>
+            {children}
+            <ReportsGroup />
+            <CallCounts>{(counts) => <CallsGroup counts={counts} />}</CallCounts>
+          </Sidebar.Menu>
+        </Sidebar.GroupContent>
+      </Sidebar.Group>
+    </>
   );
 };
