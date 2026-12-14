@@ -196,7 +196,7 @@ const LIST_MIN = 300;
 const listWidth = stored({
   key: `${PLUGIN}:inbox-list-width`,
   schema: z.number().min(LIST_MIN),
-  initial: 360,
+  initial: 310,
 });
 
 /**
@@ -274,7 +274,7 @@ const InboxBody = ({ onConnect }: { onConnect?: () => void }) => {
   // A conversation the filters no longer match stays open beside the empty list.
   const empty = conversations.length === 0;
   // Another filter is another list, so what was picked in the last one goes.
-  const filter = JSON.stringify(useListParams());
+  const filter = JSON.stringify(useListParams(false));
 
   if (empty && !openId) return <InboxEmpty onConnect={onConnect} />;
 

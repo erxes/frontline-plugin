@@ -46,11 +46,12 @@ export const listParamsOf = (to: string) => {
  * The filter bar's params, a change held back while the list it asks for loads: the old rows stay
  * on screen until the new ones are in, instead of a skeleton.
  */
-export const useListParams = () => {
+export const useListParams = (scopeByFilter = true) => {
   const { filter, search } = useListFilterParams();
+  const channelId = useChannelScope();
 
   return {
-    filter: useDeferredValue(inChannel(filter, useChannelScope())),
+    filter: useDeferredValue(scopeByFilter ? inChannel(filter, channelId) : filter),
     search: useDeferredValue(search),
   };
 };

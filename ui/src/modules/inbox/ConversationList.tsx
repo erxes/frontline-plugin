@@ -23,6 +23,7 @@ import { useMinute } from '~/shared/hooks.ts';
 import { LoadPage } from '~/shared/List.tsx';
 import type { Paging } from '~/shared/paging.ts';
 import { usePrefetch } from '~/shared/prefetch.ts';
+import { useInboxScroll } from './inboxLocation.ts';
 import { ConversationRow, ROW, type RowHandlers } from './ConversationRow.tsx';
 import { type Conversation, prefetchConversation, useOpenConversation } from './queries.ts';
 
@@ -218,6 +219,8 @@ export const ConversationList = ({
   const viewport = useRef<HTMLDivElement>(null);
   const rows = useRef<VirtualizerHandle>(null);
   const [openId] = useOpenConversation();
+
+  useInboxScroll(viewport);
 
   const handlers: RowHandlers = {
     openId,

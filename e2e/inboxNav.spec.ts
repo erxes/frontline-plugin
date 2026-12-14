@@ -45,22 +45,18 @@ test('the sidebar’s queues and channels filter the inbox and count what waits 
 
   const channels = member.getByRole('list', { name: 'Channels' });
 
-  const channelItem = channels.getByRole('button', {
+  const channelInbox = channels.getByRole('link', {
     name: new RegExp(`^${channel}( \\d+ unread)?$`),
   });
 
-  const channelInbox = channels.getByRole('link', { name: /^Inbox/ });
-
-  await expect(channelItem.getByLabel('1 unread')).toBeVisible();
+  await expect(channelInbox.getByLabel('1 unread')).toBeVisible();
 
   // Another conversation in the channel raises its count without a reload.
   const parcelId = await visitor.write(`Where is my parcel ${unique()}`);
-  await expect(channelItem.getByLabel('2 unread')).toBeVisible();
-
-  // The channel unfolds to its own pages; its inbox shows only its conversations, under its name.
-  await channelItem.click();
   await expect(channelInbox.getByLabel('2 unread')).toBeVisible();
-  await channelInbox.click();
+
+  // Keyboard activation opens the team and reveals its sources.
+  await channelInbox.press('Enter');
   await expect(member).toHaveURL(/\/frontline\/channels\/[^/]+\/inbox$/);
   await expect(member.getByRole('navigation', { name: 'Breadcrumb' })).toContainText(channel);
   await expect(conversations.getByRole('listitem')).toHaveCount(2);
@@ -174,9 +170,13 @@ test('Channels lists the member’s own inbox first; quiet channels fold, a filt
   const team = member.getByRole('list', { name: 'Channels' });
 
   const link = (name: string) =>
-    team.getByRole('button', { name: new RegExp(`^${name}( \\d+ unread)?$`) });
+    team.getByRole('link', { name: new RegExp(`^${name}( \\d+ unread)?$`) });
 
-  await expect(link('Personal inbox')).toBeVisible();
+  const personal = member.getByRole('link', { name: 'My inbox', exact: true });
+  await expect(personal).toBeVisible();
+  expect((await personal.boundingBox())?.y ?? Infinity).toBeLessThan(
+    (await team.boundingBox())?.y ?? 0,
+  );
   await expect(link(busy).getByLabel('1 unread')).toBeVisible();
   await expect(link(first)).toBeHidden();
 
@@ -210,6 +210,64 @@ test('Channels lists the member’s own inbox first; quiet channels fold, a filt
   await menu.click();
   await member.getByRole('menuitem', { name: 'Manage channels' }).click();
   await expect(member).toHaveURL(/\/frontline\/settings\/channels$/);
+});
+
+test('a restricted member can follow a shared link and switch teams before counts arrive', async ({
+  api,
+  plugin,
+  request,
+  newMember,
+}) => {
+  const { page, id } = await newMember(['frontline.inbox.view']);
+  const rpc = await pluginApi(api, request);
+  const a = { name: `A ${unique()}`, memberIds: [id] };
+  const b = { name: `B ${unique()}`, memberIds: [id] };
+  const hidden = `Private ${unique()}`;
+  const sales = await rpc('channels/create', a, Id);
+  const support = await rpc('channels/create', b, Id);
+  await rpc('channels/create', { name: hidden }, Id);
+  const key = await messengerIn(rpc, {}, support.id);
+  const message = `Which team? ${unique()}`;
+  const conversationId = await (await visitorOf(request, plugin, key)).write(message);
+
+  // Hold counts through navigation and then fail them. Neither outcome may hide a link.
+  const gate = Promise.withResolvers<void>();
+  await page.route('**/rpc/conversations/counts*', async (route) => {
+    await gate.promise;
+    await route.fulfill({ status: 503 });
+  });
+  await page.goto(`${INBOX}?conversationId=${conversationId}`);
+  const channels = page.getByRole('list', { name: 'Channels' });
+  const first = channels.getByRole('link', { name: a.name, exact: true });
+  const second = channels.getByRole('link', { name: b.name, exact: true });
+  const thread = page.getByRole('region', { name: 'Conversation' });
+
+  await expect(page).toHaveURL(
+    new RegExp(`/channels/${support.id}/inbox\\?conversationId=${conversationId}`),
+  );
+  await expect(thread).toContainText(message);
+  await expect(channels).not.toContainText(hidden);
+  await expect(page.getByRole('link', { name: 'Team inbox' })).toBeHidden();
+  await expect(second).toContainText('…');
+  await channels.getByRole('link', { name: 'Messenger' }).press('Enter');
+  await page
+    .getByRole('list', { name: 'Conversations' })
+    .getByRole('button', { name: /Which team/ })
+    .click();
+  await expect(thread).toContainText(message);
+  await first.press('Enter');
+  await expect(page).toHaveURL(new RegExp(`/channels/${sales.id}/inbox$`));
+  gate.resolve();
+  await second.press('Enter');
+  await expect(page).toHaveURL(/kind/);
+  await expect(thread).toContainText(message);
+  await page
+    .getByRole('list', { name: 'Channel queue' })
+    .getByRole('link', { name: 'Participated' })
+    .press('Enter');
+  await expect(page).toHaveURL(new RegExp(`/channels/${support.id}/inbox.*participantIds`));
+  await page.goto(INBOX);
+  await expect(page).toHaveURL(new RegExp(`/channels/${support.id}/inbox.*participantIds`));
 });
 
 test('a member without the inbox permission gets neither the Inbox link nor its groups', async ({
