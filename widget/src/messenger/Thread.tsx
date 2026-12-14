@@ -1,3 +1,4 @@
+import { botText, webLink } from '@frontline/api/messenger/view';
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import type { Uploaded } from '../shared/http.ts';
@@ -16,10 +17,17 @@ const loadBlocks = async () => (await import('./blocks/AgentBlocks.tsx')).AgentB
 
 type Blocks = Awaited<ReturnType<typeof loadBlocks>>;
 
+const linked = (content: string) =>
+  botText(content, (url, label, key) => (
+    <a key={key} href={url} target="_blank" rel="noreferrer">
+      {label}
+    </a>
+  ));
+
 /** A message from the team, the bot or the messenger itself, on the left. */
 export const TeamNote = ({ children }: { children: ComponentChildren }) => (
   <div class="fl-message">
-    <div class="fl-bubble">{children}</div>
+    <div class="fl-bubble">{typeof children === 'string' ? linked(children) : children}</div>
   </div>
 );
 
@@ -67,7 +75,13 @@ const Bubble = ({
   return (
     <div class={message.fromVisitor ? 'fl-message fl-mine' : 'fl-message'}>
       <div class="fl-bubble">
-        {message.content}
+        {message.fromAgent && (
+          <strong>
+            {t('AI agent')}
+            <br />
+          </strong>
+        )}
+        {message.fromVisitor ? message.content : linked(message.content)}
         {message.attachments.length > 0 && <Files files={message.attachments} urlOf={urlOf} />}
       </div>
       {Blocks && <Blocks blocks={message.blocks} />}
@@ -169,7 +183,7 @@ export const BotMenu = ({
     <>
       <div class="fl-menu">
         {settings.botMenu.map((item) =>
-          item.link ? (
+          item.link && webLink(item.link) ? (
             <a key={item.text} href={item.link} target="_blank" rel="noopener">
               {item.text}
             </a>

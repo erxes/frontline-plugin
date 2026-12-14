@@ -99,7 +99,8 @@
 
 /* The hero's last stretch fades into the panel, so the cards over it have no hard edge behind. */
 .fl-hero {
-  padding: 28px 24px 56px;
+  position: relative;
+  padding: 30px 24px 64px;
   background: var(--fl-color);
   color: var(--fl-text);
   mask-image: linear-gradient(to bottom, #000 calc(100% - 48px), transparent);
@@ -583,21 +584,14 @@ button.fl-card {
   }
 }
 
-/* The hero: the colour lit from the top left, a soft glow, and an edge that melts into the panel. */
-.fl-hero,
-.fl-hero-glossy .fl-hero,
-.fl-hero-aurora .fl-hero,
-.fl-hero-mesh .fl-hero {
-  position: relative;
-  padding: 30px 24px 64px;
-  background:
-    radial-gradient(120% 90% at 0% 0%, rgb(255 255 255 / 0.28), transparent 55%),
-    radial-gradient(80% 80% at 100% 10%, rgb(255 255 255 / 0.12), transparent 60%),
-    linear-gradient(160deg, var(--fl-color), color-mix(in srgb, var(--fl-color) 70%, #000));
+.fl-nav-pill .fl-body .fl-primary,
+.fl-nav-pill .fl-links a {
+  border-radius: 999px;
 }
-
-.fl-hero-flat .fl-hero {
-  background: var(--fl-color);
+.fl-nav-fluid .fl-body .fl-primary,
+.fl-nav-fluid .fl-links a {
+  width: 100%;
+  border-radius: 6px;
 }
 
 @keyframes fl-breathe {

@@ -67,14 +67,14 @@ const Starters = () => {
 const useMakeAgent = () => {
   const navigate = useNavigate();
   const [integrationId] = useQueryState(FOR_INTEGRATION, parseAsString);
-  const { setAsync } = useSetAgent();
+  const { set } = useSetAgent();
   const create = useMutation(orpc.agents.create.mutationOptions(useAgentChange()));
 
   const make = (values: AgentFields) =>
     create
       .mutateAsync(values)
-      .then(async ({ id }) => {
-        if (integrationId) await setAsync({ id: integrationId, agentId: id }).catch(() => null);
+      .then(({ id }) => {
+        if (integrationId) set({ id: integrationId, agentId: id });
 
         return navigate(agentPath(id), { replace: true });
       })

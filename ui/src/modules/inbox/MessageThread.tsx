@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { type CustomContainerComponentProps, Virtualizer } from 'virtua';
 import { type Conversation, type Message, useMessages } from './queries.ts';
 import { LoadPage } from '~/shared/List.tsx';
+import { ReplyWindow } from './PrivateMessage.tsx';
 import { takesNotesOnly } from '~/shared/kinds.tsx';
 import { useCustomer } from '~/shared/Person.tsx';
 import type { Sending, useSendMessage } from './changes.ts';
@@ -294,6 +295,7 @@ export const MessageThread = ({ conversation, send, sending }: ThreadProps) => {
 
   return (
     <>
+      <ReplyWindow conversation={conversation} messages={messages} />
       <PinnedBar conversationId={conversation.id} onJump={(message) => void jump(message)} />
       <ScrollArea.Root className="relative min-h-0 flex-1">
         <ScrollArea.Viewport ref={viewport}>

@@ -1,3 +1,4 @@
+import { botText } from '@frontline/api/messenger/view';
 import {
   Checkbox,
   cn,
@@ -196,7 +197,7 @@ const Summary = ({
             unread ? 'text-foreground' : 'text-muted-foreground',
           )}
         >
-          {preview}
+          {conversation.customerRespondedLast ? preview : botText(preview, (_, label) => label)}
         </span>
         {unread && (
           <span className="size-2 shrink-0 rounded-full bg-primary">

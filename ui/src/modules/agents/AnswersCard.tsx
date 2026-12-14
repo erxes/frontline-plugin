@@ -1,14 +1,30 @@
 import { IconPlus } from '@tabler/icons-react';
 import { Badge, Button, Combobox, EntityPicker, Form, Popover, useOpenRecord } from 'erxes-ui';
+import { useQuery } from '@tanstack/react-query';
+import { channelsQuery } from '~/shared/reference.ts';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { INTEGRATION_TYPE } from '~/plugin.ts';
 import { KindIcon } from '~/shared/kinds.tsx';
 import { type Agent, useAgents, useAnswerable, useSetAgent } from './queries.ts';
 
+const useIntegrationLabel = () => {
+  const channels = useQuery(channelsQuery).data?.channels ?? [];
+
+  return ({ name, channelId }: { name: string; channelId: string }) => {
+    const channel = channels.find((row) => row.id === channelId);
+
+    if (!channel) return name;
+    const duplicate = channels.some((row) => row.id !== channelId && row.name === channel.name);
+
+    return [name, channel.name, duplicate && channel.id.slice(-6)].filter(Boolean).join(' · ');
+  };
+};
+
 /** Adds an integration the member manages; one another agent answers names that agent. */
 const AddIntegration = ({ agentId }: { agentId: string }) => {
   const { t } = useTranslation('frontline');
+  const label = useIntegrationLabel();
   const [open, setOpen] = useState(false);
   const integrations = useAnswerable();
   const agents = useAgents().data ?? [];
@@ -31,14 +47,14 @@ const AddIntegration = ({ agentId }: { agentId: string }) => {
       <Combobox.Content align="start">
         <EntityPicker
           items={choices}
-          itemKey={({ id, name }) => ({ id, label: name })}
+          itemKey={(row) => ({ id: row.id, label: label(row) })}
           renderItem={(row) => {
             const other = agents.find(({ id }) => id === row.agentId);
 
             return (
               <span className="flex min-w-0 items-center gap-2">
                 <KindIcon kind={row.kind} className="size-4 shrink-0" />
-                <span className="truncate">{row.name}</span>
+                <span className="truncate">{label(row)}</span>
                 {other && (
                   <span className="truncate text-xs text-muted-foreground">{other.name}</span>
                 )}
@@ -64,6 +80,7 @@ const AddIntegration = ({ agentId }: { agentId: string }) => {
 /** The integrations the agent answers, each with an × that hands it back to people. */
 export const AnswersCard = ({ agent, editable }: { agent: Agent; editable: boolean }) => {
   const { t } = useTranslation('frontline');
+  const label = useIntegrationLabel();
   const { open } = useOpenRecord();
   const { set } = useSetAgent();
   const answered = (useAnswerable().data ?? []).filter((row) => row.agentId === agent.id);
@@ -85,17 +102,16 @@ export const AnswersCard = ({ agent, editable }: { agent: Agent; editable: boole
               onClick={() => open({ contentType: INTEGRATION_TYPE, contentId: row.id, tab: 'bot' })}
             >
               <KindIcon kind={row.kind} className="size-3.5 shrink-0" />
-              <span className="truncate">{row.name}</span>
+              <span className="truncate">{label(row)}</span>
             </button>
           </Badge>
         ))}
-        {editable ? (
-          <AddIntegration agentId={agent.id} />
-        ) : (
-          answered.length === 0 && (
-            <span className="text-sm text-muted-foreground">{t('none', 'None')}</span>
-          )
+        {!answered.length && (
+          <span className="text-sm text-muted-foreground">
+            {t('agent-unassigned', 'People answer until you assign an integration.')}
+          </span>
         )}
+        {editable && <AddIntegration agentId={agent.id} />}
       </div>
     </Form.Section>
   );

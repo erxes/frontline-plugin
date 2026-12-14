@@ -2,6 +2,25 @@
 // widget's settings preview draws it from a member's unsaved settings.
 import type { MessengerConfig } from './adapter.ts';
 
+/** Render only web links. Preview rows use the label without nesting links in a button. */
+export const webLink = (url: string) => /^https?:\/\//i.test(url) && URL.canParse(url);
+
+export const botText = <T>(text: string, link: (url: string, label: string, key: string) => T) => {
+  const occurrences = new Map<string, number>();
+
+  return text.split(/(\[[^\]\n]+\]\([^\s)]*\)|https?:\/\/[^\s<>]+)/gi).map((part, index) => {
+    if (index % 2 === 0) return part;
+    const match = /^\[([^\]]+)\]\((.*)\)$/.exec(part);
+    const url = match?.[2] ?? part;
+
+    if (!webLink(url)) return part;
+    const count = (occurrences.get(url) ?? 0) + 1;
+    occurrences.set(url, count);
+
+    return link(url, match?.[1] ?? url, `${url}:${count}`);
+  });
+};
+
 const WEEKDAYS = [
   'sunday',
   'monday',

@@ -15,17 +15,27 @@ export const ImageField = ({
 }: {
   value: string;
   onChange: (file: Attachment | null) => void;
-}) => (
-  <Upload.Root
-    value={value}
-    onChange={({ url, name, type, size }) =>
-      onChange(url ? { url, name: name ?? url, type, size } : null)
-    }
-  >
-    <Upload.Preview />
-    {value && <Upload.RemoveButton type="button" variant="ghost" />}
-  </Upload.Root>
-);
+}) => {
+  const { t } = useTranslation('frontline');
+
+  return (
+    <Upload.Root
+      className="flex-wrap min-w-0"
+      value={value}
+      onChange={({ url, name, type, size }) =>
+        onChange(url ? { url, name: name ?? url, type, size } : null)
+      }
+    >
+      <Upload.Preview />
+      {value && (
+        <Upload.Button type="button" variant="outline" size="sm">
+          {t('replace-image', 'Replace')}
+        </Upload.Button>
+      )}
+      {value && <Upload.RemoveButton type="button" variant="ghost" />}
+    </Upload.Root>
+  );
+};
 
 /** Files as a `FileList`, the shape `useUpload` takes. */
 const listOf = (files: File[]) => {

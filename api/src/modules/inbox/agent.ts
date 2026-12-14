@@ -242,6 +242,7 @@ const postAnswer = (orgId: string, eventId: string, finished: z.output<typeof Fi
     const posted = await addBotMessage(tx, orgId, conversation, finished.answer, {
       id: eventId,
       blocks: finished.blocks,
+      agentId: finished.agentId,
     });
 
     if (posted) await signalConversations(tx, orgId, [conversation]);

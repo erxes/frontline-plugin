@@ -11,6 +11,7 @@ import { fail } from '../fail.ts';
 import { underKeyLimit } from '../limits.ts';
 import { orderOf, PageInput } from '../paging.ts';
 import { type Incoming, receive } from '../inbox/receive.ts';
+import { fromAgent } from '../inbox/post.ts';
 import { handToPerson } from '../inbox/operator.ts';
 import { typingTopic } from '../inbox/shared.ts';
 import { MessengerConfig, messenger } from './adapter.ts';
@@ -28,6 +29,7 @@ const visitorMessage = {
   blocks: messages.blocks,
   /** A survey the visitor votes on, read from `/surveys/:messageId`. */
   surveyId: messages.surveyId,
+  fromAgent,
   fromVisitor: isNotNull(messages.customerId),
   createdAt: messages.createdAt,
 };
@@ -240,6 +242,7 @@ const deliver = async (
     attachments: message.attachments,
     blocks: message.blocks,
     surveyId: message.surveyId,
+    fromAgent: false,
     fromVisitor: true,
     createdAt: message.createdAt,
   };

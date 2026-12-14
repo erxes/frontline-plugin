@@ -1,3 +1,4 @@
+import { botText } from '@frontline/api/messenger/view';
 import { useState } from 'preact/hooks';
 import type { Conversation, Settings } from './api.ts';
 import { hoursOf, statusOf, timeOf } from './hours.ts';
@@ -22,7 +23,15 @@ const Hero = ({ settings }: { settings: Settings }) => {
 
   return (
     <header class="fl-hero">
-      {settings.logo && <img class="fl-logo" src={settings.logo} alt="" />}
+      {settings.logo && (
+        <img
+          key={settings.logo}
+          class="fl-logo"
+          onError={(event) => (event.currentTarget.hidden = true)}
+          src={settings.logo}
+          alt=""
+        />
+      )}
       <h2>{settings.greetingTitle || settings.name}</h2>
       {settings.greetingMessage && <p>{settings.greetingMessage}</p>}
       <div class="fl-team">
@@ -64,7 +73,11 @@ const Chats = ({
           {conversations.map((conversation) => (
             <li key={conversation.id}>
               <button type="button" onClick={() => onOpen(conversation.id)}>
-                <span class="fl-preview">{conversation.content || t('Attachment')}</span>
+                <span class="fl-preview">
+                  {conversation.content
+                    ? botText(conversation.content, (_, label) => label)
+                    : t('Attachment')}
+                </span>
                 <span class="fl-meta">
                   {timeOf(conversation.lastMessageAt, settings.language, t)}
                   {conversation.unreadCount > 0 && (

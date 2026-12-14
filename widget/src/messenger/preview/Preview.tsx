@@ -3,6 +3,7 @@ import {
   PREVIEW_READY,
   type PreviewMessage,
   visitorView,
+  webLink,
 } from '@frontline/api/messenger/view';
 import { useEffect, useState } from 'preact/hooks';
 import type { Settings } from '../api.ts';
@@ -25,9 +26,20 @@ const usePosted = () => {
       const { name, config, supporters } = event.data;
 
       // A link half typed in the form isn't a URL yet, and the home page reads its host.
-      const links = config.links.filter((link) => URL.canParse(link));
+      const links = config.links.filter(webLink);
 
-      setSettings(visitorView({ ...config, links, name }, supporters, new Date()));
+      setSettings(
+        visitorView(
+          {
+            ...config,
+            links,
+            name,
+            websiteApps: config.websiteApps.filter((app) => webLink(app.url)),
+          },
+          supporters,
+          new Date(),
+        ),
+      );
     };
 
     window.addEventListener('message', take);

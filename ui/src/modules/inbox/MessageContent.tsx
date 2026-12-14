@@ -1,3 +1,4 @@
+import { botText } from '@frontline/api/messenger/view';
 import { IconClock, IconExternalLink, IconFile, IconPhotoOff } from '@tabler/icons-react';
 import { Button, cn, Dialog, editorText } from 'erxes-ui';
 import parse from 'html-react-parser';
@@ -5,6 +6,13 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Sending } from './changes.ts';
 import { type Message, useLinkPreviews } from './queries.ts';
+
+export const BotText = ({ content }: { content: string }) =>
+  botText(content, (url, label, key) => (
+    <a key={key} className="underline" href={url} target="_blank" rel="noreferrer">
+      {label}
+    </a>
+  ));
 
 /** A line of an email's quoted history: `>` marks, one per level, before the text. */
 const QUOTED = /^\s*>/;
@@ -103,6 +111,13 @@ export const MessageBody = ({
         bot && !message.internal && 'border border-primary/40 bg-primary/5',
         message.internal && 'border border-dashed border-warning bg-warning/20',
       );
+
+  if (bot && !message.internal)
+    return (
+      <div className={cn(className, 'whitespace-pre-wrap')}>
+        <BotText content={message.content} />
+      </div>
+    );
 
   if (!message.html) return <PlainText content={message.content} className={className} />;
 

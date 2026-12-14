@@ -42,6 +42,7 @@ const Page = z.object({
   items: z.array(
     z.object({
       content: z.string(),
+      fromAgent: z.boolean(),
       fromVisitor: z.boolean(),
       blocks: z.array(z.record(z.string(), z.unknown())),
     }),
@@ -113,14 +114,17 @@ describe("a messenger's agent", () => {
     await agentFinished('org-id-agent-b', 'ev-b', id, 'We do.', shown);
 
     expect(await visitorReads(token, id)).toEqual([
-      { content: 'Do you ship daily?', fromVisitor: true, blocks: [] },
-      { content: 'We do.', fromVisitor: false, blocks },
+      { content: 'Do you ship daily?', fromAgent: false, fromVisitor: true, blocks: [] },
+      { content: 'We do.', fromAgent: true, fromVisitor: false, blocks },
     ]);
     expect(
       (await teammate.conversations.messages.list({ conversationId: id })).messages.map(
         (message) => message.blocks,
       ),
     ).toEqual([blocks, []]);
+    expect(
+      (await teammate.conversations.messages.list({ conversationId: id })).messages[0]?.fromAgent,
+    ).toBe(true);
     expect(await teammate.conversations.get({ id })).toMatchObject({
       operator: 'bot',
       content: 'We do.',
@@ -275,8 +279,8 @@ describe("a messenger's common questions", () => {
     const id = tapped.conversationId;
 
     expect(await visitorReads(token, id)).toEqual([
-      { content: 'Do you ship to Darkhan?', fromVisitor: true, blocks: [] },
-      { content: 'Yes, in two days.', fromVisitor: false, blocks: [] },
+      { content: 'Do you ship to Darkhan?', fromAgent: false, fromVisitor: true, blocks: [] },
+      { content: 'Yes, in two days.', fromAgent: false, fromVisitor: false, blocks: [] },
     ]);
     expect(await teammate.conversations.get({ id })).toMatchObject({
       operator: 'bot',
@@ -300,9 +304,9 @@ describe("a messenger's common questions", () => {
     await send(token, 'Do you ship to Darkhan today?', id);
 
     expect(await visitorReads(token, id)).toEqual([
-      { content: 'do you SHIP to darkhan ?!', fromVisitor: true, blocks: [] },
-      { content: 'Yes, in two days.', fromVisitor: false, blocks: [] },
-      { content: 'Do you ship to Darkhan today?', fromVisitor: true, blocks: [] },
+      { content: 'do you SHIP to darkhan ?!', fromAgent: false, fromVisitor: true, blocks: [] },
+      { content: 'Yes, in two days.', fromAgent: false, fromVisitor: false, blocks: [] },
+      { content: 'Do you ship to Darkhan today?', fromAgent: false, fromVisitor: true, blocks: [] },
     ]);
     expect(agentGot(id).map(({ text }) => text)).toEqual(['Do you ship to Darkhan today?']);
   });

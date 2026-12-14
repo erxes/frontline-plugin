@@ -95,6 +95,9 @@ test('an agent is made from a starter, given knowledge, put on a messenger and d
 
   await agent.click();
   await page.getByRole('option', { name, exact: true }).click();
+  const review = page.getByRole('alertdialog');
+  await expect(review).toContainText(topic);
+  await review.getByRole('button', { name: 'Enable answers' }).click();
   await expect(agent).toHaveText(name);
   await expect(panel.getByRole('combobox', { name: 'Answers again after' })).toBeVisible();
   await panel.getByRole('link', { name: `Open ${name}` }).click();

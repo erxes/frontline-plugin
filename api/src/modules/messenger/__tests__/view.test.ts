@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vite-plus/test';
 import { MessengerConfig } from '../adapter.ts';
-import { isOnlineAt } from '../view.ts';
+import { botText, isOnlineAt } from '../view.ts';
+
+it('links only web addresses in bot text', () => {
+  const linked = botText(
+    '[Docs](https://example.org) [unsafe](javascript:alert) https://example.net',
+    (url, label) => ({ url, label }),
+  );
+
+  expect(linked).toContainEqual({ url: 'https://example.org', label: 'Docs' });
+  expect(linked).toContainEqual({ url: 'https://example.net', label: 'https://example.net' });
+  expect(linked).toContain('[unsafe](javascript:alert)');
+});
 
 /** Whether `config` reads as online at each of `times`, November 2026 UTC days and hours. */
 const on = (config: MessengerConfig, ...times: string[]) =>

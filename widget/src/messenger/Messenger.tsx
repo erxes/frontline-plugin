@@ -220,6 +220,7 @@ export const Shell = ({
   children: ComponentChildren;
 }) => {
   const open = shown === true;
+  const [missing, setMissing] = useState<string | null>(null);
   const { panel, toggle } = useFollowingFocus(shown);
   const text = useTextIn(languageOf(settings.language));
 
@@ -231,7 +232,7 @@ export const Shell = ({
   return (
     <TextProvider value={text}>
       <div
-        class={`fl fl-hero-${settings.heroStyle} ${schemeOf(settings.backgroundColor)}`}
+        class={`fl fl-nav-${settings.navigation} fl-hero-${settings.heroStyle} ${schemeOf(settings.backgroundColor)}`}
         lang={settings.language}
         style={{
           '--fl-color': settings.color,
@@ -270,8 +271,12 @@ export const Shell = ({
           >
             {open ? (
               <CloseIcon />
-            ) : settings.launcherLogo ? (
-              <img src={settings.launcherLogo} alt="" />
+            ) : settings.launcherLogo && missing !== settings.launcherLogo ? (
+              <img
+                onError={() => setMissing(settings.launcherLogo)}
+                src={settings.launcherLogo}
+                alt=""
+              />
             ) : (
               <ChatIcon />
             )}
