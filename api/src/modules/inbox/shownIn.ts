@@ -8,10 +8,16 @@ import { managesAll } from '../channels/access.ts';
 import { ROUTES_ITSELF } from '../integrations/routing.ts';
 
 /** Native integrations have no account. A disconnected provider keeps its integration for history. */
-export const integrationConnected = sql<boolean>`(${integrations.accountId} is null or exists (
+const connected = (lock: SQL) => sql<boolean>`(${integrations.accountId} is null or exists (
   select 1 from ${integrationAccounts}
   where ${integrationAccounts.id} = ${integrations.accountId} and ${connectedAccount}
+  ${lock}
 ))`;
+
+export const integrationConnected = connected(sql``);
+
+/** Hold the account through a change of bot ownership, so disconnect waits for it. */
+export const holdConnection = connected(sql`for share`);
 
 // A select built inside `sql` names its fields by their keys, so the ones here write their own.
 const SHOWN = 'frontline_shown_integrations';
