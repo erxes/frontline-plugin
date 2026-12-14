@@ -1,24 +1,28 @@
 import { ORPCError } from '@orpc/server';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { type Tx, withOrg } from '#/db/client.ts';
 import { conversations, integrations, messages } from '#/db/inbox.ts';
 import { META_PROVIDERS, metaPrivateReplies, type MetaProvider } from '#/db/meta.ts';
 import { logger } from '#/logger.ts';
+import { takeOver } from '../../inbox/assign.ts';
+import { handToPerson } from '../../inbox/operator.ts';
 import { customerFor, linkCustomer } from '../../inbox/customers.ts';
 import { receiveIn } from '../../inbox/receive.ts';
-import { signalConversations } from '../../inbox/shared.ts';
+import { signalConversations, signalMembers } from '../../inbox/shared.ts';
 import { markRefused } from '../health.ts';
 import { AccountRefused, type AccountRow } from '../provider.ts';
-import { ProviderRefused } from '../providerApi.ts';
 import { activeIntegrationOf } from '../store.ts';
 import { forgetConnection } from './metaConnection.ts';
 import { graph, metaAccount, TOKEN_REFUSED } from './metaGraph.ts';
 import {
   type Code,
   codeOf,
+  failed,
   notSent,
+  type Outcome,
   type PrivateReplyResult as Result,
+  UNSENT,
 } from './metaPrivateReplyResult.ts';
 import { providerOf } from './index.ts';
 
@@ -41,8 +45,8 @@ type Claim =
   | ({ status: 'delivered' } & Delivered)
   | { status: 'blocked'; result: Result };
 
-const blocked = (code: Code, known?: Partial<Result>): Claim => ({
-  status: 'blocked',
+const blocked = (code: Code, known?: Partial<Result>) => ({
+  status: 'blocked' as const,
   result: notSent(code, known),
 });
 
@@ -59,14 +63,22 @@ const pageOf = (row: AccountRow) =>
 const commentOf = async (tx: Tx, accountId: string, commentId: string) => {
   const rows = await tx
     .select({
+      id: conversations.id,
+      operator: conversations.operator,
       accountId: integrations.accountId,
-      customerId: messages.customerId,
+      customerId: conversations.customerId,
       expired: sql<boolean>`${messages.createdAt} < now() - interval '7 days'`,
     })
     .from(messages)
     .innerJoin(conversations, eq(conversations.id, messages.conversationId))
     .innerJoin(integrations, eq(integrations.id, conversations.integrationId))
-    .where(and(eq(messages.externalId, commentId), inArray(integrations.kind, META_PROVIDERS)));
+    .where(
+      and(
+        eq(messages.externalId, commentId),
+        isNotNull(messages.customerId),
+        inArray(integrations.kind, META_PROVIDERS),
+      ),
+    );
 
   return rows.find((row) => row.accountId === accountId) ?? rows[0];
 };
@@ -97,6 +109,8 @@ const claim = async (
 
   if (!held) throw new ORPCError('INTERNAL_SERVER_ERROR');
 
+  if (held.accountId !== accountId) return blocked('wrong_account');
+
   const { metaMessageId, recipientId, metaCode, error } = held;
 
   if (held.status === 'sent')
@@ -112,7 +126,7 @@ const claim = async (
 
   const [again] = await tx
     .update(metaPrivateReplies)
-    .set({ status: 'sending', accountId, idempotencyKey, updatedAt: sql`now()` })
+    .set({ status: 'sending', idempotencyKey, updatedAt: sql`now()` })
     .where(and(heldAt(provider, commentId), eq(metaPrivateReplies.status, 'refused')))
     .returning({ commentId: metaPrivateReplies.commentId });
 
@@ -130,6 +144,7 @@ const prepare = (reply: PrivateReply) =>
       token,
       integrationId: await activeIntegrationOf(tx, row),
       customerId: comment?.customerId ?? null,
+      thread: comment?.accountId === row.id ? comment : null,
     };
 
     const refused =
@@ -141,48 +156,34 @@ const prepare = (reply: PrivateReply) =>
             ? blocked('message_too_long')
             : null;
 
-    return { ...account, claimed: refused ?? (await claim(tx, provider, reply)) };
+    return { ...account, refused };
   });
 
 type Prepared = Awaited<ReturnType<typeof prepare>>;
 
-const Sent = z.object({ message_id: z.string(), recipient_id: z.string().optional() });
+const Sent = z.object({
+  message_id: z.string().trim().min(1),
+  recipient_id: z.string().optional(),
+});
 
-type Outcome = Pick<
-  typeof metaPrivateReplies.$inferSelect,
-  'status' | 'metaMessageId' | 'recipientId' | 'metaCode' | 'metaSubcode' | 'error'
->;
+class Skipped extends Error {
+  readonly decision: Exclude<Claim, { status: 'claimed' }> | null;
 
-const UNSENT = {
-  metaMessageId: null,
-  recipientId: null,
-  metaCode: null,
-  metaSubcode: null,
-  error: null,
-};
+  constructor(decision: Skipped['decision']) {
+    super('Private send skipped');
+    this.decision = decision;
+  }
+}
 
-const failed = (error: unknown): Outcome => {
-  const why = error instanceof Error ? error.message : 'Meta did not answer';
-
-  if (error instanceof AccountRefused)
-    return { ...UNSENT, status: 'refused', metaCode: TOKEN_REFUSED, error: why };
-
-  if (error instanceof ProviderRefused && error.status >= 400 && error.status < 500)
-    return {
-      ...UNSENT,
-      status: 'refused',
-      metaCode: error.code ?? null,
-      metaSubcode: error.subcode ?? null,
-      error: why,
-    };
-
-  return { ...UNSENT, status: 'unknown', error: why };
-};
-
-const send = async ({ row, token }: Prepared, { commentId, message }: PrivateReply) => {
+const send = async (
+  { row, token }: Prepared,
+  { commentId, message }: PrivateReply,
+  beforeRequest: () => Promise<void>,
+) => {
   const answer = Sent.safeParse(
     await graph(`${pageOf(row)}/messages`, token, {
       method: 'POST',
+      beforeRequest,
       body: { recipient: { comment_id: commentId }, message: { text: message } },
     }),
   );
@@ -197,23 +198,11 @@ const send = async ({ row, token }: Prepared, { commentId, message }: PrivateRep
   };
 };
 
-const settle = (
-  provider: MetaProvider,
-  { orgId, commentId }: PrivateReply,
-  { status, metaMessageId, recipientId, metaCode, metaSubcode, error }: Outcome,
-) =>
+const settle = (provider: MetaProvider, { orgId, commentId }: PrivateReply, outcome: Outcome) =>
   withOrg(orgId, (tx) =>
     tx
       .update(metaPrivateReplies)
-      .set({
-        status,
-        metaMessageId,
-        recipientId,
-        metaCode,
-        metaSubcode,
-        error,
-        updatedAt: sql`now()`,
-      })
+      .set({ ...outcome, updatedAt: sql`now()` })
       .where(heldAt(provider, commentId)),
   );
 
@@ -244,7 +233,10 @@ const keepInInbox = async (
       sentBy: actorUserId ?? undefined,
     });
 
-    if (received.changed) await signalConversations(tx, orgId, [received.changed]);
+    if (received.changed) {
+      await takeOver(tx, [received.changed.id]);
+      await signalConversations(tx, orgId, [received.changed]);
+    }
 
     return { conversationId: received.message.conversationId, messageId: received.message.id };
   });
@@ -282,11 +274,40 @@ const delivered = async (
   };
 };
 
-const attempt = async (prepared: Prepared, reply: PrivateReply): Promise<Result> => {
+const attempt = async (
+  prepared: Prepared,
+  reply: PrivateReply,
+  guard?: (tx: Tx) => Promise<boolean>,
+) => {
   const { row, provider } = prepared;
   const { orgId, accountId, commentId, idempotencyKey, actorUserId } = reply;
 
-  const outcome = await send(prepared, reply).catch(failed);
+  // Build the request first. An interruption before the dispatch hook commits leaves
+  // no claim. After commit the request might have reached Meta, even without a receipt.
+  let started = false;
+
+  const outcome = await send(prepared, reply, async () => {
+    const decision = await withOrg(orgId, async (tx) => {
+      if (guard && !(await guard(tx))) return null;
+
+      return claim(tx, provider, reply);
+    });
+
+    if (decision?.status !== 'claimed') throw new Skipped(decision);
+    started = true;
+  }).catch((error: unknown) => {
+    if (error instanceof Skipped) return error.decision;
+
+    if (!started) throw error;
+
+    return failed(error);
+  });
+
+  if (!outcome) return null;
+
+  if (outcome.status === 'blocked') return outcome.result;
+
+  if (outcome.status === 'delivered') return delivered(prepared, reply, outcome, true);
 
   await settle(provider, reply, outcome);
 
@@ -320,13 +341,19 @@ const attempt = async (prepared: Prepared, reply: PrivateReply): Promise<Result>
     : notSent('uncertain', { error });
 };
 
-export const sendPrivateReply = async (reply: PrivateReply): Promise<Result> => {
+export const sendPrivateReply = async (
+  reply: PrivateReply,
+  guard?: (tx: Tx) => Promise<boolean>,
+) => {
   const prepared = await prepare(reply);
-  const { claimed } = prepared;
+  const { refused, thread } = prepared;
+  const result = refused?.result ?? (await attempt(prepared, reply, guard));
 
-  if (claimed.status === 'blocked') return claimed.result;
+  if (thread && result)
+    await withOrg(reply.orgId, async (tx) => {
+      if (!result.sent && !result.metaMessageId) await handToPerson(tx, reply.orgId, [thread]);
+      await signalMembers(tx, reply.orgId, [thread.id]);
+    });
 
-  return claimed.status === 'delivered'
-    ? delivered(prepared, reply, claimed, true)
-    : attempt(prepared, reply);
+  return result;
 };

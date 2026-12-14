@@ -17,6 +17,28 @@ export const PRIVATE_REPLY: ActionField[] = [
   },
 ];
 
+export const DEFAULT_COMMENT = 'мэдээлэл авъя';
+
+export const COMMENT_TO_DM: ActionField[] = [
+  {
+    key: 'phrase',
+    label: 'Comment to match',
+    type: 'text',
+    required: false,
+    placeholder: DEFAULT_COMMENT,
+    description: `Defaults to "${DEFAULT_COMMENT}". Matches the whole comment, ignoring case and punctuation.`,
+  },
+  { key: 'message', label: 'Private message', type: 'longtext', required: true },
+  {
+    key: 'acknowledgment',
+    label: 'Public acknowledgment',
+    type: 'longtext',
+    required: false,
+    description:
+      'Leave blank to stay private. Posted under the comment only after Meta accepts the private message.',
+  },
+];
+
 export const GET_POST: ActionField[] = [
   {
     key: 'postId',

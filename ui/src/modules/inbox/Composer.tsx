@@ -14,6 +14,12 @@ import { useSendShortcut } from './useSendShortcut.ts';
 /** The pane's send, which its thread shows while it goes. */
 type Send = ReturnType<typeof useSendMessage>;
 
+type ComposerProps = {
+  conversation: Conversation;
+  send: Send;
+  comment?: { id: string; note: boolean; switchTab: (note: boolean) => void };
+};
+
 /**
  * Tab in the editor switches to the note and Shift+Tab to the reply, as the old composer did. In
  * the tab it names already, where there is no reply, or while a `/` menu is open, Tab stays the
@@ -91,7 +97,13 @@ const submitOf =
     renew();
     focusComposer();
     send.mutate(
-      { conversationId: conversation.id, html, attachments, internal: note, replyToId: quote?.id },
+      {
+        conversationId: conversation.id,
+        html,
+        attachments,
+        internal: note,
+        replyToId: note ? undefined : draft.replyToId,
+      },
       {
         onError: () => {
           draft.restore({ html, attachments, quote, note });
@@ -137,8 +149,8 @@ const Quoted = ({ quote, onRemove }: { quote: Quote; onRemove: () => void }) => 
  * paperclip, a paste or a drop, and Send waits for them. What is written stays as the
  * conversation's draft until it goes.
  */
-export const Composer = ({ conversation, send }: { conversation: Conversation; send: Send }) => {
-  const draft = useDraft(conversation);
+export const Composer = ({ conversation, send, comment }: ComposerProps) => {
+  const draft = useDraft(conversation, comment);
   const { html, attachments, note, setHtml } = draft;
   const mode: Mode = note ? 'note' : 'reply';
   // Each change from outside the editor (a send, a template) starts a new one with the content.
@@ -152,7 +164,8 @@ export const Composer = ({ conversation, send }: { conversation: Conversation; s
   const held = empty || busy;
 
   const switchTab = (toNote: boolean) => {
-    draft.setNote(toNote);
+    if (comment) comment.switchTab(toNote);
+    else draft.setNote(toNote);
     focusComposer();
   };
 
@@ -176,7 +189,7 @@ export const Composer = ({ conversation, send }: { conversation: Conversation; s
   });
 
   return (
-    <div className="mx-auto w-full max-w-4xl shrink-0 px-4 pt-2 pb-4">
+    <div className={comment ? undefined : 'mx-auto w-full max-w-4xl shrink-0 px-4 pt-2 pb-4'}>
       <form
         ref={shortcut}
         data-composer
@@ -186,14 +199,16 @@ export const Composer = ({ conversation, send }: { conversation: Conversation; s
           tabSwitch(note, draft.notesOnly, switchTab),
         )}
         {...files.cardHandlers}
-        className={cardLook(note)}
+        className={comment ? undefined : cardLook(note)}
       >
-        <ModeBar
-          mode={mode}
-          notesOnly={draft.notesOnly}
-          mail={conversation.kind === 'mail'}
-          onChange={(value) => switchTab(value === 'note')}
-        />
+        {!comment && (
+          <ModeBar
+            mode={mode}
+            notesOnly={draft.notesOnly}
+            mail={conversation.kind === 'mail'}
+            onChange={(value) => switchTab(value === 'note')}
+          />
+        )}
         {!note && draft.quote && <Quoted quote={draft.quote} onRemove={draft.unquote} />}
         <TemplateSuggestions {...suggestions} />
         <ReplyEditor
@@ -206,11 +221,12 @@ export const Composer = ({ conversation, send }: { conversation: Conversation; s
             setHtml(value);
 
             // A note stays with the team, so the visitor doesn't see it being written.
-            if (!note) sendTyping();
+            if (!note && !comment) sendTyping();
           }}
         />
         <Toolbar
           conversation={conversation}
+          comment={Boolean(comment)}
           note={note}
           disabled={held}
           busy={busy}

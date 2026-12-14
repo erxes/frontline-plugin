@@ -6,6 +6,7 @@ import { withOrg } from '#/db/client.ts';
 import { conversations, type DELIVERY_STATUSES, integrations, messages } from '#/db/inbox.ts';
 import { logger } from '#/logger.ts';
 import { AccountRefused } from '../integrations/provider.ts';
+import { ProviderRefused } from '../integrations/providerApi.ts';
 import { ADAPTERS } from './adapters.ts';
 import { handToPerson } from './operator.ts';
 import { overdue } from './post.ts';
@@ -53,7 +54,11 @@ const claim = (orgId: string, messageId: string) =>
   withOrg(orgId, async (tx) => {
     const [claimed] = await tx
       .update(messages)
-      .set({ deliveryStatus: 'sending', queuedAt: sql`now()` })
+      .set({
+        deliveryStatus: 'sending',
+        queuedAt: sql`now()`,
+        providerData: sql`${messages.providerData} - 'ackRefused'`,
+      })
       .where(and(eq(messages.id, messageId), eq(messages.deliveryStatus, 'queued'), not(overdue)))
       .returning({ providerData: messages.providerData });
 
@@ -173,19 +178,35 @@ export const sendReply = async (job: PluginJobDelivery) => {
 
     // The account is broken until a member repairs it, so another try would fail the same way.
     const refused = error instanceof AccountRefused;
-    const last = refused || job.attempt >= SEND_ATTEMPTS;
+    const acknowledgment = Boolean(claimed.providerData?.acknowledgmentFor);
+
+    const declined =
+      error instanceof ProviderRefused &&
+      error.status >= 400 &&
+      error.status < 500 &&
+      error.code !== undefined;
+
+    const uncertain = acknowledgment && !declined && !refused;
+    const last = refused || uncertain || job.attempt >= SEND_ATTEMPTS;
 
     await settle(
       job.orgId,
       messageId,
       row.conversation,
-      { deliveryStatus: last ? 'failed' : 'queued' },
+      {
+        deliveryStatus: last ? 'failed' : 'queued',
+        ...(acknowledgment &&
+          last &&
+          !uncertain && {
+            providerData: sql`${messages.providerData} || '{"ackRefused":true}'::jsonb`,
+          }),
+      },
       'sending',
     );
 
     if (last && row.message.userId === null) await handOffUnsent(job.orgId, row.conversation.id);
 
-    if (refused) return;
+    if (refused || uncertain) return;
 
     throw error;
   }
