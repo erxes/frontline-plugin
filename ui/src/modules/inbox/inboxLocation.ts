@@ -42,9 +42,8 @@ export const useRememberInbox = (channelId: string) => {
   const search = serialize(values);
 
   useLayoutEffect(() => {
-    setLast(channelId);
-
     if (!channelId) return;
+    setLast(channelId);
     setSearch(search);
 
     // A reload can follow a queue link before its new list finishes rendering.

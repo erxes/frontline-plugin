@@ -18,7 +18,7 @@ const ChannelInboxRedirect = () => {
 
   if (isPending) return <InboxSkeleton />;
 
-  if (error) return <ListError error={error} />;
+  if (error && !data) return <ListError error={error} />;
 
   const id = last?.id ?? data?.[0]?.id;
 
