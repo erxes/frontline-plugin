@@ -196,7 +196,7 @@ const LIST_MIN = 300;
 const listWidth = stored({
   key: `${PLUGIN}:inbox-list-width`,
   schema: z.number().min(LIST_MIN),
-  initial: 360,
+  initial: 310,
 });
 
 /**

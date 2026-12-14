@@ -20,7 +20,8 @@ export type ConditionField = {
 
 type Values = Record<string, unknown>;
 
-const isEmpty = (value: unknown): boolean => {
+/** Whether `value` answers nothing: blank, or a list or composite of nothing. */
+export const isEmpty = (value: unknown): boolean => {
   if (value === null || value === undefined || value === '') return true;
 
   if (Array.isArray(value)) return value.length === 0;

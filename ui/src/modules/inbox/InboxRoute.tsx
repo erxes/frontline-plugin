@@ -1,39 +1,50 @@
-import { useQuery } from '@tanstack/react-query';
-import { Navigate } from 'react-router-dom';
-import { orpc } from '~/orpc.ts';
+import { Navigate, useLocation } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { channelPath, useChannelScope } from '~/shared/channelScope.ts';
+import { useInboxes } from '~/shared/inboxes.ts';
+import { ListError } from '~/shared/List.tsx';
 import { useCan } from '~/shared/permissions.ts';
 import { Inbox, InboxSkeleton } from './InboxPage.tsx';
-import { useInboxCounts, useOpenConversation } from './queries.ts';
+import { useLastInbox, useRememberInbox } from './inboxLocation.ts';
+import { useOpenConversation } from './queries.ts';
 
-/**
- * Where a member without the main inbox goes from it: the open conversation's channel inbox, else
- * their first channel's. With no channel, the main inbox shows the API's refusal.
- */
+/** Explicit conversation links win over the last team, including pages shared by several teams. */
 const ChannelInboxRedirect = () => {
   const [conversationId] = useOpenConversation();
-  const counts = useInboxCounts();
+  const { search } = useLocation();
+  const { data, isPending, error } = useInboxes(conversationId);
+  const last = useLastInbox(data);
+  const { t } = useTranslation('frontline');
 
-  const opened = useQuery({
-    ...orpc.conversations.get.queryOptions({ input: { id: conversationId } }),
-    enabled: Boolean(conversationId),
-  });
+  if (isPending) return <InboxSkeleton />;
 
-  if (counts.isPending || (conversationId && opened.isPending)) return <InboxSkeleton />;
+  if (error) return <ListError error={error} />;
 
-  const channelId = opened.data?.channelId ?? counts.data?.channels[0]?.id;
+  const id = last?.id ?? data?.[0]?.id;
 
-  if (!channelId) return <Inbox />;
+  if (!id)
+    return conversationId ? (
+      <ListError error={new Error(t('no-such-conversation', 'No such conversation'))} />
+    ) : (
+      <Inbox />
+    );
 
-  const open = opened.data ? `?conversationId=${encodeURIComponent(opened.data.id)}` : '';
-
-  return <Navigate to={`${channelPath(channelId, 'inbox')}${open}`} replace />;
+  return <Navigate to={search || !last ? channelPath(id, 'inbox') + search : last.to} replace />;
 };
 
-/** The inbox of the channel the page is inside, or the main one for a member who may use it. */
-export const InboxRoute = () => {
-  const inChannel = useChannelScope() !== null;
-  const main = useCan()('inboxAll');
+const SelectedInbox = ({ id }: { id: string }) => {
+  useRememberInbox(id);
 
-  return inChannel || main ? <Inbox /> : <ChannelInboxRedirect />;
+  return <Inbox />;
+};
+
+export const InboxRoute = () => {
+  const channelId = useChannelScope();
+  const can = useCan();
+
+  if (!can('inboxView')) return <Inbox />;
+
+  if (!channelId && !can('inboxAll')) return <ChannelInboxRedirect />;
+
+  return <SelectedInbox id={channelId ?? ''} />;
 };

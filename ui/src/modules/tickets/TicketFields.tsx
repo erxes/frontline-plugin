@@ -21,7 +21,7 @@ export const TicketPlan = ({ ticket }: { ticket: Ticket }) => {
 
   return (
     <PanelSection title={t('plan', 'Plan')}>
-      <PanelField icon={IconCalendarBolt} label={t('start-date', 'Start date')} cell={false}>
+      <PanelField icon={IconCalendarBolt} label={t('start-date', 'Start date')}>
         <DatePicker
           value={ticket.startDate ?? undefined}
           onChange={(day) => edit({ startDate: dayOf(day) })}
@@ -30,7 +30,7 @@ export const TicketPlan = ({ ticket }: { ticket: Ticket }) => {
           clearable
         />
       </PanelField>
-      <PanelField icon={IconCalendarX} label={t('target-date', 'Target date')} cell={false}>
+      <PanelField icon={IconCalendarX} label={t('target-date', 'Target date')}>
         <DatePicker
           value={ticket.targetDate ?? undefined}
           onChange={(day) => edit({ targetDate: dayOf(day) })}
@@ -106,7 +106,7 @@ export const TicketContent = ({ ticket }: { ticket: Ticket }) => {
   const edit = useEditTicket(ticket.id);
 
   return (
-    <PanelSection title={t('description', 'Description')}>
+    <PanelSection title={t('content', 'Content')}>
       <PanelDescriptionField
         label={t('description', 'Description')}
         scope={`frontline-ticket.${ticket.id}.description`}

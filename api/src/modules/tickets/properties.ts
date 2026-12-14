@@ -13,6 +13,25 @@ import { reads, writesWithCore } from '#/orpc.ts';
 import { changeTickets } from './changes.ts';
 import { seenTicket, ticketsFor } from './shared.ts';
 
+/** Core's ticket fields, in their order, each with the pipelines its group applies to. */
+export const ticketFieldsOf = async (orgId: string) => {
+  const client = core.forOrg(orgId);
+
+  const [fields, groups] = await Promise.all([
+    client.dataFields.list({ recordType: TICKET_TIMELINE }),
+    client.dataFieldGroups.list({ recordType: TICKET_TIMELINE }),
+  ]);
+
+  const appliesTo = new Map(groups.data.map((group) => [group.id, group.appliesTo]));
+
+  return fields.data.map((field) => ({
+    ...field,
+    appliesTo: appliesTo.get(field.groupId ?? '') ?? {},
+  }));
+};
+
+export type TicketField = Awaited<ReturnType<typeof ticketFieldsOf>>[number];
+
 /**
  * The values core keeps after `patch` on a ticket of `pipelineId`, checked against the Data
  * Extensions fields of `frontline.ticket` whose groups apply to that pipeline and the member's

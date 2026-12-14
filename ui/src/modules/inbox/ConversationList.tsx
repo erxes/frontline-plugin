@@ -26,6 +26,7 @@ import { CONVERSATION_TYPE } from '~/plugin.ts';
 import { LoadPage } from '~/shared/List.tsx';
 import type { Paging } from '~/shared/paging.ts';
 import { usePrefetch } from '~/shared/prefetch.ts';
+import { useInboxScroll } from './inboxLocation.ts';
 import { ConversationRow, ROW, type RowHandlers } from './ConversationRow.tsx';
 import { type Conversation, prefetchConversation, useOpenConversation } from './queries.ts';
 
@@ -232,6 +233,8 @@ export const ConversationList = ({
   const viewport = useRef<HTMLDivElement>(null);
   const { rows, onKeyDown } = navigation;
   const [openId] = useOpenConversation();
+
+  useInboxScroll(rows);
 
   const handlers: RowHandlers = {
     openId,

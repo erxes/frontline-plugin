@@ -1,4 +1,4 @@
-import { IconSettings, IconTrash } from '@tabler/icons-react';
+import { IconTrash } from '@tabler/icons-react';
 import { useMutation } from '@tanstack/react-query';
 import {
   Button,
@@ -20,14 +20,13 @@ import { useKindTitles } from '@/integrations/kindText.ts';
 import { IntegrationCatalog } from '@/integrations/IntegrationCatalog.tsx';
 import { orpc } from '~/orpc.ts';
 import { CHANNEL_TYPE } from '~/plugin.ts';
-import { channelSettingsPath } from '~/shared/channelScope.ts';
-import { AppHeader } from '~/shared/Header.tsx';
 import { CHANNEL_ICON } from '~/shared/icons.ts';
 import { ListError } from '~/shared/List.tsx';
 import { ChannelForms } from './ChannelForms.tsx';
 import { ChannelIntegrationList } from './ChannelIntegrations.tsx';
 import { ChannelKindPage } from './ChannelKindPage.tsx';
 import { ChannelReplies } from './ChannelReplies.tsx';
+import { ChannelsHeader } from './ChannelsHeader.tsx';
 import { ChannelSettingsNav } from './ChannelSettingsNav.tsx';
 import { ChannelMembersTab, ChannelPipelinesTab, ChannelTemplatesTab } from './ChannelTabs.tsx';
 import {
@@ -296,7 +295,6 @@ const usePlace = (section: Section, kind: string | undefined) => {
  * each kind of integration it uses or could, then the open one beside it.
  */
 export const ChannelSettingsPage = () => {
-  const { t } = useTranslation('frontline');
   const { id: channelId = '', section: param, kind } = useParams();
   const section = kind ? 'integrations' : (SECTIONS.find((one) => one === param) ?? 'general');
   const place = usePlace(section, kind);
@@ -304,15 +302,7 @@ export const ChannelSettingsPage = () => {
 
   return (
     <PageContainer>
-      <AppHeader
-        icon={IconSettings}
-        app={{ label: t('settings', 'Settings') }}
-        levels={[
-          { label: t('channels', 'Channels'), to: CHANNELS_PATH },
-          { label: channel.data?.name ?? '…', to: channelSettingsPath(channelId) },
-          { label: place },
-        ]}
-      />
+      <ChannelsHeader channelId={channelId} label={place} />
       {channel.error ? (
         <ListError error={channel.error} retry={() => void channel.refetch()} />
       ) : !channel.data ? (
