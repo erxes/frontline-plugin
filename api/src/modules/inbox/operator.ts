@@ -25,9 +25,16 @@ export const addBotMessage = async (
   {
     id,
     externalId,
+    agentId,
     answers = true,
     blocks = [],
-  }: { id?: string; externalId?: string; answers?: boolean; blocks?: AgentBlock[] } = {},
+  }: {
+    agentId?: string;
+    id?: string;
+    externalId?: string;
+    answers?: boolean;
+    blocks?: AgentBlock[];
+  } = {},
 ) => {
   const [integration] = await tx
     .select({ kind: integrations.kind })
@@ -46,6 +53,7 @@ export const addBotMessage = async (
       content,
       blocks,
       externalId,
+      providerData: agentId ? { agentId } : null,
       deliveryStatus: queued ? 'queued' : 'sent',
       ...(answers && waitEnded(conversation.id)),
     })

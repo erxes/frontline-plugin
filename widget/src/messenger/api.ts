@@ -12,7 +12,6 @@ import type {
   VisitorTicket,
 } from '@frontline/api/messenger';
 import type { Jsonify } from 'type-fest';
-import type { Article, ArticleSummary, Page, Reactions, Topic } from '../articles/api.ts';
 import { bearer, publicApi, uploadFile } from '../shared/http.ts';
 
 /** What `/connect` answers, as JSON carries it. */
@@ -128,28 +127,6 @@ export const messengerApi = (base: URL, key: string) => {
     fileTicket: (token: string, body: NewTicket) => as(token).post(body, 'tickets').json<Ticket>(),
     /** The API as the visitor with `token`, for the calls a lazy chunk makes itself. */
     as,
-    knowledgeBase: (token: string) => as(token).get('knowledge-base').json<Topic>(),
-    categoryArticles: (token: string, id: string, page: number) =>
-      as(token)
-        .get(`knowledge-base/categories/${encodeURIComponent(id)}/articles?page=${page}`)
-        .json<Page>(),
-    /** One article, with its reactions and how the visitor sets theirs. */
-    article: async (token: string, id: string): Promise<Article> => {
-      const path = `knowledge-base/articles/${encodeURIComponent(id)}`;
-
-      const { reactions, ...article } = await as(token)
-        .get(path)
-        .json<Article & { reactions: Reactions }>();
-
-      const react = (choice: string | null) =>
-        as(token).post({ choice }, `${path}/reaction`).json<Reactions>();
-
-      return reactions.length > 0 ? { ...article, reactable: { reactions, react } } : article;
-    },
-    searchArticles: (token: string, term: string) =>
-      as(token)
-        .get(`knowledge-base/search?q=${encodeURIComponent(term)}`)
-        .json<ArticleSummary[]>(),
   };
 };
 

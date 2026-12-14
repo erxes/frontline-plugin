@@ -9,6 +9,10 @@ vi.mock('#/core.ts', async (importOriginal) =>
   (await import('#/test/coreUnits.ts')).unitsStandIn(await importOriginal()),
 );
 
+vi.mock('@erxes/plugin-sdk', async (importOriginal) =>
+  (await import('#/modules/integrations/__tests__/standIns.ts')).sdkStandIn(await importOriginal()),
+);
+
 const agent = [PERMISSIONS.channelView];
 
 /** An organisation's owner, a channel with `teammate` in it, and a pipeline with its statuses by stage. */

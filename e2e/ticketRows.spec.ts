@@ -57,3 +57,60 @@ test('a list row changes its ticket in place, as a task row of Operation', async
   await page.keyboard.press('Escape');
   await expect(page.getByRole('checkbox', { name: `Select ${name}` })).not.toBeChecked();
 });
+
+test('switching pipelines and going back clears the bulk targets', async ({
+  page,
+  api,
+  request,
+}) => {
+  const rpc = await pluginApi(api, request);
+  const { id: channelId } = await rpc('channels/create', { name: `Support ${unique()}` }, Id);
+
+  const create = async () => {
+    const name = `Returns ${unique()}`;
+    const { id } = await rpc('pipelines/create', { channelId, name }, Id);
+    const ticket = `Refund ${unique()}`;
+
+    await rpc('tickets/create', { pipelineId: id, name: ticket }, Id);
+
+    return { id, name, ticket };
+  };
+
+  const first = await create();
+  const second = await create();
+  const archive = page.getByRole('button', { name: 'Archive', exact: true });
+  const checkbox = (name: string) => page.getByRole('checkbox', { name: `Select ${name}` });
+
+  await page.goto(`/frontline/tickets?pipeline=${first.id}`);
+  await checkbox(first.ticket).click();
+  await expect(archive).toBeVisible();
+  await page.getByRole('link', { name: second.name, exact: true }).click();
+  await expect(checkbox(second.ticket)).not.toBeChecked();
+  await expect(archive).toBeHidden();
+  await page.keyboard.press('j');
+  await page.keyboard.press('x');
+  await expect(checkbox(second.ticket)).toBeChecked();
+  await page.goBack();
+  await expect(checkbox(first.ticket)).not.toBeChecked();
+  await expect(archive).toBeHidden();
+  await page.goForward();
+  await expect(checkbox(second.ticket)).not.toBeChecked();
+  await expect(archive).toBeHidden();
+
+  await page.setViewportSize({ width: 920, height: 740 });
+  await page
+    .getByRole('navigation', { name: 'Breadcrumb' })
+    .getByRole('link', { name: second.name })
+    .click();
+  await expect(page).toHaveURL(`/frontline/tickets?pipeline=${second.id}`);
+  await expect(checkbox(second.ticket)).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 740 });
+  await checkbox(second.ticket).click();
+  const remove = page.getByRole('button', { name: 'Delete', exact: true });
+
+  await remove.scrollIntoViewIfNeeded();
+  await expect(archive).toBeInViewport();
+  await expect(remove).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});

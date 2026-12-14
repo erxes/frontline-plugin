@@ -3,6 +3,24 @@ import { useTranslation } from 'react-i18next';
 import { orpc } from '~/orpc.ts';
 import type { Survey } from './useSurveys.ts';
 
+export const VoteBar = ({
+  label,
+  votes,
+  voters,
+}: {
+  label: string;
+  votes: number;
+  voters: number;
+}) =>
+  voters > 0 ? (
+    <progress
+      aria-label={label}
+      className="h-1.5 w-full appearance-none overflow-hidden rounded-full bg-muted [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:bg-primary"
+      value={votes}
+      max={voters}
+    />
+  ) : null;
+
 /** How many voted, and each option's share, question by question. */
 export const SurveyResults = ({ survey }: { survey: Survey }) => {
   const { t } = useTranslation('frontline');
@@ -15,6 +33,8 @@ export const SurveyResults = ({ survey }: { survey: Survey }) => {
         {results.error.message}
       </p>
     );
+
+  if (results.isPending) return <p>{t('loading', 'Loading')}</p>;
 
   return (
     <div className="flex flex-col gap-3">
@@ -33,12 +53,12 @@ export const SurveyResults = ({ survey }: { survey: Survey }) => {
                 <span className="flex justify-between gap-2">
                   <span>{option.text}</span>
                   <span className="text-muted-foreground">
-                    {t('survey-option-votes', '{{votes}} · {{percent}}%', { votes, percent })}
+                    {voters
+                      ? t('survey-option-votes', '{{votes}} · {{percent}}%', { votes, percent })
+                      : t('survey-no-votes', 'No votes yet')}
                   </span>
                 </span>
-                <progress className="h-1.5 w-full" value={votes} max={Math.max(voters, 1)}>
-                  {percent}%
-                </progress>
+                <VoteBar label={option.text} votes={votes} voters={voters} />
               </div>
             );
           })}

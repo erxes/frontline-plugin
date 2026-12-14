@@ -25,8 +25,7 @@ export const useChannel = (id: string) =>
   useQuery(orpc.channels.get.queryOptions({ input: { id } }));
 
 /** Refetches the channel queries after a change, and shows a refusal. */
-export const useChannelChange = () =>
-  useChange(orpc.channels.key(), orpc.conversations.counts.key());
+export const useChannelChange = () => useChange(orpc.channels.key(), orpc.conversations.key());
 
 /** A channel role as members read it. */
 export const useRoleNames = () => {

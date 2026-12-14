@@ -142,6 +142,17 @@ describe("a PBX set up with the old form's fields", () => {
     expect(await post('event', JSON.stringify(inbound))).toBe(200);
     expect(await post('event', JSON.stringify(outbound))).toBe(200);
 
+    expect(await owner.conversations.counts({})).toMatchObject({ awaitingResponse: 1 });
+
+    const waiting = await owner.conversations.list({
+      filter: JSON.stringify({
+        match: 'all',
+        rules: [{ path: 'subject.customerRespondedLast', op: 'eq', value: true }],
+      }),
+    });
+
+    expect(waiting.conversations.map((row) => row.externalId)).toEqual([inbound.uniqueid]);
+
     const { calls } = await owner.calls.list({});
 
     expect(calls.map(({ customerPhone, direction }) => ({ customerPhone, direction }))).toEqual(

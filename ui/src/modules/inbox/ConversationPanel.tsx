@@ -1,5 +1,8 @@
 import {
   IconArrowBackUp,
+  IconCalendarPlus,
+  IconCalendarUp,
+  IconCalendarCheck,
   IconCheck,
   IconCircleDot,
   IconCircles,
@@ -8,19 +11,28 @@ import {
   IconMessage,
   IconPhone,
   IconUser,
+  IconUsers,
 } from '@tabler/icons-react';
 import { contactQueries } from '@erxes/core-contract/client';
 import { useQuery } from '@tanstack/react-query';
-import { Button, PanelSection, Skeleton, type TRecordSlotProps } from 'erxes-ui';
+import { Button, PanelSection, Skeleton, type TRecordSlotProps, useFormat } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { conversationPath } from '~/plugin.ts';
-import { ChannelLabel } from '~/shared/ChannelSelect.tsx';
-import { ContactChip, MemberChip, useCustomer } from '~/shared/Person.tsx';
+import {
+  ContactChip,
+  MemberChip,
+  MemberAvatar,
+  PersonLine,
+  useCustomer,
+} from '~/shared/Person.tsx';
+import { channelsQuery } from '~/shared/reference.ts';
+import { useCan } from '~/shared/permissions.ts';
 import { InfoRow, PageLink, PanelSkeleton } from '~/shared/Panel.tsx';
 import { ActionsMenu } from '~/shared/Records.tsx';
-import { KindIcon } from '~/shared/kinds.tsx';
+import { SourceMark, kindIconOf, useSourceName } from '~/shared/kinds.tsx';
 import { ConversationCallSection } from './ConversationCall.tsx';
 import { VisitorPresence } from './ConversationPresence.tsx';
+import { LinkedTickets } from './ConversationTickets.tsx';
 import { useStatusNames } from './InboxFilter.tsx';
 import { type Conversation, useConversation, useConversationSignal } from './queries.ts';
 import { useSetStatus } from './changes.ts';
@@ -32,11 +44,23 @@ import { useSetStatus } from './changes.ts';
 const Customer = ({ conversation }: { conversation: Conversation }) => {
   const { t } = useTranslation('frontline');
   const { customerId } = conversation;
-  const customer = useQuery(contactQueries.customer(customerId)).data;
+
+  const { data: customer, isPending } = useQuery({
+    ...contactQueries.customer(customerId),
+    throwOnError: false,
+  });
+
+  const visitor = t('visitor', 'Visitor');
 
   return (
     <PanelSection title={t('customer', 'Customer')} icon={IconUser}>
-      <ContactChip contentId={customerId} placeholder={t('visitor', 'Visitor')} />
+      {isPending ? (
+        <Skeleton className="h-6 w-24" />
+      ) : customer ? (
+        <ContactChip contentId={customerId} placeholder={visitor} />
+      ) : (
+        <PersonLine name={visitor} />
+      )}
       <VisitorPresence conversation={conversation} className="flex-wrap px-2" />
       {customer?.primaryEmail && (
         <InfoRow icon={IconMail} label={t('email', 'Email')}>
@@ -61,7 +85,7 @@ export const ConversationTitle = ({ contentId }: TRecordSlotProps) => {
 
   return (
     <span className="flex min-w-0 items-center gap-2">
-      {conversation.data && <KindIcon kind={conversation.data.kind} className="size-4" />}
+      {conversation.data && <SourceMark kind={conversation.data.kind} />}
       <span className="truncate">{conversation.error?.message ?? name}</span>
     </span>
   );
@@ -101,12 +125,54 @@ export const ConversationActions = ({ contentId }: TRecordSlotProps) => {
   );
 };
 
-/**
- * The Detail tab: the customer, the conversation's channel, status and assignee, the inbox link
- * and, for a call, the call with its recording to listen to.
- */
+/** The channel roster and the people who actually wrote in the conversation are separate. */
+const Team = ({ conversation }: { conversation: Conversation }) => {
+  const { t } = useTranslation('frontline');
+  const channels = useQuery({ ...channelsQuery, enabled: useCan()('channelView') });
+
+  const ids =
+    channels.data?.channels.find((channel) => channel.id === conversation.channelId)?.memberIds ??
+    [];
+
+  const source = useSourceName(conversation.kind);
+
+  return (
+    <>
+      <InfoRow icon={kindIconOf(conversation.kind)} label={t('source', 'Source')}>
+        <span className="break-words">
+          {source} · {conversation.integrationName}
+        </span>
+      </InfoRow>
+      {conversation.channelName && (
+        <InfoRow icon={IconCircles} label={t('channel', 'Channel')}>
+          <span className="break-words">{conversation.channelName}</span>
+        </InfoRow>
+      )}
+      {ids.length > 0 && (
+        <InfoRow icon={IconUsers} label={t('members', 'Members')}>
+          <span className="flex -space-x-1">
+            {ids.slice(0, 4).map((id) => (
+              <MemberAvatar key={id} id={id} size="lg" label={(name) => name} />
+            ))}
+          </span>
+          {ids.length > 4 && <span>+{ids.length - 4}</span>}
+        </InfoRow>
+      )}
+      <InfoRow icon={IconUser} label={t('assignee', 'Assignee')}>
+        {conversation.assigneeId ? (
+          <MemberChip id={conversation.assigneeId} />
+        ) : (
+          t('unassigned', 'Unassigned')
+        )}
+      </InfoRow>
+    </>
+  );
+};
+
+/** Details stay useful for an anonymous visitor even if core has no contact to open. */
 export const ConversationDetail = ({ contentId }: TRecordSlotProps) => {
   const { t } = useTranslation('frontline');
+  const format = useFormat();
   const { data: conversation, error } = useConversation(contentId);
 
   useConversationSignal(contentId);
@@ -120,16 +186,19 @@ export const ConversationDetail = ({ contentId }: TRecordSlotProps) => {
     <>
       <Customer conversation={conversation} />
       <PanelSection title={t('conversation', 'Conversation')} icon={IconMessage}>
-        <InfoRow icon={IconCircles} label={t('channel', 'Channel')}>
-          <ChannelLabel id={conversation.channelId} />
-          <span className="truncate text-muted-foreground">· {conversation.integrationName}</span>
-        </InfoRow>
+        <Team conversation={conversation} />
         <InfoRow icon={IconCircleDot} label={t('status', 'Status')}>
           {statuses[conversation.status]}
         </InfoRow>
-        {conversation.assigneeId && (
-          <InfoRow icon={IconUser} label={t('assignee', 'Assignee')}>
-            <MemberChip id={conversation.assigneeId} />
+        <InfoRow icon={IconCalendarPlus} label={t('created-at', 'Created at')}>
+          {format.dateTime(conversation.createdAt)}
+        </InfoRow>
+        <InfoRow icon={IconCalendarUp} label={t('last-message-at', 'Last message')}>
+          {format.dateTime(conversation.lastMessageAt)}
+        </InfoRow>
+        {conversation.resolvedAt && (
+          <InfoRow icon={IconCalendarCheck} label={t('resolved-at', 'Resolved at')}>
+            {format.dateTime(conversation.resolvedAt)}
           </InfoRow>
         )}
         <PageLink
@@ -139,6 +208,7 @@ export const ConversationDetail = ({ contentId }: TRecordSlotProps) => {
         />
       </PanelSection>
       <ConversationCallSection conversation={conversation} />
+      <LinkedTickets conversationId={conversation.id} />
     </>
   );
 };

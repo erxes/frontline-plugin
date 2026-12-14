@@ -23,6 +23,7 @@ import { orpc } from '~/orpc.ts';
 import { PIPELINE_TYPE, RESPONSE_TEMPLATE_TYPE } from '~/plugin.ts';
 import { channelTicketsPath } from '~/shared/listPath.ts';
 import { MemberLine } from '~/shared/Person.tsx';
+import { TemplatesTable } from '@/responseTemplates/ResponseTemplatesPage.tsx';
 import { templatesQuery } from '~/shared/reference.ts';
 import { ChannelIntegrations } from './ChannelIntegrations.tsx';
 import { channelSettingsPath } from '~/shared/channelScope.ts';
@@ -255,10 +256,11 @@ export const ChannelMembersTab = ({ contentId }: TRecordSlotProps) => (
   <WithChannel id={contentId}>{(channel) => <MemberRows channel={channel} />}</WithChannel>
 );
 
-const TemplateRows = ({ channel }: { channel: Channel }) => {
+export const TemplateRows = ({ channel, full = false }: { channel: Channel; full?: boolean }) => {
   const { t } = useTranslation('frontline');
   const { open, openNew } = useOpenRecord();
-  const templates = useQuery(templatesQuery(channel.id));
+  const create = () => openNew(RESPONSE_TEMPLATE_TYPE, { channelId: channel.id });
+  const templates = useQuery({ ...templatesQuery(channel.id), enabled: !full });
   const rows = templates.data?.templates ?? [];
 
   return (
@@ -269,17 +271,21 @@ const TemplateRows = ({ channel }: { channel: Channel }) => {
           label={t('manage-channel-response-templates', 'Manage channel response templates')}
         />
         {channel.canManage && (
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => openNew(RESPONSE_TEMPLATE_TYPE, { channelId: channel.id })}
-          >
+          <Button variant="secondary" size="sm" onClick={create}>
             <IconPlus />
             {t('create', 'Create')}
           </Button>
         )}
       </TabBar>
-      {templates.isPending ? (
+      {full ? (
+        <div className="flex h-128 flex-col">
+          <TemplatesTable channel={channel} onCreate={create} />
+        </div>
+      ) : templates.error ? (
+        <p role="alert" className="p-3 text-xs text-destructive-text">
+          {templates.error.message}
+        </p>
+      ) : templates.isPending ? (
         <Spinner area="lg" />
       ) : rows.length === 0 ? (
         <TabEmpty>

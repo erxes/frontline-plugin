@@ -4,7 +4,7 @@ import { PERMISSIONS } from '#/permissions.ts';
 import { conversations, integrations } from '#/db/inbox.ts';
 import { channels, channelMembers } from '#/db/schema.ts';
 import { reads } from '#/orpc.ts';
-import { shownIn } from '../inbox/shownIn.ts';
+import { visibleIntegrations } from '../inbox/shownIn.ts';
 import { membership, seenBy } from './access.ts';
 import { Channel, memberIds } from './channels.ts';
 
@@ -22,8 +22,10 @@ export const inboxes = reads(PERMISSIONS.inboxView)
       }),
     ),
   )
-  .handler(async ({ input, context: { tx, member } }) =>
-    tx
+  .handler(async ({ input, context: { tx, member } }) => {
+    const visible = visibleIntegrations(member);
+
+    return tx
       .select({
         id: channels.id,
         name: channels.name,
@@ -46,10 +48,16 @@ export const inboxes = reads(PERMISSIONS.inboxView)
                 tx
                   .select({ id: conversations.id })
                   .from(conversations)
-                  .where(and(eq(conversations.id, input.conversationId), shownIn(channels.id))),
+                  .innerJoin(visible, eq(visible.id, conversations.integrationId))
+                  .where(
+                    and(
+                      eq(conversations.id, input.conversationId),
+                      sql`${channels.id} = any(${visible.channelIds})`,
+                    ),
+                  ),
               )
             : undefined,
         ),
       )
-      .orderBy(sql`${channels.ownerId} is null`, asc(channels.name), asc(channels.id)),
-  );
+      .orderBy(sql`${channels.ownerId} is null`, asc(channels.name), asc(channels.id));
+  });

@@ -67,16 +67,24 @@ test('a messenger’s page opens on Install, with its code, secret and menu', as
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(`key=${key}`);
 
   // The secret the website signs visitors with: made, then rotated after a confirm.
-  const secret = page.getByLabel('Messenger identity secret');
+  const secret = page.getByLabel('Messenger identity secret', { exact: true });
 
   await page.getByRole('button', { name: 'Make a secret' }).click();
-  await expect(secret).toHaveText(/^[\w-]{43}$/);
-
-  const first = await secret.textContent();
+  await expect(secret).toHaveText('••••••••');
+  const copy = page.getByRole('button', { name: 'Copy Messenger identity secret' });
+  await copy.click();
+  const first = await page.evaluate(() => navigator.clipboard.readText());
+  expect(first).toMatch(/^[\w-]{43}$/);
 
   await page.getByRole('button', { name: 'Rotate secret' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Rotate secret' }).click();
-  await expect(secret).not.toHaveText(first ?? '');
+  await expect(async () => {
+    await copy.click();
+    const next = await page.evaluate(() => navigator.clipboard.readText());
+    expect(next).toMatch(/^[\w-]{43}$/);
+    expect(next).not.toBe(first);
+  }).toPass({ timeout: 5000 });
+  await expect(secret).toHaveText('••••••••');
 
   // The page's own menu archives it too, and the column's badge says so.
   await page.getByRole('button', { name: 'Messenger actions' }).click();

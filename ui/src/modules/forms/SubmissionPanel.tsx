@@ -6,7 +6,7 @@ import {
   IconTrash,
   IconUser,
 } from '@tabler/icons-react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Button,
   PanelField,
@@ -22,6 +22,10 @@ import { InfoRow, PanelSkeleton, PageLink, ReadOnly } from '~/shared/Panel.tsx';
 import { ContactChip } from '~/shared/Person.tsx';
 import { ActionsMenu, useConfirmDelete } from '~/shared/Records.tsx';
 import { useAnswerText } from './answers.ts';
+import { DraftAttachment } from '~/shared/drafts.ts';
+import { type Attachment, FileList, FilePicker } from '~/shared/Files.tsx';
+import { FormInput } from './FormPreview.tsx';
+import { SELECT_TYPES } from './fieldTypes.ts';
 import {
   type FormField,
   formPath,
@@ -99,42 +103,103 @@ export const SubmissionActions = ({ contentId }: TRecordSlotProps) => {
   );
 };
 
-/** One answer, corrected in place: text and numbers as typed, other kinds as they were sent. */
+type Answer = Parameters<typeof orpc.forms.submissions.update.call>[0]['value'];
+
+/** Queue edits and apply each upload to the files the previous save returned. */
+const useAnswerChange = (id: string, fieldId: string) => {
+  const cache = useQueryClient();
+  const key = orpc.forms.submissions.get.queryKey({ input: { id } });
+  const change = useFormChange();
+
+  return useMutation({
+    scope: { id: `frontline-submission.${id}` },
+    mutationFn: (next: Answer | ((files: Attachment[]) => Attachment[])) => {
+      const value =
+        typeof next === 'function'
+          ? next(DraftAttachment.array().parse(cache.getQueryData(key)?.answers[fieldId] ?? []))
+          : next;
+
+      return orpc.forms.submissions.update.call({ id, fieldId, value });
+    },
+    onSuccess: (saved) => {
+      cache.setQueryData(key, saved);
+      change.onSuccess();
+    },
+    onError: change.onError,
+  });
+};
+
+/** Use the field definition even when the visitor left the answer blank. */
 const AnswerRow = ({ submission, field }: { submission: Submission; field: FormField }) => {
+  const { t } = useTranslation('frontline');
   const answerText = useAnswerText();
-  const update = useMutation(orpc.forms.submissions.update.mutationOptions(useFormChange()));
+  const { mutate: save, isPending } = useAnswerChange(submission.id, field.id);
   const value = submission.answers[field.id];
   const text = answerText(value);
-  const typed = value === undefined || typeof value === 'string' || typeof value === 'number';
+
+  const avatar = field.type === 'core:customer:avatar';
+
+  if (avatar || field.type === 'file') {
+    const files = DraftAttachment.array().safeParse(value ?? []).data;
+
+    return (
+      <PanelField icon={IconMessage} label={field.label ?? ''} cell={false}>
+        {files ? (
+          <fieldset disabled={isPending} className="flex min-w-0 flex-col gap-1">
+            <FileList
+              files={files}
+              onRemove={(file) =>
+                save((current) => current.filter((item) => item.url !== file.url))
+              }
+            />
+            {files.length < (avatar ? 1 : 10) && (
+              <FilePicker
+                label={t('attach-file', 'Attach file')}
+                accept={avatar ? 'image/*' : undefined}
+                multiple={!avatar && files.length < 9}
+                onUploaded={(file) => save((current) => [...current, file])}
+              />
+            )}
+          </fieldset>
+        ) : (
+          text
+        )}
+      </PanelField>
+    );
+  }
+
+  if (SELECT_TYPES.includes(field.type) || ['radio', 'boolean', 'check'].includes(field.type))
+    return (
+      <PanelField icon={IconMessage} label={field.label ?? ''} cell={false}>
+        <fieldset disabled={isPending} className="flex min-w-0 flex-col gap-1">
+          <FormInput field={field} value={value} onChange={save} />
+          {value !== undefined && (
+            <Button variant="ghost" size="sm" onClick={() => save(null)}>
+              {t('clear', 'Clear')}
+            </Button>
+          )}
+        </fieldset>
+      </PanelField>
+    );
 
   return (
-    <PanelField icon={IconMessage} label={field.label ?? ''} cell={typed}>
-      {typed ? (
-        <TextField
-          scope={`frontline-submission.${submission.id}.${field.id}`}
-          value={text}
-          placeholder={field.label ?? ''}
-          onSave={(next) => {
-            const trimmed = next.trim();
+    <PanelField icon={IconMessage} label={field.label ?? ''} cell>
+      <TextField
+        scope={`frontline-submission.${submission.id}.${field.id}`}
+        value={text}
+        placeholder={field.label ?? ''}
+        onSave={(next) => {
+          const trimmed = next.trim();
 
-            if (trimmed === text) return;
+          if (trimmed === text) return;
 
-            const number = Number(trimmed);
+          const number = Number(trimmed);
 
-            update.mutate({
-              id: submission.id,
-              fieldId: field.id,
-              value: !trimmed
-                ? null
-                : field.type === 'number' && Number.isFinite(number)
-                  ? number
-                  : trimmed,
-            });
-          }}
-        />
-      ) : (
-        <span className="px-2 text-xs">{text}</span>
-      )}
+          save(
+            !trimmed ? null : field.type === 'number' && Number.isFinite(number) ? number : trimmed,
+          );
+        }}
+      />
     </PanelField>
   );
 };
@@ -156,8 +221,13 @@ const RemovedAnswers = ({
 
   return (
     <PanelSection title={t('submission-removed-fields', 'Removed fields')}>
-      {removed.map(([fieldId, value]) => (
-        <PanelField key={fieldId} icon={IconMessage} label={fieldId} cell={false}>
+      {removed.map(([fieldId, value], index) => (
+        <PanelField
+          key={fieldId}
+          icon={IconMessage}
+          label={t('submission-removed-field', 'Removed field {{n}}', { n: index + 1 })}
+          cell={false}
+        >
           <span className="px-2 text-xs">{answerText(value)}</span>
         </PanelField>
       ))}

@@ -102,26 +102,24 @@ const Pager = ({
 export const CardRecords = ({
   records,
   filter,
+  timeZone,
   empty,
 }: {
   records: Records;
   filter: string;
+  timeZone: string;
   empty: string;
 }) => {
   const labels = useListLabels();
   const source = SOURCES[records];
 
-  const [pages, setPages] = useState<{ filter: string; cursors: string[] }>({
-    filter,
-    cursors: [],
-  });
-
-  // A new filter starts at the first page.
-  const cursors = pages.filter === filter ? pages.cursors : [];
+  // A fresh period or filter remounts the card. The next minute alone keeps its page.
+  const [cursors, setCursors] = useState<string[]>([]);
   const cursor = cursors.at(-1);
 
   const pageOf = (at: string | undefined) => ({
-    queryKey: [...RECORDS_KEY, records, filter, at ?? null],
+    queryKey: [...RECORDS_KEY, records, filter, timeZone, at ?? null],
+    retry: false,
     queryFn: () => source.fetch(filter, at, PAGE, labels),
   });
 
@@ -133,7 +131,7 @@ export const CardRecords = ({
     return (
       <div role="alert" className="flex flex-col items-start gap-2">
         <p className="text-sm text-destructive">{query.error.message}</p>
-        <RetryButton error={query.error} />
+        <RetryButton error={query.error} retry={() => query.refetch({ cancelRefetch: false })} />
       </div>
     );
 
@@ -178,9 +176,11 @@ export const CardRecords = ({
         total={total}
         page={cursors.length + 1}
         onPrevious={
-          cursors.length > 0 ? () => setPages({ filter, cursors: cursors.slice(0, -1) }) : undefined
+          cursors.length && !query.isPlaceholderData
+            ? () => setCursors(cursors.slice(0, -1))
+            : undefined
         }
-        onNext={next ? () => setPages({ filter, cursors: [...cursors, next] }) : undefined}
+        onNext={next && !query.isPlaceholderData ? () => setCursors([...cursors, next]) : undefined}
       />
     </div>
   );

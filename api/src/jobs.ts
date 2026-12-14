@@ -16,8 +16,16 @@ import { checkSla } from '#/modules/tickets/sla.ts';
 
 /** What each job in the manifest's `jobs` does when core runs it at `/api/jobs/<name>`. */
 export const JOB_RUNS: Record<string, (job: PluginJobDelivery) => Promise<unknown>> = {
-  [JOBS.sla.name]: (job) => checkSla(job.orgId),
-  [JOBS.replies.name]: (job) => checkReplies(job.orgId),
+  [JOBS.sla.name]: (job) =>
+    checkSla(
+      job.orgId,
+      typeof job.payload.ticketId === 'string' ? job.payload.ticketId : undefined,
+    ),
+  [JOBS.replies.name]: (job) =>
+    checkReplies(
+      job.orgId,
+      typeof job.payload.conversationId === 'string' ? job.payload.conversationId : undefined,
+    ),
   [JOBS.awayReply.name]: sendAwayReply,
   [JOBS.agentTakeBack.name]: (job) => takeBackWaiting(job.orgId),
   [JOBS.agentMove.name]: (job) => moveCoreAgents(job.orgId),

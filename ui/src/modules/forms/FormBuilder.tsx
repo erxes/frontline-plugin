@@ -4,6 +4,7 @@ import { IconPlus, IconTrash } from '@tabler/icons-react';
 import { useMutation } from '@tanstack/react-query';
 import { Button, DropdownMenu, TextField } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
+import { useState } from 'react';
 import { orpc } from '~/orpc.ts';
 import { DevicePreview } from '~/shared/DevicePreview.tsx';
 import { FieldEditor } from './FieldEditor.tsx';
@@ -163,11 +164,21 @@ export const FormBuilder = ({ form, fields }: { form: Form; fields: FormField[] 
   const { t } = useTranslation('frontline');
   const edit = useEditForm(form.id);
   const { layout, context } = useFieldDrag(form.id, fields, Math.max(form.steps.length, 1));
+  const [preview, setPreview] = useState(true);
 
   return (
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
+    <div className={preview ? 'grid grid-cols-1 gap-4 @3xl:grid-cols-2' : 'flex flex-col gap-4'}>
+      <Button
+        variant="outline"
+        size="sm"
+        className="col-span-full justify-self-end self-end"
+        aria-pressed={preview}
+        onClick={() => setPreview(!preview)}
+      >
+        {preview ? t('form-hide-preview', 'Hide preview') : t('form-show-preview', 'Show preview')}
+      </Button>
       <fieldset disabled={!form.canManage} className="contents">
-        <div className="flex min-w-0 flex-col gap-4 lg:col-span-3">
+        <div className="flex min-w-0 flex-col gap-4">
           <DndContext {...context}>
             {layout.map((ids, index) => (
               <StepCard
@@ -195,7 +206,7 @@ export const FormBuilder = ({ form, fields }: { form: Form; fields: FormField[] 
           )}
         </div>
       </fieldset>
-      <div className="min-w-0 lg:col-span-2 lg:sticky lg:top-0 lg:self-start">
+      <div hidden={!preview} className="min-w-0 @3xl:sticky @3xl:top-0 @3xl:self-start">
         <DevicePreview>
           <FormScreens form={form} fields={fields} />
         </DevicePreview>

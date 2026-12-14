@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { MemberLine } from '~/shared/Person.tsx';
 import { useTicketReport } from './queries.ts';
 import { useTicketLinks } from './ticketLinks.ts';
-import { Count, MiniTable, shareOf, Tile } from './Tile.tsx';
+import { Count, MiniTable, RateMeter, shareOf, Tile } from './Tile.tsx';
 
 /**
  * How the period's new tickets keep their SLA, per clock: met and missed in time, overdue now,
@@ -56,7 +56,13 @@ export const TicketSla = () => {
                         cell(clock, 'met'),
                         cell(clock, 'missed'),
                         cell(clock, 'overdue'),
-                        shareOf(met, met + missed),
+                        <span key="rate" className="inline-flex min-w-16 flex-col gap-1">
+                          {shareOf(met, met + missed)}
+                          <RateMeter
+                            label={label}
+                            share={met + missed ? met / (met + missed) : null}
+                          />
+                        </span>,
                       ],
                     };
                   })

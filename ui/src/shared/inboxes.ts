@@ -49,11 +49,18 @@ export const useInboxCounts = (channelId?: string | null) => {
     input: { channelId: channelId ?? undefined },
   });
 
-  return useQuery({
+  const enabled = useCan()('inboxView') && channelId !== null;
+
+  const { data, error } = useQuery({
     ...options,
     queryKey: [...options.queryKey, useInboxAccess()],
-    enabled: useCan()('inboxView') && channelId !== null,
+    enabled,
     staleTime: 15_000,
     retry: false,
+    gcTime: 0,
   });
+
+  const refused = error instanceof ORPCError && error.status < 500;
+
+  return { data: enabled && !refused ? data : undefined };
 };

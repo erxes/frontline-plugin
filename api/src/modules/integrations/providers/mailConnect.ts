@@ -36,7 +36,7 @@ const connect = writesWithCore(
 
     if (refused)
       throw new ORPCError('BAD_REQUEST', {
-        message: `The mail server refused the login: ${refused}`,
+        message: refused,
       });
 
     const { state } = await pullMail(imap, imapPassword, address, null);

@@ -1,20 +1,59 @@
-import { Select } from 'erxes-ui';
-import type { ReactNode } from 'react';
+import { IconComponent, Select } from 'erxes-ui';
+import { Link } from 'react-router-dom';
+import { NavGroup } from '~/shared/RecordWorkspace.tsx';
+import { categoryIcon } from './categoryIcon.ts';
 import { useTranslation } from 'react-i18next';
-import { type CategoryRow, subtreeOf, useAllTopics, useCategories } from './useKnowledgeBase.ts';
+import {
+  categoryArticlesPath,
+  type CategoryRow,
+  subtreeOf,
+  useAllTopics,
+  useCategories,
+} from './useKnowledgeBase.ts';
 
 /** Space before a category's title, one step per level it sits below the top. */
 export const Indent = ({ depth }: { depth: number }) =>
-  Array.from({ length: depth }, (_, level) => (
+  Array.from({ length: Math.min(depth, 6) }, (_, level) => (
     <span key={level} aria-hidden className="inline-block w-4 shrink-0" />
   ));
+
+export const CategoryLabel = ({ row, depth = 0 }: { row: CategoryRow; depth?: number }) => (
+  <span className="flex min-w-0 items-center">
+    <Indent depth={depth} />
+    <IconComponent name={categoryIcon(row.icon)} className="mr-2 size-4 shrink-0" />
+    <span className="min-w-0 wrap-anywhere in-[button]:truncate">{row.title}</span>
+  </span>
+);
+
+export const CategoryNav = ({ topicId, current }: { topicId: string; current: string }) => {
+  const { t } = useTranslation('frontline');
+  const rows = useCategories(topicId).data;
+
+  if (!rows?.length) return null;
+
+  return (
+    <NavGroup label={t('kb-categories', 'Categories')}>
+      {rows.map((row) => (
+        <li key={row.id}>
+          <Link
+            to={categoryArticlesPath(topicId, row.id)}
+            aria-current={row.id === current ? 'page' : undefined}
+            className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent aria-[current=page]:bg-primary/10 aria-[current=page]:text-primary-text"
+          >
+            <CategoryLabel row={row} depth={row.depth} />
+            <span className="text-xs text-muted-foreground tabular-nums">{row.articleCount}</span>
+          </Link>
+        </li>
+      ))}
+    </NavGroup>
+  );
+};
 
 /** A select's options for the categories, in tree order and indented; `depth` adds to each. */
 const CategoryOptions = ({ rows, depth = 0 }: { rows: CategoryRow[]; depth?: number }) =>
   rows.map((row) => (
     <Select.Item key={row.id} value={row.id}>
-      <Indent depth={row.depth + depth} />
-      {row.title}
+      <CategoryLabel row={row} depth={row.depth + depth} />
     </Select.Item>
   ));
 
@@ -24,25 +63,25 @@ export const CategorySelect = ({
   value,
   onChange,
   label,
-  icon,
   flush = false,
 }: {
   topicId: string;
   value: string;
   onChange: (id: string) => void;
   label: string;
-  icon?: ReactNode;
   flush?: boolean;
 }) => {
   const rows = useCategories(topicId).data ?? [];
+  const selected = rows.find((row) => row.id === value);
 
   return (
     <Select value={value} onValueChange={onChange}>
-      <Select.Trigger aria-label={label} variant={flush ? 'flush' : 'default'}>
-        {icon}
-        <Select.Value />
+      <Select.Trigger aria-label={label} variant={flush ? 'flush' : 'default'} className="min-w-0">
+        <Select.Value className="mr-1 min-w-0 flex-1 text-left" title={selected?.title}>
+          {selected && <CategoryLabel row={selected} />}
+        </Select.Value>
       </Select.Trigger>
-      <Select.Content>
+      <Select.Content className="max-w-sm">
         <CategoryOptions rows={rows} />
       </Select.Content>
     </Select>

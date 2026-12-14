@@ -1,7 +1,6 @@
 import type { UseQueryResult } from '@tanstack/react-query';
 import {
   addPluginStyles,
-  localTimeZone,
   Skeleton,
   storedFamily,
   Table,
@@ -10,13 +9,13 @@ import {
   useFormat,
 } from 'erxes-ui';
 import { useAtom } from 'jotai';
-import { type ReactNode, useMemo, useSyncExternalStore } from 'react';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { z } from 'zod';
 import { PLUGIN } from '~/plugin.ts';
 import { RetryButton } from '~/shared/List.tsx';
-import { minuteEnd, rangeOf } from './period.ts';
+import { useReportRange } from './period.ts';
 import css from './styles.css?inline';
 import { type PickState, TilePick } from './TilePick.tsx';
 
@@ -30,13 +29,6 @@ type Period = (typeof PERIODS)[number];
 const isPeriod = (value: string | undefined): value is Period =>
   PERIODS.some((period) => period === value);
 
-/** Wakes React every 10 s; `minuteEnd` only changes once a minute, so tiles move then. */
-export const everyFewSeconds = (tick: () => void) => {
-  const timer = setInterval(tick, 10_000);
-
-  return () => clearInterval(timer);
-};
-
 /** Each tile's period, by its widget name, kept in this browser. */
 const tilePeriod = storedFamily({
   key: `${PLUGIN}:tile-period`,
@@ -45,20 +37,14 @@ const tilePeriod = storedFamily({
 });
 
 /**
- * The last 30, 7 or 90 calendar days, today's to the end of the current minute, in the browser's
+ * The last 30, 7 or 90 calendar days, today's to the end of the current minute, in the office's
  * time zone, so a dashboard left open keeps counting and a list of the same days shows the same
  * tickets; the tile named `tile` keeps its pick. Tiles on the same period share one request.
  */
 export const usePeriod = (tile: string) => {
   const [days, setDays] = useAtom(tilePeriod(tile));
-  const to = useSyncExternalStore(everyFewSeconds, minuteEnd);
 
-  const range = useMemo(
-    () => ({ ...rangeOf(days, to), timeZone: localTimeZone() ?? 'UTC' }),
-    [to, days],
-  );
-
-  return { days, setDays, range };
+  return { days, setDays, range: useReportRange(days) };
 };
 
 type PeriodState = ReturnType<typeof usePeriod>;
@@ -108,14 +94,17 @@ export const Tile = <Report,>({
   children: (report: Report) => ReactNode;
 }) => (
   <div className="flex h-full flex-col gap-3 p-3">
-    <div className="flex items-center justify-end gap-2 empty:hidden">
+    <div className="flex flex-wrap items-center justify-end gap-2 empty:hidden">
+      {period && (
+        <span className="mr-auto text-xs text-muted-foreground">{period.range.timeZone}</span>
+      )}
       {pick && <TilePick pick={pick} />}
       {period && <PeriodToggle {...period} />}
     </div>
     {query.error ? (
       <div role="alert" className="flex flex-col items-start gap-2">
         <p className="text-sm text-destructive">{query.error.message}</p>
-        <RetryButton error={query.error} />
+        <RetryButton error={query.error} retry={() => query.refetch({ cancelRefetch: false })} />
       </div>
     ) : query.data === undefined ? (
       <Skeleton className="h-24" />
@@ -135,24 +124,48 @@ export const Count = ({ value, to, label }: { value: string; to?: string; label?
     value
   );
 
+/** The call report's original bands: below 50%, 50 through 79%, and 80% or higher. */
+export const RateMeter = ({ share, label }: { share: number | null; label: string }) =>
+  share === null ? null : (
+    <progress
+      aria-label={label}
+      value={share}
+      max={1}
+      className={
+        share >= 0.8
+          ? 'block h-1.5 w-full accent-success'
+          : share >= 0.5
+            ? 'block h-1.5 w-full accent-warning'
+            : 'block h-1.5 w-full accent-destructive'
+      }
+    />
+  );
+
 /** A headline number with what it counts, and an optional note under it. */
 export const Stat = ({
   label,
   value,
   hint,
+  tone,
+  share,
   to,
 }: {
   label: string;
   value: string;
   hint?: string;
+  tone?: 'text-success-text' | 'text-warning-text' | 'text-destructive-text' | 'text-primary-text';
+  share?: number | null;
   to?: string;
 }) => (
   <div className="flex min-w-32 flex-1 flex-col gap-1">
-    <span className="truncate text-xs font-medium text-muted-foreground">{label}</span>
+    <span className="text-xs font-medium text-muted-foreground">{label}</span>
     <span className="text-xl font-semibold tabular-nums">
-      <Count value={value} to={to} label={label} />
+      <span className={tone}>
+        <Count value={value} to={to} label={label} />
+      </span>
     </span>
-    {hint && <span className="truncate text-xs text-muted-foreground">{hint}</span>}
+    {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
+    {share !== undefined && <RateMeter share={share} label={label} />}
   </div>
 );
 

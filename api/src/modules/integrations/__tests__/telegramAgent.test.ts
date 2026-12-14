@@ -78,7 +78,9 @@ describe('a telegram bot’s agent', () => {
       chat_id: '4242',
       text: 'Yes, it ships today.\n\nYour order · 45,000₮\nhttps://pay.example.mn/1',
     });
-    const assign = () => owner.integrations.setAgent({ id: integration.id, agentId: instance });
+    const pick = { id: integration.id, agentId: instance };
+    const { reviewed } = await owner.integrations.reviewAgent(pick);
+    const assign = () => owner.integrations.setAgent({ ...pick, reviewed });
 
     const listed = async () =>
       (await owner.integrations.list({})).find((row) => row.id === integration.id);

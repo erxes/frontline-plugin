@@ -8,14 +8,12 @@ import {
   IconMessageReply,
   IconUsers,
 } from '@tabler/icons-react';
-import { useQuery } from '@tanstack/react-query';
 import { cn, IconComponent, ScrollArea } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
-import { CHANNEL_KINDS, useKindTitles } from '@/integrations/kindText.ts';
+import { CHANNEL_KINDS, useChannelConnections, useKindTitles } from '@/integrations/kindText.ts';
 import { channelSettingsPath } from '~/shared/channelScope.ts';
 import { KindIcon } from '~/shared/kinds.tsx';
-import { integrationsQuery } from '~/shared/reference.ts';
 import { NavGroup, NavRow } from '~/shared/RecordWorkspace.tsx';
 import type { Channel } from './useChannels.ts';
 
@@ -25,9 +23,7 @@ const useSections = (
 ): { section: string; label: string; icon: Icon; count?: number }[] => {
   const { t } = useTranslation('frontline');
 
-  const integrations = (useQuery(integrationsQuery).data ?? []).filter(
-    (integration) => integration.channelId === channel.id,
-  ).length;
+  const integrations = useChannelConnections(channel.id)?.length;
 
   return [
     {
@@ -61,9 +57,7 @@ const useSections = (
 
 /** How many of each kind bring the channel conversations, and the kinds it uses and doesn't. */
 const useChannelKinds = (channelId: string) => {
-  const ours = (useQuery(integrationsQuery).data ?? []).filter(
-    (integration) => integration.channelId === channelId,
-  );
+  const ours = useChannelConnections(channelId) ?? [];
 
   const countOf = (kind: string) => ours.filter((integration) => integration.kind === kind).length;
 

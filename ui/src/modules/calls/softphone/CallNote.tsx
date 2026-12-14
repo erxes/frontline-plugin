@@ -1,17 +1,22 @@
-import { IconPlus } from '@tabler/icons-react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { IconLock, IconPlus } from '@tabler/icons-react';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Button, Kbd, Textarea, toast, useConfirm, useOpenRecord } from 'erxes-ui';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { orpc } from '~/orpc.ts';
+import { MemberLine } from '~/shared/Person.tsx';
 import { nameOf, TicketChips } from '@/inbox/ConversationTickets.tsx';
 import { TICKET_TYPE } from '~/plugin.ts';
 import { TagsField } from '~/shared/Pickers.tsx';
 import { choicesQuery } from '~/shared/reference.ts';
 import { useSetCallTags } from '@/calls/queries.ts';
-import { useSetStatus } from '@/inbox/changes.ts';
-import { conversationTags } from '@/inbox/queries.ts';
-import { failed } from './CallTools.tsx';
+import { useSendMessage, useSetStatus } from '@/inbox/changes.ts';
+import {
+  conversationTags,
+  messagesOptions,
+  threadOf,
+  useConversationSignal,
+} from '@/inbox/queries.ts';
+
 import { CallResolve, NoteHeader } from './NoteHeader.tsx';
 
 /** The key held with Enter to save a note: ⌘ on a Mac, Ctrl elsewhere. */
@@ -89,15 +94,13 @@ const CallTickets = ({
   );
 };
 
-type Note = { conversationId: string; content: string; internal: boolean };
-
-type NoteSave = { mutate: (note: Note, options?: { onSuccess?: () => void }) => void };
+type Note = { conversationId: string; content: string; internal: true };
 
 /**
  * How a call note ends. Resolve saves the text written, resolves the conversation and closes the
  * note, stopping at a refusal with the text kept; closing with unsaved text asks first.
  */
-const useNoteEnd = (note: Note, save: NoteSave, onClose: () => void) => {
+const useNoteEnd = (note: Note, save: (after?: () => void) => void, onClose: () => void) => {
   const { t } = useTranslation('frontline');
   const { confirm } = useConfirm();
   const setStatus = useSetStatus();
@@ -107,8 +110,7 @@ const useNoteEnd = (note: Note, save: NoteSave, onClose: () => void) => {
 
   return {
     resolving: setStatus.isPending,
-    resolve: () =>
-      note.content ? save.mutate(note, { onSuccess: resolveConversation }) : resolveConversation(),
+    resolve: () => (note.content ? save(resolveConversation) : resolveConversation()),
     close: () => {
       if (!note.content) {
         onClose();
@@ -142,7 +144,12 @@ const NoteText = ({
 
   return (
     <NoteSection label={t('call-note', 'Call note')}>
+      <span className="flex items-center gap-1 text-xs text-warning-text">
+        <IconLock className="size-3" />
+        {t('note-hint', 'Only your team sees notes.')}
+      </span>
       <Textarea
+        disabled={saving}
         value={content}
         rows={4}
         aria-label={t('call-note', 'Call note')}
@@ -164,6 +171,34 @@ const NoteText = ({
         </Button>
       </div>
     </NoteSection>
+  );
+};
+
+/** Each call owns one inbox conversation. Read its notes from the same cache as the thread. */
+export const SavedNotes = ({ conversationId }: { conversationId: string }) => {
+  const { t } = useTranslation('frontline');
+  useConversationSignal(conversationId);
+  const query = useInfiniteQuery({ ...messagesOptions(conversationId), retry: false });
+
+  return (
+    <>
+      {query.hasNextPage && (
+        <Button type="button" variant="ghost" size="sm" onClick={() => void query.fetchNextPage()}>
+          {t('load-more', 'Load more')}
+        </Button>
+      )}
+      {threadOf(query.data)
+        .filter((row) => row.internal)
+        .map((row) => (
+          <div
+            key={row.id}
+            className="rounded border border-warning/40 bg-warning/10 p-2 text-xs whitespace-pre-wrap wrap-anywhere"
+          >
+            {row.userId && <MemberLine id={row.userId} size="sm" />}
+            {row.content || row.attachments.map((file) => file.name).join(', ')}
+          </div>
+        ))}
+    </>
   );
 };
 
@@ -199,27 +234,25 @@ export const CallNote = ({
     setContent(next);
   };
 
-  const save = useMutation(
-    orpc.conversations.messages.create.mutationOptions({
+  const send = useSendMessage();
+  const note: Note = { conversationId, content: content.trim(), internal: true };
+
+  const save = (after?: () => void) => {
+    if (!note.content || send.isPending) return;
+    send.mutate(note, {
       onSuccess: () => {
         drafts.delete(conversationId);
         setContent('');
         toast({ title: t('note-saved', 'Note saved on the call') });
+        after?.();
       },
-      onError: failed,
-    }),
-  );
+    });
+  };
 
-  const note = { conversationId, content: content.trim(), internal: true };
   const { resolve, resolving, close } = useNoteEnd(note, save, onClose);
 
   return (
-    <form
-      className="flex flex-col gap-4"
-      action={() => {
-        if (note.content) save.mutate(note);
-      }}
-    >
+    <form className="flex flex-col gap-4" action={() => save()}>
       <NoteHeader
         conversationId={conversationId}
         customerId={customerId}
@@ -229,12 +262,13 @@ export const CallNote = ({
           <CallResolve
             conversationId={conversationId}
             onResolve={resolve}
-            pending={save.isPending || resolving}
+            pending={send.isPending || resolving}
           />
         }
         onClose={close}
       />
-      <NoteText content={content} saving={save.isPending} onChange={write} />
+      <SavedNotes conversationId={conversationId} />
+      <NoteText content={content} saving={send.isPending} onChange={write} />
       <NoteTags callId={callId} tagIds={tagIds} />
       <CallTickets
         conversationId={conversationId}

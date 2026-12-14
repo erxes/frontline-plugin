@@ -3,11 +3,10 @@ import { rectSortingStrategy, SortableContext, useSortable } from '@dnd-kit/sort
 import { CSS } from '@dnd-kit/utilities';
 import { IconChartBar, IconRefresh } from '@tabler/icons-react';
 import { useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, cn, localTimeZone, PageContainer, ScrollArea, storedFamily } from 'erxes-ui';
-import { useAtom, useAtomValue } from 'jotai';
-import { type ReactNode, useSyncExternalStore } from 'react';
+import { Button, cn, PageContainer, ScrollArea } from 'erxes-ui';
+import { useAtom } from 'jotai';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { z } from 'zod';
 import { orpc } from '~/orpc.ts';
 import { PLUGIN } from '~/plugin.ts';
 import { useListDrag } from '~/shared/drag.ts';
@@ -16,16 +15,16 @@ import { CallStats } from './CallTiles.tsx';
 import { CARDS, type CardSpec } from './cards.ts';
 import { ConversationStats } from './ConversationTiles.tsx';
 import { conversationLinks } from './conversationLinks.ts';
-import { type SavedChart, useLayout, useSavedCharts } from './look.ts';
+import { pagePeriod, type SavedChart, useLayout, useSavedCharts } from './look.ts';
 import { MetaStats } from './MetaTiles.tsx';
-import { minuteEnd, type Period, rangeOf, type Section } from './period.ts';
+import { useReportRange, type Section } from './period.ts';
 import { PeriodPick, type PeriodLook } from './PeriodPick.tsx';
 import { live } from './queries.ts';
 import { RECORDS_KEY } from './records.ts';
 import { type Placement, ReportCard } from './ReportCard.tsx';
 import { useTicketLinks } from './ticketLinks.ts';
 import { TicketStats } from './TicketTiles.tsx';
-import { everyFewSeconds, Tile } from './Tile.tsx';
+import { Tile } from './Tile.tsx';
 
 export const REPORTS_PATH = `/${PLUGIN}/reports`;
 
@@ -52,28 +51,6 @@ export const useSectionNames = (): Record<Section, string> => {
   };
 };
 
-const KPI_PERIODS = [
-  'today',
-  '7',
-  '30',
-  '90',
-  'this-month',
-  'last-month',
-  'this-year',
-  'custom',
-] as const satisfies readonly Period[];
-
-/** Each page's headline period, and a custom one's bounds, kept in this browser. */
-const kpiPeriod = storedFamily({
-  key: `${PLUGIN}:report-kpi-period`,
-  schema: z.object({
-    period: z.enum(KPI_PERIODS),
-    from: z.coerce.date().nullable(),
-    to: z.coerce.date().nullable(),
-  }),
-  initial: { period: '30', from: null, to: null },
-});
-
 /** Asks every report on the page again. */
 const RefreshButton = () => {
   const { t } = useTranslation('frontline');
@@ -86,30 +63,15 @@ const RefreshButton = () => {
       size="icon"
       aria-label={t('refresh', 'Refresh')}
       onClick={() => {
-        void queryClient.invalidateQueries({ queryKey: orpc.reports.key() });
-        void queryClient.invalidateQueries({ queryKey: RECORDS_KEY });
+        void queryClient.invalidateQueries(
+          { queryKey: orpc.reports.key() },
+          { cancelRefetch: false },
+        );
+        void queryClient.invalidateQueries({ queryKey: RECORDS_KEY }, { cancelRefetch: false });
       }}
     >
       <IconRefresh className={fetching ? 'animate-spin' : undefined} />
     </Button>
-  );
-};
-
-/** The header's pick of the headline numbers' period, a custom one on a calendar. */
-const KpiPeriodPick = ({ section }: { section: Section }) => {
-  const [kpi, setKpi] = useAtom(kpiPeriod(section));
-
-  return (
-    <PeriodPick
-      look={kpi}
-      periods={KPI_PERIODS}
-      compact={false}
-      change={(patch) => {
-        const period = KPI_PERIODS.find((one) => one === (patch.period ?? kpi.period));
-
-        if (period) setKpi({ ...kpi, ...patch, period });
-      }}
-    />
   );
 };
 
@@ -118,17 +80,14 @@ const KpiPeriodPick = ({ section }: { section: Section }) => {
  * and the input of its reports.
  */
 const useKpiInput = (period: PeriodLook) => {
-  const now = useSyncExternalStore(everyFewSeconds, minuteEnd);
-  const range = rangeOf(period.period, now, period);
+  const range = useReportRange(period.period, period);
 
-  return { range, input: live({ ...range, timeZone: localTimeZone() ?? 'UTC' }) };
+  return { range, input: live(range) };
 };
 
-type KpiProps = { period: PeriodLook };
+type KpiProps = ReturnType<typeof useKpiInput>;
 
-const ConversationKpis = ({ period }: KpiProps) => {
-  const { range, input } = useKpiInput(period);
-
+const ConversationKpis = ({ range, input }: KpiProps) => {
   return (
     <Tile query={useQuery(orpc.reports.conversations.queryOptions(input))}>
       {(report) => <ConversationStats report={report} links={conversationLinks(range, null)} />}
@@ -136,8 +95,7 @@ const ConversationKpis = ({ period }: KpiProps) => {
   );
 };
 
-const TicketKpis = ({ period }: KpiProps) => {
-  const { range, input } = useKpiInput(period);
+const TicketKpis = ({ range, input }: KpiProps) => {
   const links = useTicketLinks(range, null);
 
   return (
@@ -147,14 +105,14 @@ const TicketKpis = ({ period }: KpiProps) => {
   );
 };
 
-const MetaKpis = ({ period }: KpiProps) => (
-  <Tile query={useQuery(orpc.reports.meta.queryOptions(useKpiInput(period).input))}>
+const MetaKpis = ({ input }: KpiProps) => (
+  <Tile query={useQuery(orpc.reports.meta.queryOptions(input))}>
     {(report) => <MetaStats report={report} />}
   </Tile>
 );
 
-const CallKpis = ({ period }: KpiProps) => (
-  <Tile query={useQuery(orpc.reports.calls.queryOptions(useKpiInput(period).input))}>
+const CallKpis = ({ input }: KpiProps) => (
+  <Tile query={useQuery(orpc.reports.calls.queryOptions(input))}>
     {(report) => <CallStats report={report} />}
   </Tile>
 );
@@ -199,7 +157,7 @@ const Placed = ({
       className={cn(
         'sortable col-span-12 flex flex-col overflow-hidden rounded-xl border bg-background shadow-xs',
         !wide && 'lg:col-span-6',
-        spec.draws === 'list' ? 'min-h-96' : 'h-72',
+        spec.draws === 'list' ? 'min-h-96' : 'min-h-72',
         isDragging && 'relative z-10 shadow-lg',
       )}
     >
@@ -216,7 +174,8 @@ const Placed = ({
 export const ReportsPage = ({ section }: { section: Section }) => {
   const { t } = useTranslation('frontline');
   const names = useSectionNames();
-  const period = useAtomValue(kpiPeriod(section));
+  const [period, setPeriod] = useAtom(pagePeriod(section));
+  const summary = useKpiInput(period);
   const saved = useSavedCharts(section).data ?? [];
   const specs = CARDS[section];
   const Kpis = KPIS[section];
@@ -256,7 +215,6 @@ export const ReportsPage = ({ section }: { section: Section }) => {
         levels={[{ label: names[section] }]}
       >
         <RefreshButton />
-        <KpiPeriodPick section={section} />
       </AppHeader>
       <ScrollArea>
         <div className="flex w-full flex-col gap-4 p-4">
@@ -264,7 +222,15 @@ export const ReportsPage = ({ section }: { section: Section }) => {
             aria-label={t('report-summary', 'Summary')}
             className="rounded-xl border bg-background shadow-xs"
           >
-            <Kpis period={period} />
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2">
+              <span className="text-xs text-muted-foreground">{summary.range.timeZone}</span>
+              <PeriodPick
+                look={period}
+                compact={false}
+                change={(patch) => setPeriod({ ...period, ...patch })}
+              />
+            </div>
+            <Kpis {...summary} />
           </section>
           <DndContext {...drag} modifiers={[]} onDragEnd={dragEnd}>
             <SortableContext items={layout.map((card) => card.id)} strategy={rectSortingStrategy}>

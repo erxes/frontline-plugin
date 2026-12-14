@@ -10,9 +10,66 @@ import {
   useListFilterParams,
   usePageHotkey,
 } from 'erxes-ui';
-import { type ReactNode, useCallback } from 'react';
+import { type ReactNode, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useLocation } from 'react-router-dom';
 import type { Paging } from './paging.ts';
+
+/** Restore each filtered list on Back. Opening its side panel keeps the same scroll box. */
+export const useListScroll = (view: 'list' | 'table' = 'list') => {
+  const { pathname, search } = useLocation();
+  const params = new URLSearchParams(search);
+
+  params.delete('panel');
+  const filters = params.toString();
+  const cache = useQueryClient();
+  const root = useRef<HTMLDivElement>(null);
+
+  const restore = useCallback(
+    (node: HTMLDivElement | null) => {
+      if (!node) return;
+
+      // Keep the offset alongside the cached pages while a record is open.
+      root.current = node;
+      const key = ['frontline', 'scroll', view, pathname, filters];
+      let top = cache.getQueryData<number>(key) ?? 0;
+
+      // Capture immediately. Navigation can clamp scrollTop before cleanup.
+      const remember = () => {
+        top = node.scrollTop;
+      };
+
+      const frame = requestAnimationFrame(() => {
+        node.scrollTop = top;
+      });
+
+      node.addEventListener('scroll', remember);
+
+      return () => {
+        root.current = null;
+        node.removeEventListener('scroll', remember);
+        cancelAnimationFrame(frame);
+        cache.setQueryData(key, top);
+      };
+    },
+    [cache, view, pathname, filters],
+  );
+
+  return { root, restore };
+};
+
+/** Keep the page trigger inside the scrolling rows and bulk actions outside. */
+export const PagedList = ({ paging, children }: { paging: Paging; children: ReactNode }) => {
+  const { restore } = useListScroll();
+
+  return (
+    <div ref={paging.isPending ? undefined : restore} className="min-h-0 flex-1 overflow-y-auto">
+      <LoadPage paging={paging} newer />
+      {children}
+      <LoadPage paging={paging} />
+    </div>
+  );
+};
 
 /** What an empty list says: "No results" while filtered, otherwise `title` and how to start. */
 export const ListEmpty = ({
@@ -49,7 +106,7 @@ export const ListEmpty = ({
  * when one is given, and spins until they settle. The API's refusals, such as a missing
  * permission, get none: asking again changes nothing.
  */
-export const RetryButton = ({ error, retry }: { error: Error; retry?: () => void }) => {
+export const RetryButton = ({ error, retry }: { error: Error; retry?: () => unknown }) => {
   const { t } = useTranslation('frontline');
   const queryClient = useQueryClient();
 

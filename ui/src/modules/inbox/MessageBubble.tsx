@@ -28,13 +28,13 @@ import { useSendShortcut } from './useSendShortcut.ts';
 const Author = ({ message, customerName }: { message: Message; customerName: string }) => {
   const { t } = useTranslation('frontline');
 
-  if (message.customerId) return customerName;
+  if (message.customerId) return message.mailFrom || customerName;
 
   if (!message.userId)
     return (
       <span className="flex items-center gap-1">
         <IconRobot className="size-3" aria-hidden />
-        {t('bot', 'Bot')}
+        {message.fromAgent ? t('ai-agent', 'AI agent') : t('bot', 'Bot')}
       </span>
     );
 
@@ -145,6 +145,7 @@ export const continues = (message: Message, previous: Message | undefined) =>
   previous !== undefined &&
   previous.customerId === message.customerId &&
   previous.userId === message.userId &&
+  previous.fromAgent === message.fromAgent &&
   previous.internal === message.internal &&
   message.createdAt.getTime() - previous.createdAt.getTime() < RUN_MS &&
   toIsoDay(message.createdAt) === toIsoDay(previous.createdAt);

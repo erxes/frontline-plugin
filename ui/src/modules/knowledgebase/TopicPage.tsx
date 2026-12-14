@@ -11,6 +11,7 @@ import {
   WorkspaceNav,
   type WorkspaceSection,
 } from '~/shared/RecordWorkspace.tsx';
+import { CategoryNav } from './CategoryTree.tsx';
 import { KbHeader } from './KbHeader.tsx';
 import { TopicArticles } from './TopicArticles.tsx';
 import { TopicCategories } from './TopicCategories.tsx';
@@ -109,6 +110,7 @@ export const TopicPage = () => {
   const topic = useTopic(topicId);
   const sections = useSections(topicId, topic.data);
   const language = useLanguageName();
+  const listed = useListedCategory();
 
   return (
     <RecordWorkspace
@@ -136,7 +138,9 @@ export const TopicPage = () => {
               />
             }
             sections={TOPIC_SECTIONS.map((one) => sections[one])}
-          />
+          >
+            <CategoryNav topicId={topicId} current={section === 'articles' ? listed : ''} />
+          </WorkspaceNav>
         )
       }
     >

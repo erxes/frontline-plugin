@@ -20,6 +20,7 @@ import { Blank, Title } from '../fields.ts';
 import { compileFilter, type FilterFields } from '@erxes/plugin-sdk/filter';
 import { FilterInput, likeText } from '../filter.ts';
 import { firstPageCount, orderOf, PageInput, PageOutput } from '../paging.ts';
+import { refreshSla } from '../tickets/sla.ts';
 import { pipelineSeen, statusRights } from './rights.ts';
 
 /** Core user ids a setting lists. */
@@ -259,6 +260,8 @@ const update = writes(PERMISSIONS.channelView)
       .update(pipelines)
       .set({ ...fields, ...(isPrivate && { publicTickets: false }) })
       .where(eq(pipelines.id, id));
+
+    if (fields.slaPolicy !== undefined) await refreshSla(tx, eq(tickets.pipelineId, id));
 
     return pipelineById(tx, member, id);
   });

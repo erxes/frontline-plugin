@@ -26,21 +26,30 @@ const isTimeZone = (timeZone: string) => {
   }
 };
 
-/**
- * A report's period, `from` up to `to`, and the member's time zone, which draws its days and
- * hours. A year at most.
- */
+/** The calendar days a half-open interval touches, including both endpoints below. */
+const dayBounds = (from: Date, to: Date, timeZone: string) => {
+  const format = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+
+  return { first: format.format(from), last: format.format(to.getTime() - 1) };
+};
+
 const RangeInput = z
   .object({
     from: z.date(),
     to: z.date(),
-    timeZone: z.string().refine(isTimeZone, 'Unknown time zone'),
+    timeZone: z.string().refine(isTimeZone, { error: 'Unknown time zone', abort: true }),
   })
   .refine(({ from, to }) => from < to, 'The period ends before it starts')
-  .refine(
-    ({ from, to }) => to.getTime() - from.getTime() <= MAX_DAYS * 86_400_000,
-    `A report covers ${MAX_DAYS} days at most`,
-  );
+  .refine(({ from, to, timeZone }) => {
+    const { first, last } = dayBounds(from, to, timeZone);
+
+    return Date.parse(last) - Date.parse(first) < MAX_DAYS * 86_400_000;
+  }, `A report covers ${MAX_DAYS} days at most`);
 
 export type Range = z.output<typeof RangeInput>;
 
@@ -70,9 +79,6 @@ export const averageSeconds = (seconds: SQL | Column, condition?: SQL) =>
 export const secondsBetween = (start: Column, end: Column) =>
   sql`extract(epoch from ${end} - ${start})`;
 
-const dayFormat = (timeZone: string) =>
-  new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
-
 const nextDay = (day: string) => {
   const date = new Date(`${day}T00:00:00Z`);
 
@@ -83,11 +89,10 @@ const nextDay = (day: string) => {
 
 /** Every day of the period in the member's time zone, `YYYY-MM-DD`, so a chart's axis has no gaps. */
 export const everyDay = ({ from, to, timeZone }: Range) => {
-  const format = dayFormat(timeZone);
-  const last = format.format(new Date(to.getTime() - 1));
+  const { first, last } = dayBounds(from, to, timeZone);
   const days: string[] = [];
 
-  for (let day = format.format(from); day <= last; day = nextDay(day)) days.push(day);
+  for (let day = first; day <= last; day = nextDay(day)) days.push(day);
 
   return days;
 };

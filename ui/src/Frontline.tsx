@@ -1,6 +1,8 @@
 import { addPluginStyles, IconsProvider, RecordPage } from 'erxes-ui';
 import { lazy } from 'react';
 import { Navigate, Outlet, Route, Routes, useParams } from 'react-router-dom';
+import type * as callPages from '@/calls/pages.ts';
+import type * as channelPages from '@/channels/pages.ts';
 import {
   CALL_TYPE,
   ACCOUNT_TYPE,
@@ -41,9 +43,13 @@ const PipelinesPage = lazy(
   })),
 );
 
-const ChannelMembersPage = lazy(
-  withText(async () => ({ default: (await import('@/channels/pages.ts')).ChannelMembersPage })),
-);
+const channelPage = (name: keyof typeof channelPages) =>
+  lazy(withText(async () => ({ default: (await import('@/channels/pages.ts'))[name] })));
+
+const ChannelMembersPage = channelPage('ChannelMembersPage');
+const ChannelsPage = channelPage('ChannelsPage');
+const ChannelSettingsPage = channelPage('ChannelSettingsPage');
+const PersonalChannel = channelPage('PersonalChannel');
 
 const TagsPage = lazy(
   withText(async () => ({ default: (await import('@/settings/TagsPage.tsx')).TagsPage })),
@@ -73,18 +79,6 @@ const MessengerPage = lazy(
   withText(async () => ({
     default: (await import('@/messenger/MessengerPage.tsx')).MessengerPage,
   })),
-);
-
-const ChannelsPage = lazy(
-  withText(async () => ({ default: (await import('@/channels/pages.ts')).ChannelsPage })),
-);
-
-const ChannelSettingsPage = lazy(
-  withText(async () => ({ default: (await import('@/channels/pages.ts')).ChannelSettingsPage })),
-);
-
-const PersonalChannel = lazy(
-  withText(async () => ({ default: (await import('@/channels/pages.ts')).PersonalChannel })),
 );
 
 const TicketsPage = lazy(ticketsPage);
@@ -127,25 +121,14 @@ const Redirect = ({
   return <Navigate to={`/${PLUGIN}/${path}/${value}${rest}`} replace />;
 };
 
-const CallHistoryPage = lazy(
-  withText(async () => ({ default: (await import('@/calls/pages.ts')).CallHistoryPage })),
-);
+const callPage = (name: keyof typeof callPages) =>
+  lazy(withText(async () => ({ default: (await import('@/calls/pages.ts'))[name] })));
 
-const CallbacksPage = lazy(
-  withText(async () => ({ default: (await import('@/calls/pages.ts')).CallbacksPage })),
-);
-
-const PhonePage = lazy(
-  withText(async () => ({ default: (await import('@/calls/pages.ts')).PhonePage })),
-);
-
-const QueuesPage = lazy(
-  withText(async () => ({ default: (await import('@/calls/pages.ts')).QueuesPage })),
-);
-
-const QueuePage = lazy(
-  withText(async () => ({ default: (await import('@/calls/pages.ts')).QueuePage })),
-);
+const CallHistoryPage = callPage('CallHistoryPage');
+const CallbacksPage = callPage('CallbacksPage');
+const PhonePage = callPage('PhonePage');
+const QueuesPage = callPage('QueuesPage');
+const QueuePage = callPage('QueuePage');
 
 /** Frontline's settings, under `/frontline/settings`, in their own sidebar. */
 const settingsRoutes = (
@@ -154,8 +137,7 @@ const settingsRoutes = (
     <Route path="channels">
       <Route index element={<ChannelsPage />} />
       {/* A channel's settings, as a team's are in Operation: its sections beside the sidebar. */}
-      <Route path=":id" element={<ChannelSettingsPage />} />
-      <Route path=":id/:section" element={<ChannelSettingsPage />} />
+      <Route path=":id/:section?" element={<ChannelSettingsPage />} />
       <Route path=":id/integrations/:kind" element={<ChannelSettingsPage />} />
       {/* A section's whole list, filtered and paged, where its Manage link leads. */}
       <Route path=":id/members/all" element={<ChannelMembersPage />} />
@@ -292,17 +274,15 @@ export const Frontline = () => (
             path="submission/:id"
             element={<RecordRoute contentType={FORM_SUBMISSION_TYPE} />}
           />
-          <Route path=":id" element={<FormPage />} />
           {/* The builder had its own address; it is the page's Fields now. */}
           <Route path=":id/builder" element={<Redirect path="forms" />} />
-          <Route path=":id/:section" element={<FormPage />} />
+          <Route path=":id/:section?" element={<FormPage />} />
         </Route>
         <Route path="surveys">
           <Route index element={<SurveysPage />} />
-          <Route path=":id" element={<SurveyPage />} />
           {/* The builder had its own address; it is the page's Questions now. */}
           <Route path=":id/builder" element={<Redirect path="surveys" />} />
-          <Route path=":id/:section" element={<SurveyPage />} />
+          <Route path=":id/:section?" element={<SurveyPage />} />
         </Route>
         <Route path="reports">
           <Route index element={<ReportsPage section="conversations" />} />

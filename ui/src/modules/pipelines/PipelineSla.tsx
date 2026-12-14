@@ -78,13 +78,18 @@ const SlaFields = ({ pipeline }: { pipeline: Pipeline }) => {
           />
         </PanelField>
         {policy.enabled && (
-          <PanelField icon={IconAlarm} label={t('pipeline-sla-warn-before', 'Warn before')}>
-            <HoursField
-              scope={`${scope}.warnBefore`}
-              minutes={policy.warnBeforeMinutes}
-              onSave={(warnBeforeMinutes) => save({ warnBeforeMinutes })}
-            />
-          </PanelField>
+          <>
+            <p className="px-2 text-xs text-muted-foreground">
+              {t('sla-calendar', '24 hours a day, including weekends.')}
+            </p>
+            <PanelField icon={IconAlarm} label={t('pipeline-sla-warn-before', 'Warn before')}>
+              <HoursField
+                scope={`${scope}.warnBefore`}
+                minutes={policy.warnBeforeMinutes}
+                onSave={(warnBeforeMinutes) => save({ warnBeforeMinutes })}
+              />
+            </PanelField>
+          </>
         )}
       </PanelSection>
       {policy.enabled &&

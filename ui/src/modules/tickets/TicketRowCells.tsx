@@ -25,7 +25,7 @@ export const TicketRowName = ({ ticket }: { ticket: TicketRow }) => {
     <button
       type="button"
       data-ticket-row={ticket.id}
-      className="min-w-0 flex-1 truncate rounded-sm px-1 text-left text-sm font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+      className="min-w-0 max-w-full truncate rounded-sm px-1 text-left text-sm font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
       onClick={() => open({ contentType: TICKET_TYPE, contentId: ticket.id })}
       {...prefetch(ticket.id)}
     >
@@ -40,7 +40,8 @@ export const StatusRowPicker = ({ ticket, act }: { ticket: TicketRow; act: Ticke
   const { t } = useTranslation('frontline');
 
   const statuses = useChoices().statuses.filter(
-    (status) => status.pipelineId === ticket.pipelineId,
+    (status) =>
+      status.pipelineId === ticket.pipelineId && (status.canMove || status.id === ticket.statusId),
   );
 
   return (
@@ -59,7 +60,7 @@ export const StatusRowPicker = ({ ticket, act }: { ticket: TicketRow; act: Ticke
   );
 };
 
-/** A list row's priority as its icon, critical as a filled alert. */
+/** A list row's priority as its icon and label. */
 export const PriorityRowPicker = ({
   ticket,
   act,
@@ -73,7 +74,7 @@ export const PriorityRowPicker = ({
   return (
     <RowPicker
       label={t('priority-of', 'Priority of {{name}}', { name: ticket.name })}
-      iconOnly
+      iconOnly={!ticket.priority}
       disabled={!ticket.canEdit}
       value={String(ticket.priority)}
       onChange={(next) =>

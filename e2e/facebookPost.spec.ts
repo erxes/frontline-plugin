@@ -1,10 +1,11 @@
 import { z } from 'zod';
 import {
-  addMessenger,
-  createChannel,
+  type coreClient,
   expect,
   expectAccessible,
   INBOX,
+  messengerIn,
+  pluginApi,
   test,
   unique,
   visitorOf,
@@ -18,6 +19,7 @@ const Pixel =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
 type PostThread = {
+  api: ReturnType<typeof coreClient>;
   page: Page;
   plugin: string;
   request: APIRequestContext;
@@ -130,22 +132,20 @@ const commentConversation = (
 });
 
 const prepareFacebookPostThread = async ({
+  api,
   page,
   plugin,
   request,
   includePost = true,
   instagram = false,
 }: PostThread) => {
-  const channel = await createChannel(page);
-
-  await page.goto(INBOX);
-
+  const key = await messengerIn(await pluginApi(api, request), {});
   const suffix = unique();
   const customerName = `Naraa ${suffix}`;
   const postText = `The new collection has arrived ${suffix}`;
   const commentText = `Do you have this in blue ${suffix}`;
 
-  const visitor = await visitorOf(request, plugin, await addMessenger(page, channel), {
+  const visitor = await visitorOf(request, plugin, key, {
     email: `naraa-${suffix}@e2e.test`,
     firstName: customerName,
   });
@@ -167,6 +167,7 @@ const prepareFacebookPostThread = async ({
 
   return {
     conversationId,
+    commentText,
     visitor,
     customerName,
     postText,
@@ -189,15 +190,13 @@ const expectFacebookComment = async (thread: Locator, name: string) => {
 };
 
 test('a Facebook Post thread shows its parent, comment actions and the reply box', async ({
+  api,
   page,
   plugin,
   request,
 }) => {
-  const { customerName, postText, preview, thread, row } = await prepareFacebookPostThread({
-    page,
-    plugin,
-    request,
-  });
+  const post = await prepareFacebookPostThread({ api, page, plugin, request });
+  const { conversationId, commentText, customerName, postText, preview, thread, row } = post;
 
   await expect(row).toContainText(postText);
   await expect(preview).toContainText('Example Facebook Page');
@@ -213,6 +212,7 @@ test('a Facebook Post thread shows its parent, comment actions and the reply box
   await preview.getByRole('button', { name: 'View larger Facebook post image' }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toBeHidden();
 
   await expect(page.getByRole('tab', { name: 'Public reply' })).toHaveAttribute(
     'aria-selected',
@@ -222,7 +222,10 @@ test('a Facebook Post thread shows its parent, comment actions and the reply box
   await page.getByRole('textbox', { name: 'Reply' }).fill('Public answer');
   await expect(page.getByRole('button', { name: 'Post publicly' })).toBeEnabled();
   await thread.getByRole('button', { name: 'Reply privately' }).click();
-  await expect(page.getByText('Only this person on Messenger')).toBeVisible();
+  const audience = page.getByText('Only this person on Messenger');
+  await expect(audience).toBeVisible();
+  await expect(audience.locator('..')).toContainText(customerName);
+  await expect(audience.locator('..')).toContainText(commentText);
   const privateBox = page.getByRole('textbox', { name: 'Private message' });
   await expect(privateBox).toHaveValue('');
   await privateBox.fill('Private answer');
@@ -234,22 +237,28 @@ test('a Facebook Post thread shows its parent, comment actions and the reply box
   await expect(page.getByRole('button', { name: 'Post publicly' })).toBeEnabled();
   await page.getByRole('tab', { name: 'Private message' }).click();
   await expect(privateBox).toHaveValue('Private answer');
+  await expect(audience).toBeVisible();
   await expectAccessible(page, page.locator('[data-composer]'));
+  const sends: unknown[] = [];
   await page.route('**/rpc/integrations/meta/privateReply', async (route) => {
+    sends.push(Envelope.parse(route.request().postDataJSON()).json);
     await route.fulfill({ json: { json: { sent: true, conversationId: 'private-chat' } } });
   });
   await page.getByRole('button', { name: 'Send privately' }).click();
   await expect(page.getByText('Sent privately')).toBeVisible();
+  expect(sends).toEqual([{ conversationId, commentId: 'comment-1', message: 'Private answer' }]);
   await expect(page.getByRole('button', { name: 'Open private chat' })).toBeVisible();
   await expect(thread).not.toContainText('Private answer');
 });
 
 test('Instagram keeps each private draft on its comment and never posts an uncertain reply', async ({
+  api,
   page,
   plugin,
   request,
 }) => {
   const { conversationId, thread, visitor } = await prepareFacebookPostThread({
+    api,
     page,
     plugin,
     request,
@@ -291,8 +300,14 @@ test('Instagram keeps each private draft on its comment and never posts an uncer
   await expect(thread).not.toContainText('Private details');
 });
 
-test('a deleted Facebook post shows an unavailable fallback', async ({ page, plugin, request }) => {
+test('a deleted Facebook post shows an unavailable fallback', async ({
+  api,
+  page,
+  plugin,
+  request,
+}) => {
   const { preview } = await prepareFacebookPostThread({
+    api,
     page,
     plugin,
     request,
@@ -304,16 +319,13 @@ test('a deleted Facebook post shows an unavailable fallback', async ({ page, plu
 });
 
 test('a member without inbox access cannot open a Facebook Post conversation', async ({
-  page,
+  api,
   plugin,
   request,
   newMember,
 }) => {
-  const channel = await createChannel(page);
-
-  await page.goto(INBOX);
-
-  const visitor = await visitorOf(request, plugin, await addMessenger(page, channel));
+  const key = await messengerIn(await pluginApi(api, request), {});
+  const visitor = await visitorOf(request, plugin, key);
   const conversationId = await visitor.write(`A comment ${unique()}`);
   const outsider = await newMember(['frontline.channel.view']);
 

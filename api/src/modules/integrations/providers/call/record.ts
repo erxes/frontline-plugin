@@ -12,7 +12,7 @@ import { logger } from '#/logger.ts';
 import type { Adapter } from '../../../inbox/adapters.ts';
 import { assignConversations } from '../../../inbox/assign.ts';
 import { receiveIn } from '../../../inbox/receive.ts';
-import { signalConversations } from '../../../inbox/shared.ts';
+import { signalConversations, signalMembers } from '../../../inbox/shared.ts';
 import { stillConnected } from '../../store.ts';
 import type { AccountRow } from '../../provider.ts';
 import { callerOf } from './callers.ts';
@@ -225,6 +225,9 @@ export const updateCall = (
 
     if (changed.answeredBy && changed.answeredBy !== call.answeredBy)
       await assignToAnswerer(tx, row.orgId, call.conversationId, changed.answeredBy);
+
+    if (changed.status && changed.status !== call.status)
+      await signalMembers(tx, row.orgId, [call.conversationId]);
 
     await signalCalls(tx, row.orgId);
   });

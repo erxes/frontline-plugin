@@ -56,7 +56,11 @@ export const knowledgeOf = (tx: Tx, agentId: string) =>
     .leftJoin(kbArticles, eq(kbArticles.id, agentKnowledge.articleId))
     .leftJoin(kbCategories, eq(kbCategories.id, kbArticles.categoryId))
     .where(eq(agentKnowledge.agentId, agentId))
-    .orderBy(sql`${agentKnowledge.articleId} is not null`, asc(agentKnowledge.createdAt));
+    .orderBy(
+      sql`${agentKnowledge.articleId} is not null`,
+      asc(agentKnowledge.createdAt),
+      asc(agentKnowledge.id),
+    );
 
 /** What an agent knows its customers may hear, so who picks it reads it themselves. */
 const mayRead = (member: PluginMember) => {

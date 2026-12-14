@@ -112,7 +112,11 @@ const Fields = ({ integration }: { integration: Integration }) => {
         )}
       </ReadOnly>
       <InfoRow icon={IconPower} label={t('status', 'Status')}>
-        {integration.isActive ? t('active', 'Active') : t('archived', 'Archived')}
+        {!integration.isConnected
+          ? t('disconnected', 'Disconnected')
+          : integration.isActive
+            ? t('active', 'Active')
+            : t('archived', 'Archived')}
       </InfoRow>
       {channel && (
         <PanelField icon={IconCircles} label={t('channel', 'Channel')} cell={false}>
@@ -126,11 +130,11 @@ const Fields = ({ integration }: { integration: Integration }) => {
           </Button>
         </PanelField>
       )}
-      {messenger && (
+      {messenger && integration.canManage && (
         <PanelField icon={IconKey} label={t('messenger-key', 'Messenger key')} cell={false}>
           <div className="min-w-0 px-2">
             <CopyText value={integration.publicKey}>
-              <span className="truncate font-mono text-xs">{integration.publicKey}</span>
+              <span className="truncate font-mono text-xs">••••••••</span>
             </CopyText>
           </div>
         </PanelField>

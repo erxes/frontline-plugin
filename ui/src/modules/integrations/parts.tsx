@@ -7,14 +7,23 @@ import type { Account } from './useIntegrations.ts';
 // What the integrations page and the account and bot panels share.
 
 /** Whether the provider last answered for the account or bot. */
-export const StatusBadge = ({ status }: { status: Account['status'] }) => {
+export const StatusBadge = ({
+  status,
+  checkedAt,
+}: {
+  status: Account['status'];
+  checkedAt?: Date | null;
+}) => {
   const { t } = useTranslation('frontline');
+
+  if (status === 'healthy' && checkedAt === null)
+    return <Badge>{t('not-checked', 'Not checked')}</Badge>;
 
   if (status === 'disconnected') return <Badge>{t('disconnected', 'Disconnected')}</Badge>;
 
   return (
     <Badge variant={status === 'healthy' ? 'success' : 'destructive'}>
-      {status === 'healthy' ? t('working', 'Working') : t('broken', 'Broken')}
+      {status === 'healthy' ? t('working', 'Working') : t('needs-repair', 'Needs repair')}
     </Badge>
   );
 };

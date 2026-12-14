@@ -21,6 +21,8 @@ import { Link } from 'react-router-dom';
 import { conversationPath } from '~/plugin.ts';
 import { ActionsMenu } from '~/shared/Records.tsx';
 import { CALL_ICONS, CallStatus, CallTags, queueLabel, useDirectionNames } from './CallFields.tsx';
+import { SavedNotes } from './softphone/CallNote.tsx';
+import { useCan } from '~/shared/permissions.ts';
 import { RecordingPlayer } from './RecordingPlayer.tsx';
 import { SharedCustomers } from './SharedCustomers.tsx';
 import { type Call, durationText, useCall, useFetchRecording } from './queries.ts';
@@ -78,7 +80,7 @@ const Fields = ({ call }: { call: Call }) => {
   return (
     <PanelSection title={t('call', 'Call')}>
       <InfoRow icon={CALL_ICONS.status} label={t('status', 'Status')}>
-        <CallStatus status={call.status} />
+        <CallStatus {...call} />
       </InfoRow>
       <InfoRow icon={CALL_ICONS.direction} label={t('direction', 'Direction')}>
         {directions[call.direction]}
@@ -144,6 +146,8 @@ const Recording = ({ call }: { call: Call }) => {
 /** The Detail tab: the call's fields, the customers sharing its number, and its recording. */
 export const CallDetail = ({ contentId }: TRecordSlotProps) => {
   const call = useCall(contentId);
+  const { t } = useTranslation('frontline');
+  const can = useCan();
 
   if (call.isPending) return <PanelSkeleton />;
 
@@ -157,6 +161,11 @@ export const CallDetail = ({ contentId }: TRecordSlotProps) => {
   return (
     <>
       <Fields call={call.data} />
+      {can('inboxView') && (
+        <PanelSection title={t('call-notes', 'Call notes')} icon={IconMessage}>
+          <SavedNotes conversationId={call.data.conversationId} />
+        </PanelSection>
+      )}
       <SharedCustomers call={call.data} />
       <Recording call={call.data} />
     </>

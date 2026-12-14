@@ -64,6 +64,16 @@ describe('calls through a PBX', () => {
       },
     ]);
 
+    expect((await owner.conversations.list({})).conversations).toMatchObject([
+      { callDirection: 'incoming', callStatus: 'missed' },
+    ]);
+
+    const inboxOnly = clientAs('org-call-a', [PERMISSIONS.inboxView, PERMISSIONS.inboxAll]);
+
+    expect((await inboxOnly.conversations.list({})).conversations).toMatchObject([
+      { callDirection: null, callStatus: null, missedCallCount: null },
+    ]);
+
     expect(await post('cdr', fixture('cdr-answered.json'))).toBe(200);
     // The PBX sends a CDR again until it hears 200; the repeat adds nothing.
     expect(await post('cdr', fixture('cdr-answered.json'))).toBe(200);
@@ -96,6 +106,8 @@ describe('calls through a PBX', () => {
     // The member who answered takes the conversation.
     expect(conversations[0]).toMatchObject({
       kind: 'call',
+      callDirection: 'incoming',
+      callStatus: 'answered',
       customerId: 'customer-99112233',
       content: 'Incoming call from 99112233',
       assigneeId: 'user-saraa',
@@ -119,6 +131,18 @@ describe('calls through a PBX', () => {
     });
     expect(call.recordingFile).toBeNull();
 
+    const { conversationId } = call;
+    const note = { conversationId, content: 'Call again tomorrow' };
+    const thread = owner.conversations.messages;
+    const saved = await thread.create({ ...note, internal: true });
+    expect(saved).toMatchObject({ internal: true, deliveryStatus: null });
+    await expect(thread.create(note)).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    await expect(thread.retry({ id: saved.id })).rejects.toMatchObject({ code: 'CONFLICT' });
+    const history = await thread.list({ conversationId });
+    expect(history.messages.filter((row) => row.internal)).toMatchObject([
+      { ...note, id: saved.id },
+    ]);
+
     const missed = await owner.calls.list({
       filter: JSON.stringify({
         match: 'all',
@@ -132,7 +156,18 @@ describe('calls through a PBX', () => {
 
   it('makes one call of the first posts of a new call that come at once', async () => {
     fakePbx();
-    const { owner, post } = await connectPbx('org-call-f');
+    const { owner, account, post } = await connectPbx('org-call-f');
+
+    fakePbx({ password: 'changed' });
+    await expect(owner.integrations.accounts.repair({ id: account.id })).resolves.toMatchObject({
+      status: 'broken',
+      syncState: { failedRuns: 1 },
+      error: 'Check the phone settings and webhook, then reconnect the line and verify calls.',
+    });
+    fakePbx();
+    const repaired = await owner.integrations.accounts.repair({ id: account.id });
+    expect(repaired).toMatchObject({ status: 'healthy', error: null });
+    expect(repaired.syncState).toEqual({});
 
     // The ringing event names no queue, as when the UCM sends it before the queue answers.
     const ringing = JSON.stringify({

@@ -30,6 +30,7 @@ import {
   helpCenterPath,
   useCanManageHelpCenters,
   useHelpCenter,
+  useSiteLanguage,
   useTopicOptions,
 } from './queries.ts';
 
@@ -51,14 +52,18 @@ const Head = ({ center }: { center: HelpCenter }) => {
   const { t } = useTranslation('frontline');
   const topic = useTopicOptions().find((option) => option.value === center.kbTopicId)?.label;
   const live = center.domainStatus === 'active' && center.sslStatus === 'active';
+  const language = useSiteLanguage();
 
   return (
     <WorkspaceHead
       to={helpCenterPath(center.id, 'general')}
       mark={<IconHelpCircle />}
       title={center.title}
-      subtitle={topic ?? center.description ?? undefined}
+      subtitle={[language(center.languageCode), topic ?? center.description]
+        .filter(Boolean)
+        .join(' · ')}
       badges={
+        center.domainsAvailable &&
         center.hostname && (
           <Badge variant={live ? 'success' : 'secondary'}>
             {live ? center.hostname : t('domain-pending', 'Domain pending')}
@@ -212,7 +217,9 @@ export const HelpCenterPage = () => {
           <WorkspaceNav
             label={t('help-center-sections', 'Help center settings')}
             head={<Head center={center.data} />}
-            sections={HELP_CENTER_SECTIONS.map((one) => sections[one])}
+            sections={HELP_CENTER_SECTIONS.filter(
+              (one) => one !== 'domain' || center.data.domainsAvailable,
+            ).map((one) => sections[one])}
           />
         )
       }

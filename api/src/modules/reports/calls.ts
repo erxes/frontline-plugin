@@ -4,7 +4,7 @@ import { PERMISSIONS } from '#/permissions.ts';
 import { calls } from '#/db/calls.ts';
 import type { Tx } from '#/db/client.ts';
 import { conversations } from '#/db/inbox.ts';
-import { compileFilter } from '@erxes/plugin-sdk/filter';
+import { compileFilter } from '../filter.ts';
 import { reads } from '#/orpc.ts';
 import { CALL_FILTER } from '../calls/calls.ts';
 import { conversationSeenBy } from '../inbox/shownIn.ts';

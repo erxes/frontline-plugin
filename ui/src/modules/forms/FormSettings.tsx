@@ -238,7 +238,7 @@ const LivePreview = ({ form, fields }: { form: Form; fields: FormField[] }) => {
   });
 
   return (
-    <div className="min-w-0 lg:sticky lg:top-0 lg:col-span-2 lg:self-start">
+    <div className="min-w-0 @3xl:sticky @3xl:top-0 @3xl:self-start">
       <DevicePreview>
         <FormScreens
           form={{
@@ -288,9 +288,9 @@ export const FormSettings = ({ form, fields }: { form: Form; fields: FormField[]
     <FormRoot {...values}>
       <form
         onSubmit={(event) => void save(event)}
-        className="grid grid-cols-1 gap-4 lg:grid-cols-5"
+        className="mx-auto grid w-full max-w-6xl grid-cols-1 gap-4 @3xl:grid-cols-2"
       >
-        <div className="flex min-w-0 flex-col gap-4 lg:col-span-3">
+        <div className="flex min-w-0 flex-col gap-4">
           <fieldset disabled={!form.canManage} className="contents">
             <GeneralCard />
             <AppearanceCard />

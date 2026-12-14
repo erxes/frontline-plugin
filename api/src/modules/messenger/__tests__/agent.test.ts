@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vite-plus/test';
 import { z } from 'zod';
+import { PERMISSIONS } from '#/permissions.ts';
 import { answeredBy } from '#/test/agents.ts';
+import { clientAs } from '#/test/member.ts';
 import { core } from './standIns.ts';
 import { connect, coreEvent, messenger, Sent, send, setUp, write } from './visitors.ts';
 
@@ -42,6 +44,7 @@ const Page = z.object({
   items: z.array(
     z.object({
       content: z.string(),
+      fromAgent: z.boolean(),
       fromVisitor: z.boolean(),
       blocks: z.array(z.record(z.string(), z.unknown())),
     }),
@@ -75,6 +78,36 @@ const withAgent = async (orgId: string) => {
 };
 
 describe("a messenger's agent", () => {
+  it('lets channel admins confirm current sources without seeing instructions', async () => {
+    const orgId = 'org-review-agent';
+    const { owner, teammate, id } = await setUp(orgId);
+    const admin = clientAs(orgId, [PERMISSIONS.channelView]);
+    const agent = await owner.agents.create({ name: 'Helper', instructions: 'Private' });
+    const topic = await owner.knowledgebase.topics.create({ title: 'Help' });
+    const pick = { id, agentId: agent.id };
+    await expect(teammate.integrations.reviewAgent(pick)).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    });
+    await expect(clientAs('other').integrations.reviewAgent(pick)).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    await expect(admin.integrations.setAgent(pick)).rejects.toMatchObject({ code: 'CONFLICT' });
+    const before = await admin.integrations.reviewAgent(pick);
+    await owner.agents.attach({ id: agent.id, topicId: topic.id });
+    await expect(
+      admin.integrations.setAgent({ ...pick, reviewed: before.reviewed }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    const attached = await admin.integrations.reviewAgent(pick);
+    await owner.agents.update({ id: agent.id, web: true });
+    await expect(
+      admin.integrations.setAgent({ ...pick, reviewed: attached.reviewed }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect((await owner.integrations.get({ id })).agentId).toBeNull();
+    const { reviewed, ...review } = await admin.integrations.reviewAgent(pick);
+    expect(review).toEqual({ name: 'Helper', sources: ['Help'], web: true });
+    await expect(admin.integrations.setAgent({ ...pick, reviewed })).resolves.toMatchObject(pick);
+  });
+
   it('gets each visitor message, by its conversation', async () => {
     const { owner, id, key, signed, hers, token } = await withAgent('org-id-agent-a');
     const stranger = await send(token, 'Do you ship to Darkhan?');
@@ -105,6 +138,10 @@ describe("a messenger's agent", () => {
   it('posts its answer to the visitor as the bot, once, with what it showed', async () => {
     const { teammate, token } = await withAgent('org-id-agent-b');
     const id = await write(token, 'Do you ship daily?');
+    expect(await teammate.conversations.counts({})).toMatchObject({
+      unread: 2,
+      awaitingResponse: 2,
+    });
     // A newer core may show a kind this build can't draw; it is left out.
     const shown = [...blocks, { kind: 'booking', bookingId: 'b-1' }];
 
@@ -113,18 +150,26 @@ describe("a messenger's agent", () => {
     await agentFinished('org-id-agent-b', 'ev-b', id, 'We do.', shown);
 
     expect(await visitorReads(token, id)).toEqual([
-      { content: 'Do you ship daily?', fromVisitor: true, blocks: [] },
-      { content: 'We do.', fromVisitor: false, blocks },
+      { content: 'Do you ship daily?', fromAgent: false, fromVisitor: true, blocks: [] },
+      { content: 'We do.', fromAgent: true, fromVisitor: false, blocks },
     ]);
     expect(
       (await teammate.conversations.messages.list({ conversationId: id })).messages.map(
         (message) => message.blocks,
       ),
     ).toEqual([blocks, []]);
+    expect(
+      (await teammate.conversations.messages.list({ conversationId: id })).messages[0]?.fromAgent,
+    ).toBe(true);
     expect(await teammate.conversations.get({ id })).toMatchObject({
       operator: 'bot',
       content: 'We do.',
       customerRespondedLast: false,
+    });
+    expect(await teammate.conversations.counts({})).toMatchObject({
+      unread: 2,
+      awaitingResponse: 1,
+      overdue: 0,
     });
   });
 
@@ -275,8 +320,8 @@ describe("a messenger's common questions", () => {
     const id = tapped.conversationId;
 
     expect(await visitorReads(token, id)).toEqual([
-      { content: 'Do you ship to Darkhan?', fromVisitor: true, blocks: [] },
-      { content: 'Yes, in two days.', fromVisitor: false, blocks: [] },
+      { content: 'Do you ship to Darkhan?', fromAgent: false, fromVisitor: true, blocks: [] },
+      { content: 'Yes, in two days.', fromAgent: false, fromVisitor: false, blocks: [] },
     ]);
     expect(await teammate.conversations.get({ id })).toMatchObject({
       operator: 'bot',
@@ -300,9 +345,9 @@ describe("a messenger's common questions", () => {
     await send(token, 'Do you ship to Darkhan today?', id);
 
     expect(await visitorReads(token, id)).toEqual([
-      { content: 'do you SHIP to darkhan ?!', fromVisitor: true, blocks: [] },
-      { content: 'Yes, in two days.', fromVisitor: false, blocks: [] },
-      { content: 'Do you ship to Darkhan today?', fromVisitor: true, blocks: [] },
+      { content: 'do you SHIP to darkhan ?!', fromAgent: false, fromVisitor: true, blocks: [] },
+      { content: 'Yes, in two days.', fromAgent: false, fromVisitor: false, blocks: [] },
+      { content: 'Do you ship to Darkhan today?', fromAgent: false, fromVisitor: true, blocks: [] },
     ]);
     expect(agentGot(id).map(({ text }) => text)).toEqual(['Do you ship to Darkhan today?']);
   });

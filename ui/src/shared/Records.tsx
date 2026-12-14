@@ -120,12 +120,14 @@ const BulkBar = ({
 
   return (
     <CommandBar open={selected.length > 0}>
-      <CommandBar.Bar>
+      <CommandBar.Bar className="max-w-screen">
         <CommandBar.Value onClose={clear}>
           {t('n-selected', { defaultValue: '{{count}} selected', count: selected.length })}
         </CommandBar.Value>
         <Separator.Inline />
-        {children(selected, clear)}
+        <div className="flex min-w-0 items-center gap-1 overflow-x-auto overscroll-x-contain *:min-w-max">
+          {children(selected, clear)}
+        </div>
       </CommandBar.Bar>
     </CommandBar>
   );

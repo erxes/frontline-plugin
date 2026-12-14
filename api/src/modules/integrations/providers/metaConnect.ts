@@ -9,7 +9,7 @@ import { PERMISSIONS } from '#/permissions.ts';
 import { type Tx, withOrg } from '#/db/client.ts';
 import { connectedAccount, integrationAccounts } from '#/db/integrations.ts';
 import { readsWithCore, writesWithCore } from '#/orpc.ts';
-import { recordCheck } from '../accounts.ts';
+import { recordCheck } from '../health.ts';
 import { inOrder } from '../provider.ts';
 import { providerOf } from './index.ts';
 import { Account, checkInto, Into, metaKey, removeWebhookKeys, saveAccount } from '../store.ts';

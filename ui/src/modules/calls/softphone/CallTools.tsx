@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { orpc } from '~/orpc.ts';
 
 /** Shows why a change on a call was refused. */
-export const failed = (error: Error) => toast({ variant: 'destructive', title: error.message });
+const failed = (error: Error) => toast({ variant: 'destructive', title: error.message });
 
 /** Hands the call on to another of the PBX's extensions. */
 export const Transfer = ({ accountId, onDone }: { accountId: string; onDone: () => void }) => {

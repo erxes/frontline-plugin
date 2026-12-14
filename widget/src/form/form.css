@@ -112,6 +112,7 @@
 }
 
 .fl-fields {
+  container-type: inline-size;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px;
@@ -128,8 +129,10 @@
   border: 0;
 }
 
-.fl-half {
-  grid-column: span 1;
+@container (min-width: 24rem) {
+  .fl-half {
+    grid-column: span 1;
+  }
 }
 
 .fl-field > label,

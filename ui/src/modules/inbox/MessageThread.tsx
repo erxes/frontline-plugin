@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { type CustomContainerComponentProps, Virtualizer } from 'virtua';
 import { type Conversation, type Message, useMessages } from './queries.ts';
 import { LoadPage } from '~/shared/List.tsx';
+import { ReplyWindow } from './PrivateMessage.tsx';
 import { takesNotesOnly } from '~/shared/kinds.tsx';
 import { useCustomer } from '~/shared/Person.tsx';
 import type { Sending, useSendMessage } from './changes.ts';
@@ -159,7 +160,7 @@ const useQuotes = (
   return { quoteOf, replyOf };
 };
 
-/** One virtual row for the message, with the original post attached to the thread's first row. */
+/** One virtual row per message. */
 const MessageRows = ({
   conversation,
   thread,
@@ -294,20 +295,16 @@ export const MessageThread = ({ conversation, send, sending }: ThreadProps) => {
 
   return (
     <>
+      <ReplyWindow conversation={conversation} messages={messages} />
       <PinnedBar conversationId={conversation.id} onJump={(message) => void jump(message)} />
-      <ScrollArea.Root className="relative min-h-0 flex-1">
+      {/* Keep the pinned post outside the virtual list so it cannot cover comment actions. */}
+      {facebookPost && (
+        <Suspense fallback={<Skeleton radius="xl" className="mx-4 my-2 h-28" aria-hidden />}>
+          <FacebookPostPreview key={conversation.id} conversation={conversation} />
+        </Suspense>
+      )}
+      <ScrollArea.Root className={cn('relative flex-1', facebookPost ? 'min-h-52' : 'min-h-0')}>
         <ScrollArea.Viewport ref={viewport}>
-          {facebookPost && (
-            <Suspense
-              fallback={
-                <div className="sticky top-0 z-20 bg-background px-4 pt-2 pb-2">
-                  <Skeleton radius="xl" className="mx-auto h-28 w-full max-w-4xl" aria-hidden />
-                </div>
-              }
-            >
-              <FacebookPostPreview key={conversation.id} conversation={conversation} />
-            </Suspense>
-          )}
           {messages.length === 0 && !sending ? (
             <Empty className="mt-16">
               <Empty.Header>

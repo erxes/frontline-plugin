@@ -3,7 +3,9 @@ import {
   confirmDelete,
   expect,
   expectPage,
+  knowledgeBase,
   pick,
+  pluginApi,
   recordPath,
   recordPanel,
   test,
@@ -24,7 +26,11 @@ const newTopic = async (page: Page, title: string) => {
 
   // The topic opens on its own page, at its articles; its card on the topics leads there too.
   await expectPage(page, 'Articles');
-  await page.goto(KB);
+  await page
+    .getByRole('navigation', { name: 'Breadcrumb' })
+    .getByRole('link', { name: 'Knowledge base' })
+    .click();
+  await expectPage(page, 'Knowledge base');
   await page.getByRole('link', { name: title, exact: true }).click();
   await expectPage(page, 'Articles');
 
@@ -63,25 +69,31 @@ const newArticle = async (page: Page, title: string) => {
   await expect(page.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue(title);
 };
 
-test('a manager files articles under categories that a reader can only read', async ({
-  page,
-  newMember,
-}) => {
-  const reader = await newMember(['frontline.knowledgebase.view']);
+test('a manager files articles under categories', async ({ page }) => {
   const articles = await newTopic(page, `Help ${unique()}`);
   const categories = `${articles}/categories`;
+  const tree = page.getByRole('navigation', { name: 'Topic' });
+  const categoriesLink = tree.getByRole('link', { name: /^Categories/ });
 
-  await page.goto(categories);
+  await categoriesLink.click();
+  await expectPage(page, 'Categories');
   await newCategory(page, 'Billing');
   await newCategory(page, 'Cards', 'Billing');
+  await newCategory(page, 'Statements', 'Cards');
 
-  await page.goto(articles);
+  await tree.getByRole('link', { name: /^Articles/ }).click();
+  await expectPage(page, 'Articles');
+  await tree.getByRole('link', { name: /^Statements/ }).press('Enter');
+  await expect(page.getByRole('button', { name: 'Category: Statements' })).toBeVisible();
+  await tree.getByRole('link', { name: /^Billing/ }).click();
+  await expect(page.getByRole('button', { name: 'Category: Billing' })).toBeVisible();
   await newArticle(page, 'Refunds');
 
   // The article opened on its own page when it was saved; it is edited there, each part saved as
   // it is left.
   await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Card refunds');
   await page.keyboard.press('Tab');
+  await expect(page.getByRole('heading', { name: 'Card refunds', level: 1 })).toBeVisible();
   await page.getByRole('combobox', { name: /^Status / }).click();
   await page.getByRole('option', { name: 'Published' }).click();
   await expect(page.getByRole('combobox', { name: /^Status / })).toContainText('Published');
@@ -93,7 +105,8 @@ test('a manager files articles under categories that a reader can only read', as
   await expect(page.getByRole('region', { name: 'Draft' })).toBeHidden();
 
   // A category's articles are the ones in it and under it: Cards has none, Billing has Refunds.
-  await page.goto(categories);
+  await categoriesLink.click();
+  await expectPage(page, 'Categories');
   await page.getByRole('button', { name: 'Actions for Cards' }).click();
   await page.getByRole('option', { name: 'View articles' }).click();
   await expect(page.getByRole('button', { name: 'Category: Cards' })).toBeVisible();
@@ -107,16 +120,25 @@ test('a manager files articles under categories that a reader can only read', as
   await page.getByRole('button', { name: 'Actions for Billing' }).click();
   await page.getByRole('option', { name: 'View articles' }).click();
   await expect(published.getByRole('link', { name: 'Card refunds', exact: true })).toBeVisible();
+});
 
-  // A reader sees the article and can't change it.
-  await reader.page.goto(articles);
-  await expect(reader.page.getByRole('link', { name: 'Card refunds', exact: true })).toBeVisible();
-  await expect(reader.page.getByRole('button', { name: 'New article' })).toBeHidden();
-  await expect(reader.page.getByRole('button', { name: 'Actions for Card refunds' })).toBeHidden();
-  await reader.page.getByRole('link', { name: 'Card refunds', exact: true }).click();
-  await expect(reader.page.getByRole('textbox', { name: 'Title', exact: true })).toBeDisabled();
-  await reader.page.goto(`${articles}/articles/new`);
-  await expect(reader.page.getByText("You can't write articles here")).toBeVisible();
+test('a reader can open a published article but cannot edit or create one', async ({
+  api,
+  request,
+  newMember,
+}) => {
+  const topic = await knowledgeBase(await pluginApi(api, request), `Help ${unique()}`);
+  const { page } = await newMember(['frontline.knowledgebase.view']);
+  const article = page.getByRole('link', { name: 'Refunds', exact: true });
+
+  await page.goto(`${KB}/${topic}`);
+  await expect(article).toBeVisible();
+  await expect(page.getByRole('button', { name: 'New article' })).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Actions for Refunds' })).toBeHidden();
+  await article.click();
+  await expect(page.getByRole('textbox', { name: 'Title', exact: true })).toBeDisabled();
+  await page.goto(`${KB}/${topic}/articles/new`);
+  await expect(page.getByText("You can't write articles here")).toBeVisible();
 });
 
 test('a manager writes a whole article on one page, in a category made there', async ({ page }) => {
