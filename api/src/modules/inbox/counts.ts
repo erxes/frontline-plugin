@@ -15,7 +15,7 @@ import { conversationKind, kindsOf } from './kinds.ts';
 const counts = reads(PERMISSIONS.inboxView)
   .route({
     summary:
-      "Count your unread open conversations, in total and per inbox queue, channel and channel's integration kind",
+      'Count unread open conversations by queue, channel and kind, plus waiting and overdue conversations even after reading',
   })
   .input(z.object({}))
   .output(

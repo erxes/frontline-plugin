@@ -37,7 +37,6 @@ export const customerWrote = async (
   incoming: { outgoing?: boolean },
 ) => {
   const waiting = await waitingOf(tx, conversationId);
-  const waits = incoming.outgoing ? {} : startWaiting(waiting);
 
   await tx
     .update(conversations)
@@ -50,11 +49,11 @@ export const customerWrote = async (
       status: statusFrom('resolved', 'open'),
       resolvedAt: null,
       resolvedBy: null,
-      ...waits,
+      ...(incoming.outgoing ? ANSWERED : startWaiting(waiting)),
     })
     .where(eq(conversations.id, conversationId));
 
-  return { started: 'waitingSince' in waits, replyPolicy: waiting.replyPolicy };
+  return { started: !incoming.outgoing && !waiting.waitingSince, replyPolicy: waiting.replyPolicy };
 };
 
 /** The conversation after the team's own reply from outside erxes: answered, its unread state kept. */
@@ -97,12 +96,14 @@ export const historyWrote = async (
         content: message.content,
         lastMessageAt: message.createdAt,
         customerRespondedLast: !fromTeam,
-        ...(!fromTeam && {
-          readBy: sql`'{}'`,
-          status: statusFrom('resolved', 'open'),
-          resolvedAt: null,
-          resolvedBy: null,
-        }),
+        ...(fromTeam
+          ? ANSWERED
+          : {
+              readBy: sql`'{}'`,
+              status: statusFrom('resolved', 'open'),
+              resolvedAt: null,
+              resolvedBy: null,
+            }),
       }),
     })
     .where(eq(conversations.id, conversationId));

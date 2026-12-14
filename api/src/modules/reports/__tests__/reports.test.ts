@@ -127,6 +127,21 @@ describe('conversation report', () => {
     );
   });
 
+  it('allows 366 office days across two fall clock changes but refuses a 367th day', async () => {
+    const owner = clientAs('org-rp-dst');
+
+    const range = {
+      timeZone: 'America/New_York',
+      from: at('2025-11-02T00:00:00-04:00'),
+      to: at('2026-11-03T00:00:00-05:00'),
+    };
+
+    expect((await owner.reports.conversations(range)).days).toHaveLength(366);
+    await expect(
+      owner.reports.conversations({ ...range, to: seconds(range.to, 1) }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  });
+
   it('refuses a period that ends before it starts, or an unknown time zone', async () => {
     const owner = clientAs('org-rp-input');
 

@@ -2,9 +2,9 @@ import { sql } from 'drizzle-orm';
 import { conversations } from '#/db/inbox.ts';
 import type { ReplyPolicy } from '#/db/schema.ts';
 
-/** Only a live wait needs an answer. Reading it leaves the clock running. */
-export const waiting = sql<boolean>`(${conversations.status} <> 'resolved' and ${conversations.waitingSince} is not null)`;
-export const overdueReply = sql<boolean>`(${waiting} and ${conversations.replyBreachedAt} is not null)`;
+/** A missed customer message recovered from provider history has no reply clock. */
+export const waiting = sql<boolean>`(${conversations.status} <> 'resolved' and ${conversations.customerRespondedLast})`;
+export const overdueReply = sql<boolean>`(${waiting} and ${conversations.waitingSince} is not null and ${conversations.replyBreachedAt} is not null)`;
 
 /** What a reply that ends the customer's wait writes on the conversation. */
 export const ANSWERED = {

@@ -186,7 +186,12 @@ describe('reply rules', () => {
       rules: [{ path: 'subject.replyOverdue', op: 'eq', value: true }],
     });
 
-    expect((await ann.conversations.counts({})).overdue).toBe(1);
+    expect(await ann.conversations.counts({})).toMatchObject({
+      unread: 1,
+      assignedToMe: 1,
+      awaitingResponse: 1,
+      overdue: 1,
+    });
     await ann.conversations.markRead({ id });
     expect(await ann.conversations.counts({})).toMatchObject({
       unread: 0,

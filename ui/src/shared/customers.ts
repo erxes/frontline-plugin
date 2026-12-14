@@ -23,7 +23,7 @@ export const pageCustomersOptions = (client: QueryClient, page: Ids) => {
     },
     enabled: ids.length > 0,
     staleTime: 60_000,
-    retry: false,
+    retry: 1,
   });
 };
 
