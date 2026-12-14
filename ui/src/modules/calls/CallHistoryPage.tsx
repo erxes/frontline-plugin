@@ -82,6 +82,9 @@ const useColumns = (): RecordTableColumnDef<Call>[] => {
     column('queue', t('queue', 'Queue'), CALL_ICONS.queue, 180, (call) => (
       <TextCell value={queueLabel(call)} />
     )),
+    column('extension', t('extension', 'Extension'), CALL_ICONS.extension, 115, (call) => (
+      <TextCell value={call.extension} />
+    )),
     column('answeredBy', t('answered-by', 'Answered by'), CALL_ICONS.answeredBy, 180, (call) => (
       <RecordTableInlineCell>
         {call.answeredBy && <MemberChip id={call.answeredBy} />}

@@ -3,6 +3,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { Button, DropdownMenu, useOpenRecord } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { useIntegrationChange } from '@/inbox/queries.ts';
+import { useCan } from '~/shared/permissions.ts';
 import { orpc } from '~/orpc.ts';
 import { ACCOUNT_TYPE, INTEGRATION_TYPE } from '~/plugin.ts';
 import { KindIcon } from '~/shared/kinds.tsx';
@@ -136,10 +137,4 @@ export const ConnectMenu = ({
 };
 
 /** Whether the member may connect accounts: core's integration manage permission. */
-export const useCanConnect = () =>
-  useQuery(
-    orpc.integrations.accounts.list.queryOptions({
-      input: {},
-      select: (data) => data.canManage,
-    }),
-  ).data ?? false;
+export const useCanConnect = () => useCan()('integrationManage');

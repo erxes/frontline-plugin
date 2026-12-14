@@ -1,5 +1,5 @@
 import { type ORPCErrorConstructorMap, ORPCError } from '@orpc/server';
-import { and, asc, eq, getTableColumns, ilike, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, getTableColumns, ilike, inArray, or, sql } from 'drizzle-orm';
 import { createInsertSchema, createSelectSchema, createUpdateSchema } from 'drizzle-zod';
 import { z } from 'zod';
 import { PERMISSIONS } from '#/permissions.ts';
@@ -17,7 +17,12 @@ const { orgId, ...tagColumns } = getTableColumns(tags);
 
 const Tag = createSelectSchema(tags).omit({ orgId: true });
 
-const refine = { name: () => Title, colorCode: () => Color.nullable() };
+const refine = {
+  groupName: () => z.string().trim().max(100),
+  description: () => z.string().trim().max(1000),
+  name: () => Title,
+  colorCode: () => Color.nullable(),
+};
 
 const tagErrors = {
   TAG_NAME_TAKEN: {
@@ -65,6 +70,8 @@ export const assertTags = async (tx: Tx, type: (typeof TAG_TYPES)[number], ids: 
 };
 
 const TAG_FILTER: FilterFields = {
+  'subject.groupName': { type: 'select', expr: tags.groupName },
+  'subject.description': { type: 'text', expr: tags.description },
   'subject.name': { type: 'text', expr: tags.name },
   'subject.type': { type: 'select', expr: tags.type },
   'subject.createdBy': { type: 'member', expr: tags.createdBy },
@@ -93,11 +100,17 @@ const list = reads(TAG_READERS)
       .where(
         and(
           input.type ? eq(tags.type, input.type) : undefined,
-          input.search ? ilike(tags.name, likeText(input.search)) : undefined,
+          input.search
+            ? or(
+                ilike(tags.name, likeText(input.search)),
+                ilike(tags.groupName, likeText(input.search)),
+                ilike(tags.description, likeText(input.search)),
+              )
+            : undefined,
           compileFilter(TAG_FILTER, input.filter, { me: member.userId }),
         ),
       )
-      .orderBy(asc(sql`lower(${tags.name})`), tags.type),
+      .orderBy(asc(sql`lower(${tags.groupName})`), asc(sql`lower(${tags.name})`), tags.type),
   }));
 
 const get = reads(TAG_READERS)
@@ -111,8 +124,8 @@ const create = writes(PERMISSIONS.settingsManage)
   .errors(tagErrors)
   .input(
     createInsertSchema(tags, refine)
-      .pick({ type: true, name: true, colorCode: true })
-      .partial({ colorCode: true }),
+      .pick({ type: true, name: true, groupName: true, description: true, colorCode: true })
+      .partial({ groupName: true, description: true, colorCode: true }),
   )
   .output(Tag)
   .handler(async ({ input, context: { tx, member }, errors }) => {
@@ -128,11 +141,11 @@ const create = writes(PERMISSIONS.settingsManage)
   });
 
 const update = writes(PERMISSIONS.settingsManage)
-  .route({ summary: 'Rename a tag or change its colour' })
+  .route({ summary: "Edit a tag's name, group, description or colour" })
   .errors(tagErrors)
   .input(
     createUpdateSchema(tags, refine)
-      .pick({ name: true, colorCode: true })
+      .pick({ name: true, groupName: true, description: true, colorCode: true })
       .extend({ id: z.string() }),
   )
   .output(Tag)

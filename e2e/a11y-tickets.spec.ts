@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   createChannel,
+  expect,
   expectAccessible,
   Id,
   INBOX,
@@ -45,6 +46,38 @@ test('a channel and its members', async ({ page }) => {
   await expectAccessible(page, page.getByRole('link', { name: 'Manage channel members' }));
   await page.getByRole('link', { name: 'Manage channel members' }).click();
   await expectAccessible(page, page.getByRole('combobox', { name: 'Role: Admin' }));
+});
+
+test('channel account health opens for account viewers only', async ({
+  page,
+  api,
+  request,
+  newMember,
+}) => {
+  const viewer = await newMember(['frontline.channel.view']);
+  const rpc = await pluginApi(api, request);
+
+  const { id: channelId } = await rpc(
+    'channels/create',
+    { name: unique(), memberIds: [viewer.id] },
+    Id,
+  );
+
+  const phone = `7558${String(Date.now()).slice(-4)}`;
+  await rpc('integrations/callpro/connect', { phone, channelId }, Id);
+  const path = `${SETTINGS}/channels/${channelId}/integrations/callpro`;
+  const name = `Account health for ${phone}`;
+
+  await page.goto(path);
+  const health = page.getByRole('button', { name });
+  await expectAccessible(page, health);
+  await health.click();
+  await expectAccessible(page, recordPanel(page).getByText('Checked at'));
+
+  await viewer.page.goto(path);
+  await expect(viewer.page.getByRole('button', { name: new RegExp(phone) })).toBeVisible();
+  await expect(viewer.page.getByRole('button', { name })).toBeHidden();
+  await expect(viewer.page.getByText('Active', { exact: true })).toBeHidden();
 });
 
 test("a channel's response templates", async ({ page, api, request }) => {

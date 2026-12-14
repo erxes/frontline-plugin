@@ -10,7 +10,6 @@ import { PERMISSIONS } from '#/permissions.ts';
 import type { Tx } from '#/db/client.ts';
 import { callOperators, callQueues } from '#/db/calls.ts';
 import { connectedAccount, currentConnection, integrationAccounts } from '#/db/integrations.ts';
-import { isBlockedIp } from '#/modules/outbound.ts';
 import { reads, writes, writesWithCore } from '#/orpc.ts';
 import {
   Account,
@@ -21,24 +20,12 @@ import {
   saveAccount,
   webhookKeyOf,
 } from '../../store.ts';
-import { call, callApi } from './call.ts';
-import { Lines, saveLines } from './lines.ts';
+import { call, callApi, Host, Phone, TimeZone } from './call.ts';
+import { Lines, queueColumns, saveLines } from './lines.ts';
 import { checkPbx } from './pbx.ts';
 import { queueChannelsOf, saveQueueChannels } from './queueChannels.ts';
 import { takesCalls } from './record.ts';
 import { callWebhookUrl, followedQueues, routeCalls, sameRoute } from './relay.ts';
-
-const Host = z
-  .string()
-  .trim()
-  .regex(/^[a-z0-9.-]+(:\d{1,5})?$/i, 'A host name, with a port if not 443')
-  .refine((host) => !isBlockedIp(host.replace(/:\d+$/, '')), 'A public address, not a private one');
-
-const TimeZone = z.string().refine((zone) => Intl.supportedValuesOf('timeZone').includes(zone), {
-  message: 'An IANA time zone, such as Asia/Ulaanbaatar',
-});
-
-export const Phone = z.string().trim().min(3).max(30);
 
 /** A trunk's name on the PBX, as its CDRs and events name it. */
 const Trunk = z.string().trim().max(100).default('');
@@ -191,8 +178,6 @@ const Queue = createSelectSchema(callQueues).omit({ orgId: true, live: true }).e
 const Operator = createSelectSchema(callOperators)
   .omit({ orgId: true, sipSecret: true })
   .extend({ hasSipPassword: z.boolean() });
-
-const { orgId: _queueOrg, live: _live, ...queueColumns } = getTableColumns(callQueues);
 
 const {
   orgId: _operatorOrg,

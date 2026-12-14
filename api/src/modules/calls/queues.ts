@@ -11,10 +11,9 @@ import { reads, writesWithCore } from '#/orpc.ts';
 import { stillConnected } from '../integrations/store.ts';
 import { managesAll } from '../channels/access.ts';
 import { call, pbxOf } from '../integrations/providers/call/call.ts';
+import { queueColumns } from '../integrations/providers/call/lines.ts';
 import { pbxAction, pbxFailed } from '../integrations/providers/call/pbx.ts';
 import { signalCalls } from '../integrations/providers/call/record.ts';
-
-const { orgId: _orgId, live: _live, ...queueColumns } = getTableColumns(callQueues);
 
 const Queue = createSelectSchema(callQueues)
   .omit({ orgId: true, live: true })
@@ -83,26 +82,30 @@ const onBoards = sql`
 
 /** The day so far across the operator's queues, as the PBX's live boards last counted it. */
 const today = {
-  answered: sql<number>`(select coalesce(sum((agent ->> 'answered')::int), 0) ${onBoards})`.mapWith(
+  answered: sql<
+    number | null
+  >`(select case when count(*) = count(agent ->> 'answered') then sum((agent ->> 'answered')::int) end ${onBoards})`.mapWith(
     Number,
   ),
-  abandoned:
-    sql<number>`(select coalesce(sum((agent ->> 'abandoned')::int), 0) ${onBoards})`.mapWith(
-      Number,
-    ),
-  talkSeconds:
-    sql<number>`(select coalesce(sum((agent ->> 'talkSeconds')::real), 0) ${onBoards})`.mapWith(
-      Number,
-    ),
+  abandoned: sql<
+    number | null
+  >`(select case when count(*) = count(agent ->> 'abandoned') then sum((agent ->> 'abandoned')::int) end ${onBoards})`.mapWith(
+    Number,
+  ),
+  talkSeconds: sql<
+    number | null
+  >`(select case when count(*) = count(agent ->> 'talkSeconds') then sum((agent ->> 'talkSeconds')::real) end ${onBoards})`.mapWith(
+    Number,
+  ),
   heardAt: sql<Date | null>`(select max(${callQueues.liveAt}) ${onBoards})`.mapWith(
     callQueues.liveAt,
   ),
 };
 
 const AgentToday = Agent.extend({
-  answered: z.number(),
-  abandoned: z.number(),
-  talkSeconds: z.number(),
+  answered: z.number().nullable(),
+  abandoned: z.number().nullable(),
+  talkSeconds: z.number().nullable(),
   /** When a live board last named the extension; null before any did. */
   heardAt: z.date().nullable(),
 });

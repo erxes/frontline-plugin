@@ -2,21 +2,18 @@ import { ORPCError } from '@orpc/server';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { enqueueJob } from '@erxes/plugin-sdk';
-import { INTEGRATION_BROKEN, JOBS } from '#/core.ts';
+import { JOBS } from '#/core.ts';
 import { PERMISSIONS } from '#/permissions.ts';
 import { withOrg } from '#/db/client.ts';
 import { callOperators } from '#/db/calls.ts';
-import {
-  connectedAccount,
-  currentConnection,
-  integrationAccounts,
-  PROVIDERS,
-} from '#/db/integrations.ts';
+import { connectedAccount, integrationAccounts, PROVIDERS } from '#/db/integrations.ts';
 import { logger } from '#/logger.ts';
 import { reads, writes, writesWithCore } from '#/orpc.ts';
+import { MAIL_REPAIR } from './providers/mail.ts';
+import { pullInbox } from './providers/mailSync.ts';
 import { signalLines } from './providers/call/lines.ts';
 import { holdMetaRoutes } from './providers/metaRelay.ts';
-import { notifyMembers } from '../notify.ts';
+import { recordCheck, retryState } from './health.ts';
 import { AccountRefused, type AccountRow } from './provider.ts';
 import { providerOf } from './providers/index.ts';
 import {
@@ -27,79 +24,64 @@ import {
   removeWebhookKeys,
   webhookKeyOf,
 } from './store.ts';
-import { integrationPage, reportSoon } from './catalog.ts';
+import { reportSoon } from './catalog.ts';
+
+/** Keep the last delivered UID and retry after 2, 4, 8, ... minutes, up to an hour. */
+export const failedSync = (row: AccountRow) => {
+  const failedRuns = (retryState(row.syncState)?.failedRuns ?? 0) + 1;
+  const retryAt = Date.now() + Math.min(60, 2 ** failedRuns) * 60_000;
+
+  return recordCheck(row, MAIL_REPAIR, { failedRuns, retryAt });
+};
 
 /**
  * Asks the provider whether `row` still works and records the answer, after pointing its events
  * at frontline again when `repair` names the account's webhook key.
  */
 export const checkAccount = async (row: AccountRow, repair?: { webhookKey: string | null }) => {
+  const phone = row.provider === 'call' || row.provider === 'callpro';
+  const retry = retryState(row.syncState);
+
+  if (!repair && (phone || row.provider === 'mail') && (retry?.retryAt ?? 0) > Date.now()) return;
+
   const error = await Promise.resolve()
     .then(async () => {
       const provider = providerOf(row.provider).open(row);
 
       if (repair) await provider.repair(repair.webhookKey);
 
-      return provider.check();
+      const refused = await provider.check();
+
+      if (!refused && row.provider === 'mail' && (repair || row.status === 'broken' || retry))
+        await pullInbox(row);
+
+      return refused;
     })
-    .catch((failure: unknown) => (failure instanceof Error ? failure.message : String(failure)));
+    .catch((failure: unknown) => {
+      logger.warn({ err: failure, accountId: row.id }, 'account check failed');
 
-  return recordCheck(row, error);
-};
-
-/**
- * Records in its own transaction whether `row` works: healthy, or broken with `error`. Whoever
- * connected an account that just broke hears of it once: the row stays locked while it changes,
- * so of two replies that find the token refused at once, only the first tells.
- */
-export const recordCheck = async (row: AccountRow, error: string | null) => {
-  const { checked, wasHealthy } = await withOrg(row.orgId, async (tx) => {
-    const [locked] = await tx
-      .select({ status: integrationAccounts.status })
-      .from(integrationAccounts)
-      .where(currentConnection(row))
-      .for('update');
-
-    const [updated] = await tx
-      .update(integrationAccounts)
-      .set({ status: error ? 'broken' : 'healthy', error, checkedAt: sql`now()` })
-      .where(currentConnection(row))
-      .returning(accountColumns);
-
-    return { checked: updated, wasHealthy: locked?.status === 'healthy' };
-  });
-
-  if (!checked) return;
-
-  reportSoon(row.orgId);
-
-  if (error && wasHealthy)
-    await notifyMembers(row.orgId, {
-      kind: INTEGRATION_BROKEN,
-      title: 'An integration stopped working',
-      body: `${row.name}: ${error}`,
-      link: integrationPage(row.provider),
-      userIds: [row.createdBy],
-      dedupeKey: `integration-broken:${row.id}:${checked.checkedAt?.toISOString() ?? ''}`,
+      return failure instanceof AccountRefused
+        ? failure.message
+        : 'Check the account settings and reconnect.';
     });
 
-  return checked;
-};
+  if (row.provider === 'mail') return error ? failedSync(row) : recordCheck(row, null, null);
 
-/**
- * Marks `row` broken when `error` is the provider refusing its token, or wraps one, as a reply
- * the provider took part of does. A failure to record it is logged, so `error` stays the one the
- * caller sees.
- */
-export const markRefused = async (row: AccountRow, error: unknown) => {
-  const refused =
-    error instanceof Error && error.cause instanceof AccountRefused ? error.cause : error;
+  if (phone) {
+    // The automatic check runs daily. An explicit repair always checks the new route immediately.
+    const failedRuns = (retry?.failedRuns ?? 0) + 1;
+    const retryAt = Date.now() + Math.min(7, 2 ** (failedRuns - 1)) * 86_400_000;
 
-  if (!(refused instanceof AccountRefused)) return;
+    return recordCheck(
+      row,
+      error
+        ? 'Check the phone settings and webhook, then reconnect the line and verify calls.'
+        : null,
+      error ? { failedRuns, retryAt } : null,
+    );
+  }
 
-  await recordCheck(row, refused.message).catch((failure: unknown) => {
-    logger.error({ err: failure, accountId: row.id }, 'refused account not marked broken');
-  });
+  return recordCheck(row, error);
 };
 
 /**
@@ -158,7 +140,10 @@ const repair = writesWithCore(
   .handler(async ({ context: { tx, member, fromCore } }) => {
     if (!fromCore) throw new ORPCError('NOT_FOUND', { message: 'No such integration account' });
 
-    if (fromCore.status === 'healthy')
+    if (
+      fromCore.status === 'healthy' &&
+      (fromCore.provider === 'facebook' || fromCore.provider === 'instagram')
+    )
       await enqueueJob(tx, {
         orgId: member.orgId,
         name: JOBS.history.name,

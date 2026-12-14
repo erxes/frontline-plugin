@@ -315,7 +315,7 @@ const WebhookInfo = z
 
 /** The bot's webhook as Telegram sees it, to tell why updates stopped arriving. */
 const webhookInfo = readsWithCore(
-  PERMISSIONS.integrationView,
+  PERMISSIONS.integrationManage,
   z.object({ id: z.string() }),
   async (member, input) => {
     const row = await withOrg(member.orgId, (tx) => accountRow(tx, input.id));

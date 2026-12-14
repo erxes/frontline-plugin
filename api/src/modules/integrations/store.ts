@@ -129,7 +129,15 @@ export const saveAccount = async (
         name: connected.name,
         config: connected.config,
         secret: sealed,
-        syncState,
+        // Reconnecting the same INBOX must not jump past mail received during an outage.
+        syncState:
+          connected.provider === 'mail'
+            ? sql`case
+          when ${integrationAccounts.syncState}->>'uidValidity' = ${syncState.uidValidity}
+          and jsonb_typeof(${integrationAccounts.syncState}->'lastUid') = 'number'
+          then ${integrationAccounts.syncState} - 'failure' - 'failedRuns' - 'retryAt'
+          else excluded.sync_state end`
+            : syncState,
         connectionId,
         status: 'healthy',
         error: null,

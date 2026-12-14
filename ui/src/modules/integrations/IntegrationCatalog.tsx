@@ -1,11 +1,9 @@
 import { IconChevronRight } from '@tabler/icons-react';
-import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { channelSettingsPath } from '~/shared/channelScope.ts';
 import { KindIcon } from '~/shared/kinds.tsx';
-import { integrationsQuery } from '~/shared/reference.ts';
-import { CHANNEL_KINDS, useKindHints, useKindTitles } from './kindText.ts';
+import { CHANNEL_KINDS, useChannelConnections, useKindHints, useKindTitles } from './kindText.ts';
 
 /**
  * Every kind of integration that brings a channel conversations, a card each as old erxes listed
@@ -17,9 +15,7 @@ export const IntegrationCatalog = ({ channelId }: { channelId: string }) => {
   const titles = useKindTitles();
   const hints = useKindHints();
 
-  const ours = (useQuery(integrationsQuery).data ?? []).filter(
-    (integration) => integration.channelId === channelId,
-  );
+  const ours = useChannelConnections(channelId) ?? [];
 
   // The columns follow the catalog's own width, which the channel's sections beside it narrow.
   return (

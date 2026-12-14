@@ -156,7 +156,18 @@ describe('calls through a PBX', () => {
 
   it('makes one call of the first posts of a new call that come at once', async () => {
     fakePbx();
-    const { owner, post } = await connectPbx('org-call-f');
+    const { owner, account, post } = await connectPbx('org-call-f');
+
+    fakePbx({ password: 'changed' });
+    await expect(owner.integrations.accounts.repair({ id: account.id })).resolves.toMatchObject({
+      status: 'broken',
+      syncState: { failedRuns: 1 },
+      error: 'Check the phone settings and webhook, then reconnect the line and verify calls.',
+    });
+    fakePbx();
+    const repaired = await owner.integrations.accounts.repair({ id: account.id });
+    expect(repaired).toMatchObject({ status: 'healthy', error: null });
+    expect(repaired.syncState).toEqual({});
 
     // The ringing event names no queue, as when the UCM sends it before the queue answers.
     const ringing = JSON.stringify({

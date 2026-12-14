@@ -8,6 +8,7 @@ import { ProviderRefused } from '../providerApi.ts';
 import {
   defineProvider,
   sendInParts,
+  AccountRefused,
   type OutboundMessage,
   type ProviderName,
 } from '../provider.ts';
@@ -283,7 +284,7 @@ const resubscribe = async (
   webhookKey: string | null,
 ) => {
   if (!webhookKey)
-    throw new Error(
+    throw new AccountRefused(
       "Its Facebook connection went: connect it again through erxes's Facebook connection",
     );
 
