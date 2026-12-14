@@ -1,4 +1,8 @@
+import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import type { Tx } from '#/db/client.ts';
+import { conversations, integrations } from '#/db/inbox.ts';
+import { metaPrivateReplies as replies, PRIVATE_REPLY_STATUSES } from '#/db/meta.ts';
 import { TOKEN_REFUSED } from './metaGraph.ts';
 
 const PRIVATE_REPLY_CODES = [
@@ -34,6 +38,43 @@ const CODE_OF = new Map<number, Code>([
 
 export const codeOf = (metaCode: number | null): Code =>
   (metaCode === null ? undefined : CODE_OF.get(metaCode)) ?? 'meta_refused';
+
+export const PrivateDelivery = {
+  privateStatus: z.enum(PRIVATE_REPLY_STATUSES).nullable(),
+  privateRefusal: z.enum(PRIVATE_REPLY_CODES).nullable(),
+  privateConversationId: z.string().nullable(),
+};
+
+/** Only the same integration's private thread can be opened from a comment. */
+export const privateDeliveries = (tx: Tx, integrationId: string) =>
+  tx
+    .select({
+      commentId: replies.commentId,
+      status: replies.status,
+      refusal: sql<
+        number | null
+      >`case when ${replies.status} = 'refused' then coalesce(${replies.metaCode}, 0) end`
+        .mapWith(codeOf)
+        .as('refusal'),
+      conversationId: conversations.id,
+    })
+    .from(replies)
+    .innerJoin(
+      integrations,
+      and(
+        eq(integrations.id, integrationId),
+        eq(integrations.accountId, replies.accountId),
+        eq(integrations.kind, replies.provider),
+      ),
+    )
+    .leftJoin(
+      conversations,
+      and(
+        eq(conversations.integrationId, integrationId),
+        eq(conversations.externalId, replies.recipientId),
+      ),
+    )
+    .as('private_deliveries');
 
 export const PrivateReplyResult = z.object({
   sent: z.boolean(),

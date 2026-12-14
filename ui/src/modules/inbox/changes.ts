@@ -188,7 +188,17 @@ export const useSendMessage = () => {
                 index === 0 && !page.messages.some((other) => other.id === message.id)
                   ? {
                       ...page,
-                      messages: [{ ...message, canEdit: true, reactions: [] }, ...page.messages],
+                      messages: [
+                        {
+                          ...message,
+                          canEdit: true,
+                          reactions: [],
+                          privateStatus: null,
+                          privateRefusal: null,
+                          privateConversationId: null,
+                        },
+                        ...page.messages,
+                      ],
                     }
                   : page,
               ),

@@ -45,6 +45,13 @@ describe('a private reply', () => {
       ]);
 
       const chat = await conversationWith(orgId, recipientId);
+      const source = await owner.conversations.messages.list({ conversationId });
+      expect(source.messages.find((item) => item.externalId === commentId)).toMatchObject({
+        privateStatus: 'sent',
+        privateConversationId: chat,
+        privateRefusal: null,
+      });
+      expect(source.messages.filter((item) => item.privateStatus)).toHaveLength(1);
 
       expect(sent).toEqual({
         sent: true,

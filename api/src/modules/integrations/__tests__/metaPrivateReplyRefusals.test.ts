@@ -80,7 +80,12 @@ describe('a private reply that is not sent', () => {
     [100, 'meta_refused'],
   ])('says why when Meta refuses with %i: %s, and never asks again', async (metaCode, code) => {
     const orgId = `org-pr-code-${metaCode}`;
-    const { calls, reply } = await commented(orgId, 'facebook', () => metaRefusal(metaCode, 33));
+
+    const { calls, reply, owner, conversationId, commentId } = await commented(
+      orgId,
+      'facebook',
+      () => metaRefusal(metaCode, 33),
+    );
 
     const refusal = {
       ...NOT_SENT,
@@ -91,6 +96,12 @@ describe('a private reply that is not sent', () => {
 
     expect(await reply('Here', 'key-1')).toEqual(refusal);
     expect(await reply('Here', 'key-2')).toEqual(refusal);
+    const source = await owner.conversations.messages.list({ conversationId });
+    expect(source.messages.find((item) => item.externalId === commentId)).toMatchObject({
+      privateStatus: 'refused',
+      privateRefusal: code,
+      privateConversationId: null,
+    });
     expect(privateReplies(calls)).toHaveLength(1);
     expect(await heldFor(orgId)).toEqual([
       {

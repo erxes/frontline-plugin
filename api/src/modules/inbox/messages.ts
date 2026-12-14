@@ -16,6 +16,10 @@ import { logger } from '#/logger.ts';
 import { reads, writes } from '#/orpc.ts';
 import { holdsEveryPermission } from '../channels/access.ts';
 import { MailHeaderFields, MailRecipientsInput } from '../integrations/providers/mailData.ts';
+import {
+  privateDeliveries,
+  PrivateDelivery,
+} from '../integrations/providers/metaPrivateReplyResult.ts';
 import { notifyMembers } from '../notify.ts';
 import { orderOf, PageInput } from '../paging.ts';
 import { Content, Html, writtenText } from './html.ts';
@@ -70,6 +74,7 @@ const list = reads(PERMISSIONS.inboxView)
     z.object({
       messages: z.array(
         Message.extend({
+          ...PrivateDelivery,
           canEdit: z.boolean(),
           reactions: z.array(Reaction),
           quotedContent: z.string().nullable(),
@@ -79,7 +84,8 @@ const list = reads(PERMISSIONS.inboxView)
     }),
   )
   .handler(async ({ input, context: { tx, member } }) => {
-    await conversationById(tx, member, input.conversationId);
+    const conversation = await conversationById(tx, member, input.conversationId);
+    const delivery = privateDeliveries(tx, conversation.integrationId);
 
     const order = orderOf(messages);
 
@@ -89,9 +95,13 @@ const list = reads(PERMISSIONS.inboxView)
         canEdit: sql<boolean>`coalesce(${messages.userId} = ${member.userId}, false)`,
         reactions: reactionsOf(member),
         quotedContent: quoted.content,
+        privateStatus: delivery.status,
+        privateRefusal: delivery.refusal,
+        privateConversationId: delivery.conversationId,
       })
       .from(messages)
       .leftJoin(quoted, eq(quoted.id, messages.replyToId))
+      .leftJoin(delivery, eq(delivery.commentId, sql`${messages.providerData} ->> 'commentId'`))
       .where(
         and(
           eq(messages.conversationId, input.conversationId),
