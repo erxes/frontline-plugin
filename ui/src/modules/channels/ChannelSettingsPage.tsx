@@ -28,7 +28,7 @@ import { ChannelKindPage } from './ChannelKindPage.tsx';
 import { ChannelReplies } from './ChannelReplies.tsx';
 import { ChannelsHeader } from './ChannelsHeader.tsx';
 import { ChannelSettingsNav } from './ChannelSettingsNav.tsx';
-import { ChannelMembersTab, ChannelPipelinesTab, ChannelTemplatesTab } from './ChannelTabs.tsx';
+import { ChannelMembersTab, ChannelPipelinesTab, TemplateRows } from './ChannelTabs.tsx';
 import {
   type Channel,
   CHANNELS_PATH,
@@ -269,7 +269,7 @@ const SectionBody = ({ section, channel }: { section: Section; channel: Channel 
     case 'templates':
       return (
         <Frame>
-          <ChannelTemplatesTab contentType={CHANNEL_TYPE} contentId={channel.id} />
+          <TemplateRows channel={channel} full />
         </Frame>
       );
     case 'forms':

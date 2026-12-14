@@ -7,6 +7,7 @@ import {
   PanelField,
   PanelSection,
   Popover,
+  Spinner,
   RecordTableInlineCell,
   useOpenRecord,
 } from 'erxes-ui';
@@ -17,27 +18,19 @@ import { AgentChip } from '@/agents/AgentChip.tsx';
 import type { Integration } from '@/inbox/queries.ts';
 import { ConnectMenu, useCanConnect } from '@/integrations/ConnectMenu.tsx';
 import { messengerPath } from '@/messenger/queries.ts';
-import { INTEGRATION_TYPE } from '~/plugin.ts';
+import { useChannelConnections } from '@/integrations/kindText.ts';
+import { StatusBadge } from '@/integrations/parts.tsx';
+import { useAccounts } from '@/integrations/useIntegrations.ts';
+import { ACCOUNT_TYPE, INTEGRATION_TYPE } from '~/plugin.ts';
 import { KindIcon, kindIconOf, useKindNames } from '~/shared/kinds.tsx';
 import { integrationsQuery } from '~/shared/reference.ts';
 import type { Channel } from './useChannels.ts';
 
 /** The channel's integrations, grouped by kind in the order they were first added. */
-const useKinds = (channelId: string) => {
-  const integrations = useQuery(integrationsQuery).data ?? [];
+const useKinds = (channelId: string) =>
+  Map.groupBy(useChannelConnections(channelId) ?? [], (integration) => integration.kind);
 
-  return Map.groupBy(
-    integrations.filter((integration) => integration.channelId === channelId),
-    (integration) => integration.kind,
-  );
-};
-
-/** How many integrations bring conversations into the channel, once they load. */
-export const useIntegrationCount = (channelId: string) => {
-  const { data } = useQuery(integrationsQuery);
-
-  return data?.filter((integration) => integration.channelId === channelId).length;
-};
+export const useIntegrationCount = (channelId: string) => useChannelConnections(channelId)?.length;
 
 /**
  * The list's Integrations cell: one chip per kind, its icon and how many, as the old channel list
@@ -117,11 +110,8 @@ const IntegrationButton = ({
       >
         <KindIcon kind={integration.kind} />
         <span className="min-w-0 flex-1 truncate text-left">{integration.name}</span>
-        {!integration.isActive && (
-          <span className="text-muted-foreground">{t('archived', 'Archived')}</span>
-        )}
       </Button>
-      {integration.kind === 'messenger' && (
+      {integration.canManage && integration.kind === 'messenger' && (
         <Link
           to={messengerPath(integration.id)}
           aria-label={t('messenger-settings-of', 'Settings of {{name}}', {
@@ -134,6 +124,26 @@ const IntegrationButton = ({
         </Link>
       )}
     </span>
+  );
+};
+
+const AccountHealth = ({ id }: { id: string }) => {
+  const { t } = useTranslation('frontline');
+  const { open } = useOpenRecord();
+  const accounts = useAccounts();
+  const account = accounts.data?.accounts.find((row) => row.id === id);
+
+  if (!account) return null;
+
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      aria-label={t('account-health', 'Account health for {{name}}', { name: account.name })}
+      onClick={() => open({ contentType: ACCOUNT_TYPE, contentId: id })}
+    >
+      <StatusBadge status={account.status} checkedAt={account.checkedAt} />
+    </Button>
   );
 };
 
@@ -158,16 +168,23 @@ const IntegrationRow = ({ integration }: { integration: Integration }) => {
       >
         <span className="truncate text-sm font-medium hover:underline">{integration.name}</span>
         <span className="truncate text-xs text-muted-foreground">
-          {names[integration.kind] ?? integration.kind}
+          {integration.kind === 'facebook'
+            ? t('facebook-sources', 'Facebook Messenger and post comments')
+            : (names[integration.kind] ?? integration.kind)}
         </span>
       </button>
-      <AgentChip integration={integration} />
-      {integration.isActive ? (
+      {integration.isActive && <AgentChip integration={integration} />}
+      {integration.accountId && integration.isConnected && (
+        <AccountHealth id={integration.accountId} />
+      )}
+      {!integration.isConnected ? (
+        <StatusBadge status="disconnected" />
+      ) : integration.isActive ? (
         <Badge variant="success">{t('active', 'Active')}</Badge>
       ) : (
         <Badge variant="secondary">{t('archived', 'Archived')}</Badge>
       )}
-      {integration.kind === 'messenger' && (
+      {integration.canManage && integration.kind === 'messenger' && (
         <Link
           to={messengerPath(integration.id)}
           aria-label={t('messenger-settings-of', 'Settings of {{name}}', {
@@ -196,11 +213,29 @@ export const ChannelIntegrationList = ({
 }) => {
   const { t } = useTranslation('frontline');
 
-  const integrations = [...useKinds(channelId).values()]
-    .flat()
-    .filter((integration) => !kind || integration.kind === kind);
+  const { data, error, isPending } = useQuery(integrationsQuery);
 
-  if (integrations.length === 0) {
+  const integrations = (useChannelConnections(channelId) ?? []).filter(
+    (row) => !kind || row.kind === kind,
+  );
+
+  const inactive = (data ?? []).filter(
+    (row) =>
+      row.channelId === channelId &&
+      (!kind || row.kind === kind) &&
+      (!row.isActive || !row.isConnected),
+  );
+
+  if (error)
+    return (
+      <p role="alert" className="p-3 text-xs text-destructive-text">
+        {error.message}
+      </p>
+    );
+
+  if (isPending) return <Spinner area="lg" />;
+
+  if (integrations.length === 0 && inactive.length === 0) {
     return (
       <p className="px-4 py-8 text-center text-sm text-muted-foreground">
         {kind
@@ -211,11 +246,25 @@ export const ChannelIntegrationList = ({
   }
 
   return (
-    <ul className="flex flex-col divide-y">
-      {integrations.map((integration) => (
-        <IntegrationRow key={integration.id} integration={integration} />
-      ))}
-    </ul>
+    <>
+      <ul className="flex flex-col divide-y">
+        {integrations.map((integration) => (
+          <IntegrationRow key={integration.id} integration={integration} />
+        ))}
+      </ul>
+      {inactive.length > 0 && (
+        <details className="p-3 text-xs">
+          <summary>
+            {t('inactive-connections', 'Archived and disconnected')} · {inactive.length}
+          </summary>
+          <ul>
+            {inactive.map((integration) => (
+              <IntegrationRow key={integration.id} integration={integration} />
+            ))}
+          </ul>
+        </details>
+      )}
+    </>
   );
 };
 

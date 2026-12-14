@@ -10,9 +10,9 @@ import { reportIntegrations } from './catalog.ts';
 import { deliverInbound } from './inbound.ts';
 import type { AccountRow } from './provider.ts';
 import { providerOf } from './providers/index.ts';
-import { mail, pullMail } from './providers/mail.ts';
+import { checkMail, mail, pullMail } from './providers/mail.ts';
 import { queueMetaBackfill } from './providers/metaFiles.ts';
-import { SyncState, syncFailure } from './providers/mailSync.ts';
+import { MAIL_REPAIR, retryState, SyncState } from './providers/mailSync.ts';
 import { stillConnected } from './store.ts';
 import { suppress } from './providers/mailSuppressions.ts';
 
@@ -26,9 +26,6 @@ const accountsOf = (orgId: string, provider?: 'mail') =>
       ),
   );
 
-/** imapflow's mark on an error for a login the server refused. */
-const LoginRefused = z.object({ authenticationFailed: z.literal(true) });
-
 /** How many of an organisation's accounts are read or checked at once. */
 const ACCOUNTS_AT_ONCE = 4;
 
@@ -40,65 +37,48 @@ const eachAccount = async (rows: AccountRow[], step: (row: AccountRow) => Promis
 };
 
 /** Notes that the mailbox was read up to `state`, so the next run starts after it. */
-const saveSyncState = (tx: Tx, row: AccountRow, state: z.infer<typeof SyncState>) =>
+const saveSyncState = (
+  tx: Tx,
+  row: AccountRow,
+  state: z.infer<typeof SyncState>,
+  complete = false,
+) =>
   tx
     .update(integrationAccounts)
-    .set({ syncState: state, status: 'healthy', error: null, checkedAt: sql`now()` })
+    .set({
+      syncState: complete
+        ? state
+        : sql`${integrationAccounts.syncState} || ${JSON.stringify(state)}::jsonb`,
+      ...(complete && { status: 'healthy', error: null, checkedAt: sql`now()` }),
+    })
     .where(currentConnection(row));
 
-/**
- * Logs a failed sync of `row` and counts it, with its error, in its sync state; once the mailbox
- * has failed too many runs in a row (`syncFailure`) it is marked broken. A run that gets anywhere
- * starts the count over.
- */
+/** Keep the last delivered UID. Retry after 2, 4, 8, ... minutes, at most once an hour. */
 const failedSync = async (row: AccountRow, error: unknown) => {
   logger.error({ err: error, accountId: row.id }, 'mail sync failed');
+  const failedRuns = (retryState(row.syncState)?.failedRuns ?? 0) + 1;
+  const retryAt = Date.now() + Math.min(60, 2 ** failedRuns) * 60_000;
 
-  const [counted] = await withOrg(row.orgId, (tx) =>
-    tx
-      .update(integrationAccounts)
-      .set({
-        syncState: sql`${integrationAccounts.syncState} || jsonb_build_object('failedRuns', coalesce((${integrationAccounts.syncState}->>'failedRuns')::int, 0) + 1, 'failure', ${error instanceof Error ? error.message : String(error)}::text)`,
-      })
-      .where(currentConnection(row))
-      .returning({ syncState: integrationAccounts.syncState }),
-  );
-
-  const failure = syncFailure(counted?.syncState);
-
-  if (failure) await recordCheck(row, failure);
+  await recordCheck(row, MAIL_REPAIR, { failedRuns, retryAt });
 };
 
-/**
- * Reads up to a run's worth of what reached each of the organisation's mailboxes since the last
- * run and hands it to the inbox, and notes the addresses its reports said to stop mailing. Each
- * message is kept with the mailbox's place after it, so a failure leaves the messages before it
- * in place and the next run starts at it; a mail the inbox can never store is skipped. A mailbox
- * that refuses the login is marked broken at once, and one that keeps failing for any
- * other reason, such as a server that doesn't answer, after five runs. The rest go on.
- */
+/** A broken mailbox needs both servers working and a completed pull before it recovers. */
 export const syncMail = async (job: PluginJobDelivery) => {
   const sync = async (row: AccountRow) => {
+    if ((retryState(row.syncState)?.retryAt ?? 0) > Date.now()) return;
+
     const { account } = mail.open(row);
+    const state = SyncState.parse(row.syncState);
+
+    if (row.status === 'broken' && (await checkMail(account.config, account.secret)))
+      throw new Error(MAIL_REPAIR);
 
     const pulled = await pullMail(
       account.config.imap,
       account.secret.imapPassword,
       row.externalId,
-      SyncState.safeParse(row.syncState).data ?? null,
-    ).catch((error: unknown) => {
-      if (!LoginRefused.safeParse(error).success) throw error;
-
-      logger.warn({ err: error, accountId: row.id }, 'mailbox refused the login');
-
-      return null;
-    });
-
-    if (!pulled) {
-      await checkAccount(row);
-
-      return;
-    }
+      state,
+    );
 
     const { uidValidity } = pulled.state;
 
@@ -110,7 +90,7 @@ export const syncMail = async (job: PluginJobDelivery) => {
       pulled.messages.map(({ uid, message }) => ({ ...message, uid })),
       (tx, { uid }) => saveSyncState(tx, row, { uidValidity, lastUid: uid }),
     );
-    await withOrg(job.orgId, (tx) => saveSyncState(tx, row, pulled.state));
+    await withOrg(job.orgId, (tx) => saveSyncState(tx, row, pulled.state, true));
   };
 
   await eachAccount(await accountsOf(job.orgId, 'mail'), (row) =>

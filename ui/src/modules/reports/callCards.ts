@@ -110,7 +110,13 @@ export const CALL_CARDS = cardsOf(
           report.total === 0
             ? []
             : [
-                ['service', t('service-level', 'Service level'), percentText(report.serviceLevel)],
+                [
+                  'service',
+                  t('service-level', 'Service level'),
+                  report.serviceLevel === null
+                    ? t('metric-unavailable', 'Unavailable')
+                    : percentText(report.serviceLevel),
+                ],
                 [
                   'answer-rate',
                   t('answer-rate', 'Answer rate'),

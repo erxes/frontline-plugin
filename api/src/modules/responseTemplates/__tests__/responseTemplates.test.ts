@@ -42,6 +42,18 @@ describe('response templates', () => {
     });
   });
 
+  it('searches and returns the visible words in imported replies', async () => {
+    const owner = clientAs('org-rt-html');
+    const { id: channelId } = await owner.channels.create({ name: 'Returns' });
+    await owner.responseTemplates.create({
+      channelId,
+      name: 'Reply',
+      content: '<p>Returns&nbsp;&amp; exchanges &#39;today&#39;</p>',
+    });
+    const result = await owner.responseTemplates.list({ channelId, search: 'Returns & exchanges' });
+    expect(result.templates).toMatchObject([{ content: "Returns & exchanges 'today'" }]);
+  });
+
   it("narrows templates by the filter bar's rules and searches the content's words", async () => {
     const owner = clientAs('org-rt-f');
     const channel = await owner.channels.create({ name: 'Support' });

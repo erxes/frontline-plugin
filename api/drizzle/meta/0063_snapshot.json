@@ -1,5 +1,5 @@
 {
-  "id": "a10a41a5-490f-4e94-998b-f787a9108e3f",
+  "id": "903e2b8b-72da-49c1-b791-2eb424e7952c",
   "prevId": "8743424a-a4ea-41c8-aeb3-dd30e9145907",
   "version": "7",
   "dialect": "postgresql",
@@ -1674,12 +1674,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "sla_started_at": {
-          "name": "sla_started_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "first_response_due_at": {
           "name": "first_response_due_at",
           "type": "timestamp with time zone",
@@ -2668,6 +2662,20 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "group_name": {
+          "name": "group_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
         },
         "color_code": {
           "name": "color_code",
@@ -6868,50 +6876,43 @@
           "name": "total_calls",
           "type": "integer",
           "primaryKey": false,
-          "notNull": true,
-          "default": 0
+          "notNull": false
         },
         "answered_calls": {
           "name": "answered_calls",
           "type": "integer",
           "primaryKey": false,
-          "notNull": true,
-          "default": 0
+          "notNull": false
         },
         "abandoned_calls": {
           "name": "abandoned_calls",
           "type": "integer",
           "primaryKey": false,
-          "notNull": true,
-          "default": 0
+          "notNull": false
         },
         "transferred_calls": {
           "name": "transferred_calls",
           "type": "integer",
           "primaryKey": false,
-          "notNull": true,
-          "default": 0
+          "notNull": false
         },
         "avg_wait": {
           "name": "avg_wait",
           "type": "real",
           "primaryKey": false,
-          "notNull": true,
-          "default": 0
+          "notNull": false
         },
         "avg_talk": {
           "name": "avg_talk",
           "type": "real",
           "primaryKey": false,
-          "notNull": true,
-          "default": 0
+          "notNull": false
         },
         "sla_rate": {
           "name": "sla_rate",
           "type": "real",
           "primaryKey": false,
-          "notNull": true,
-          "default": 0
+          "notNull": false
         },
         "stats_at": {
           "name": "stats_at",

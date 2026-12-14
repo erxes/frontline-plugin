@@ -14,6 +14,7 @@ import {
 } from '#/db/integrations.ts';
 import { logger } from '#/logger.ts';
 import { reads, writes, writesWithCore } from '#/orpc.ts';
+import { MAIL_REPAIR, retryState } from './providers/mailSync.ts';
 import { signalLines } from './providers/call/lines.ts';
 import { notifyMembers } from '../notify.ts';
 import { AccountRefused, type AccountRow } from './provider.ts';
@@ -26,6 +27,11 @@ import { integrationPage, reportSoon } from './catalog.ts';
  * at frontline again when `repair` names the account's webhook key.
  */
 export const checkAccount = async (row: AccountRow, repair?: { webhookKey: string | null }) => {
+  const phone = row.provider === 'call' || row.provider === 'callpro';
+  const retry = retryState(row.syncState);
+
+  if (!repair && (phone || row.provider === 'mail') && (retry?.retryAt ?? 0) > Date.now()) return;
+
   const error = await Promise.resolve()
     .then(async () => {
       const provider = providerOf(row.provider).open(row);
@@ -34,7 +40,29 @@ export const checkAccount = async (row: AccountRow, repair?: { webhookKey: strin
 
       return provider.check();
     })
-    .catch((failure: unknown) => (failure instanceof Error ? failure.message : String(failure)));
+    .catch((failure: unknown) => {
+      logger.warn({ err: failure, accountId: row.id }, 'account check failed');
+
+      return failure instanceof AccountRefused
+        ? failure.message
+        : 'Check the account settings and reconnect.';
+    });
+
+  if (error && row.provider === 'mail') return recordCheck(row, MAIL_REPAIR);
+
+  if (phone) {
+    // The automatic check runs daily. An explicit repair always checks the new route immediately.
+    const failedRuns = (retry?.failedRuns ?? 0) + 1;
+    const retryAt = Date.now() + Math.min(7, 2 ** (failedRuns - 1)) * 86_400_000;
+
+    return recordCheck(
+      row,
+      error
+        ? 'Check the phone settings and webhook, then reconnect the line and verify calls.'
+        : null,
+      error ? { failedRuns, retryAt } : null,
+    );
+  }
 
   return recordCheck(row, error);
 };
@@ -44,7 +72,11 @@ export const checkAccount = async (row: AccountRow, repair?: { webhookKey: strin
  * connected an account that just broke hears of it once: the row stays locked while it changes,
  * so of two replies that find the token refused at once, only the first tells.
  */
-export const recordCheck = async (row: AccountRow, error: string | null) => {
+export const recordCheck = async (
+  row: AccountRow,
+  error: string | null,
+  retry?: { failedRuns: number; retryAt: number } | null,
+) => {
   const { checked, wasHealthy } = await withOrg(row.orgId, async (tx) => {
     const [locked] = await tx
       .select({ status: integrationAccounts.status })
@@ -54,7 +86,16 @@ export const recordCheck = async (row: AccountRow, error: string | null) => {
 
     const [updated] = await tx
       .update(integrationAccounts)
-      .set({ status: error ? 'broken' : 'healthy', error, checkedAt: sql`now()` })
+      .set({
+        status: error ? 'broken' : 'healthy',
+        error,
+        checkedAt: sql`now()`,
+        syncState:
+          retry === null
+            ? sql`${integrationAccounts.syncState} - 'failedRuns' - 'retryAt'`
+            : retry &&
+              sql`(${integrationAccounts.syncState} - 'failure') || ${JSON.stringify(retry)}::jsonb`,
+      })
       .where(currentConnection(row))
       .returning(accountColumns);
 
@@ -150,7 +191,10 @@ const repair = writesWithCore(
   .handler(async ({ context: { tx, member, fromCore } }) => {
     if (!fromCore) throw new ORPCError('NOT_FOUND', { message: 'No such integration account' });
 
-    if (fromCore.status === 'healthy')
+    if (
+      fromCore.status === 'healthy' &&
+      (fromCore.provider === 'facebook' || fromCore.provider === 'instagram')
+    )
       await enqueueJob(tx, {
         orgId: member.orgId,
         name: JOBS.history.name,

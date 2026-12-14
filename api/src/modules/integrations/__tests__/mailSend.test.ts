@@ -2,7 +2,6 @@ import { sql } from 'drizzle-orm';
 import { describe, expect, it, onTestFinished, vi } from 'vite-plus/test';
 import { JOBS, SEND_ATTEMPTS } from '#/core.ts';
 import { withOrg } from '#/db/client.ts';
-import { JOB_RUNS } from '#/jobs.ts';
 import { clientAs } from '#/test/member.ts';
 import { channelFor, fakeProviders, fixture, runJob, runQueued } from './fakes.ts';
 import { asked } from './standIns.ts';
@@ -65,14 +64,16 @@ vi.mock('nodemailer', () => ({
 // A public address, which the fakes above answer without DNS.
 const server = { host: '93.184.215.14', port: 993, secure: true, user: 'support@shop.mn' };
 
+const login = {
+  address: 'support@shop.mn',
+  name: 'Shop support',
+  imap: { ...server, password: 'imap-secret' },
+  smtp: { ...server, port: 465, password: 'smtp-secret' },
+};
+
 /** A channel of `orgId` reading the mailbox support@shop.mn: its mail integration. */
 const mailChannel = async (orgId: string) => {
-  const account = await clientAs(orgId).integrations.mail.connect({
-    address: 'support@shop.mn',
-    name: 'Shop support',
-    imap: { ...server, password: 'imap-secret' },
-    smtp: { ...server, port: 465, password: 'smtp-secret' },
-  });
+  const account = await clientAs(orgId).integrations.mail.connect(login);
 
   return channelFor(orgId, 'mail', account.id);
 };
@@ -158,12 +159,7 @@ describe('mail', () => {
         subject: 'Re: Your refund (closed)',
         inReplyTo: '<saraa-2@example.mn>',
       },
-      {
-        to: 'finance@shop.mn',
-        cc: ['ops@shop.mn'],
-        subject: 'Fwd: Your refund',
-        text: fwd.content,
-      },
+      { to: fwd.to[0], cc: fwd.cc, subject: fwd.subject, text: fwd.content },
     ]);
 
     const note = await owner.conversations.messages.create({
@@ -250,7 +246,7 @@ describe('mail', () => {
       content: 'Did it arrive?',
     });
 
-    const [queued] = asked.jobs.splice(0);
+    const [queued] = asked.jobs;
     const bounce = fixture('mail-bounce.eml');
 
     mailbox.inbox.push(
@@ -264,16 +260,7 @@ describe('mail', () => {
     mailbox.inbox.push(bounce.replace('<sent-5@shop.mn>', sentId));
     await sync('org-mail-b');
 
-    const job = {
-      orgId: 'org-mail-b',
-      name: JOBS.send.name,
-      payload: { messageId },
-      jobId: 'job-1',
-    };
-
-    const send = JOB_RUNS[JOBS.send.name];
-
-    await expect(send?.({ ...job, attempt: SEND_ATTEMPTS })).rejects.toThrow(/bounced/);
+    await expect(runQueued(SEND_ATTEMPTS)).rejects.toThrow(/bounced/);
     expect(queued).toMatchObject({ payload: { messageId } });
     expect(mailbox.sent).toEqual([]);
 
@@ -356,19 +343,35 @@ describe('mail', () => {
     const health = async () =>
       (await owner.integrations.accounts.list({ provider: 'mail' })).accounts;
 
-    // A server that stops answering is retried; the fifth failed run in a row shows it broken.
     mailbox.down = true;
-
-    for (let run = 1; run <= 4; run += 1) await sync('org-mail-d');
-    expect(await health()).toMatchObject([{ status: 'healthy', error: null }]);
     await sync('org-mail-d');
     expect(await health()).toMatchObject([
-      { status: 'broken', error: 'The last 5 mail syncs failed: Connection timed out' },
+      {
+        status: 'broken',
+        error: 'Check IMAP and SMTP settings, then reconnect the mailbox and verify delivery.',
+        syncState: { failedRuns: 1, lastUid: 2 },
+      },
     ]);
     expect(asked.notifications.at(-1)).toMatchObject({ title: 'An integration stopped working' });
 
     mailbox.down = false;
     await sync('org-mail-d');
+    expect(await health()).toMatchObject([{ status: 'broken', syncState: { failedRuns: 1 } }]);
+    vi.setSystemTime(Date.now() + 121_000);
+    onTestFinished(() => void vi.useRealTimers());
+    await sync('org-mail-d');
     expect(await health()).toMatchObject([{ status: 'healthy', error: null }]);
+
+    mailbox.inbox.push(
+      'From: bat@example.mn\r\nMessage-ID: <after-repair@example.mn>\r\n\r\nReceived after repair',
+    );
+
+    const connected = await owner.integrations.mail.connect(login);
+
+    expect(connected.syncState).toMatchObject({ lastUid: 2 });
+    await sync('org-mail-d');
+    await sync('org-mail-d');
+    expect((await owner.conversations.list({})).totalCount).toBe(2);
+    expect(await health()).toMatchObject([{ status: 'healthy', syncState: { lastUid: 3 } }]);
   });
 });
