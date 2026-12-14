@@ -13,9 +13,9 @@ import { FilterInput, filtersBy, likeText } from '../filter.ts';
 import { notifyMembers } from '../notify.ts';
 import { firstPageCount, orderOf, PageInput, PageOutput } from '../paging.ts';
 import { assignConversations } from './assign.ts';
-import { ANSWERED } from './replyClock.ts';
+import { ANSWERED, waiting, overdueReply } from './replyClock.ts';
 import { conversationKind } from './kinds.ts';
-import { channelIdsOf, conversationSeenBy, shownIn } from './shownIn.ts';
+import { visibleIntegrations } from './shownIn.ts';
 import {
   Conversation,
   conversationById,
@@ -36,7 +36,11 @@ import {
  */
 export const conversationFilter = (member: PluginMember): FilterFields => ({
   // Every channel it shows in: a page in several channels shows its conversations in each.
-  'subject.channelId': { type: 'select', array: true, expr: channelIdsOf },
+  'subject.channelId': {
+    type: 'select',
+    array: true,
+    expr: sql`${visibleIntegrations(member).channelIds}`,
+  },
   'subject.integrationId': { type: 'select', expr: conversations.integrationId },
   'subject.kind': { type: 'select', expr: conversationKind },
   'subject.customerId': { type: 'select', expr: conversations.customerId },
@@ -46,11 +50,11 @@ export const conversationFilter = (member: PluginMember): FilterFields => ({
   'subject.mentionedUserIds': { type: 'member', array: true, expr: conversations.mentionedUserIds },
   'subject.tagIds': { type: 'tags', expr: tagIdsOf },
   'subject.isRead': { type: 'boolean', expr: readSql(member) },
-  'subject.customerRespondedLast': { type: 'boolean', expr: conversations.customerRespondedLast },
+  'subject.customerRespondedLast': { type: 'boolean', expr: waiting },
   // The customer waits past the channel's reply target.
   'subject.replyOverdue': {
     type: 'boolean',
-    expr: sql<boolean>`(${conversations.waitingSince} is not null and ${conversations.replyBreachedAt} is not null)`,
+    expr: overdueReply,
   },
   'subject.waitingSince': { type: 'date', expr: conversations.waitingSince },
   // The old inbox's automation states: "Automation responded" is a message from neither the
@@ -85,8 +89,7 @@ type ListInput = z.infer<typeof ListInput>;
  */
 const shown = (member: PluginMember, { filter, channelId }: ListInput) =>
   and(
-    conversationSeenBy(member),
-    channelId ? shownIn(channelId) : undefined,
+    channelId ? sql`${channelId} = any(${visibleIntegrations(member).channelIds})` : undefined,
     filtersBy(filter, 'subject.status') ? undefined : ne(conversations.status, 'resolved'),
     compileFilter(conversationFilter(member), filter, { me: member.userId }),
   );
@@ -110,7 +113,7 @@ const customersMatching = async (member: PluginMember, input: ListInput) => {
     tx
       .selectDistinct({ id: conversations.customerId })
       .from(conversations)
-      .innerJoin(integrations, eq(integrations.id, conversations.integrationId))
+      .innerJoin(visibleIntegrations(member), eq(integrations.id, conversations.integrationId))
       .where(shown(member, input)),
   );
 
@@ -179,7 +182,7 @@ const list = readsWithCore(PERMISSIONS.inboxView, ListInput, inboxOf)
       tx
         .select({ value: count() })
         .from(conversations)
-        .innerJoin(integrations, eq(integrations.id, conversations.integrationId))
+        .innerJoin(visibleIntegrations(member), eq(integrations.id, conversations.integrationId))
         .where(matches),
     );
 

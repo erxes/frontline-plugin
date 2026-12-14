@@ -10,7 +10,7 @@ import { conversations } from '#/db/inbox.ts';
 import { integrationAccounts } from '#/db/integrations.ts';
 import { StoredFile } from '#/db/table.ts';
 import { reads, writes } from '#/orpc.ts';
-import { channelIdsOf, conversationSeenBy } from '../inbox/shownIn.ts';
+import { conversationSeenBy } from '../inbox/shownIn.ts';
 import { compileFilter, type FilterFields } from '@erxes/plugin-sdk/filter';
 import { FilterInput, likeText } from '../filter.ts';
 import { queueRecording, signalCalls } from '../integrations/providers/call/record.ts';
@@ -63,7 +63,7 @@ export const callRows = (tx: Tx) =>
  * joins the call's conversation.
  */
 export const CALL_FILTER: FilterFields = {
-  'subject.channelId': { type: 'select', array: true, expr: channelIdsOf },
+  'subject.channelId': { type: 'select', expr: conversations.channelId },
   'subject.status': { type: 'select', expr: calls.status },
   'subject.direction': { type: 'select', expr: calls.direction },
   'subject.customerPhone': { type: 'text', expr: calls.customerPhone, trigram: true },

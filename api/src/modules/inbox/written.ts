@@ -45,7 +45,7 @@ export const customerWrote = async (
       content: message.content,
       messageCount: sql`${conversations.messageCount} + 1`,
       lastMessageAt: message.createdAt,
-      customerRespondedLast: true,
+      customerRespondedLast: !incoming.outgoing,
       readBy: sql`'{}'`,
       status: statusFrom('resolved', 'open'),
       resolvedAt: null,

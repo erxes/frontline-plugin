@@ -105,6 +105,10 @@ describe("a messenger's agent", () => {
   it('posts its answer to the visitor as the bot, once, with what it showed', async () => {
     const { teammate, token } = await withAgent('org-id-agent-b');
     const id = await write(token, 'Do you ship daily?');
+    expect(await teammate.conversations.counts({})).toMatchObject({
+      unread: 2,
+      awaitingResponse: 2,
+    });
     // A newer core may show a kind this build can't draw; it is left out.
     const shown = [...blocks, { kind: 'booking', bookingId: 'b-1' }];
 
@@ -125,6 +129,11 @@ describe("a messenger's agent", () => {
       operator: 'bot',
       content: 'We do.',
       customerRespondedLast: false,
+    });
+    expect(await teammate.conversations.counts({})).toMatchObject({
+      unread: 2,
+      awaitingResponse: 1,
+      overdue: 0,
     });
   });
 

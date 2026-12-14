@@ -20,7 +20,7 @@ import { channelMembers, channels } from '#/db/schema.ts';
 import { publishEvents } from '../events.ts';
 import { assertTags } from '../tags/tags.ts';
 import { conversationKind } from './kinds.ts';
-import { carries, conversationSeenBy } from './shownIn.ts';
+import { carries, conversationSeenBy, visibleIntegrations } from './shownIn.ts';
 
 /** The row without `org_id`, which the caller already knows. */
 // The field values load with the record's Fields tab, not with every row.
@@ -72,32 +72,31 @@ export const Conversation = createSelectSchema(conversations)
     attachmentType: z.string().nullable(),
   });
 
-/** Conversations as the caller sees them. Callers narrow them with `conversationSeenBy`. */
+/** Conversations as the caller sees them. */
 export const conversationRows = (tx: Tx, member: PluginMember) => {
   const { readBy, ...columns } = conversationColumns;
+  const visible = visibleIntegrations(member);
 
   return tx
     .select({
       ...columns,
       kind: conversationKind,
-      integrationName: integrations.name,
-      agentId: integrations.agentId,
+      integrationName: visible.name,
+      agentId: visible.agentId,
       channelName: channels.name,
       tagIds: tagIdsOf,
       isRead: readSql(member),
       attachmentType: attachmentTypeOf,
     })
     .from(conversations)
-    .innerJoin(integrations, eq(integrations.id, conversations.integrationId))
+    .innerJoin(visible, eq(visible.id, conversations.integrationId))
     .innerJoin(channels, eq(channels.id, conversations.channelId))
     .$dynamic();
 };
 
 /** One conversation as the caller sees it, or NOT_FOUND. */
 export const conversationById = async (tx: Tx, member: PluginMember, id: string) => {
-  const [conversation] = await conversationRows(tx, member).where(
-    and(eq(conversations.id, id), conversationSeenBy(member)),
-  );
+  const [conversation] = await conversationRows(tx, member).where(eq(conversations.id, id));
 
   if (!conversation) throw new ORPCError('NOT_FOUND', { message: 'No such conversation' });
 

@@ -187,6 +187,13 @@ describe('reply rules', () => {
     });
 
     expect((await ann.conversations.counts({})).overdue).toBe(1);
+    await ann.conversations.markRead({ id });
+    expect(await ann.conversations.counts({})).toMatchObject({
+      unread: 0,
+      assignedToMe: 0,
+      awaitingResponse: 1,
+      overdue: 1,
+    });
     expect((await ann.conversations.list({ filter: overdue })).totalCount).toBe(1);
 
     await ann.conversations.messages.create({ conversationId: id, content: 'Yes, within 30 days' });

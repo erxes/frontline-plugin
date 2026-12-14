@@ -92,6 +92,23 @@ describe('conversation report', () => {
 
     // One who manages every channel sees the other channel's conversation too.
     await expect(owner.reports.conversations(PERIOD)).resolves.toMatchObject({ started: 3 });
+    await expect(
+      teammate.reports.conversations({
+        ...PERIOD,
+        from: PERIOD.to,
+        to: seconds(PERIOD.to, 3600),
+      }),
+    ).resolves.toMatchObject({
+      started: 0,
+      resolved: 0,
+      unresolved: 2,
+      members: [],
+      sources: [],
+      tags: [],
+      replySeconds: null,
+      firstResponseSeconds: null,
+      resolutionSeconds: null,
+    });
 
     await expect(clientAs('org-rp-elsewhere').reports.conversations(PERIOD)).resolves.toMatchObject(
       { started: 0, unresolved: 0, sources: [], members: [] },
