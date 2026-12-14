@@ -258,7 +258,7 @@ export const FacebookPostPreview = ({ conversation }: { conversation: Conversati
     <>
       <section
         aria-label={t('facebook-post-preview', 'Facebook post preview')}
-        className="sticky top-0 z-20 bg-background px-4 pt-2 pb-2"
+        className="min-h-0 overflow-y-auto px-4 py-2"
       >
         <div className="mx-auto w-full max-w-4xl">
           {post.isPending ? (
