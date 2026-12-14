@@ -5,7 +5,7 @@ import {
   RelativeDateDisplay,
   useFormat,
 } from 'erxes-ui';
-import type { ComponentProps, ReactNode } from 'react';
+import { type ComponentProps, type ReactNode, useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import type { Paging } from './paging.ts';
 
@@ -39,8 +39,16 @@ export const Rows = ({ isPending, skeletons = 10 }: { isPending: boolean; skelet
 /** Like PagedList, remember each filtered list separately while a record is open. */
 const useTableSession = () => {
   const { pathname, search } = useLocation();
+  const [ready, setReady] = useState(false);
 
-  return pathname + search;
+  // The filter bar mounts above the table. Restoring before it takes its space clips the last row.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setReady(true));
+
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  return ready ? pathname + search : undefined;
 };
 
 /** A table's rows a page at a time, loading in either direction. */
