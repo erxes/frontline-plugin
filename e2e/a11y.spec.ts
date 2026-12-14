@@ -55,7 +55,7 @@ test('a messenger and its settings', async ({ page }) => {
   await expectAccessible(page, panel.getByLabel('Welcome message'));
   await page.goto(INBOX);
 
-  const key = await addMessenger(page, channel);
+  await addMessenger(page, channel);
   const id = page.url().split('/').pop();
 
   // The messenger's page on a settings section, with its column and the preview beside it.
@@ -65,7 +65,7 @@ test('a messenger and its settings', async ({ page }) => {
     .click();
   await expectAccessible(page, page.getByRole('textbox', { name: 'Welcome message' }));
   await page.goto(`${INBOX}?panel=/detail/frontline:integration/${id}`);
-  await expectAccessible(page, panel.getByText(key, { exact: true }));
+  await expectAccessible(page, panel.getByText('••••••••', { exact: true }));
 });
 
 test('a conversation in the inbox', async ({ page, api, plugin, request }) => {

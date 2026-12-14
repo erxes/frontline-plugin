@@ -51,6 +51,7 @@ const IdentitySecret = ({ id, secret }: { id: string; secret: string | null }) =
       </p>
       {secret && (
         <InstallCode
+          secret
           code={secret}
           label={t('messenger-secret-code', 'Messenger identity secret')}
         />

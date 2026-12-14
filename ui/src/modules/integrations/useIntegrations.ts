@@ -3,6 +3,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import type { Client } from '@frontline/api';
 import { useTranslation } from 'react-i18next';
 import { useIntegrationChange } from '@/inbox/queries.ts';
+import { useCan } from '~/shared/permissions.ts';
 import { orpc } from '~/orpc.ts';
 import { useConfirmDelete } from '~/shared/Records.tsx';
 
@@ -40,7 +41,10 @@ export const useProviderNames = (): Record<Provider, string> => {
 
 /** The organisation's connected accounts, by provider then name. */
 export const useAccounts = () =>
-  useQuery(orpc.integrations.accounts.list.queryOptions({ input: {} }));
+  useQuery({
+    ...orpc.integrations.accounts.list.queryOptions({ input: {} }),
+    enabled: useCan()('integrationView'),
+  });
 
 /** One connected account, read from the list the page and the side panel share. */
 export const useAccount = (id: string) =>

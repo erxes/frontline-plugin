@@ -14,7 +14,7 @@ export const StatusBadge = ({ status }: { status: Account['status'] }) => {
 
   return (
     <Badge variant={status === 'healthy' ? 'success' : 'destructive'}>
-      {status === 'healthy' ? t('working', 'Working') : t('broken', 'Broken')}
+      {status === 'healthy' ? t('working', 'Working') : t('needs-repair', 'Needs repair')}
     </Badge>
   );
 };

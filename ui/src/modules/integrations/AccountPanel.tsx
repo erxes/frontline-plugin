@@ -27,6 +27,10 @@ import {
 } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
+import { InstallCode } from '~/shared/InstallCode.tsx';
+import { useCanConnect } from './ConnectMenu.tsx';
+import { integrationPage } from './keys.ts';
+import { Link } from 'react-router-dom';
 import { orpc } from '~/orpc.ts';
 import { INTEGRATION_TYPE } from '~/plugin.ts';
 import { InfoRow } from '~/shared/Panel.tsx';
@@ -61,7 +65,9 @@ export const AccountActions = ({ contentId }: TRecordSlotProps) => {
   const repair = useRepairAccount();
   const remove = useRemoveAccount();
 
-  if (!account) return null;
+  const canManage = useCanConnect();
+
+  if (!account || !canManage) return null;
 
   return (
     <ActionsMenu
@@ -155,14 +161,15 @@ const TelegramWebhook = ({ account }: { account: Account }) => {
   return (
     <PanelSection title={t('webhook', 'Webhook')}>
       <InfoRow icon={IconLink} label={t('address', 'Address')}>
-        <span className="truncate">{webhook.url}</span>
+        <InstallCode secret code={webhook.url} label={t('webhook-address', 'Webhook address')} />
       </InfoRow>
       <InfoRow icon={IconListNumbers} label={t('waiting-updates', 'Waiting updates')}>
         {webhook.pendingUpdateCount}
       </InfoRow>
       {webhook.lastErrorMessage && (
         <InfoRow icon={IconAlertTriangle} label={t('last-error', 'Last error')}>
-          {webhook.lastErrorAt && format.dateTime(webhook.lastErrorAt)} {webhook.lastErrorMessage}
+          {webhook.lastErrorAt && format.dateTime(webhook.lastErrorAt)}{' '}
+          {t('webhook-repair', 'Check the webhook address and run Repair.')}
         </InfoRow>
       )}
     </PanelSection>
@@ -177,9 +184,19 @@ const TelegramWebhook = ({ account }: { account: Account }) => {
 const PhoneSettings = ({ account }: { account: Account }) => {
   const { t } = useTranslation('frontline');
 
-  const settings = useQuery(
+  const { data: settings, error } = useQuery(
     orpc.integrations.call.settings.queryOptions({ input: { accountId: account.id } }),
-  ).data;
+  );
+
+  if (error)
+    return (
+      <p role="alert" className="p-3 text-xs text-destructive-text">
+        {t(
+          'phone-settings-failed',
+          'Cannot load the phone settings. Check the line and reconnect it.',
+        )}
+      </p>
+    );
 
   if (!settings) return <Spinner area="lg" />;
 
@@ -221,7 +238,11 @@ const PostAddress = ({
     <>
       <InfoRow icon={IconLink} label={t('address', 'Address')}>
         {settings.webhookUrl ? (
-          <span className="truncate">{settings.webhookUrl}</span>
+          <InstallCode
+            secret
+            code={settings.webhookUrl}
+            label={t('webhook-address', 'Webhook address')}
+          />
         ) : (
           <span className="text-muted-foreground">
             {t('webhook-missing', 'None yet: connect the line again for one')}
@@ -230,7 +251,7 @@ const PostAddress = ({
       </InfoRow>
       {settings.webhookSecret && (
         <InfoRow icon={IconKey} label={t('secret', 'Secret')}>
-          <span className="truncate font-mono">{settings.webhookSecret}</span>
+          <InstallCode secret code={settings.webhookSecret} label={t('secret', 'Secret')} />
         </InfoRow>
       )}
     </>
@@ -242,6 +263,7 @@ export const AccountDetail = ({ contentId }: TRecordSlotProps) => {
   const { t } = useTranslation('frontline');
   const format = useFormat();
   const names = useProviderNames();
+  const canManage = useCanConnect();
   const account = useAccount(contentId);
 
   if (account.isPending) return <Spinner area="lg" />;
@@ -263,7 +285,18 @@ export const AccountDetail = ({ contentId }: TRecordSlotProps) => {
         </InfoRow>
         <InfoRow icon={IconHeartbeat} label={t('status', 'Status')}>
           <StatusBadge status={data.status} />
-          {data.error}
+          {data.status === 'broken' &&
+            (canManage ? (
+              <Link className="underline" to={integrationPage(data.provider)}>
+                {t(
+                  'repair-account-path',
+                  'Settings › Integrations › {{provider}} · Check the connection and run Repair.',
+                  { provider: names[data.provider] },
+                )}
+              </Link>
+            ) : (
+              t('ask-to-repair', 'Ask an integration manager to repair this account.')
+            ))}
         </InfoRow>
         <InfoRow icon={IconCalendarCheck} label={t('checked-at', 'Checked at')}>
           {data.checkedAt ? format.dateTime(data.checkedAt) : t('never', 'Never')}
@@ -279,10 +312,10 @@ export const AccountDetail = ({ contentId }: TRecordSlotProps) => {
           </InfoRow>
         )}
       </PanelSection>
-      {isMeta(data) && <MetaPermissions account={data} />}
-      {data.provider === 'telegram' && <TelegramWebhook account={data} />}
-      {data.provider === 'discord' && <DiscordInvite account={data} />}
-      {(data.provider === 'call' || data.provider === 'callpro') && (
+      {canManage && isMeta(data) && <MetaPermissions account={data} />}
+      {canManage && data.provider === 'telegram' && <TelegramWebhook account={data} />}
+      {canManage && data.provider === 'discord' && <DiscordInvite account={data} />}
+      {canManage && (data.provider === 'call' || data.provider === 'callpro') && (
         <PhoneSettings account={data} />
       )}
     </div>
