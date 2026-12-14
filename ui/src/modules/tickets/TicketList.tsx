@@ -243,11 +243,11 @@ const TicketSelection = () => {
 export const TicketList = () => {
   const statuses = usePipelineStatuses();
   const act = useTicketRowActions();
-  const { root, restore, onScroll } = useListScroll();
+  const { root, restore } = useListScroll();
 
   return (
     <>
-      <div ref={restore} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto">
+      <div ref={restore} className="min-h-0 flex-1 overflow-y-auto">
         {statuses.map((status) => (
           <StatusGroup key={status.id} status={status} act={act} root={root} />
         ))}

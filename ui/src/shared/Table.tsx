@@ -5,8 +5,9 @@ import {
   RelativeDateDisplay,
   useFormat,
 } from 'erxes-ui';
-import { type ComponentProps, type ReactNode, useEffect, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { type ComponentProps, type ReactNode, useEffect, useRef } from 'react';
+import { Link } from 'react-router-dom';
+import { useListScroll } from './List.tsx';
 import type { Paging } from './paging.ts';
 
 /** A column headed by `label` and its icon, drawing each row with `render`. */
@@ -36,30 +37,34 @@ export const Rows = ({ isPending, skeletons = 10 }: { isPending: boolean; skelet
   </RecordTable.Scroll>
 );
 
-/** Like PagedList, remember each filtered list separately while a record is open. */
-const useTableSession = () => {
-  const { pathname, search } = useLocation();
-  const [ready, setReady] = useState(false);
+/** The cursor provider debounces saves, so opening a row right after scrolling can lose its position. */
+const useTableScroll = (pending: boolean) => {
+  const table = useRef<HTMLTableElement>(null);
+  const { restore } = useListScroll('table');
 
-  // The filter bar mounts above the table. Restoring before it takes its space clips the last row.
+  // The provider owns the scroll box and resets it on mount, before this effect runs.
   useEffect(() => {
-    const frame = requestAnimationFrame(() => setReady(true));
+    if (pending) return;
 
-    return () => cancelAnimationFrame(frame);
-  }, []);
+    let node = table.current?.parentElement;
 
-  return ready ? pathname + search : undefined;
+    while (node && !['auto', 'scroll'].includes(getComputedStyle(node).overflowY))
+      node = node.parentElement;
+
+    return node instanceof HTMLDivElement ? restore(node) : undefined;
+  }, [pending, restore]);
+
+  return table;
 };
 
 /** A table's rows a page at a time, loading in either direction. */
 export const PagedRows = ({ paging, count }: { paging: Paging; count: number }) => (
   <RecordTable.CursorProvider
-    sessionKey={useTableSession()}
     hasNextPage={paging.hasNextPage}
     hasPreviousPage={paging.hasPreviousPage}
     dataLength={count}
   >
-    <RecordTable>
+    <RecordTable ref={useTableScroll(paging.isPending)}>
       <RecordTable.Header />
       <RecordTable.Body>
         {paging.isPending && <RecordTable.RowSkeleton rows={10} />}

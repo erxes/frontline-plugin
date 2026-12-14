@@ -10,13 +10,13 @@ import {
   useListFilterParams,
   usePageHotkey,
 } from 'erxes-ui';
-import { type ReactNode, type UIEvent, useCallback, useRef } from 'react';
+import { type ReactNode, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
 import type { Paging } from './paging.ts';
 
 /** Restore each filtered list on Back. Opening its side panel keeps the same scroll box. */
-export const useListScroll = () => {
+export const useListScroll = (view: 'list' | 'table' = 'list') => {
   const { pathname, search } = useLocation();
   const params = new URLSearchParams(search);
 
@@ -24,8 +24,6 @@ export const useListScroll = () => {
   const filters = params.toString();
   const cache = useQueryClient();
   const root = useRef<HTMLDivElement>(null);
-  // Removing the filter bar on navigation can clamp scrollTop before cleanup.
-  const top = useRef(0);
 
   const restore = useCallback(
     (node: HTMLDivElement | null) => {
@@ -33,39 +31,39 @@ export const useListScroll = () => {
 
       // Keep the offset alongside the cached pages while a record is open.
       root.current = node;
-      const key = ['frontline', 'scroll', pathname, filters];
-      top.current = cache.getQueryData<number>(key) ?? 0;
+      const key = ['frontline', 'scroll', view, pathname, filters];
+      let top = cache.getQueryData<number>(key) ?? 0;
+
+      // Capture immediately. Navigation can clamp scrollTop before cleanup.
+      const remember = () => {
+        top = node.scrollTop;
+      };
 
       const frame = requestAnimationFrame(() => {
-        node.scrollTop = top.current;
+        node.scrollTop = top;
       });
+
+      node.addEventListener('scroll', remember);
 
       return () => {
         root.current = null;
+        node.removeEventListener('scroll', remember);
         cancelAnimationFrame(frame);
-        cache.setQueryData(key, top.current);
+        cache.setQueryData(key, top);
       };
     },
-    [cache, pathname, filters],
+    [cache, view, pathname, filters],
   );
 
-  const onScroll = (event: UIEvent<HTMLDivElement>) => {
-    top.current = event.currentTarget.scrollTop;
-  };
-
-  return { root, restore, onScroll };
+  return { root, restore };
 };
 
 /** Keep the page trigger inside the scrolling rows and bulk actions outside. */
 export const PagedList = ({ paging, children }: { paging: Paging; children: ReactNode }) => {
-  const { restore, onScroll } = useListScroll();
+  const { restore } = useListScroll();
 
   return (
-    <div
-      ref={paging.isPending ? undefined : restore}
-      onScroll={onScroll}
-      className="min-h-0 flex-1 overflow-y-auto"
-    >
+    <div ref={paging.isPending ? undefined : restore} className="min-h-0 flex-1 overflow-y-auto">
       <LoadPage paging={paging} newer />
       {children}
       <LoadPage paging={paging} />
