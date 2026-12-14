@@ -36,8 +36,6 @@ export const SurveyResults = ({ survey }: { survey: Survey }) => {
 
   if (results.isPending) return <p>{t('loading', 'Loading')}</p>;
 
-  if (!voters) return <p>{t('survey-no-votes', 'No votes yet')}</p>;
-
   return (
     <div className="flex flex-col gap-3">
       <p className="text-sm text-muted-foreground">
@@ -55,7 +53,9 @@ export const SurveyResults = ({ survey }: { survey: Survey }) => {
                 <span className="flex justify-between gap-2">
                   <span>{option.text}</span>
                   <span className="text-muted-foreground">
-                    {t('survey-option-votes', '{{votes}} · {{percent}}%', { votes, percent })}
+                    {voters
+                      ? t('survey-option-votes', '{{votes}} · {{percent}}%', { votes, percent })
+                      : t('survey-no-votes', 'No votes yet')}
                   </span>
                 </span>
                 <VoteBar label={option.text} votes={votes} voters={voters} />

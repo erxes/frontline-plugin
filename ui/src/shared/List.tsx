@@ -10,7 +10,7 @@ import {
   useListFilterParams,
   usePageHotkey,
 } from 'erxes-ui';
-import { type ReactNode, useCallback } from 'react';
+import { type ReactNode, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
 import type { Paging } from './paging.ts';
@@ -19,6 +19,8 @@ import type { Paging } from './paging.ts';
 export const PagedList = ({ paging, children }: { paging: Paging; children: ReactNode }) => {
   const { pathname, search } = useLocation();
   const cache = useQueryClient();
+  // Removing the filter bar on navigation can clamp scrollTop before cleanup.
+  const top = useRef(0);
 
   const restore = useCallback(
     (node: HTMLDivElement | null) => {
@@ -26,17 +28,28 @@ export const PagedList = ({ paging, children }: { paging: Paging; children: Reac
 
       // Keep the offset alongside the cached pages while a record is open.
       const key = ['frontline', 'scroll', pathname, search];
-      node.scrollTop = cache.getQueryData<number>(key) ?? 0;
+      top.current = cache.getQueryData<number>(key) ?? 0;
+
+      const frame = requestAnimationFrame(() => {
+        node.scrollTop = top.current;
+      });
 
       return () => {
-        cache.setQueryData(key, node.scrollTop);
+        cancelAnimationFrame(frame);
+        cache.setQueryData(key, top.current);
       };
     },
     [cache, pathname, search],
   );
 
   return (
-    <div ref={paging.isPending ? undefined : restore} className="min-h-0 flex-1 overflow-y-auto">
+    <div
+      ref={paging.isPending ? undefined : restore}
+      onScroll={(event) => {
+        top.current = event.currentTarget.scrollTop;
+      }}
+      className="min-h-0 flex-1 overflow-y-auto"
+    >
       <LoadPage paging={paging} newer />
       {children}
       <LoadPage paging={paging} />
