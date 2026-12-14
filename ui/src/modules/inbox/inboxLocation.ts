@@ -42,14 +42,16 @@ export const useRememberInbox = (channelId: string) => {
   const search = serialize(values);
 
   useLayoutEffect(() => {
-    if (!channelId) return;
+    // The next team's query can reach the outgoing inbox before it unmounts.
+    const path = channelPath(channelId, 'inbox');
+
+    if (!channelId || location.pathname !== path) return;
     setLast(channelId);
     setSearch(search);
 
     // A reload can follow a queue link before its new list finishes rendering.
     const remember = () => {
-      if (location.pathname === channelPath(channelId, 'inbox'))
-        setSearch(serialize(parse(new URL(location.href))));
+      if (location.pathname === path) setSearch(serialize(parse(new URL(location.href))));
     };
 
     window.addEventListener('pagehide', remember);
