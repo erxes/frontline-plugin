@@ -14,7 +14,7 @@ import {
 import type { InferClientInputs } from '@orpc/client';
 import { useMutation } from '@tanstack/react-query';
 import type { Client } from '@frontline/api';
-import { CATEGORY_ICON } from '~/shared/icons.ts';
+import { categoryIcon } from './categoryIcon.ts';
 import {
   Button,
   IconPicker,
@@ -134,7 +134,7 @@ const CategoryFields = ({ category }: { category: Category }) => {
       <PanelField icon={IconIcons} label={t('icon', 'Icon')} cell={false}>
         <IconPicker
           aria-label={t('icon', 'Icon')}
-          value={category.icon ?? CATEGORY_ICON}
+          value={categoryIcon(category.icon)}
           onValueChange={(icon) => edit({ icon })}
           className="w-min"
         />

@@ -82,7 +82,7 @@ export const WorkspaceHead = ({
       {mark}
     </span>
     <span className="flex min-w-0 flex-col gap-1">
-      <span className="truncate text-sm font-semibold">{title}</span>
+      <span className="text-sm font-semibold wrap-anywhere">{title}</span>
       {subtitle && <span className="line-clamp-2 text-xs text-muted-foreground">{subtitle}</span>}
       {badges && <span className="flex flex-wrap items-center gap-1">{badges}</span>}
     </span>

@@ -74,14 +74,21 @@ test('a manager files articles under categories that a reader can only read', as
   await page.goto(categories);
   await newCategory(page, 'Billing');
   await newCategory(page, 'Cards', 'Billing');
+  await newCategory(page, 'Statements', 'Cards');
 
   await page.goto(articles);
+  const tree = page.getByRole('navigation', { name: 'Topic' });
+  await tree.getByRole('link', { name: /^Statements/ }).press('Enter');
+  await expect(page.getByRole('button', { name: 'Category: Statements' })).toBeVisible();
+  await tree.getByRole('link', { name: /^Billing/ }).click();
+  await expect(page.getByRole('button', { name: 'Category: Billing' })).toBeVisible();
   await newArticle(page, 'Refunds');
 
   // The article opened on its own page when it was saved; it is edited there, each part saved as
   // it is left.
   await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Card refunds');
   await page.keyboard.press('Tab');
+  await expect(page.getByRole('heading', { name: 'Card refunds', level: 1 })).toBeVisible();
   await page.getByRole('combobox', { name: /^Status / }).click();
   await page.getByRole('option', { name: 'Published' }).click();
   await expect(page.getByRole('combobox', { name: /^Status / })).toContainText('Published');
