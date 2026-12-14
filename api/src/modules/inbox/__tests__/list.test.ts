@@ -238,10 +238,9 @@ describe('inbox list', () => {
       { code: 'FORBIDDEN' },
     );
 
-    expect(await teammate.conversations.setTags({ ids, tagIds: [billing.id] })).toMatchObject([
-      { tagIds: [billing.id] },
-      { tagIds: [billing.id] },
-    ]);
+    expect(
+      await teammate.conversations.changeTags({ ids, action: 'add', tagId: billing.id }),
+    ).toMatchObject([{ tagIds: [billing.id] }, { tagIds: [billing.id] }]);
     expect(
       (await teammate.conversations.list({ filter: rule('tagIds', 'in', [billing.id]) }))
         .totalCount,
@@ -249,7 +248,11 @@ describe('inbox list', () => {
 
     // One conversation the member can't see fails the whole change.
     await expect(
-      teammate.conversations.setTags({ ids: [id, 'unseen'], tagIds: [] }),
+      teammate.conversations.changeTags({
+        ids: [id, 'unseen'],
+        action: 'remove',
+        tagId: billing.id,
+      }),
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
     expect(await teammate.conversations.get({ id })).toMatchObject({ tagIds: [billing.id] });
 

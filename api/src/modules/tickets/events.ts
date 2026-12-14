@@ -1,7 +1,9 @@
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { PLUGIN } from '#/config.ts';
 import { TICKET_EVENTS, TICKET_REMOVED, TICKET_TIMELINE } from '#/core.ts';
 import type { Tx } from '#/db/client.ts';
+import { channels, channelMembers } from '#/db/schema.ts';
+import { visibleTo } from '../pipelines/rights.ts';
 import { pipelineStatuses, tickets } from '#/db/tickets.ts';
 import { auditRemoved as audit, publishEvents, type RecordEvent, same } from '../events.ts';
 
@@ -62,12 +64,45 @@ const timelineOf = (actor: Actor) => ({
  * Publishes the events with core's `core_publish_event()` in the caller's transaction, so they
  * land on each ticket's Activity tab exactly when the change commits.
  */
-export const publish = (tx: Tx, actor: Actor, events: TicketEvent[]) =>
-  publishEvents(
+export const publish = async (tx: Tx, actor: Actor, events: TicketEvent[]) => {
+  const users = events.flatMap((event) => event.notify?.userIds ?? []);
+
+  const recipients = users.length
+    ? await tx
+        .select({ id: tickets.id, user: channelMembers.userId })
+        .from(tickets)
+        .innerJoin(channels, eq(channels.id, tickets.channelId))
+        .innerJoin(channelMembers, eq(channelMembers.channelId, tickets.channelId))
+        .where(
+          and(
+            inArray(
+              tickets.id,
+              events.map((event) => event.ticketId),
+            ),
+            inArray(channelMembers.userId, users),
+            sql`(${channels.ownerId} is null or ${channels.ownerId} = ${channelMembers.userId})`,
+            visibleTo(channelMembers.userId, sql<boolean>`${channelMembers.role} = 'admin'`),
+          ),
+        )
+    : [];
+
+  const allowed = Map.groupBy(recipients, (row) => row.id);
+
+  return publishEvents(
     tx,
     timelineOf(actor),
-    events.map(({ ticketId, ...event }) => ({ ...event, entityId: ticketId })),
+    events.map(({ ticketId, notify, ...event }) => ({
+      ...event,
+      entityId: ticketId,
+      notify: notify && {
+        ...notify,
+        userIds: notify.userIds.filter((id) =>
+          allowed.get(ticketId)?.some((row) => row.user === id),
+        ),
+      },
+    })),
   );
+};
 
 /** Records the deleted tickets in core's audit log, which outlives their timelines. */
 export const auditRemoved = (tx: Tx, actor: Actor, removed: { id: string; name: string }[]) =>

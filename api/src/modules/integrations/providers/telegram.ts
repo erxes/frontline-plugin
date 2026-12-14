@@ -2,11 +2,13 @@ import { randomBytes } from 'node:crypto';
 import { ORPCError } from '@orpc/server';
 import { z } from 'zod';
 import { config } from '#/config.ts';
+import { reportSoon } from '../catalog.ts';
 import { PERMISSIONS } from '#/permissions.ts';
 import { withOrg } from '#/db/client.ts';
 import { attachedFile } from '#/modules/files.ts';
 import { readsWithCore, writesWithCore } from '#/orpc.ts';
 import { AccountRefused, defineProvider, sendInParts } from '../provider.ts';
+import { openSecret } from '../secrets.ts';
 import { providerApi } from '../providerApi.ts';
 import { botText } from './botText.ts';
 import { Account, accountRow, checkInto, Into, intoChannel, saveAccount } from '../store.ts';
@@ -198,8 +200,13 @@ export const telegram = defineProvider({
     show: ({ secret }, threadId) =>
       call(secret.token, 'sendChatAction', z.boolean(), { chat_id: threadId, action: 'typing' }),
   },
-  disconnect: async ({ secret }) => {
-    await call(secret.token, 'deleteWebhook', z.boolean());
+  disconnect: async (_tx, row) => {
+    // Retry while the request still holds the token. Disconnect never stores it for later.
+    const { token } = openSecret(row.orgId, row.secret, Secret);
+    await call(token, 'deleteWebhook', z.boolean()).catch(async (error: unknown) => {
+      if (error instanceof AccountRefused) throw error;
+      await call(token, 'deleteWebhook', z.boolean());
+    });
   },
   repair: async ({ secret }, webhookKey) => {
     if (!webhookKey) throw new Error('The bot has no webhook address: connect it again');
@@ -211,8 +218,8 @@ export const telegram = defineProvider({
 /**
  * Connects a bot by its token from BotFather: Telegram checks the token, then posts the bot's
  * updates to a webhook address only frontline knows, signed with a secret of its own. Telegram
- * is asked before the transaction opens, once the channel it joins is checked, so a refusal
- * leaves a connected bot's webhook where it was.
+ * checks the token before the transaction. The account upsert locks out a delayed disconnect
+ * until Telegram accepts the new webhook and the key commits.
  */
 const connect = writesWithCore(
   PERMISSIONS.integrationManage,
@@ -232,8 +239,6 @@ const connect = writesWithCore(
     const key = randomBytes(24).toString('base64url');
     const webhookSecret = randomBytes(32).toString('base64url');
 
-    await setWebhook(input.token, key, webhookSecret);
-
     return { bot, key, webhookSecret };
   },
 )
@@ -247,10 +252,13 @@ const connect = writesWithCore(
       context: {
         tx,
         member,
+        afterCommit,
         fromCore: { bot, key, webhookSecret },
       },
-    }) =>
-      saveAccount(
+    }) => {
+      afterCommit(() => reportSoon(member.orgId));
+
+      const saved = await saveAccount(
         tx,
         member,
         {
@@ -262,7 +270,12 @@ const connect = writesWithCore(
           webhookKey: key,
         },
         await intoChannel(tx, member, input.channelId),
-      ),
+      );
+
+      await setWebhook(input.token, key, webhookSecret);
+
+      return saved;
+    },
   );
 
 /** A bot's webhook: where updates go, how many wait, and its last failure. */

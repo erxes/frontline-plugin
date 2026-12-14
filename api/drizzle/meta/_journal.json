@@ -421,6 +421,13 @@
       "when": 1797233051176,
       "tag": "0061_public_tickets",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1797235213959,
+      "tag": "0062_open_paper_doll",
+      "breakpoints": true
     }
   ]
 }

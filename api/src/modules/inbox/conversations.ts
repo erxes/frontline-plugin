@@ -6,16 +6,23 @@ import { z } from 'zod';
 import { chunks, CONVERSATION_EVENTS, core, INBOX_NOTIFICATIONS } from '#/core.ts';
 import { PERMISSIONS } from '#/permissions.ts';
 import { withOrg } from '#/db/client.ts';
-import { CONVERSATION_STATUSES, conversations, integrations, messages } from '#/db/inbox.ts';
+import {
+  CONVERSATION_STATUSES,
+  conversations,
+  conversationTags,
+  integrations,
+  messages,
+} from '#/db/inbox.ts';
 import { reads, readsWithCore, writes } from '#/orpc.ts';
 import { compileFilter, type FilterFields } from '@erxes/plugin-sdk/filter';
 import { FilterInput, filtersBy, likeText } from '../filter.ts';
+import { TagChange, assertTags } from '../tags/tags.ts';
 import { notifyMembers } from '../notify.ts';
 import { firstPageCount, orderOf, PageInput, PageOutput } from '../paging.ts';
 import { assignConversations } from './assign.ts';
 import { ANSWERED } from './replyClock.ts';
 import { conversationKind } from './kinds.ts';
-import { channelIdsOf, conversationSeenBy } from './shownIn.ts';
+import { channelIdsOf, conversationSeenBy, holdConnection } from './shownIn.ts';
 import {
   Conversation,
   conversationById,
@@ -27,6 +34,7 @@ import {
   readSql,
   replaceConversationTags,
   signalConversations,
+  signalMembers,
   tagIdsOf,
 } from './shared.ts';
 
@@ -242,7 +250,7 @@ const assign = writes(PERMISSIONS.inboxView)
 /** The agent, when the conversation's integration has one; else whoever answers it now. */
 const agentAnswersNext = sql<string>`case when exists (
     select 1 from ${integrations}
-    where ${integrations.id} = ${conversations.integrationId} and ${integrations.agentId} is not null
+    where ${integrations.id} = ${conversations.integrationId} and ${integrations.agentId} is not null and ${holdConnection}
   ) then 'bot' else ${conversations.operator} end`;
 
 /** Moves the conversations to a status. Resolving stamps who and when; reopening clears it. */
@@ -314,10 +322,37 @@ const markRead = writes(PERMISSIONS.inboxView)
     return conversationById(tx, member, input.id);
   });
 
-/** Sets each conversation's tags to `tagIds`, each a conversation tag. */
+const changeTags = writes(PERMISSIONS.inboxView)
+  .route({ summary: 'Add or remove one tag on the selected conversations' })
+  .input(TagChange)
+  .output(z.array(Conversation))
+  .handler(async ({ input: { ids, tagId, action }, context: { tx, member } }) => {
+    await conversationsFor(tx, member, ids);
+    await assertTags(tx, 'conversation', [tagId]);
+
+    if (action === 'add')
+      await tx
+        .insert(conversationTags)
+        .values(ids.map((conversationId) => ({ orgId: member.orgId, conversationId, tagId })))
+        .onConflictDoNothing();
+    else
+      await tx
+        .delete(conversationTags)
+        .where(
+          and(inArray(conversationTags.conversationId, ids), eq(conversationTags.tagId, tagId)),
+        );
+    await signalMembers(tx, member.orgId, ids);
+    const rows = await conversationRows(tx, member).where(inArray(conversations.id, ids));
+
+    if (action === 'add' && rows.some((row) => row.tagIds.length > 50))
+      throw new ORPCError('BAD_REQUEST', { message: 'A conversation can have at most 50 tags' });
+
+    return rows;
+  });
+
 const setTags = writes(PERMISSIONS.inboxView)
-  .route({ summary: 'Replace the tags on conversations with the given conversation tags' })
-  .input(z.object({ ids: Ids, tagIds: z.array(z.string()).max(50) }))
+  .route({ summary: 'Replace the tags on one conversation' })
+  .input(z.object({ ids: z.array(z.string()).length(1), tagIds: z.array(z.string()).max(50) }))
   .output(z.array(Conversation))
   .handler(async ({ input, context: { tx, member } }) => {
     const { ids } = input;
@@ -334,5 +369,6 @@ export const conversationProcedures = {
   assign,
   setStatus,
   markRead,
+  changeTags,
   setTags,
 };

@@ -7,7 +7,7 @@ import { callQueues } from '#/db/calls.ts';
 import { logger } from '#/logger.ts';
 import type { AccountRow } from '../../provider.ts';
 import { sameText } from '../../secrets.ts';
-import { accountOf } from '../../store.ts';
+import { accountOf, stillConnected } from '../../store.ts';
 import { call } from './call.ts';
 import { onCallPro } from './callpro.ts';
 import { followAgents, pausedAtOf } from './lines.ts';
@@ -179,6 +179,7 @@ const PBX_POSTS: Record<
     const queues = QueueStats.parse(body);
 
     await withOrg(row.orgId, async (tx) => {
+      if (!(await stillConnected(tx, row))) return;
       await Promise.all(
         queues.map(({ queue, ...stats }) =>
           setQueue(tx, row, queue, { ...stats, statsAt: new Date() }),
@@ -213,6 +214,7 @@ const PBX_POSTS: Record<
     };
 
     await withOrg(row.orgId, async (tx) => {
+      if (!(await stillConnected(tx, row))) return;
       await setQueue(tx, row, queue, { live, liveAt: new Date() });
       await followAgents(tx, row.id, live.agents);
       await signalCalls(tx, row.orgId);

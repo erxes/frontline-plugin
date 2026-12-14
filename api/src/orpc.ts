@@ -33,10 +33,10 @@ const allowed = (action: Action, change: boolean) => {
 };
 
 const inOrg = base.middleware(async ({ context: { member }, next }) => {
-  const later: (() => Promise<void>)[] = [];
+  const later: (() => Promise<void> | void)[] = [];
 
   const result = await withOrg(member.orgId, async (tx) =>
-    next({ context: { tx, afterCommit: (task: () => Promise<void>) => later.push(task) } }),
+    next({ context: { tx, afterCommit: (task: () => Promise<void> | void) => later.push(task) } }),
   );
 
   // Core calls go here, so a failed one can't roll the change back. Each logs its own failure.

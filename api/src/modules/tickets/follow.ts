@@ -4,7 +4,7 @@ import { PERMISSIONS } from '#/permissions.ts';
 import { tickets } from '#/db/tickets.ts';
 import { writes } from '#/orpc.ts';
 import { changeEvents, publish, snapshot } from './events.ts';
-import { signalTickets, Ticket, ticketById, ticketsFor } from './shared.ts';
+import { signalTickets, Ticket, seenTicket, ticketsFor } from './shared.ts';
 
 /**
  * Adds the caller to the ticket's followers or takes them off, in SQL, so two members following
@@ -31,7 +31,7 @@ const follow = writes(PERMISSIONS.channelView)
     // Who follows a ticket is the team's: its screens refetch, the customer's tab has nothing new.
     await signalTickets(tx, member, []);
 
-    return ticketById(tx, member, id);
+    return seenTicket(tx, member, id);
   });
 
 export const followProcedures = { follow };

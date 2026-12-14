@@ -190,7 +190,7 @@ export const calls = table(
       name: 'frontline_calls_account_fkey',
       columns: [t.orgId, t.accountId],
       foreignColumns: [integrationAccounts.orgId, integrationAccounts.id],
-    }).onDelete('cascade'),
+    }).onDelete('restrict'),
     foreignKey({
       name: 'frontline_calls_conversation_fkey',
       columns: [t.orgId, t.conversationId],
