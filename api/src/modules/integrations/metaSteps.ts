@@ -1,11 +1,13 @@
 import type { CoreCall } from '@erxes/plugin-sdk';
 import { ORPCError } from '@orpc/server';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNotNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { META_ACTIONS } from '#/core.ts';
 import { type Tx, withOrg } from '#/db/client.ts';
-import { conversations } from '#/db/inbox.ts';
+import { conversations, messages } from '#/db/inbox.ts';
 import { META_PROVIDERS, type MetaProvider } from '#/db/meta.ts';
+import { DEFAULT_COMMENT } from '#/sendFields.ts';
+import { sendMessage } from './actions.ts';
 import { metaAccountIn } from './providers/metaGraph.ts';
 import { postOf } from './providers/metaPosts.ts';
 import { sendPrivateReply } from './providers/metaPrivateReply.ts';
@@ -39,13 +41,30 @@ const ReplyCall = z.object({
 
 const PostCall = z.object({ input: z.object({ postId: Given }), context: Context });
 
+const CommentCall = z.object({
+  input: z.object({
+    phrase: Given,
+    message: z.string().trim().min(1).max(10_000),
+    acknowledgment: Given,
+  }),
+  context: z.object({
+    event: z.object({
+      payload: z.object({
+        conversationId: z.string().min(1),
+        commentId: z.string().min(1),
+        messageId: z.string().min(1),
+      }),
+    }),
+  }),
+});
+
 const PostId = z.string().regex(/^[\w-]+$/, 'No such post');
 
 const NO_PAYLOAD = { conversationId: undefined, integrationId: undefined };
 
 const unprocessable = (message: string) => new ORPCError('UNPROCESSABLE_CONTENT', { message });
 
-const accountOf = async (tx: Tx, provider: MetaProvider, context: z.infer<typeof Context>) => {
+const accountOf = async (tx: Tx, provider: MetaProvider, context: z.input<typeof Context>) => {
   const { conversationId, integrationId } = context.event?.payload ?? NO_PAYLOAD;
 
   const [conversation] = conversationId
@@ -90,6 +109,67 @@ const privateReply: Step = async (call, provider, body, key) => {
   });
 };
 
+const words = (value: string) =>
+  value
+    .normalize('NFKC')
+    .toLowerCase()
+    .replaceAll(/[\p{P}\s]+/gu, ' ')
+    .trim();
+
+/** Match only the stored comment that triggered this step. No override or latest-comment lookup. */
+const commentToDm: Step = async (call, provider, body, key) => {
+  const { input, context } = CommentCall.parse(body);
+  const { conversationId, commentId, messageId } = context.event.payload;
+
+  const { row, comment } = await withOrg(call.orgId, async (tx) => {
+    const account = await accountOf(tx, provider, context);
+
+    const [found] = await tx
+      .select({ content: messages.content, operator: conversations.operator })
+      .from(messages)
+      .innerJoin(conversations, eq(conversations.id, messages.conversationId))
+      .where(
+        and(
+          eq(messages.conversationId, conversationId),
+          eq(messages.id, messageId),
+          eq(messages.externalId, commentId),
+          isNotNull(messages.customerId),
+        ),
+      );
+
+    if (!account.threadPostId || !found) throw unprocessable('No such comment on this thread');
+
+    return { row: account.row, comment: found };
+  });
+
+  const phrase = words(input.phrase ?? DEFAULT_COMMENT);
+
+  if (!phrase || words(comment.content) !== phrase || comment.operator === 'person')
+    return { matched: false, sent: false };
+
+  const result = await sendPrivateReply({
+    orgId: call.orgId,
+    accountId: row.id,
+    commentId,
+    message: input.message,
+    idempotencyKey: key,
+    actorUserId: call.userId,
+  });
+
+  if (result.sent && input.acknowledgment)
+    await sendMessage(
+      call,
+      provider,
+      {
+        input: { message: input.acknowledgment },
+        context: { ...context, subject: null },
+      },
+      `ack:${key}`,
+    );
+
+  return { matched: true, ...result };
+};
+
 const getPost: Step = async (call, provider, body) => {
   const { input, context } = PostCall.parse(body);
   const account = await withOrg(call.orgId, (tx) => accountOf(tx, provider, context));
@@ -102,6 +182,7 @@ const getPost: Step = async (call, provider, body) => {
 
 const STEPS = new Map<string, { provider: MetaProvider; run: Step }>(
   META_PROVIDERS.flatMap((provider) => [
+    [META_ACTIONS[provider].commentToDm.type, { provider, run: commentToDm }] as const,
     [META_ACTIONS[provider].privateReply.type, { provider, run: privateReply }] as const,
     [META_ACTIONS[provider].getPost.type, { provider, run: getPost }] as const,
   ]),

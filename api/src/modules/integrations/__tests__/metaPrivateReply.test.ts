@@ -93,6 +93,7 @@ describe('a private reply', () => {
     expect(await owner.conversations.get({ id: chat ?? '' })).toMatchObject({
       customerId: commenter.customerId,
       content: 'Thanks',
+      operator: 'person',
       messageCount: 2,
     });
   });

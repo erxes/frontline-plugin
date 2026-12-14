@@ -1,13 +1,15 @@
 import { ORPCError } from '@orpc/server';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { type Tx, withOrg } from '#/db/client.ts';
 import { conversations, integrations, messages } from '#/db/inbox.ts';
 import { META_PROVIDERS, metaPrivateReplies, type MetaProvider } from '#/db/meta.ts';
 import { logger } from '#/logger.ts';
+import { takeOver } from '../../inbox/assign.ts';
+import { handToPerson } from '../../inbox/operator.ts';
 import { customerFor, linkCustomer } from '../../inbox/customers.ts';
 import { receiveIn } from '../../inbox/receive.ts';
-import { signalConversations } from '../../inbox/shared.ts';
+import { signalConversations, signalMembers } from '../../inbox/shared.ts';
 import { markRefused } from '../accounts.ts';
 import { AccountRefused, type AccountRow } from '../provider.ts';
 import { ProviderRefused } from '../providerApi.ts';
@@ -59,14 +61,22 @@ const pageOf = (row: AccountRow) =>
 const commentOf = async (tx: Tx, accountId: string, commentId: string) => {
   const rows = await tx
     .select({
+      id: conversations.id,
+      operator: conversations.operator,
       accountId: integrations.accountId,
-      customerId: messages.customerId,
+      customerId: conversations.customerId,
       expired: sql<boolean>`${messages.createdAt} < now() - interval '7 days'`,
     })
     .from(messages)
     .innerJoin(conversations, eq(conversations.id, messages.conversationId))
     .innerJoin(integrations, eq(integrations.id, conversations.integrationId))
-    .where(and(eq(messages.externalId, commentId), inArray(integrations.kind, META_PROVIDERS)));
+    .where(
+      and(
+        eq(messages.externalId, commentId),
+        isNotNull(messages.customerId),
+        inArray(integrations.kind, META_PROVIDERS),
+      ),
+    );
 
   return rows.find((row) => row.accountId === accountId) ?? rows[0];
 };
@@ -130,6 +140,7 @@ const prepare = (reply: PrivateReply) =>
       token,
       integrationId: await activeIntegrationOf(tx, row),
       customerId: comment?.customerId ?? null,
+      thread: comment?.accountId === row.id ? comment : null,
     };
 
     const refused =
@@ -244,7 +255,10 @@ const keepInInbox = async (
       sentBy: actorUserId ?? undefined,
     });
 
-    if (received.changed) await signalConversations(tx, orgId, [received.changed]);
+    if (received.changed) {
+      await takeOver(tx, [received.changed.id]);
+      await signalConversations(tx, orgId, [received.changed]);
+    }
 
     return { conversationId: received.message.conversationId, messageId: received.message.id };
   });
@@ -322,11 +336,21 @@ const attempt = async (prepared: Prepared, reply: PrivateReply): Promise<Result>
 
 export const sendPrivateReply = async (reply: PrivateReply): Promise<Result> => {
   const prepared = await prepare(reply);
-  const { claimed } = prepared;
+  const { claimed, thread } = prepared;
 
-  if (claimed.status === 'blocked') return claimed.result;
+  const result =
+    claimed.status === 'blocked'
+      ? claimed.result
+      : claimed.status === 'delivered'
+        ? await delivered(prepared, reply, claimed, true)
+        : await attempt(prepared, reply);
 
-  return claimed.status === 'delivered'
-    ? delivered(prepared, reply, claimed, true)
-    : attempt(prepared, reply);
+  if (thread)
+    await withOrg(reply.orgId, async (tx) => {
+      if (!result.sent && result.code !== 'already_sent')
+        await handToPerson(tx, reply.orgId, [thread]);
+      await signalMembers(tx, reply.orgId, [thread.id]);
+    });
+
+  return result;
 };

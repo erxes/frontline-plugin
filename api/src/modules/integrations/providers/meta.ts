@@ -47,7 +47,7 @@ const withFile = async (
 };
 
 /**
- * `send` to `target`, and again to `fallback` when Meta refuses it. A quoted message or comment
+ * `send` to `target`, and again to `fallback` when Meta refuses it. A quoted chat message
  * may be gone, or be a button tap Meta never gave an id, and Meta, unlike Telegram and Discord,
  * then refuses the whole reply.
  */
@@ -170,17 +170,14 @@ const sendMessage = async (
 };
 
 /**
- * Answers the comment the member picked under it on the post, or the customer's latest in the
- * thread when none is picked or the picked one is gone. Facebook mentions them and takes one
- * attachment; Instagram takes text only.
+ * A refusal must never move a reply to another comment. Only an unquoted reply uses the latest.
  */
 const replyToComment = async (
   provider: ProviderName,
   { row, secret }: MetaAccount,
   message: OutboundMessage,
 ) => {
-  const latest = message.replyTo?.externalId;
-  const picked = message.quotedId ?? latest;
+  const picked = message.quotedId ?? message.replyTo?.externalId;
 
   if (!picked) throw new Error('No comment to answer');
 
@@ -192,22 +189,17 @@ const replyToComment = async (
   const text = [message.text, ...blockText(message.blocks)].filter(Boolean).join('\n\n');
   const fields = { message: `@[${message.to}] ${text}` };
 
-  return orElse(
-    picked,
-    latest ?? picked,
-    async (commentId) =>
-      Created.parse(
-        provider === 'instagram'
-          ? await graph(`${commentId}/replies`, secret.pageToken, {
-              method: 'POST',
-              body: { message: text },
-            })
-          : await graph(`${commentId}/comments`, secret.pageToken, {
-              method: 'POST',
-              body: file ? await withFile(row.orgId, file, 'source', fields) : fields,
-            }),
-      ).id,
-  );
+  return Created.parse(
+    provider === 'instagram'
+      ? await graph(`${picked}/replies`, secret.pageToken, {
+          method: 'POST',
+          body: { message: text },
+        })
+      : await graph(`${picked}/comments`, secret.pageToken, {
+          method: 'POST',
+          body: file ? await withFile(row.orgId, file, 'source', fields) : fields,
+        }),
+  ).id;
 };
 
 const sendThrough = (provider: ProviderName) => (account: MetaAccount, message: OutboundMessage) =>
