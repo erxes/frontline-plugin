@@ -1,13 +1,14 @@
 import { listFilterQuery, storedFamily } from 'erxes-ui';
 import { useAtom } from 'jotai';
 import { createSerializer, parseAsString, useQueryStates } from 'nuqs';
-import { type RefObject, useEffect, useLayoutEffect } from 'react';
+import { type RefObject, useEffect, useLayoutEffect, useRef } from 'react';
 import type { VirtualizerHandle } from 'virtua';
 import { z } from 'zod';
 import { PLUGIN } from '~/plugin.ts';
 import { channelPath, useChannelScope } from '~/shared/channelScope.ts';
 import { type InboxChannel, useInboxAccess } from '~/shared/inboxes.ts';
 import { useListParams } from '~/shared/listPath.ts';
+import type { Conversation } from './queries.ts';
 
 const lastChannel = storedFamily({
   key: `${PLUGIN}:last-channel`,
@@ -24,8 +25,8 @@ const searches = storedFamily({
 
 const positions = storedFamily({
   key: `${PLUGIN}:inbox-position`,
-  schema: z.object({ index: z.int().nonnegative(), offset: z.number() }),
-  initial: { index: 0, offset: 0 },
+  schema: z.object({ id: z.string().optional(), index: z.int().nonnegative(), offset: z.number() }),
+  initial: { id: undefined, index: 0, offset: 0 },
   session: true,
 });
 
@@ -63,22 +64,45 @@ export const useLastInbox = (channels: InboxChannel[] = []) => {
 };
 
 /** Anchor at the first visible row. Before measurement the list can be shorter than its saved scrollTop. */
-export const useInboxScroll = (rows: RefObject<VirtualizerHandle | null>) => {
+export const useInboxScroll = (
+  rows: RefObject<VirtualizerHandle | null>,
+  conversations: Conversation[],
+) => {
   const key = JSON.stringify([useInboxAccess(), useChannelScope(), useListParams()]);
-  const [{ index, offset }, save] = useAtom(positions(key));
+  const [{ id, index, offset }, save] = useAtom(positions(key));
+  const anchor = useRef({ id, index, offset });
 
   useLayoutEffect(() => {
+    anchor.current = { id, index, offset };
+
+    return () => save(anchor.current);
+  }, [id, index, offset, save]);
+
+  useLayoutEffect(() => {
+    const list = rows.current;
+    const first = anchor.current;
+
+    if (!list || !(first.index || first.offset)) return;
+
+    // A live arrival can move a row even when the page still holds the same number of rows.
+    const next = conversations.findIndex((row) => row.id === first.id);
+    const target = next < 0 ? first.index : next;
+
+    if (target !== first.index || !list.scrollOffset)
+      list.scrollToIndex(target, { offset: first.offset });
+  }, [rows, conversations]);
+
+  return (top: number) => {
     const list = rows.current;
 
     if (!list) return;
 
-    if (index || offset) list.scrollToIndex(index, { offset });
+    const first = list.findItemIndex(top);
 
-    return () => {
-      const top = list.scrollOffset;
-      const first = list.findItemIndex(top);
-
-      save({ index: first, offset: top - list.getItemOffset(first) });
+    anchor.current = {
+      id: conversations[first]?.id,
+      index: first,
+      offset: top - list.getItemOffset(first),
     };
-  }, [rows, index, offset, save]);
+  };
 };

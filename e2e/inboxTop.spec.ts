@@ -1,46 +1,56 @@
-import { addMessenger, createChannel, expect, INBOX, test, unique, visitorOf } from './fixtures.ts';
+import { expect, Id, INBOX, messengerIn, pluginApi, test, unique, visitorOf } from './fixtures.ts';
 
 test('a member far down the inbox goes back to the newest conversations at once', async ({
+  api,
   page,
   plugin,
   request,
 }) => {
-  const channel = await createChannel(page);
-
-  const channelPath = new URL(page.url()).pathname
-    .replace('/settings/channels/', '/channels/')
-    .replace('/integrations', '/inbox');
-
   const suffix = unique();
+  const rpc = await pluginApi(api, request);
+  const { id } = await rpc('channels/create', { name: `Support ${suffix}` }, Id);
+  const channelPath = `/frontline/channels/${id}/inbox`;
+  const key = await messengerIn(rpc, {}, id);
 
-  await page.goto(INBOX);
+  for (let start = 0; start < 60; start += 20) {
+    const visitor = await visitorOf(request, plugin, key);
 
-  const key = await addMessenger(page, channel);
+    for (let index = start; index < start + 20; index += 1)
+      await visitor.write(`Question ${index} ${suffix}`);
+  }
 
-  for (let index = 0; index < 20; index += 1)
-    await (await visitorOf(request, plugin, key)).write(`Question ${index} ${suffix}`);
-
-  // A short window, so twenty conversations scroll well past the point the button shows.
-  await page.setViewportSize({ width: 1280, height: 700 });
+  await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(`${channelPath}?${new URLSearchParams({ searchValue: suffix })}`);
 
   const conversations = page.getByRole('list', { name: 'Conversations' });
-  const newest = conversations.getByRole('listitem').filter({ hasText: `Question 19 ${suffix}` });
+
+  const question = (index: number) =>
+    conversations.getByRole('button', { name: new RegExp(`Question ${index} ${suffix}`) });
+
   const back = page.getByRole('button', { name: 'Back to top' });
 
-  await expect(newest).toBeVisible();
+  await expect(question(59)).toBeVisible();
   await expect(back).toBeHidden();
 
-  // The list's own scroll box, scrolled to its end.
-  await conversations.evaluate((list) => {
-    let box = list.parentElement;
-
-    while (box && box.scrollHeight <= box.clientHeight) box = box.parentElement;
-
-    box?.scrollTo({ top: box.scrollHeight });
-  });
-
+  // Appending a page must leave the reader at the end of the first page.
+  const height = () => conversations.evaluate((list) => list.clientHeight);
+  const firstPage = await height();
+  await question(59).hover();
+  await page.mouse.wheel(0, firstPage);
+  await expect.poll(height).toBeGreaterThan(firstPage);
+  await expect(question(12)).toBeInViewport();
   await expect(back).toBeVisible();
+
+  const top = async () => (await question(12).boundingBox())?.y;
+  const before = await top();
+  await (await visitorOf(request, plugin, key)).write(`Question 60 ${suffix}`);
+  await expect(page.getByText('61 records')).toBeVisible();
+  await expect.poll(top).toBe(before);
+
+  await page.mouse.wheel(0, firstPage);
+  await expect(question(0)).toBeInViewport({ ratio: 1 });
+  await question(0).click({ position: { x: 90, y: 50 } });
+  await expect(question(0)).toHaveAttribute('aria-current', 'true');
 
   // The host remounts the team's list on Back. Its search and scroll position survive.
   await page.getByRole('link', { name: /^Team inbox/ }).click();
@@ -50,6 +60,6 @@ test('a member far down the inbox goes back to the newest conversations at once'
   await expect(back).toBeVisible();
   await back.click();
 
-  await expect(newest).toBeInViewport();
+  await expect(question(60)).toBeInViewport();
   await expect(back).toBeHidden();
 });

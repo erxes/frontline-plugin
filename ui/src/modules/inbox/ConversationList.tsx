@@ -13,9 +13,9 @@ import {
 } from 'erxes-ui';
 import {
   type KeyboardEvent,
+  type ReactNode,
   type RefObject,
   startTransition,
-  useEffect,
   useRef,
   useState,
 } from 'react';
@@ -45,9 +45,11 @@ const useSelectConversation = () => {
  * filter bar, as core's lists have it.
  */
 const Toolbar = ({
+  children,
   conversations,
   refresh,
 }: {
+  children: ReactNode;
   conversations: Conversation[];
   refresh: () => void;
 }) => {
@@ -68,7 +70,7 @@ const Toolbar = ({
           onCheckedChange={() => selection.toggleAll(ids)}
         />
       </span>
-      <span className="flex-1" />
+      <div className="flex flex-1 justify-center">{children}</div>
       <IconTip label={label}>
         <Button variant="ghost" tone="muted" size="icon" aria-label={label} onClick={refresh}>
           <IconRefresh />
@@ -146,47 +148,30 @@ const FAR = 600;
  * instead of paging back up through each.
  */
 const BackToTop = ({
-  viewport,
+  rows,
   paging,
   rewind,
 }: {
-  viewport: RefObject<HTMLDivElement | null>;
+  rows: RefObject<VirtualizerHandle | null>;
   paging: Paging;
   rewind: () => unknown;
 }) => {
   const { t } = useTranslation('frontline');
-  const [far, setFar] = useState(false);
-
-  useEffect(() => {
-    const node = viewport.current;
-
-    if (!node) return;
-
-    const onScroll = () => setFar(node.scrollTop > FAR);
-
-    node.addEventListener('scroll', onScroll, { passive: true });
-
-    return () => node.removeEventListener('scroll', onScroll);
-  }, [viewport]);
-
-  if (!far && !paging.hasPreviousPage) return null;
 
   const label = t('back-to-top', 'Back to top');
 
   return (
-    <div className="absolute bottom-4 left-1/2 z-10 -translate-x-1/2">
-      <Button
-        size="sm"
-        onClick={() => {
-          viewport.current?.scrollTo({ top: 0 });
+    <Button
+      size="sm"
+      onClick={() => {
+        rows.current?.scrollTo(0);
 
-          if (paging.hasPreviousPage) void rewind();
-        }}
-      >
-        <IconArrowUp />
-        {label}
-      </Button>
-    </div>
+        if (paging.hasPreviousPage) void rewind();
+      }}
+    >
+      <IconArrowUp />
+      {label}
+    </Button>
   );
 };
 
@@ -234,7 +219,8 @@ export const ConversationList = ({
   const { rows, onKeyDown } = navigation;
   const [openId] = useOpenConversation();
 
-  useInboxScroll(rows);
+  const [far, setFar] = useState(false);
+  const remember = useInboxScroll(rows, conversations);
 
   const handlers: RowHandlers = {
     openId,
@@ -247,12 +233,27 @@ export const ConversationList = ({
 
   return (
     <div className="flex h-full flex-col">
-      <Toolbar conversations={conversations} refresh={refresh} />
+      <Toolbar conversations={conversations} refresh={refresh}>
+        {(far || paging.hasPreviousPage) && (
+          <BackToTop rows={rows} paging={paging} rewind={rewind} />
+        )}
+      </Toolbar>
       <ScrollArea.Root className="relative min-h-0 flex-1">
-        <ScrollArea.Viewport ref={viewport}>
+        {/* The browser would anchor to the loader below the virtual rows as each page arrives. */}
+        <ScrollArea.Viewport ref={viewport} className="overflow-anchor-none">
           <LoadPage paging={paging} newer />
           <div aria-hidden className="h-1" />
-          <Virtualizer ref={rows} scrollRef={viewport} data={conversations} as={RowList} item="li">
+          <Virtualizer
+            ref={rows}
+            scrollRef={viewport}
+            data={conversations}
+            as={RowList}
+            item="li"
+            onScroll={(top) => {
+              setFar(top > FAR);
+              remember(top);
+            }}
+          >
             {(conversation) => (
               <ConversationRow
                 key={conversation.id}
@@ -265,7 +266,6 @@ export const ConversationList = ({
           <LoadPage paging={paging} />
         </ScrollArea.Viewport>
         <ScrollArea.Bar />
-        <BackToTop viewport={viewport} paging={paging} rewind={rewind} />
       </ScrollArea.Root>
     </div>
   );
