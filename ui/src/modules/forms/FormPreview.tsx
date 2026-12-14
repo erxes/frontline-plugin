@@ -1,7 +1,7 @@
 import { shownFields } from '@frontline/api/logic';
 import { IconPaperclip } from '@tabler/icons-react';
 import { Button, Checkbox, cn, Input, Label, RadioGroup, Select, Switch, Textarea } from 'erxes-ui';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { COLOR_THEMES } from '~/modules/messenger/queries.ts';
 import { PICK_TYPES, SELECT_TYPES } from './fieldTypes.ts';
@@ -15,10 +15,15 @@ declare module 'react' {
 
 type Answers = Record<string, unknown>;
 
-type PreviewProps = { field: FormField; value: unknown; onChange: (value: unknown) => void };
+type PreviewProps = {
+  field: FormField;
+  value: unknown;
+  onChange: (value: string | string[] | boolean | null) => void;
+};
 
 /** A field's options as check boxes, any number of them picked. */
 const PreviewChecks = ({ field, value, onChange }: PreviewProps) => {
+  const id = useId();
   const picked = Array.isArray(value) ? value.filter((item) => typeof item === 'string') : [];
 
   return (
@@ -26,22 +31,23 @@ const PreviewChecks = ({ field, value, onChange }: PreviewProps) => {
       {field.options.map((option, index) => (
         <div key={option} className="flex items-center gap-2">
           <Checkbox
-            id={`${field.id}-${index}`}
+            id={`${id}-${index}`}
             checked={picked.includes(option)}
             onCheckedChange={(checked) =>
               onChange(checked ? [...picked, option] : picked.filter((item) => item !== option))
             }
           />
-          <Label htmlFor={`${field.id}-${index}`}>{option}</Label>
+          <Label htmlFor={`${id}-${index}`}>{option}</Label>
         </div>
       ))}
     </div>
   );
 };
 
-/** One field as a visitor fills it in, keeping the answer in the preview only. */
-const PreviewInput = ({ field, value, onChange }: PreviewProps) => {
-  const text = typeof value === 'string' ? value : '';
+/** The preview and submission corrections use the same choice controls. */
+export const FormInput = ({ field, value, onChange }: PreviewProps) => {
+  const id = useId();
+  const text = typeof value === 'string' || typeof value === 'number' ? String(value) : '';
   const label = field.label ?? '';
 
   if (field.type === 'textarea')
@@ -78,8 +84,8 @@ const PreviewInput = ({ field, value, onChange }: PreviewProps) => {
       <RadioGroup aria-label={label} value={text} onValueChange={onChange}>
         {field.options.map((option, index) => (
           <div key={option} className="flex items-center gap-2">
-            <RadioGroup.Item id={`${field.id}-${index}`} value={option} />
-            <Label htmlFor={`${field.id}-${index}`}>{option}</Label>
+            <RadioGroup.Item id={`${id}-${index}`} value={option} />
+            <Label htmlFor={`${id}-${index}`}>{option}</Label>
           </div>
         ))}
       </RadioGroup>
@@ -122,12 +128,17 @@ const PreviewField = ({
   const { t } = useTranslation('frontline');
 
   return (
-    <div className={cn('flex flex-col gap-1.5', field.column === 1 ? 'col-span-1' : 'col-span-2')}>
+    <div
+      className={cn(
+        'col-span-2 flex min-w-0 flex-col gap-1.5',
+        field.column === 1 && '@sm:col-span-1',
+      )}
+    >
       <Label>
         {field.label || t('field-untitled', 'Untitled field')}
         {field.isRequired && ' *'}
       </Label>
-      <PreviewInput field={field} value={value} onChange={onChange} />
+      <FormInput field={field} value={value} onChange={onChange} />
       {field.description && <p className="text-xs text-muted-foreground">{field.description}</p>}
       {PICK_TYPES.includes(field.type) && field.options.length === 0 && (
         <p className="text-xs text-muted-foreground">{t('field-no-options', 'No options yet')}</p>
@@ -185,7 +196,7 @@ export const FormPreview = ({ form, fields }: { form: Form; fields: FormField[] 
           {form.steps[step - 1]?.description && <p>{form.steps[step - 1]?.description}</p>}
         </div>
       )}
-      <div className="grid grid-cols-2 gap-4">
+      <div className="@container grid grid-cols-2 gap-4">
         {shown.map((field) => (
           <PreviewField
             key={field.id}

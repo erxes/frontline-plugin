@@ -3,6 +3,7 @@ import { and, count, countDistinct, eq, ilike, inArray, or, sql } from 'drizzle-
 import { z } from 'zod';
 import { SURVEY_EVENTS } from '#/core.ts';
 import { PERMISSIONS } from '#/permissions.ts';
+import type { Tx } from '#/db/client.ts';
 import { channelMembers } from '#/db/schema.ts';
 import { SurveyStep, surveys, surveyVotes } from '#/db/surveys.ts';
 import { reads, writes } from '#/orpc.ts';
@@ -41,6 +42,43 @@ const SURVEY_FILTER: FilterFields = {
 
 const order = orderOf(surveys);
 
+const Results = z.object({ voterCount: z.number(), options: z.record(z.string(), z.number()) });
+
+/** Count voters once per survey and per option, in two queries for the whole visible page. */
+const resultsFor = async (tx: Tx, ids: string[]) => {
+  const counts = new Map<string, z.infer<typeof Results>>();
+
+  if (ids.length) {
+    const filter = inArray(surveyVotes.surveyId, ids);
+
+    const voters = await tx
+      .select({ id: surveyVotes.surveyId, value: countDistinct(surveyVotes.voterId) })
+      .from(surveyVotes)
+      .where(filter)
+      .groupBy(surveyVotes.surveyId);
+
+    for (const row of voters) counts.set(row.id, { voterCount: row.value, options: {} });
+
+    const options = await tx
+      .select({
+        id: sql<string>`${surveyVotes.surveyId}`,
+        optionId: sql<string>`pick`,
+        votes: countDistinct(surveyVotes.voterId),
+      })
+      .from(sql`${surveyVotes} cross join lateral unnest(${surveyVotes.optionIds}) pick`)
+      .where(filter)
+      .groupBy(surveyVotes.surveyId, sql`pick`);
+
+    for (const row of options) {
+      const result = counts.get(row.id);
+
+      if (result) result.options[row.optionId] = row.votes;
+    }
+  }
+
+  return (id: string) => counts.get(id) ?? { voterCount: 0, options: {} };
+};
+
 /** The surveys of the member's channels, newest first, narrowed by the filter bar. */
 const list = reads(PERMISSIONS.channelView)
   .route({
@@ -49,7 +87,7 @@ const list = reads(PERMISSIONS.channelView)
   .input(z.object({ ...FilterInput, ...PageInput }))
   .output(
     z.object({
-      surveys: z.array(Survey),
+      surveys: z.array(Survey.extend(Results.shape)),
       ...PageOutput,
     }),
   )
@@ -77,7 +115,16 @@ const list = reads(PERMISSIONS.channelView)
 
     const { items, nextCursor } = await order.page(tx, rows, input.limit);
 
-    return { surveys: items, nextCursor, totalCount };
+    const forSurvey = await resultsFor(
+      tx,
+      items.map((item) => item.id),
+    );
+
+    return {
+      surveys: items.map((item) => ({ ...item, ...forSurvey(item.id) })),
+      nextCursor,
+      totalCount,
+    };
   });
 
 const get = reads(PERMISSIONS.channelView)
@@ -94,25 +141,13 @@ const get = reads(PERMISSIONS.channelView)
 const results = reads(PERMISSIONS.channelView)
   .route({ summary: "Count a survey's voters and the voters who picked each option" })
   .input(z.object({ id: z.string() }))
-  .output(z.object({ voterCount: z.number(), options: z.record(z.string(), z.number()) }))
+  .output(Results)
   .handler(async ({ input, context: { tx, member } }) => {
     await surveysFor(tx, member, [input.id], false);
 
-    const [voters] = await tx
-      .select({ value: countDistinct(surveyVotes.voterId) })
-      .from(surveyVotes)
-      .where(eq(surveyVotes.surveyId, input.id));
+    const forSurvey = await resultsFor(tx, [input.id]);
 
-    const options = await tx
-      .select({ optionId: sql<string>`pick`, votes: countDistinct(surveyVotes.voterId) })
-      .from(sql`${surveyVotes} cross join lateral unnest(${surveyVotes.optionIds}) pick`)
-      .where(eq(surveyVotes.surveyId, input.id))
-      .groupBy(sql`pick`);
-
-    return {
-      voterCount: voters?.value ?? 0,
-      options: Object.fromEntries(options.map((row) => [row.optionId, row.votes])),
-    };
+    return forSurvey(input.id);
   });
 
 /** What a survey's settings accept. */

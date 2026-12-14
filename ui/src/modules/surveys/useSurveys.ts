@@ -13,6 +13,8 @@ type Outputs = InferClientOutputs<Client>['surveys'];
 
 export type Survey = Outputs['get'];
 
+export type ListedSurvey = Outputs['list']['surveys'][number];
+
 export type SurveyStatus = Survey['status'];
 
 export type SurveyStep = Survey['steps'][number];

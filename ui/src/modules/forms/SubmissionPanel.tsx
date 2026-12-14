@@ -22,6 +22,10 @@ import { InfoRow, PanelSkeleton, PageLink, ReadOnly } from '~/shared/Panel.tsx';
 import { ContactChip } from '~/shared/Person.tsx';
 import { ActionsMenu, useConfirmDelete } from '~/shared/Records.tsx';
 import { useAnswerText } from './answers.ts';
+import { DraftAttachment } from '~/shared/drafts.ts';
+import { FileList, FilePicker } from '~/shared/Files.tsx';
+import { FormInput } from './FormPreview.tsx';
+import { SELECT_TYPES } from './fieldTypes.ts';
 import {
   type FormField,
   formPath,
@@ -99,42 +103,79 @@ export const SubmissionActions = ({ contentId }: TRecordSlotProps) => {
   );
 };
 
-/** One answer, corrected in place: text and numbers as typed, other kinds as they were sent. */
+/** Use the field definition even when the visitor left the answer blank. */
 const AnswerRow = ({ submission, field }: { submission: Submission; field: FormField }) => {
+  const { t } = useTranslation('frontline');
   const answerText = useAnswerText();
   const update = useMutation(orpc.forms.submissions.update.mutationOptions(useFormChange()));
   const value = submission.answers[field.id];
   const text = answerText(value);
-  const typed = value === undefined || typeof value === 'string' || typeof value === 'number';
+
+  const save = (next: Parameters<typeof update.mutate>[0]['value']) =>
+    update.mutate({ id: submission.id, fieldId: field.id, value: next });
+
+  const avatar = field.type === 'core:customer:avatar';
+
+  if (avatar || field.type === 'file') {
+    const files = DraftAttachment.array().safeParse(value ?? []).data;
+
+    return (
+      <PanelField icon={IconMessage} label={field.label ?? ''} cell={false}>
+        {files ? (
+          <fieldset disabled={update.isPending} className="flex min-w-0 flex-col gap-1">
+            <FileList
+              files={files}
+              onRemove={(file) =>
+                save(files.length === 1 ? null : files.filter((item) => item !== file))
+              }
+            />
+            {files.length < (avatar ? 1 : 10) && (
+              <FilePicker
+                label={t('attach-file', 'Attach file')}
+                accept={avatar ? 'image/*' : undefined}
+                onUploaded={(file) => save([...files, file])}
+              />
+            )}
+          </fieldset>
+        ) : (
+          text
+        )}
+      </PanelField>
+    );
+  }
+
+  if (SELECT_TYPES.includes(field.type) || ['radio', 'boolean', 'check'].includes(field.type))
+    return (
+      <PanelField icon={IconMessage} label={field.label ?? ''} cell={false}>
+        <fieldset disabled={update.isPending} className="flex min-w-0 flex-col gap-1">
+          <FormInput field={field} value={value} onChange={save} />
+          {value !== undefined && (
+            <Button variant="ghost" size="sm" onClick={() => save(null)}>
+              {t('clear', 'Clear')}
+            </Button>
+          )}
+        </fieldset>
+      </PanelField>
+    );
 
   return (
-    <PanelField icon={IconMessage} label={field.label ?? ''} cell={typed}>
-      {typed ? (
-        <TextField
-          scope={`frontline-submission.${submission.id}.${field.id}`}
-          value={text}
-          placeholder={field.label ?? ''}
-          onSave={(next) => {
-            const trimmed = next.trim();
+    <PanelField icon={IconMessage} label={field.label ?? ''} cell>
+      <TextField
+        scope={`frontline-submission.${submission.id}.${field.id}`}
+        value={text}
+        placeholder={field.label ?? ''}
+        onSave={(next) => {
+          const trimmed = next.trim();
 
-            if (trimmed === text) return;
+          if (trimmed === text) return;
 
-            const number = Number(trimmed);
+          const number = Number(trimmed);
 
-            update.mutate({
-              id: submission.id,
-              fieldId: field.id,
-              value: !trimmed
-                ? null
-                : field.type === 'number' && Number.isFinite(number)
-                  ? number
-                  : trimmed,
-            });
-          }}
-        />
-      ) : (
-        <span className="px-2 text-xs">{text}</span>
-      )}
+          save(
+            !trimmed ? null : field.type === 'number' && Number.isFinite(number) ? number : trimmed,
+          );
+        }}
+      />
     </PanelField>
   );
 };
@@ -156,8 +197,13 @@ const RemovedAnswers = ({
 
   return (
     <PanelSection title={t('submission-removed-fields', 'Removed fields')}>
-      {removed.map(([fieldId, value]) => (
-        <PanelField key={fieldId} icon={IconMessage} label={fieldId} cell={false}>
+      {removed.map(([fieldId, value], index) => (
+        <PanelField
+          key={fieldId}
+          icon={IconMessage}
+          label={t('submission-removed-field', 'Removed field {{n}}', { n: index + 1 })}
+          cell={false}
+        >
           <span className="px-2 text-xs">{answerText(value)}</span>
         </PanelField>
       ))}
