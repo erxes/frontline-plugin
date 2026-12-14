@@ -6,10 +6,12 @@ import {
   expect,
   expectAccessible,
   filterBy,
+  Id,
   INBOX,
   openChannelPipelines,
   openMessenger,
   pick,
+  pluginApi,
   recordPanel,
   test,
   unique,
@@ -221,18 +223,10 @@ test('a member changes tickets in one go, sees them on the board and deletes the
   await display(page, 'List');
 });
 
-/** Adds a settings row by its page's Add button and Name field. */
-const addSetting = async (page: Page, path: string, button: string, name: string) => {
-  await page.goto(`/frontline/settings/${path}`);
-  await page.getByRole('button', { name: button }).first().click();
-  await page.getByRole('dialog').getByLabel('Name', { exact: true }).fill(name);
-  await page.getByRole('dialog').getByRole('button', { name: 'Create' }).click();
-  await expect(page.getByRole('row', { name: new RegExp(name) })).toBeVisible();
-};
-
 test('a member labels a ticket with tags, a department and a property, and filters by them', async ({
   page,
   api,
+  request,
 }) => {
   const tag = `Urgent ${unique()}`;
   const department = `Care ${unique()}`;
@@ -240,7 +234,8 @@ test('a member labels a ticket with tags, a department and a property, and filte
   const name = `Invoice ${unique()}`;
   const panel = recordPanel(page);
 
-  await addSetting(page, 'tags', 'Add tag', tag);
+  const rpc = await pluginApi(api, request);
+  await rpc('tags/create', { type: 'ticket', name: tag }, Id);
   // Departments are core's; frontline copies the new one when core tells it.
   await api.units.create({ kind: 'department', name: department });
   // Ticket fields are core's Data Extensions fields on `frontline.ticket`.
@@ -264,11 +259,11 @@ test('a member labels a ticket with tags, a department and a property, and filte
     ],
   });
 
-  const channel = await openChannelPipelines(page);
-  const pipeline = await createPipeline(page);
-
-  await openPipeline(page, pipeline);
-  const ofPipeline = page.url();
+  const channel = `Support ${unique()}`;
+  const pipeline = `Returns ${unique()}`;
+  const { id: channelId } = await rpc('channels/create', { name: channel }, Id);
+  const { id } = await rpc('pipelines/create', { channelId, name: pipeline }, Id);
+  await page.goto(`${TICKETS}?pipeline=${id}`);
 
   await page.getByRole('button', { name: 'Create ticket' }).first().click();
   await pick(page, panel.getByRole('combobox', { name: 'Pipeline' }), `${channel} › ${pipeline}`);
@@ -298,7 +293,8 @@ test('a member labels a ticket with tags, a department and a property, and filte
   await expectAccessible(page, panel.getByText('Contacts'));
 
   // The filter bar narrows the list by the ticket's tag; its card shows the tag and the value.
-  await page.goto(ofPipeline);
+  await panel.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(panel).toBeHidden();
   await filterBy(page, 'Tags', tag);
   await expect(ticket(page, name)).toBeVisible();
   await display(page, 'Board');
