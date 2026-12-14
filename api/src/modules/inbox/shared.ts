@@ -1,6 +1,7 @@
 import type { PluginMember } from '@erxes/plugin-sdk';
 import { ORPCError } from '@orpc/server';
 import { and, eq, getTableColumns, inArray, type SQL, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { createSelectSchema } from 'drizzle-zod';
 import { z } from 'zod';
 import { CONVERSATION_TIMELINE } from '#/core.ts';
@@ -52,6 +53,27 @@ const attachmentTypeOf = sql<string | null>`case when ${conversations.content} =
   order by ${messages.createdAt} desc limit 1
 ) end`;
 
+const priorCall = alias(calls, 'prior_call');
+const priorThread = alias(conversations, 'prior_thread');
+
+/** Count misses up to this ring, after the last answer in this channel. Other channels can be private. */
+const missedCalls = sql<
+  number | null
+>`case when ${calls.direction} = 'incoming' and ${calls.status} = 'missed' then (
+  with history as (
+    select ${priorCall.status}, ${priorCall.direction}, ${priorCall.startedAt}
+    from ${calls} as ${priorCall}
+    join ${conversations} as ${priorThread} on ${priorThread.id} = ${priorCall.conversationId}
+    where ${priorThread.channelId} = ${conversations.channelId}
+      and ${priorCall.customerId} = ${calls.customerId}
+      and ${priorCall.customerPhone} = ${calls.customerPhone}
+      and ${priorCall.startedAt} <= ${calls.startedAt}
+  )
+  select count(*)::int from history
+  where direction = 'incoming' and status = 'missed'
+    and started_at > coalesce((select max(started_at) from history where status = 'answered'), '-infinity')
+) end`;
+
 /** Whether `member` read the conversation since the customer last wrote. */
 export const readSql = (member: PluginMember) =>
   sql<boolean>`${member.userId} = any(${conversations.readBy})`;
@@ -75,6 +97,7 @@ export const Conversation = createSelectSchema(conversations)
     /** A call has its own conversation. Both fields stay null without call access. */
     callDirection: z.enum(CALL_DIRECTIONS).nullable(),
     callStatus: z.enum(CALL_STATUSES).nullable(),
+    missedCallCount: z.number().nullable(),
   });
 
 /** Conversations as the caller sees them. Callers narrow them with `conversationSeenBy`. */
@@ -93,6 +116,7 @@ export const conversationRows = (tx: Tx, member: PluginMember) => {
       attachmentType: attachmentTypeOf,
       callDirection: calls.direction,
       callStatus: calls.status,
+      missedCallCount: missedCalls,
     })
     .from(conversations)
     .innerJoin(integrations, eq(integrations.id, conversations.integrationId))

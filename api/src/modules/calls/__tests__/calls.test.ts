@@ -71,7 +71,7 @@ describe('calls through a PBX', () => {
     const inboxOnly = clientAs('org-call-a', [PERMISSIONS.inboxView, PERMISSIONS.inboxAll]);
 
     expect((await inboxOnly.conversations.list({})).conversations).toMatchObject([
-      { callDirection: null, callStatus: null },
+      { callDirection: null, callStatus: null, missedCallCount: null },
     ]);
 
     expect(await post('cdr', fixture('cdr-answered.json'))).toBe(200);

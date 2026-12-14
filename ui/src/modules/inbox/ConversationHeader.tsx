@@ -249,10 +249,11 @@ export const ConversationHeader = ({ conversation }: { conversation: Conversatio
   return (
     <header className="@container flex min-h-14 shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1">
       <ListToggle />
-      <ConversationIdentity conversation={conversation} />
-      <span className="flex-1" />
+      <span className="min-w-0 flex-1 basis-32">
+        <ConversationIdentity conversation={conversation} />
+      </span>
       <ReplyDue conversation={conversation} />
-      <span className="flex shrink-0 items-center gap-1.5">
+      <span className="flex min-w-0 max-w-full items-center gap-1.5">
         <ConversationCall conversation={conversation} />
         <MemberButton
           value={conversation.assigneeId}

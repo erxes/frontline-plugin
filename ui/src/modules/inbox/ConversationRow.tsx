@@ -12,7 +12,7 @@ import type { KeyboardEvent, ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CallPreview } from '@/calls/CallFields.tsx';
 import { MemberAvatarPicker } from '~/shared/MemberPicker.tsx';
-import { PersonAvatar } from '~/shared/Person.tsx';
+import { PersonAvatar, useMember } from '~/shared/Person.tsx';
 import { SourceMark } from '~/shared/kinds.tsx';
 import type { usePrefetch } from '~/shared/prefetch.ts';
 import { useFacebookPost } from './facebookPost.ts';
@@ -93,18 +93,26 @@ const RowSource = ({
   conversation: Conversation;
   source: string;
   others: number;
-}) => (
-  <span
-    className={cn(
-      'flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground',
-      others === 0 ? 'pr-8' : others === 1 ? 'pr-11' : 'pr-16',
-    )}
-  >
-    <SourceMark kind={conversation.kind} />
-    <span className="min-w-0 flex-1 truncate">{source}</span>
-    <RowTags tagIds={conversation.tagIds} />
-  </span>
-);
+}) => {
+  const { t } = useTranslation('frontline');
+  const { name } = useMember(conversation.assigneeId);
+
+  return (
+    <span
+      className={cn(
+        'flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground',
+        others === 0 ? 'pr-8' : others === 1 ? 'pr-11' : 'pr-16',
+      )}
+    >
+      <SourceMark kind={conversation.kind} />
+      <span className="min-w-0 flex-1 truncate">{source}</span>
+      <RowTags tagIds={conversation.tagIds} />
+      {name && (
+        <span className="sr-only">{t('assigned-to', 'Assigned to {{name}}', { name })}</span>
+      )}
+    </span>
+  );
+};
 
 /** A post's thumbnail, or the Facebook mark where it has no image. */
 const PostThumb = ({ imageUrl }: { imageUrl?: string | null }) =>
@@ -153,7 +161,7 @@ const Preview = ({ conversation }: { conversation: Conversation }) => {
   const { t } = useTranslation('frontline');
   const unread = !conversation.isRead;
   const preview = usePreview(conversation);
-  const { callDirection, callStatus } = conversation;
+  const { callDirection, callStatus, missedCallCount } = conversation;
 
   return (
     <span className="flex min-w-0 items-center gap-2">
@@ -167,6 +175,11 @@ const Preview = ({ conversation }: { conversation: Conversation }) => {
           )}
         >
           {preview}
+        </span>
+      )}
+      {missedCallCount !== null && missedCallCount > 1 && (
+        <span className="shrink-0 text-xs font-medium text-destructive-text tabular-nums">
+          ×{missedCallCount}
         </span>
       )}
       {unread && (

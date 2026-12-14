@@ -53,7 +53,7 @@ const ConversationState = ({ conversation }: { conversation: Conversation }) => 
  * Who the conversation is with and where it came from, on two lines: the customer's avatar and
  * name, which opens them in core's side panel, and under it the integration's mark, the channel
  * and the integration, then "Typing…" while the visitor writes. A visitor core has no record of
- * reads "Visitor", as in the list, and opens nothing.
+ * reads "Visitor", as in the list. Conversation details are available to both.
  */
 export const ConversationIdentity = ({ conversation }: { conversation: Conversation }) => {
   const { open } = useOpenRecord();

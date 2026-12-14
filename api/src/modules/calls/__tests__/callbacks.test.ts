@@ -65,6 +65,13 @@ describe('callbacks', () => {
 
     const first = await owner.calls.callbacks.list({});
 
+    expect((await owner.conversations.list({})).conversations).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ externalId: 'a.2', callStatus: 'missed', missedCallCount: 2 }),
+        expect.objectContaining({ externalId: 'a.1', callStatus: 'missed', missedCallCount: 1 }),
+      ]),
+    );
+
     // One row a caller, by their latest call, newest first, with how often they rang.
     expect(first.totalCount).toBe(2);
     expect(first.calls).toMatchObject([
@@ -90,6 +97,18 @@ describe('callbacks', () => {
 
     // Rang again after the talk: a new callback that counts only the new miss.
     await ring(post, { id: 'e.1', phone: '88001122', at: '2026-11-15 11:00:00' });
+
+    expect((await owner.conversations.list({})).conversations).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          externalId: 'd.1',
+          callDirection: 'outgoing',
+          callStatus: 'answered',
+          missedCallCount: null,
+        }),
+        expect.objectContaining({ externalId: 'e.1', missedCallCount: 1 }),
+      ]),
+    );
 
     expect((await owner.calls.callbacks.list({})).calls).toMatchObject([
       { customerPhone: '88001122', callKey: 'e.1', missedCount: 1 },
