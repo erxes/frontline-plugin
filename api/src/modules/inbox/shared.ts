@@ -5,7 +5,9 @@ import { createSelectSchema } from 'drizzle-zod';
 import { z } from 'zod';
 import { CONVERSATION_TIMELINE } from '#/core.ts';
 import { PLUGIN } from '#/config.ts';
+import { CALL_DIRECTIONS, CALL_STATUSES, calls } from '#/db/calls.ts';
 import type { Tx } from '#/db/client.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import {
   type CONVERSATION_STATUSES,
   conversations,
@@ -70,6 +72,9 @@ export const Conversation = createSelectSchema(conversations)
     isRead: z.boolean(),
     /** The type of the last message's file, such as `image/png`, when that message has no text. */
     attachmentType: z.string().nullable(),
+    /** A call has its own conversation. Both fields stay null without call access. */
+    callDirection: z.enum(CALL_DIRECTIONS).nullable(),
+    callStatus: z.enum(CALL_STATUSES).nullable(),
   });
 
 /** Conversations as the caller sees them. Callers narrow them with `conversationSeenBy`. */
@@ -86,10 +91,16 @@ export const conversationRows = (tx: Tx, member: PluginMember) => {
       tagIds: tagIdsOf,
       isRead: readSql(member),
       attachmentType: attachmentTypeOf,
+      callDirection: calls.direction,
+      callStatus: calls.status,
     })
     .from(conversations)
     .innerJoin(integrations, eq(integrations.id, conversations.integrationId))
     .innerJoin(channels, eq(channels.id, conversations.channelId))
+    .leftJoin(
+      calls,
+      member.can(PERMISSIONS.callView) ? eq(calls.conversationId, conversations.id) : sql`false`,
+    )
     .$dynamic();
 };
 
