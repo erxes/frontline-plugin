@@ -63,7 +63,7 @@ export const call = defineProvider({
   Secret: PbxSecret,
   check: (account) => checkPbx(pbxOf(account)),
   send: noReplies,
-  disconnect: ({ row }) => unrouteCalls(row.id),
+  disconnect: (_tx, row) => unrouteCalls(row.id),
   repair: async ({ row, config, secret }, webhookKey) => {
     const queues = await withOrg(row.orgId, (tx) => followedQueues(tx, row.id));
 
