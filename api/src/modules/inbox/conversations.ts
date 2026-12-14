@@ -22,7 +22,7 @@ import { firstPageCount, orderOf, PageInput, PageOutput } from '../paging.ts';
 import { assignConversations } from './assign.ts';
 import { ANSWERED } from './replyClock.ts';
 import { conversationKind } from './kinds.ts';
-import { channelIdsOf, conversationSeenBy, shownIn } from './shownIn.ts';
+import { channelIdsOf, conversationSeenBy, integrationConnected, shownIn } from './shownIn.ts';
 import {
   Conversation,
   conversationById,
@@ -251,7 +251,7 @@ const assign = writes(PERMISSIONS.inboxView)
 /** The agent, when the conversation's integration has one; else whoever answers it now. */
 const agentAnswersNext = sql<string>`case when exists (
     select 1 from ${integrations}
-    where ${integrations.id} = ${conversations.integrationId} and ${integrations.agentId} is not null
+    where ${integrations.id} = ${conversations.integrationId} and ${integrations.agentId} is not null and ${integrationConnected}
   ) then 'bot' else ${conversations.operator} end`;
 
 /** Moves the conversations to a status. Resolving stamps who and when; reopening clears it. */

@@ -20,6 +20,7 @@ import { logger } from '#/logger.ts';
 import { writes } from '#/orpc.ts';
 import { agentFor } from '../agents/agents.ts';
 import { ADAPTERS } from './adapters.ts';
+import { integrationConnected } from './shownIn.ts';
 import { integrationFor } from './integrations.ts';
 import { takeOver } from './assign.ts';
 import { addBotMessage, handToPerson } from './operator.ts';
@@ -37,7 +38,7 @@ const conversationOf = async (tx: Tx, { agentId, key }: { agentId: string; key: 
     })
     .from(conversations)
     .innerJoin(integrations, eq(integrations.id, conversations.integrationId))
-    .where(and(eq(conversations.id, key), eq(integrations.agentId, agentId)))
+    .where(and(integrationConnected, eq(conversations.id, key), eq(integrations.agentId, agentId)))
     .for('update', { of: conversations });
 
   return row ?? null;
@@ -94,7 +95,13 @@ const agentOf = (orgId: string, conversationId: string, customerId: string | nul
       .from(conversations)
       .innerJoin(integrations, eq(integrations.id, conversations.integrationId))
       .leftJoin(agents, eq(agents.id, integrations.agentId))
-      .where(and(eq(conversations.id, conversationId), eq(conversations.operator, 'bot')));
+      .where(
+        and(
+          integrationConnected,
+          eq(conversations.id, conversationId),
+          eq(conversations.operator, 'bot'),
+        ),
+      );
 
     if (!row?.agentId) return null;
 
@@ -358,7 +365,7 @@ const setAgent = writes(PERMISSIONS.channelView)
     const [saved] = await tx
       .update(integrations)
       .set({ agentId: input.agentId, agentTakeBackMinutes: input.takeBackMinutes })
-      .where(eq(integrations.id, input.id))
+      .where(and(eq(integrations.id, input.id), integrationConnected))
       .returning({
         id: integrations.id,
         agentId: integrations.agentId,

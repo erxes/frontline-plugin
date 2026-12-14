@@ -1,4 +1,6 @@
-import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm';
+import { ORPCError } from '@orpc/server';
+import { integrationConnected } from './shownIn.ts';
+import { and, desc, eq, inArray, isNotNull, not } from 'drizzle-orm';
 import { z } from 'zod';
 import { PERMISSIONS } from '#/permissions.ts';
 import type { Tx } from '#/db/client.ts';
@@ -108,8 +110,24 @@ const setOperator = writes(PERMISSIONS.inboxView)
   .handler(async ({ input, context: { tx, member, afterCommit } }) => {
     const rows = await conversationsFor(tx, member, input.ids);
 
-    if (input.operator === 'bot') afterCommit(await handBack(tx, member.orgId, rows));
-    else await setOperatorOf(tx, member.orgId, rows, 'person');
+    if (input.operator === 'bot') {
+      const [offline] = await tx
+        .select({ id: integrations.id })
+        .from(integrations)
+        .where(
+          and(
+            inArray(
+              integrations.id,
+              rows.map((row) => row.integrationId),
+            ),
+            not(integrationConnected),
+          ),
+        )
+        .limit(1);
+
+      if (offline) throw new ORPCError('NOT_FOUND', { message: 'No such connected integration' });
+      afterCommit(await handBack(tx, member.orgId, rows));
+    } else await setOperatorOf(tx, member.orgId, rows, 'person');
 
     return { ids: input.ids };
   });

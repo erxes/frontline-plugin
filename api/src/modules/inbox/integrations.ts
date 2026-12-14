@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { PERMISSIONS } from '#/permissions.ts';
 import type { Tx } from '#/db/client.ts';
 import { integrations } from '#/db/inbox.ts';
+import { integrationConnected } from './shownIn.ts';
 import { publicKeys } from '#/db/public.ts';
 import { channelMembers } from '#/db/schema.ts';
 import { reads, writes } from '#/orpc.ts';
@@ -32,11 +33,16 @@ const Integration = createSelectSchema(integrations, {
   config: () => z.record(z.string(), z.unknown()),
 })
   .omit({ orgId: true })
-  .extend({ publicKey: z.string(), canManage: z.boolean() });
+  .extend({ isConnected: z.boolean(), publicKey: z.string(), canManage: z.boolean() });
 
 const integrationRows = (tx: Tx, member: PluginMember) =>
   tx
-    .select({ ...integrationColumns, publicKey: publicKeys.key, canManage: canChangeSql(member) })
+    .select({
+      ...integrationColumns,
+      isConnected: integrationConnected,
+      publicKey: publicKeys.key,
+      canManage: canChangeSql(member),
+    })
     .from(integrations)
     .innerJoin(
       publicKeys,

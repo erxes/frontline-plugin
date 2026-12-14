@@ -90,7 +90,8 @@ export const useSetAgent = () => {
 export const useAnswerable = () =>
   useQuery({
     ...integrationsQuery,
-    select: (rows) => rows.filter((row) => row.isActive && !takesNotesOnly(row.kind)),
+    select: (rows) =>
+      rows.filter((row) => row.isActive && row.isConnected && !takesNotesOnly(row.kind)),
   });
 
 /** Asks for "delete" to be typed, then deletes the agent. */
