@@ -1,9 +1,9 @@
 import type { InferClientOutputs } from '@orpc/client';
 import type { Client } from '@frontline/api';
 import type { PhoneState } from '@frontline/desktop';
-import { toast } from 'erxes-ui';
+import { toast, useConfirm } from 'erxes-ui';
 import { UA, URI, WebSocketInterface } from 'jssip';
-import { getI18n } from 'react-i18next';
+import { getI18n, useTranslation } from 'react-i18next';
 import type { IceCandidateEvent, RTCSession } from 'jssip/lib/RTCSession';
 import type { RTCSessionEvent } from 'jssip/lib/UA';
 import {
@@ -148,6 +148,37 @@ const useAskBeforeLeaving = (onCall: boolean) => {
   }, [onCall]);
 };
 
+const useDial = (
+  line: Line,
+  agent: RefObject<UA | null>,
+  busy: RefObject<boolean>,
+  pcConfig: () => RTCConfiguration,
+) => {
+  const { t } = useTranslation('frontline');
+  const { confirm } = useConfirm();
+
+  const host = new URL(line.webSocketUrl).hostname;
+
+  return (number: string) => {
+    if (busy.current || !agent.current?.isRegistered() || !/^[+*#\d]+$/.test(number)) return;
+    void confirm({
+      message: t('confirm-line', 'Call {{number}} from {{name}}, ext. {{extension}}?', {
+        number,
+        name: line.name,
+        extension: line.extension,
+      }),
+      options: { okLabel: t('call', 'Call') },
+    }).then(() => {
+      if (busy.current || !agent.current?.isRegistered()) return null;
+
+      return agent.current.call(`sip:${number}@${host}`, {
+        mediaConstraints: AUDIO_ONLY,
+        pcConfig: pcConfig(),
+      });
+    });
+  };
+};
+
 /**
  * A SIP phone signed in to the line's PBX over WebRTC (JsSIP), for as long as it is mounted. It
  * takes one call at a time: a second incoming call gets busy. Each call goes through the TURN
@@ -161,7 +192,6 @@ export const useSip = (line: Line, audio: RefObject<HTMLAudioElement | null>) =>
   const [callCount, setCallCount] = useState(0);
   const agent = useRef<UA | null>(null);
   const busy = useRef(false);
-  const host = new URL(line.webSocketUrl).hostname;
   const iceServers = useIceServers();
   const pcConfig = () => ({ iceServers: iceServers() });
   const address = signsIn(line) ? sipAddress(line) : null;
@@ -218,12 +248,7 @@ export const useSip = (line: Line, audio: RefObject<HTMLAudioElement | null>) =>
     status: address ? status : 'offline',
     call,
     callCount,
-    dial: (number: string) => {
-      agent.current?.call(`sip:${number}@${host}`, {
-        mediaConstraints: AUDIO_ONLY,
-        pcConfig: pcConfig(),
-      });
-    },
+    dial: useDial(line, agent, busy, pcConfig),
     // A second Answer (a double click, or the desktop app too) finds the call already answering.
     answer: () => {
       if (call?.session.isInProgress())

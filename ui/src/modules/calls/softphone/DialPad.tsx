@@ -1,8 +1,51 @@
-import { IconBackspace, IconPhone, IconX } from '@tabler/icons-react';
+import { IconBackspace, IconPhoneCall, IconPhone, IconX } from '@tabler/icons-react';
 import { Button, Input, usePageHotkey } from 'erxes-ui';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router-dom';
+import { type Call, PHONE_PATH } from '@/calls/queries.ts';
+import { dialOn, useLivePhone } from './live.ts';
 import type { PhoneStatus } from './useSip.ts';
+
+/**
+ * Calls the caller back on the line they rang, then opens the Phone page with the call. Only a
+ * member with a softphone on that line can.
+ */
+export const CallBack = ({ callback }: { callback: Call }) => {
+  const { t } = useTranslation('frontline');
+  const navigate = useNavigate();
+  const live = useLivePhone();
+  const onLine = live?.lines.some((line) => line.accountId === callback.accountId) ?? false;
+
+  const reason = !onLine
+    ? t('line-missing', 'No extension on this line')
+    : live?.phone.call
+      ? t('on-call', 'On a call')
+      : live?.line.accountId === callback.accountId && live.phone.status !== 'ready'
+        ? live.phone.status === 'offline'
+          ? t('phone-offline', 'Offline')
+          : t('phone-connecting', 'Connecting')
+        : '';
+
+  return (
+    <Button
+      variant="secondary"
+      size="sm"
+      disabled={Boolean(reason)}
+      title={reason || undefined}
+      aria-label={t('call-back-number', 'Call back {{number}}', {
+        number: callback.customerPhone,
+      })}
+      onClick={() => {
+        dialOn({ accountId: callback.accountId, number: callback.customerPhone });
+        void navigate(PHONE_PATH);
+      }}
+    >
+      <IconPhoneCall />
+      {reason || t('call-back', 'Call back')}
+    </Button>
+  );
+};
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '0', '#'];
 
@@ -22,7 +65,7 @@ const PadKey = ({ value, onPress }: { value: string; onPress: (key: string) => v
   usePageHotkey(keys, () => onPress(value), { useKey: byCharacter });
 
   return (
-    <Button variant="secondary" size="lg" onClick={() => onPress(value)}>
+    <Button type="button" variant="secondary" size="lg" onClick={() => onPress(value)}>
       {value}
     </Button>
   );
@@ -51,7 +94,6 @@ export const Dialer = ({
 }) => {
   const { t } = useTranslation('frontline');
   const [number, setNumber] = useState('');
-  const form = useRef<HTMLFormElement>(null);
   const ready = status === 'ready';
   const dialable = ready && number.trim().length > 0;
 
@@ -62,10 +104,7 @@ export const Dialer = ({
   usePageHotkey('backspace', () => setNumber((typed) => typed.slice(0, -1)));
   // Enter on a button elsewhere (Create ticket, Resolve) is that button's, not a call.
   usePageHotkey('enter', dial, {
-    when: () =>
-      dialable &&
-      (document.activeElement === document.body ||
-        Boolean(form.current?.contains(document.activeElement))),
+    when: () => dialable && document.activeElement === document.body,
   });
 
   const callLabel = ready
@@ -76,7 +115,6 @@ export const Dialer = ({
 
   return (
     <form
-      ref={form}
       className="flex flex-col gap-3"
       onSubmit={(event) => {
         event.preventDefault();

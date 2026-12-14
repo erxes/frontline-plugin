@@ -5,7 +5,7 @@ import {
   IconPhoneIncoming,
   IconPhoneOff,
 } from '@tabler/icons-react';
-import { addPluginStyles, Button } from 'erxes-ui';
+import { addPluginStyles, Button, Popover } from 'erxes-ui';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -16,6 +16,7 @@ import { CallNotes } from './CallNotes.tsx';
 import { type CurrentCall, useCallNotes, useCurrentCall } from './current.ts';
 import { DesktopLink, desktop } from './DesktopLink.tsx';
 import { publishPhone, takePendingDial, usePendingDial } from './live.ts';
+import { QuickDial } from './QuickDial.tsx';
 import { StatusDot, useCallText } from './PhonePanel.tsx';
 import { useRingtone } from './ringtone.ts';
 import css from './styles.css?inline';
@@ -133,11 +134,19 @@ const LinePhone = ({
   );
   useEffect(() => () => publishPhone(null), []);
 
-  // A callback asked for from another page dials once this line is signed in and free.
+  // Confirm a callback once connected. Never keep it queued across calls or a disconnect.
   const dialing = usePendingDial();
 
   useEffect(() => {
-    if (dialing?.accountId !== line.accountId || phone.status !== 'ready' || call) return;
+    if (!dialing) return;
+
+    if (dialing.accountId !== line.accountId || call || phone.status === 'offline') {
+      takePendingDial();
+
+      return;
+    }
+
+    if (phone.status !== 'ready') return;
 
     const taken = takePendingDial();
 
@@ -146,6 +155,25 @@ const LinePhone = ({
 
   return (
     <>
+      {!call && !onPhonePage && (
+        <Popover>
+          <Popover.Trigger
+            render={
+              <Button size="icon" aria-label={line.name + ' · ' + line.extension}>
+                <StatusDot status={phone.status} />
+                <IconPhone />
+              </Button>
+            }
+          />
+          <Popover.Content className="w-80 max-w-full" align="end">
+            <Button variant="ghost" size="sm" onClick={() => void navigate(PHONE_PATH)}>
+              <StatusDot status={phone.status} />
+              {line.name} · {line.extension}
+            </Button>
+            <QuickDial phone={phone} />
+          </Popover.Content>
+        </Popover>
+      )}
       {call &&
         !onPhonePage &&
         (call.direction === 'incoming' && !call.talking ? (

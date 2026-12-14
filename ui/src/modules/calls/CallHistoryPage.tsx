@@ -27,6 +27,7 @@ import {
   queueLabel,
   useCallFields,
 } from './CallFields.tsx';
+import { CallBack } from './softphone/DialPad.tsx';
 import { CallsHeader } from './CallsHeader.tsx';
 import { conversationTags } from '@/inbox/queries.ts';
 import { type Call, durationText, useCalls } from './queries.ts';
@@ -97,6 +98,11 @@ const useColumns = (): RecordTableColumnDef<Call>[] => {
     )),
     column('startedAt', t('started-at', 'Started at'), CALL_ICONS.startedAt, 140, (call) => (
       <DateCell date={call.startedAt} />
+    )),
+    column('callBack', '', IconPhone, 200, (call) => (
+      <RecordTableInlineCell>
+        <CallBack callback={call} />
+      </RecordTableInlineCell>
     )),
     column('tagIds', t('tags', 'Tags'), CALL_ICONS.tagIds, 200, (call) => <CallTags call={call} />),
   ];

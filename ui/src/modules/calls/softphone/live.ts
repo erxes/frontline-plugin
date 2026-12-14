@@ -54,8 +54,13 @@ const setPending = (next: PendingDial | null) => {
  * on another, and dials once it's signed in there and free.
  */
 export const dialOn = (dial: PendingDial) => {
-  setPending(dial);
-  live?.pickLine(dial.accountId);
+  if (!live || live.phone.call) return;
+
+  if (live.line.accountId === dial.accountId) live.phone.dial(dial.number);
+  else {
+    live.pickLine(dial.accountId);
+    setPending(dial);
+  }
 };
 
 /** Hands the pending number to the phone that dials it, once. */

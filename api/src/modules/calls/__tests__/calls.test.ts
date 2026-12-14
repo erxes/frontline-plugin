@@ -119,6 +119,18 @@ describe('calls through a PBX', () => {
     });
     expect(call.recordingFile).toBeNull();
 
+    const { conversationId } = call;
+    const note = { conversationId, content: 'Call again tomorrow' };
+    const thread = owner.conversations.messages;
+    const saved = await thread.create({ ...note, internal: true });
+    expect(saved).toMatchObject({ internal: true, deliveryStatus: null });
+    await expect(thread.create(note)).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    await expect(thread.retry({ id: saved.id })).rejects.toMatchObject({ code: 'CONFLICT' });
+    const history = await thread.list({ conversationId });
+    expect(history.messages.filter((row) => row.internal)).toMatchObject([
+      { ...note, id: saved.id },
+    ]);
+
     const missed = await owner.calls.list({
       filter: JSON.stringify({
         match: 'all',
