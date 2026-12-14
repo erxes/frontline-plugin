@@ -4,6 +4,7 @@ import { agentFileProcedures } from '#/modules/agents/files.ts';
 import { agentKnowledgeProcedures } from '#/modules/agents/knowledge.ts';
 import { agentTryProcedures } from '#/modules/agents/try.ts';
 import { channelProcedures } from '#/modules/channels/channels.ts';
+import { inboxes } from '#/modules/channels/inboxes.ts';
 import { memberProcedures } from '#/modules/channels/members.ts';
 import { formActionProcedures } from '#/modules/forms/actions.ts';
 import { embedProcedures } from '#/modules/forms/embed.ts';
@@ -77,7 +78,7 @@ export const router = {
     ...agentFileProcedures,
     ...agentTryProcedures,
   },
-  channels: { ...channelProcedures, ...memberProcedures },
+  channels: { ...channelProcedures, inboxes, ...memberProcedures },
   responseTemplates: responseTemplateProcedures,
   pipelines: {
     ...pipelineProcedures,

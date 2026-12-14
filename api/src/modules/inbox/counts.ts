@@ -4,7 +4,7 @@ import { PERMISSIONS } from '#/permissions.ts';
 import { conversations } from '#/db/inbox.ts';
 import { channelMembers, channels } from '#/db/schema.ts';
 import { reads } from '#/orpc.ts';
-import { membership } from '../channels/access.ts';
+import { membership, seenBy } from '../channels/access.ts';
 import { conversationSeenBy, shownIn } from './shownIn.ts';
 import { readSql } from './shared.ts';
 import { channelKinds } from './kinds.ts';
@@ -20,12 +20,13 @@ const counts = reads(PERMISSIONS.inboxView)
     summary:
       "Count your unread open conversations, in total and per inbox queue, channel and channel's integration kind",
   })
-  .input(z.object({}))
+  .input(z.object({ channelId: z.string().min(1).optional() }))
   .output(
     z.object({
       unread: z.number(),
       assignedToMe: z.number(),
       mentioned: z.number(),
+      participated: z.number(),
       unassigned: z.number(),
       awaitingResponse: z.number(),
       /** Waiting past the channel's reply target, read or not. */
@@ -44,8 +45,9 @@ const counts = reads(PERMISSIONS.inboxView)
       ),
     }),
   )
-  .handler(async ({ context: { tx, member } }) => {
+  .handler(async ({ input, context: { tx, member } }) => {
     const unread = and(ne(conversations.status, 'resolved'), sql`not ${readSql(member)}`);
+    const scope = conversationSeenBy(member, input.channelId);
 
     const [queues] = await tx
       .select({
@@ -56,11 +58,14 @@ const counts = reads(PERMISSIONS.inboxView)
         mentioned: count(
           sql`case when ${member.userId} = any(${conversations.mentionedUserIds}) then 1 end`,
         ),
+        participated: count(
+          sql`case when ${member.userId} = any(${conversations.participantIds}) then 1 end`,
+        ),
         unassigned: count(sql`case when ${conversations.assigneeId} is null then 1 end`),
         awaitingResponse: count(sql`case when ${conversations.customerRespondedLast} then 1 end`),
       })
       .from(conversations)
-      .where(and(conversationSeenBy(member), unread));
+      .where(and(scope, unread));
 
     // An overdue reply stays counted once read: reading it answers nobody.
     const [late] = await tx
@@ -68,7 +73,7 @@ const counts = reads(PERMISSIONS.inboxView)
       .from(conversations)
       .where(
         and(
-          conversationSeenBy(member),
+          scope,
           ne(conversations.status, 'resolved'),
           isNotNull(conversations.waitingSince),
           isNotNull(conversations.replyBreachedAt),
@@ -84,8 +89,9 @@ const counts = reads(PERMISSIONS.inboxView)
         unread: count(conversations.id),
       })
       .from(channels)
-      .innerJoin(channelMembers, membership(member, channels.id))
+      .leftJoin(channelMembers, membership(member, channels.id))
       .leftJoin(conversations, and(shownIn(channels.id), unread))
+      .where(seenBy(member, channels.id))
       .groupBy(channels.id)
       // The caller's personal inbox first, then the team channels.
       .orderBy(sql`${channels.ownerId} is null`, asc(channels.name));
@@ -97,6 +103,7 @@ const counts = reads(PERMISSIONS.inboxView)
       unread: queues?.unread ?? 0,
       assignedToMe: queues?.assignedToMe ?? 0,
       mentioned: queues?.mentioned ?? 0,
+      participated: queues?.participated ?? 0,
       unassigned: queues?.unassigned ?? 0,
       awaitingResponse: queues?.awaitingResponse ?? 0,
       overdue: late?.overdue ?? 0,
