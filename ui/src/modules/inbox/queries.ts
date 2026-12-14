@@ -385,9 +385,6 @@ export const useSendTyping = (conversationId: string) => {
 /** The conversation tags, as the filter bar and pickers read them. */
 export const conversationTags = tagsOf('conversation');
 
-export const useCreateTag = () =>
-  useMutation(orpc.tags.create.mutationOptions(useChange(orpc.tags.key())));
-
 /** The integrations of the member's channels: the filter bar's choices and the empty inbox's. */
 export const useIntegrations = () => useQuery(integrationsQuery);
 

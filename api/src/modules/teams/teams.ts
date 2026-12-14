@@ -1,5 +1,5 @@
 import { ORPCError } from '@orpc/server';
-import { and, asc, eq, getTableColumns, sql } from 'drizzle-orm';
+import { and, asc, type Column, eq, getTableColumns, sql } from 'drizzle-orm';
 import { createSelectSchema } from 'drizzle-zod';
 import { z } from 'zod';
 import { PERMISSIONS } from '#/permissions.ts';
@@ -71,7 +71,7 @@ const get = reads(PERMISSIONS.channelView)
  * The teams `userId` is in or supervises, and the teams under those, which department and
  * branch checks let them see.
  */
-export const teamsOf = (userId: string) => sql`(
+export const teamsOf = (userId: string | Column) => sql`(
   with recursive held(id) as (
     select ${teamMembers.teamId} from ${teamMembers} where ${teamMembers.userId} = ${userId}
     union

@@ -1,12 +1,16 @@
 import { createHash } from 'node:crypto';
 import type { CoreCall, PluginMember } from '@erxes/plugin-sdk';
 import { ORPCError } from '@orpc/server';
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { PERMISSIONS } from '#/permissions.ts';
 import { withOrg } from '#/db/client.ts';
-import { channels } from '#/db/schema.ts';
+import { channelMembers, channels } from '#/db/schema.ts';
 import { pipelines, Priority, tickets } from '#/db/tickets.ts';
+import { askedMember, membership, seenBy } from '../channels/access.ts';
+import { pipelineFor } from '../pipelines/pipelines.ts';
+import { pipelineSeen } from '../pipelines/rights.ts';
+import { ticketsSeenBy } from './shared.ts';
 import { fileTicket } from './tickets.ts';
 
 const Call = z.object({
@@ -42,22 +46,20 @@ export const createTicket = async (call: CoreCall, body: unknown, key: string) =
     event?.payload?.customerId ??
     null;
 
+  const member = askedMember(call.orgId, call.userId);
+
   return withOrg(call.orgId, async (tx) => {
     const [existing] = await tx
       .select({ id: tickets.id, number: tickets.number })
       .from(tickets)
-      .where(eq(tickets.id, id));
+      .leftJoin(channelMembers, membership(member, tickets.channelId))
+      .where(and(eq(tickets.id, id), ticketsSeenBy(member)));
 
     if (existing) return { ticketId: existing.id, number: existing.number };
 
-    const [pipeline] = await tx
-      .select({ id: pipelines.id, channelId: pipelines.channelId })
-      .from(pipelines)
-      .where(eq(pipelines.id, input.pipelineId));
+    const pipeline = await pipelineFor(tx, member, input.pipelineId, { change: false });
 
-    if (!pipeline) throw new ORPCError('NOT_FOUND', { message: 'No such pipeline' });
-
-    const ticketId = await fileTicket(tx, { orgId: call.orgId, userId: call.userId }, pipeline, {
+    const ticketId = await fileTicket(tx, member, pipeline, {
       id,
       name: input.name,
       description: input.description,
@@ -86,6 +88,8 @@ export const pipelineChoices = async (member: PluginMember) => {
       .select({ value: pipelines.id, pipeline: pipelines.name, channel: channels.name })
       .from(pipelines)
       .innerJoin(channels, eq(channels.id, pipelines.channelId))
+      .leftJoin(channelMembers, membership(member, pipelines.channelId))
+      .where(and(seenBy(member, pipelines.channelId), pipelineSeen(member)))
       .orderBy(asc(channels.name), asc(pipelines.name)),
   );
 

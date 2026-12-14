@@ -2,7 +2,6 @@ import {
   IconCheck,
   IconLayoutSidebarLeftCollapse,
   IconLayoutSidebarLeftExpand,
-  IconPlus,
   IconRefresh,
   IconTag,
 } from '@tabler/icons-react';
@@ -24,11 +23,12 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { PLUGIN } from '~/plugin.ts';
+import { useCreateTag } from '~/shared/BulkTags.tsx';
 import { MemberButton } from '~/shared/MemberPicker.tsx';
 import { ConversationIdentity } from './ConversationIdentity.tsx';
 import { ConversationMenu } from './ConversationPresence.tsx';
 import { ReplyDue } from './ReplyDue.tsx';
-import { type Conversation, conversationTags, useCreateTag } from './queries.ts';
+import { type Conversation, conversationTags } from './queries.ts';
 import { ConversationCall } from './ConversationCall.tsx';
 import { ConversationTickets } from './ConversationTickets.tsx';
 import { TagDot, usePickedTags } from './TagDot.tsx';
@@ -38,7 +38,7 @@ import { useAssign, useSetStatus, useSetTags } from './changes.ts';
  * A button named `label` that opens the conversation tags, `tagIds` picked, and sets them on each
  * of `ids`; the search makes a new one. `children` shows on the button in place of the label.
  */
-export const TagEditor = ({
+const TagEditor = ({
   ids,
   tagIds,
   label,
@@ -55,8 +55,9 @@ export const TagEditor = ({
   const { t } = useTranslation('frontline');
   const tags = useQuery(conversationTags);
   const setTags = useSetTags();
-  const create = useCreateTag();
   const save = (picked: string[]) => setTags.mutate({ ids, tagIds: picked });
+
+  const create = useCreateTag('conversation', (id) => save([...tagIds, id]));
 
   return (
     <Popover>
@@ -94,27 +95,7 @@ export const TagEditor = ({
           loading={tags.isPending}
           error={tags.error}
           searchPlaceholder={t('search-tags', 'Search tags')}
-          renderCreate={(search, clear) => (
-            <Button
-              variant="ghost"
-              className="w-full justify-start"
-              disabled={create.isPending}
-              onClick={() =>
-                create.mutate(
-                  { type: 'conversation', name: search },
-                  {
-                    onSuccess: (tag) => {
-                      save([...tagIds, tag.id]);
-                      clear();
-                    },
-                  },
-                )
-              }
-            >
-              <IconPlus />
-              {t('create-tag', 'Create tag: {{name}}', { name: search })}
-            </Button>
-          )}
+          renderCreate={create}
         />
       </Popover.Content>
     </Popover>

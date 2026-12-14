@@ -190,6 +190,7 @@ const StatusGroup = memo(function StatusGroup({
           <Button
             variant="ghost"
             size="icon"
+            disabled={!status.canMove}
             aria-label={t('add-ticket-to', 'Add a ticket to {{status}}', { status: status.name })}
             onClick={() =>
               openNew(TICKET_TYPE, { pipelineId: status.pipelineId, statusId: status.id })

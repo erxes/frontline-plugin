@@ -1,3 +1,5 @@
+import { sql } from 'drizzle-orm';
+import { withOrg } from '#/db/client.ts';
 import { describe, expect, it, vi } from 'vite-plus/test';
 import { z } from 'zod';
 import { PERMISSIONS } from '#/permissions.ts';
@@ -13,6 +15,50 @@ vi.mock('#/core.ts', async (importOriginal) =>
 );
 
 const messenger = serve('/api/public/messenger');
+
+it('checks the default and explicit destinations before filing or moving a member ticket', async () => {
+  const orgId = 'org-destination';
+  const owner = clientAs(orgId);
+  const channel = await owner.channels.create({ name: 'Support', memberIds: ['ann'] });
+  const ann = clientAs(orgId, [PERMISSIONS.channelView], 'ann');
+
+  const { id: pipelineId } = await owner.pipelines.create({
+    channelId: channel.id,
+    name: 'Support',
+  });
+
+  const [first, second] = await owner.pipelines.statuses.list({ pipelineId });
+  const id = first?.id ?? '';
+  const data = { pipelineId, name: 'Restricted' };
+
+  const ticket = await owner.tickets.create({
+    ...data,
+    statusId: second?.id,
+    subscribedUserIds: ['ann'],
+  });
+
+  await owner.pipelines.statuses.update({ id, canMoveMemberIds: ['bob'] });
+  await expect(ann.tickets.create(data)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  await expect(ann.tickets.update({ id: ticket.id, statusId: id })).rejects.toMatchObject({
+    code: 'FORBIDDEN',
+  });
+  await owner.pipelines.statuses.update({ id, canMoveMemberIds: [], visibilityType: 'private' });
+  await expect(ann.tickets.create({ ...data, statusId: id })).rejects.toMatchObject({
+    code: 'FORBIDDEN',
+  });
+  expect((await owner.tickets.list({ pipelineId })).totalCount).toBe(1);
+  await owner.tickets.update({ id: ticket.id, statusId: id });
+  await expect(ann.tickets.get({ id: ticket.id })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+
+  const events = await withOrg(orgId, (tx) =>
+    tx.execute(sql`select type,notify from core_events where entity_id=${ticket.id} order by seq`),
+  );
+
+  expect(events.rows).toEqual([
+    { type: 'frontline.ticket.created', notify: null },
+    { type: 'frontline.ticket.moved', notify: null },
+  ]);
+});
 
 describe("a messenger visitor's tickets", () => {
   it('lets a messenger visitor file tickets in the pipelines it offers and follow only theirs', async () => {
