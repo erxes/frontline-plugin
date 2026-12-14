@@ -254,7 +254,7 @@ test('tickets in the list, the board and the table', async ({ page, api, request
     await page.getByRole('button', { name: 'Display' }).click();
     await page.getByRole('button', { name: display, exact: true }).click();
     await page.keyboard.press('Escape');
-    await expectAccessible(page, page.getByText(name));
+    await expectAccessible(page, page.getByRole('button', { name, exact: true }));
   }
 });
 

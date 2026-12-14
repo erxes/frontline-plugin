@@ -232,10 +232,7 @@ test('a member changes tickets in one go, sees them on the board and deletes the
   await display(page, 'List');
 });
 
-test('a member labels a ticket with tags, a department and a property, and filters by them', async ({
-  page,
-  api,
-}) => {
+test('a member filters tickets by tag, department and property', async ({ page, api }) => {
   const tag = `Urgent ${unique()}`;
   const department = `Care ${unique()}`;
   const property = `Plan ${unique()}`;
@@ -272,6 +269,11 @@ test('a member labels a ticket with tags, a department and a property, and filte
   await pick(page, panel.getByRole('combobox', { name: 'Pipeline' }), `${channel} › ${pipeline}`);
   await panel.getByLabel('Name').fill(name);
   const plan = panel.getByLabel(property, { exact: true });
+  const groupToggle = panel.locator('summary').filter({ hasText: property });
+
+  await expect(groupToggle).toBeVisible();
+  await expect(plan).toBeHidden();
+  await groupToggle.click();
   await plan.click();
   const search = page.getByPlaceholder(property);
   await search.fill('Silver');
@@ -283,6 +285,7 @@ test('a member labels a ticket with tags, a department and a property, and filte
   await panel.getByRole('button', { name: 'Create ticket' }).click();
   await expect(panel.getByRole('button', { name: `Name ${name}` })).toBeVisible();
 
+  await expect(panel.getByText(`${property}: Gold`)).toBeVisible();
   await panel.getByRole('button', { name: 'Tags' }).click();
   await page.getByRole('option', { name: tag }).click();
   await expect(page.getByRole('option', { name: tag })).toBeVisible();

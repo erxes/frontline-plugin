@@ -4,7 +4,7 @@ import type { ReplyPolicy } from '#/db/schema.ts';
 
 /** A missed customer message recovered from provider history has no reply clock. */
 export const waiting = sql<boolean>`(${conversations.status} <> 'resolved' and ${conversations.customerRespondedLast})`;
-export const overdueReply = sql<boolean>`(${waiting} and ${conversations.waitingSince} is not null and ${conversations.replyBreachedAt} is not null)`;
+export const overdueReply = sql<boolean>`(${waiting} and ${conversations.waitingSince} is not null and ${conversations.replyDueAt} is not null and now() >= ${conversations.replyDueAt})`;
 
 /** What a reply that ends the customer's wait writes on the conversation. */
 export const ANSWERED = {

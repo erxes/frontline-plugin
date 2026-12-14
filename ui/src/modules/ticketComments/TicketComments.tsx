@@ -42,6 +42,8 @@ const CommentForm = ({ ticketId }: { ticketId: string }) => {
       className="flex flex-col gap-2 pt-2"
       onSubmit={(event) => {
         event.preventDefault();
+
+        if (!body.trim() || add.isPending) return;
         add.mutate({ ticketId, body, isPublic }, { onSuccess: () => setBody('') });
       }}
     >
@@ -54,6 +56,17 @@ const CommentForm = ({ ticketId }: { ticketId: string }) => {
         }
         value={body}
         maxLength={5000}
+        aria-keyshortcuts="Control+Enter Meta+Enter"
+        onKeyDown={(event) => {
+          if (
+            event.key === 'Enter' &&
+            (event.ctrlKey || event.metaKey) &&
+            !event.nativeEvent.isComposing
+          ) {
+            event.preventDefault();
+            event.currentTarget.form?.requestSubmit();
+          }
+        }}
         onChange={(event) => setBody(event.target.value)}
       />
       <div className="flex items-center justify-end gap-3">

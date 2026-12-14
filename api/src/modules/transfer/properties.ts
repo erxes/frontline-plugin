@@ -1,5 +1,6 @@
 import { type DataExtensionField, groupApplies } from '@erxes/core-contract';
 import type { JSONType } from 'zod';
+import { ticketOption } from '../tickets/conditions.ts';
 import { type TicketField, ticketFieldsOf } from '../tickets/properties.ts';
 import { labelledOf, refuse, tickOf } from './shared.ts';
 
@@ -26,8 +27,6 @@ export const propertyCells = (fields: DataExtensionField[], values: Record<strin
     return value === undefined || value === null ? [] : [`${field.label}: ${textOf(value)}`];
   });
 
-const LIST_TYPES: ReadonlySet<string> = new Set(['multiSelect', 'textList']);
-
 const NUMBER_TYPES: ReadonlySet<string> = new Set(['number', 'percent', 'rating']);
 
 /** One field's value from its text, by the field's type; empty clears it. Core checks the rest. */
@@ -44,7 +43,13 @@ const valueOf = (field: DataExtensionField, text: string): JSONType => {
 
   if (field.type === 'boolean') return tickOf(text, field.label);
 
-  return LIST_TYPES.has(field.type) ? text.split(/,\s*/).filter(Boolean) : text;
+  const option = (raw: string) => ticketOption(field.options, raw)?.value ?? raw;
+
+  if (field.type === 'select') return option(text);
+
+  if (field.type === 'multiSelect') return text.split(/,\s*/).filter(Boolean).map(option);
+
+  return field.type === 'textList' ? text.split(/,\s*/).filter(Boolean) : text;
 };
 
 /**

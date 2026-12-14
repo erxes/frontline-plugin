@@ -34,6 +34,7 @@ import { orpc } from '~/orpc.ts';
 import { conversationPath, FORM_SUBMISSION_TYPE } from '~/plugin.ts';
 import { PrioritySelect, StatusSelect, TicketMenu } from './TicketCells.tsx';
 import { TicketContent, TicketPlan, TicketSla } from './TicketFields.tsx';
+import { TicketPropertyBadges } from './TicketProperties.tsx';
 import { TicketContacts, TicketLabels, TicketPeople } from './TicketLinks.tsx';
 import {
   type Ticket,
@@ -68,13 +69,7 @@ export const TicketTitle = ({ contentId }: TRecordSlotProps) => {
 
   if (ticket.isPending) return <Skeleton className="h-4 w-32" />;
 
-  return (
-    <span className="truncate">
-      {ticket.data
-        ? [ticket.data.number, ticket.data.name].filter(Boolean).join(' ')
-        : ticket.error?.message}
-    </span>
-  );
+  return <span className="truncate">{ticket.data ? ticket.data.name : ticket.error?.message}</span>;
 };
 
 /** The header's menu, a row's (`useTicketActions`). */
@@ -172,6 +167,7 @@ const TicketFields = ({ ticket }: { ticket: Ticket }) => {
       </PanelField>
       <PanelField icon={IconAlertSquareRounded} label={t('priority', 'Priority')}>
         <PrioritySelect
+          disabled={!ticket.canEdit}
           value={ticket.priority}
           onChange={(priority) => edit({ priority })}
           label={t('priority', 'Priority')}
@@ -240,12 +236,15 @@ export const TicketDetail = ({ contentId }: TRecordSlotProps) => (
     {(ticket) => (
       <>
         <TicketFields ticket={ticket} />
+        <TicketContent ticket={ticket} />
+        <div className="px-3 empty:hidden">
+          <TicketPropertyBadges ticket={ticket} />
+        </div>
+        <TicketSla ticket={ticket} />
         <TicketPeople ticket={ticket} />
         <TicketContacts ticket={ticket} />
         <TicketLabels ticket={ticket} />
         <TicketPlan ticket={ticket} />
-        <TicketSla ticket={ticket} />
-        <TicketContent ticket={ticket} />
         <TicketResponses ticketId={ticket.id} />
         <TicketRecord ticket={ticket} />
       </>

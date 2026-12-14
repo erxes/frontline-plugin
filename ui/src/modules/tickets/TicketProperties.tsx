@@ -1,4 +1,4 @@
-import { fieldRequired, fieldShows, groupApplies } from '@erxes/core-contract';
+import { fieldRequired, fieldShows, groupApplies, isEmptyValue } from '@erxes/core-contract';
 import { orpc as core } from '@erxes/core-contract/client';
 import { useQuery } from '@tanstack/react-query';
 import { PanelFormRow, type TDataValue, type TListFilterField, textOf, useFormat } from 'erxes-ui';
@@ -11,7 +11,7 @@ import {
   iconOf,
   type Kind,
   kindOf,
-  optionLabel,
+  useOptionLabel,
   textsOf,
 } from './fieldKinds.ts';
 import { FieldInput } from './PropertyInputs.tsx';
@@ -22,11 +22,11 @@ export const useTicketFields = () => {
   const input = { recordType: TICKET_FIELDS };
   const fields = useQuery(core.dataFields.list.queryOptions({ input })).data?.data ?? [];
   const groups = useQuery(core.dataFieldGroups.list.queryOptions({ input })).data?.data ?? [];
-  const appliesTo = new Map(groups.map((group) => [group.id, group.appliesTo]));
+  const byId = new Map(groups.map((group) => [group.id, group]));
 
   return fields
     .filter((field) => !field.settings.hidden && kindOf(field))
-    .map((field) => ({ field, appliesTo: appliesTo.get(field.groupId ?? '') ?? {} }));
+    .map((field) => ({ field, group: byId.get(field.groupId ?? '') }));
 };
 
 type Values = Record<string, TDataValue>;
@@ -38,13 +38,14 @@ const byKey = (fields: Field[], values: Values) =>
 /** The fields a ticket of `pipelineId` shows. */
 const usePipelineFields = (pipelineId: string) =>
   useTicketFields()
-    .filter(({ appliesTo }) => groupApplies(appliesTo, { pipeline: [pipelineId] }))
-    .map(({ field }) => field);
+    .filter(({ group }) => groupApplies(group?.appliesTo ?? {}, { pipeline: [pipelineId] }))
+    .map(({ field, group }) => ({ ...field, groupLabel: group?.label }));
 
 /** A field's value as one line of text, or '' while it has none. */
 const useValueText = () => {
   const { t } = useTranslation('frontline');
   const format = useFormat();
+  const optionLabel = useOptionLabel();
 
   return (field: Field, value: TDataValue | undefined) => {
     switch (kindOf(field)) {
@@ -81,7 +82,12 @@ export const TicketPropertyBadges = ({ ticket }: { ticket: TicketRow }) => {
       ? valueText(field, ticket.propertiesData[field.id])
       : '';
 
-    return text ? [`${field.label}: ${text}`] : [];
+    const label =
+      field.groupLabel && field.groupLabel !== field.label
+        ? `${field.groupLabel} / ${field.label}`
+        : field.label;
+
+    return text ? [`${label}: ${text}`] : [];
   });
 
   return labels.length > 0 ? <Badges labels={labels} max={3} /> : null;
@@ -102,6 +108,8 @@ export const PropertyRows = ({
   values: Values;
   onChange: (values: Values) => void;
 }) => {
+  const { t } = useTranslation('frontline');
+
   const asked = usePipelineFields(pipelineId).filter(
     (field) => field.settings.showInCreate !== false,
   );
@@ -128,20 +136,36 @@ export const PropertyRows = ({
     onChange(kept);
   };
 
-  return shownBy(values).map((field) => (
-    <PanelFormRow
-      key={field.id}
-      label={field.label}
-      icon={iconOf(field)}
-      required={fieldRequired(field.settings, byKey(asked, values))}
-    >
-      <FieldInput
-        field={field}
-        value={values[field.id] ?? undefined}
-        onChange={(value) => set(field.id, value)}
-      />
-    </PanelFormRow>
-  ));
+  const keys = byKey(asked, values);
+  const required = (field: Field) => fieldRequired(field.settings, keys);
+  const groups = Map.groupBy(shownBy(values), (field) => field.groupId);
+
+  return Array.from(groups, ([id, fields]) => {
+    const open = fields.some(required);
+
+    return (
+      <details key={id ?? 'other'} open={open}>
+        <summary className="cursor-pointer px-2 py-2 text-xs font-medium">
+          {fields[0]?.groupLabel || t('ticket-additional-fields', 'Additional fields')} ·{' '}
+          {fields.length}
+        </summary>
+        {fields.map((field) => (
+          <div
+            key={field.id}
+            data-required-empty={required(field) && isEmptyValue(values[field.id]) ? '' : undefined}
+          >
+            <PanelFormRow label={field.label} icon={iconOf(field)} required={required(field)}>
+              <FieldInput
+                field={field}
+                value={values[field.id] ?? undefined}
+                onChange={(value) => set(field.id, value)}
+              />
+            </PanelFormRow>
+          </div>
+        ))}
+      </details>
+    );
+  });
 };
 
 const FILTER_TYPES = {

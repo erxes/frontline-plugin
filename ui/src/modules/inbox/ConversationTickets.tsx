@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { orpc } from '~/orpc.ts';
 import { TICKET_TYPE } from '~/plugin.ts';
+import { SlaBadge } from '@/tickets/SlaBadge.tsx';
 import { choicesQuery } from '~/shared/reference.ts';
 import { useCan } from '~/shared/permissions.ts';
 import { type Conversation, messagesOptions, threadOf } from './queries.ts';
@@ -97,14 +98,20 @@ export const TicketChips = ({ conversationId }: { conversationId: string }) => {
           <Popover.Content align="end" className="w-auto">
             <div className="flex flex-wrap gap-1">
               {older.map((ticket) => (
-                <TicketChip key={ticket.id} ticket={ticket} />
+                <span key={ticket.id} className="flex items-center gap-1">
+                  <TicketChip ticket={ticket} />
+                  <SlaBadge ticket={ticket} />
+                </span>
               ))}
             </div>
           </Popover.Content>
         </Popover>
       )}
       {tickets.slice(-CHIPS).map((ticket) => (
-        <TicketChip key={ticket.id} ticket={ticket} />
+        <span key={ticket.id} className="flex items-center gap-1">
+          <TicketChip ticket={ticket} />
+          <SlaBadge ticket={ticket} />
+        </span>
       ))}
     </>
   );

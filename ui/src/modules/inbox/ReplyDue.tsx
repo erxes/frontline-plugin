@@ -122,7 +122,7 @@ export const RowTitle = ({
 
 /** The open conversation's wait in its header: how long until the reply is due, or how late. */
 export const ReplyDue = ({ conversation }: { conversation: Conversation }) => {
-  const now = useMinute();
+  const now = useMinute(conversation.replyDueAt?.getTime());
   const text = useReplyStateText();
   const { replyDueAt, waitingSince } = conversation;
 

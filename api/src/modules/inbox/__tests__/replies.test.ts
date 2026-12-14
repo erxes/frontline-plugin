@@ -7,6 +7,7 @@ import {
   channelFor,
   fakeProviders,
   fixture,
+  runJob,
   runQueued,
   serve as serveWebhooks,
   telegramApi,
@@ -173,7 +174,9 @@ describe('reply rules', () => {
 
     await owner.conversations.assign({ ids: [id], assigneeId: 'ann' });
     await travel('org-rr-b', sql`reply_due_at = now() - interval '1 minute'`);
-    await expect(checkReplies('org-rr-b')).resolves.toMatchObject({ warned: 0, breached: 1 });
+    expect((await ann.conversations.counts({})).overdue).toBe(1);
+    const job = { orgId: 'org-rr-b', name: 'inbox.replies', payload: { conversationId: id } };
+    await runJob(job);
 
     // Overdue, the assignee hears, and so do the channel's admins.
     const [breach] = (await eventsOf('org-rr-b', 'frontline.conversation.reply_overdue')).rows;
@@ -205,6 +208,16 @@ describe('reply rules', () => {
 
     expect((await ann.conversations.counts({})).overdue).toBe(0);
     expect((await ann.conversations.list({ filter: overdue })).totalCount).toBe(0);
+
+    await write('Another question');
+    await travel('org-rr-b', sql`reply_due_at = now()`);
+    await runJob({ ...job, payload: {} });
+    expect((await eventsOf('org-rr-b', 'frontline.conversation.reply_due_soon')).rows).toHaveLength(
+      1,
+    );
+    expect((await eventsOf('org-rr-b', 'frontline.conversation.reply_overdue')).rows).toHaveLength(
+      2,
+    );
   });
 
   it('assigns waiting conversations to the available member with the fewest open ones, up to the cap', async () => {

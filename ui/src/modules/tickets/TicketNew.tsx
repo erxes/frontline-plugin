@@ -1,10 +1,11 @@
 import {
   IconAlertSquareRounded,
-  IconAlignLeft,
+  IconBuildingStore,
+  IconSitemap,
+  IconEye,
   IconCalendarBolt,
   IconCalendarX,
   IconGitBranch,
-  IconLetterCase,
   IconProgressCheck,
   IconTag,
   IconUser,
@@ -13,7 +14,6 @@ import {
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
   DatePicker,
-  Editor,
   PanelFormLayout,
   PanelFormRow,
   Select,
@@ -25,12 +25,11 @@ import { useTranslation } from 'react-i18next';
 import { channelsQuery } from '~/shared/reference.ts';
 import { orpc } from '~/orpc.ts';
 import { useDiscard } from '~/shared/drafts.ts';
-import { MemberSelect } from '~/shared/MemberPicker.tsx';
+import { MemberSelect, MembersField } from '~/shared/MemberPicker.tsx';
 import { TagsField } from '~/shared/Pickers.tsx';
-import { TextRow } from '~/shared/TextRow.tsx';
 import { PrioritySelect, StatusSelect } from './TicketCells.tsx';
-import { dayOf } from './TicketFields.tsx';
-import { ContactField, ticketTags } from './TicketLinks.tsx';
+import { DraftContent, dayOf } from './TicketFields.tsx';
+import { ContactField, TeamField, ticketTags } from './TicketLinks.tsx';
 import { PropertyRows } from './TicketProperties.tsx';
 import { useChoices, useTicketChange } from './queries.ts';
 import { type TicketDraft, useTicketForm, written } from './ticketDraft.ts';
@@ -44,7 +43,7 @@ const PipelineSelect = ({
   onChange: (pipelineId: string) => void;
 }) => {
   const { t } = useTranslation('frontline');
-  const { pipelines } = useChoices();
+  const { pipelines, statuses } = useChoices();
   const channels = useQuery(channelsQuery).data?.channels ?? [];
   const channelName = new Map(channels.map((channel) => [channel.id, channel.name]));
 
@@ -61,7 +60,13 @@ const PipelineSelect = ({
       </Select.Trigger>
       <Select.Content>
         {pipelines.map((pipeline) => (
-          <Select.Item key={pipeline.id} value={pipeline.id}>
+          <Select.Item
+            key={pipeline.id}
+            value={pipeline.id}
+            disabled={
+              !statuses.some((status) => status.pipelineId === pipeline.id && status.canMove)
+            }
+          >
             {labelOf(pipeline)}
           </Select.Item>
         ))}
@@ -88,10 +93,10 @@ const FilingRows = ({
   onStatus: (statusId: string) => void;
 }) => {
   const { t } = useTranslation('frontline');
-  const { pipelines } = useChoices();
+  const { pipelines, statuses } = useChoices();
 
   const error =
-    pipelines.length === 0
+    pipelines.length === 0 || !statuses.some((status) => status.canMove)
       ? t('ticket-pipeline-first', 'Add a pipeline to one of your channels first.')
       : missing && !pipelineId
         ? t('pick-pipeline', 'Pick a pipeline.')
@@ -161,7 +166,10 @@ const PlanRows = ({ plan, onChange }: { plan: Plan; onChange: (patch: Partial<Pl
 };
 
 /** A new ticket's tags and the properties its pipeline shows. */
-type Labels = Pick<TicketDraft, 'tagIds' | 'propertiesData'>;
+type Labels = Pick<
+  TicketDraft,
+  'tagIds' | 'propertiesData' | 'branchId' | 'departmentId' | 'subscribedUserIds'
+>;
 
 const LabelRows = ({
   pipelineId,
@@ -183,6 +191,29 @@ const LabelRows = ({
           onChange={(tagIds) => onChange({ tagIds })}
         />
       </PanelFormRow>
+      <PanelFormRow label={t('branch', 'Branch')} icon={IconBuildingStore}>
+        <TeamField
+          kind="branch"
+          label={t('branch', 'Branch')}
+          value={labels.branchId}
+          onChange={(branchId) => onChange({ branchId })}
+        />
+      </PanelFormRow>
+      <PanelFormRow label={t('department', 'Department')} icon={IconSitemap}>
+        <TeamField
+          kind="department"
+          label={t('department', 'Department')}
+          value={labels.departmentId}
+          onChange={(departmentId) => onChange({ departmentId })}
+        />
+      </PanelFormRow>
+      <PanelFormRow label={t('followers', 'Followers')} icon={IconEye}>
+        <MembersField
+          label={t('followers', 'Followers')}
+          value={labels.subscribedUserIds}
+          onValueChange={(subscribedUserIds) => onChange({ subscribedUserIds })}
+        />
+      </PanelFormRow>
       <PropertyRows
         pipelineId={pipelineId}
         values={labels.propertiesData}
@@ -192,22 +223,14 @@ const LabelRows = ({
   );
 };
 
-/**
- * A new ticket in core's side panel: its pipeline and status, name, customer, priority, assignee,
- * dates and description. It starts in the opener's pipeline and status (`openNew(TICKET_TYPE, {
- * pipelineId, statusId })`), else the first pipeline and its first status. One made from an inbox
- * conversation (`{ conversationId, customerId, name, pipelineId? }`) starts with its customer and
- * name, and with no pipeline unless the opener gave one. What is typed is kept as a draft until
- * the ticket is created or Cancel discards it, so closing the panel, leaving the page or
- * reloading loses none of it, as the old create sheet kept it.
- */
+/** Keep the draft until creation succeeds or the member discards it. */
 export const TicketNew = ({ defaults, onCreated, onCancel }: TRecordDraftProps) => {
   const { t } = useTranslation('frontline');
 
-  const { draft, starts, pipelineId, statusId, fields, save, pickPipeline } =
+  const { draft, remember, starts, pipelineId, statusId, fields, save, pickPipeline } =
     useTicketForm(defaults);
 
-  const { name, description, ...rest } = fields;
+  const rest = fields;
   const discard = useDiscard(written(draft.value), draft.clear, onCancel);
   const [missing, setMissing] = useState(false);
   const { onSuccess } = useTicketChange();
@@ -215,6 +238,7 @@ export const TicketNew = ({ defaults, onCreated, onCancel }: TRecordDraftProps) 
   const create = useMutation(
     orpc.tickets.create.mutationOptions({
       onSuccess: (ticket) => {
+        remember();
         draft.clear();
         onSuccess();
         onCreated(ticket.id);
@@ -226,6 +250,16 @@ export const TicketNew = ({ defaults, onCreated, onCancel }: TRecordDraftProps) 
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     setMissing(!pipelineId);
+    const missingField = event.currentTarget.querySelector('[data-required-empty]');
+
+    if (missingField && pipelineId) {
+      const group = missingField.closest('details');
+
+      if (group) group.open = true;
+      missingField.querySelector<HTMLElement>('button, input, [tabindex]')?.focus();
+
+      return;
+    }
 
     if (pipelineId) create.mutate({ pipelineId, statusId: statusId || undefined, ...fields });
   };
@@ -242,20 +276,13 @@ export const TicketNew = ({ defaults, onCreated, onCancel }: TRecordDraftProps) 
         saving={create.isPending}
         saveLabel={t('create-ticket', 'Create ticket')}
       >
+        <DraftContent fields={fields} save={save} />
         <FilingRows
           pipelineId={pipelineId}
           statusId={statusId}
           missing={missing}
           onPipeline={pickPipeline}
           onStatus={(next) => save({ statusId: next })}
-        />
-        <TextRow
-          label={t('name', 'Name')}
-          icon={IconLetterCase}
-          name="name"
-          defaultValue={name}
-          required
-          placeholder={t('name', 'Name')}
         />
         <PanelFormRow label={t('customer', 'Customer')} icon={IconUserCircle}>
           <ContactField
@@ -267,15 +294,7 @@ export const TicketNew = ({ defaults, onCreated, onCancel }: TRecordDraftProps) 
         </PanelFormRow>
         <PlanRows plan={rest} onChange={save} />
         <LabelRows pipelineId={pipelineId} labels={rest} onChange={save} />
-        <PanelFormRow label={t('description', 'Description')} icon={IconAlignLeft}>
-          <Editor
-            initialContent={description}
-            onChange={(next) => save({ description: next })}
-            label={t('description', 'Description')}
-            variant="outline"
-            className="min-h-24"
-          />
-        </PanelFormRow>
+
         {create.error && (
           <p role="alert" className="text-xs text-destructive-text">
             {create.error.message}

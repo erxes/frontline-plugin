@@ -52,7 +52,7 @@ export const PickerField = ({
     <Popover open={open} onOpenChange={setOpen}>
       <RecordTableInlineCell.Trigger variant="field" empty={value.length === 0}>
         {value.length === 0 ? (
-          <span className="truncate text-muted-foreground">{placeholder}</span>
+          <span className="truncate text-foreground">{placeholder}</span>
         ) : (
           display
         )}

@@ -55,6 +55,7 @@ const COMMENT: Field[] = [text('postId', 'Post ID'), text('commentId', 'Comment 
 
 const TICKET_SLA: Field[] = [
   text('clock', 'SLA clock'),
+  { key: 'cycle', label: 'SLA cycle started at', type: 'date' },
   { key: 'dueAt', label: 'Due at', type: 'date' },
 ];
 

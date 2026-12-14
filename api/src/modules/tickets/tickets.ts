@@ -18,6 +18,7 @@ import { firstPageCount, orderOf, PageInput, PageOutput } from '../paging.ts';
 import { pipelineFor } from '../pipelines/pipelines.ts';
 import { assertDestinations } from '../pipelines/rights.ts';
 import { assertLinks } from './changes.ts';
+import { refreshSla } from './sla.ts';
 import { createdEvent, publish, snapshot } from './events.ts';
 import { checkProperties, propertyFilter } from './properties.ts';
 import {
@@ -27,7 +28,6 @@ import {
   listRows,
   nextNumbers,
   refine,
-  refreshSla,
   resolutionSla,
   ticketsSeenBy,
   seenTicket,
@@ -176,7 +176,7 @@ export const insertTicket = async (
 
   if (!created) throw new ORPCError('INTERNAL_SERVER_ERROR');
 
-  await refreshSla(tx, [created.id]);
+  await refreshSla(tx, eq(tickets.id, created.id), 'create');
   await publish(
     tx,
     actor,

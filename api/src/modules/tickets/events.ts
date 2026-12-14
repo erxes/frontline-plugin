@@ -134,6 +134,14 @@ export const snapshot = (tx: Tx, ids: string[]) =>
       pipelineId: tickets.pipelineId,
       statusId: tickets.statusId,
       status: pipelineStatuses.name,
+      stage: pipelineStatuses.type,
+      slaStartedAt: tickets.slaStartedAt,
+      firstResponseDueAt: tickets.firstResponseDueAt,
+      resolutionDueAt: tickets.resolutionDueAt,
+      firstRespondedAt: tickets.firstRespondedAt,
+      resolvedAt: tickets.resolvedAt,
+      firstResponseBreachedAt: tickets.firstResponseBreachedAt,
+      resolutionBreachedAt: tickets.resolutionBreachedAt,
     })
     .from(tickets)
     .innerJoin(pipelineStatuses, eq(pipelineStatuses.id, tickets.statusId))
@@ -196,6 +204,15 @@ export const changeEvents = (before: Snapshot[], after: Snapshot[]): TicketEvent
         toPipelineId: now.pipelineId,
         fromStatusId: old.statusId,
         toStatusId: now.statusId,
+        ...pick(old, [
+          'slaStartedAt',
+          'firstResponseDueAt',
+          'resolutionDueAt',
+          'firstRespondedAt',
+          'resolvedAt',
+          'firstResponseBreachedAt',
+          'resolutionBreachedAt',
+        ]),
         fromNumber: old.number,
         toNumber: now.number,
       },

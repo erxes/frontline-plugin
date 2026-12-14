@@ -18,6 +18,22 @@ export type ConditionField = {
   requiredWhen: DataExtensionCondition | null;
 };
 
+/** Stable option values take precedence. Imported labels are safe only when unique. */
+export const ticketOption = <T extends { value: string; label: string; sourceId?: string }>(
+  options: readonly T[],
+  raw: unknown,
+) => {
+  if (typeof raw !== 'string' && typeof raw !== 'number') return;
+  const text = String(raw);
+  const exact = options.find((option) => option.value === text);
+
+  if (exact) return exact;
+  const byId = options.filter((option) => option.sourceId === text);
+  const matches = byId.length ? byId : options.filter((option) => option.label === text);
+
+  return matches.length === 1 ? matches[0] : undefined;
+};
+
 type Values = Record<string, unknown>;
 
 /** Whether `value` answers nothing: blank, or a list or composite of nothing. */

@@ -1,3 +1,5 @@
+import { ticketOption } from '@frontline/api/conditions';
+import { useTranslation } from 'react-i18next';
 import type { DataExtensionField } from '@erxes/core-contract';
 import {
   IconAlignLeft,
@@ -57,5 +59,10 @@ export const textsOf = (value: unknown) =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
 
 /** A select option's label, by the value the ticket keeps. */
-export const optionLabel = (field: Field, option: string) =>
-  field.options.find((item) => item.value === option)?.label ?? option;
+export const useOptionLabel = () => {
+  const { t } = useTranslation('frontline');
+
+  return (field: Field, option: string) =>
+    ticketOption(field.options, option)?.label ??
+    t('ticket-unknown-option', 'Unknown ({{value}})', { value: option });
+};
