@@ -1,12 +1,14 @@
 import { IconCalendarPlus, IconMessage, IconSend, IconTrash, IconUser } from '@tabler/icons-react';
 import {
   Button,
+  Export,
   ListFilter,
   RecordTable,
   type RecordTableColumnDef,
   RecordTableInlineCell,
   type TListFilterField,
   useFormat,
+  useListFilterParams,
   useOpenRecord,
   ViewBar,
 } from 'erxes-ui';
@@ -128,6 +130,7 @@ const useFields = (fields: FormField[]): TListFilterField[] => {
 export const FormSubmissions = ({ form, fields }: { form: Form; fields: FormField[] }) => {
   const { t } = useTranslation('frontline');
   const manage = form.canManage;
+  const { filter, search } = useListFilterParams();
   const { deleteSubmissions, isPending: deleting } = useDeleteSubmissions();
 
   const list = useSubmissions(form.id);
@@ -138,7 +141,16 @@ export const FormSubmissions = ({ form, fields }: { form: Form; fields: FormFiel
   return (
     <>
       <ViewBar allLabel={t('all-submissions', 'All submissions')}>
-        <ListFilter id={LIST} fields={useFields(fields)} totalCount={totalCount} />
+        <ListFilter id={LIST} fields={useFields(fields)} totalCount={totalCount}>
+          <Export
+            recordType="frontline:form_submission"
+            getFilters={() => ({
+              formId: form.id,
+              ...(filter && { filter }),
+              ...(search && { search }),
+            })}
+          />
+        </ListFilter>
       </ViewBar>
       {error ? (
         <ListError error={error} />

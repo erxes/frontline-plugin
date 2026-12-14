@@ -133,7 +133,7 @@ export const WorkspaceNav = ({
  * How wide the open section's column is: settings read best narrow, a builder needs room, and a
  * list (`flush`) fills it with its own bar and scrolling.
  */
-const WIDTHS = { settings: 'max-w-3xl', wide: 'max-w-6xl' } as const;
+const WIDTHS = { settings: 'max-w-3xl', wide: 'max-w-6xl', full: '@container' } as const;
 
 type Width = keyof typeof WIDTHS | 'flush';
 

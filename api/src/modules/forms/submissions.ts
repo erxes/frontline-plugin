@@ -12,6 +12,7 @@ import { FilterInput, likeText } from '../filter.ts';
 import { firstPageCount, orderOf, PageInput, PageOutput } from '../paging.ts';
 import { Answer, typeError } from './answers.ts';
 import { fieldColumns } from './fields.ts';
+import { unanswered } from './logic.ts';
 import { Ids } from '../fields.ts';
 import { formFor, formsFor } from './shared.ts';
 
@@ -66,7 +67,7 @@ export const answered = (search: string) => sql`exists (
  * What the submissions list's filter bar narrows by: `SUBMISSION_FILTER`, and each of the
  * form's fields as `subject.answer.<field id>`.
  */
-const filterFields = async (tx: Tx, formId: string): Promise<FilterFields> => {
+export const submissionFilters = async (tx: Tx, formId: string): Promise<FilterFields> => {
   const fields = await tx
     .select({ id: formFields.id })
     .from(formFields)
@@ -118,7 +119,7 @@ const list = reads(PERMISSIONS.channelView)
     const matches = and(
       eq(formSubmissions.formId, input.formId),
       input.search ? answered(input.search) : undefined,
-      compileFilter(await filterFields(tx, input.formId), input.filter, { me: member.userId }),
+      compileFilter(await submissionFilters(tx, input.formId), input.filter, { me: member.userId }),
     );
 
     const rows = await submissionRows(tx)
@@ -166,7 +167,7 @@ const update = writes(PERMISSIONS.channelView)
       eq(formAnswers.fieldId, input.fieldId),
     );
 
-    if (input.value === null || input.value === '') {
+    if (input.value === null || unanswered(input.value)) {
       await tx.delete(formAnswers).where(where);
     } else {
       const message = typeError(field, input.value);

@@ -167,18 +167,18 @@ export const FormBuilder = ({ form, fields }: { form: Form; fields: FormField[] 
   const [preview, setPreview] = useState(true);
 
   return (
-    <div className={preview ? 'grid grid-cols-1 gap-4 lg:grid-cols-5' : 'flex flex-col gap-4'}>
+    <div className={preview ? 'grid grid-cols-1 gap-4 @4xl:grid-cols-5' : 'flex flex-col gap-4'}>
       <Button
         variant="outline"
         size="sm"
-        className="justify-self-end self-end lg:col-span-5"
+        className="justify-self-end self-end @4xl:col-span-5"
         aria-pressed={preview}
         onClick={() => setPreview(!preview)}
       >
         {preview ? t('form-hide-preview', 'Hide preview') : t('form-show-preview', 'Show preview')}
       </Button>
       <fieldset disabled={!form.canManage} className="contents">
-        <div className="flex min-w-0 flex-col gap-4 lg:col-span-3">
+        <div className="flex min-w-0 flex-col gap-4 @4xl:col-span-3">
           <DndContext {...context}>
             {layout.map((ids, index) => (
               <StepCard
@@ -206,7 +206,10 @@ export const FormBuilder = ({ form, fields }: { form: Form; fields: FormField[] 
           )}
         </div>
       </fieldset>
-      <div hidden={!preview} className="min-w-0 lg:col-span-2 lg:sticky lg:top-0 lg:self-start">
+      <div
+        hidden={!preview}
+        className="min-w-0 @4xl:col-span-2 @4xl:sticky @4xl:top-0 @4xl:self-start"
+      >
         <DevicePreview>
           <FormScreens form={form} fields={fields} />
         </DevicePreview>

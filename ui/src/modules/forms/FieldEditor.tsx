@@ -130,6 +130,11 @@ export const FieldEditor = ({
 }) => {
   const { t } = useTranslation('frontline');
   const [open, setOpen] = useState(false);
+
+  const duplicate =
+    field.type.startsWith('core:customer:') &&
+    fields.find((other) => other.type === field.type)?.id !== field.id;
+
   const update = useMutation(orpc.forms.fields.update.mutationOptions(useFormChange()));
 
   const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({
@@ -181,6 +186,14 @@ export const FieldEditor = ({
             <FieldRowEnd field={field} canManage={canManage} />
           </div>
         </div>
+        {duplicate && (
+          <p role="alert" className="px-3 pb-2 text-xs text-destructive-text">
+            {t(
+              'field-duplicate-customer',
+              'Only the first field of this type updates the customer. Change the type or remove the duplicate.',
+            )}
+          </p>
+        )}
         <Collapsible.Panel>
           <FieldSettings field={field} fields={fields} />
         </Collapsible.Panel>

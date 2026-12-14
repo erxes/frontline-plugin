@@ -12,15 +12,37 @@ import {
 } from 'erxes-ui';
 import { type ReactNode, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useLocation } from 'react-router-dom';
 import type { Paging } from './paging.ts';
 
 /** Keep the page trigger inside the scrolling rows and bulk actions outside. */
-export const PagedRows = ({ paging, children }: { paging: Paging; children: ReactNode }) => (
-  <div className="min-h-0 flex-1 overflow-y-auto">
-    {children}
-    <LoadPage paging={paging} />
-  </div>
-);
+export const PagedList = ({ paging, children }: { paging: Paging; children: ReactNode }) => {
+  const { pathname, search } = useLocation();
+  const cache = useQueryClient();
+
+  const restore = useCallback(
+    (node: HTMLDivElement | null) => {
+      if (!node) return;
+
+      // Keep the offset alongside the cached pages while a record is open.
+      const key = ['frontline', 'scroll', pathname, search];
+      node.scrollTop = cache.getQueryData<number>(key) ?? 0;
+
+      return () => {
+        cache.setQueryData(key, node.scrollTop);
+      };
+    },
+    [cache, pathname, search],
+  );
+
+  return (
+    <div ref={paging.isPending ? undefined : restore} className="min-h-0 flex-1 overflow-y-auto">
+      <LoadPage paging={paging} newer />
+      {children}
+      <LoadPage paging={paging} />
+    </div>
+  );
+};
 
 /** What an empty list says: "No results" while filtered, otherwise `title` and how to start. */
 export const ListEmpty = ({
