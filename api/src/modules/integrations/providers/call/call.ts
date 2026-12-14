@@ -1,17 +1,42 @@
 import { ORPCError } from '@orpc/server';
 import { z } from 'zod';
 import { config as settings } from '#/config.ts';
+import { isBlockedIp } from '#/modules/outbound.ts';
+import { webhookKeyOf } from '../../store.ts';
 import { withOrg } from '#/db/client.ts';
 import { defineProvider, type OpenAccount } from '../../provider.ts';
 import { checkPbx } from './pbx.ts';
 import { followedQueues, routeCalls, unrouteCalls } from './relay.ts';
 
+export const Host = z
+  .string()
+  .trim()
+  .regex(/^[a-z0-9.-]+(:\d{1,5})?$/i, 'A host name, with a port if not 443')
+  .refine((host) => !isBlockedIp(host.replace(/:\d+$/, '')), 'A public address, not a private one');
+
+export const TimeZone = z
+  .string()
+  .refine((zone) => zone === 'UTC' || Intl.supportedValuesOf('timeZone').includes(zone), {
+    message: 'An IANA time zone, such as Asia/Ulaanbaatar',
+  });
+
+export const Phone = z.string().trim().min(3).max(30);
+
+export const RecordUrl = z
+  .union([
+    z.literal(''),
+    z
+      .url({ protocol: /^https?$/, message: 'A web address, such as https://…' })
+      .refine((url) => !isBlockedIp(new URL(url).hostname), 'A public address, not a private one'),
+  ])
+  .default('');
+
 /** A Grandstream UCM's settings, without secrets. */
 const PbxConfig = z.object({
   /** Its HTTPS API: `pbx.example.com` or `pbx.example.com:8089`. */
-  host: z.string(),
+  host: Host,
   /** The organisation's number on it. */
-  phone: z.string(),
+  phone: Phone,
   /**
    * The trunk calls come in through and the one they go out on, as the PBX names them: a live
    * event through one of them says its direction. Empty, the event's own type does.
@@ -19,12 +44,12 @@ const PbxConfig = z.object({
   srcTrunk: z.string().default(''),
   dstTrunk: z.string().default(''),
   /** Its clock's IANA zone: CDR times are wall-clock times there. */
-  timeZone: z.string(),
+  timeZone: TimeZone,
 });
 
 const PbxSecret = z.object({
   /** Signs what pbx-relay, or a bridge run by hand, posts: `x-erxes-signature`. */
-  webhookSecret: z.string(),
+  webhookSecret: z.string().min(1),
 });
 
 /**
@@ -50,6 +75,11 @@ export const pbxOf = ({
   ...callApi(),
 });
 
+const checkRoute = async ({ row }: Pick<OpenAccount<unknown, unknown>, 'row'>) =>
+  (await withOrg(row.orgId, (tx) => webhookKeyOf(tx, row)))
+    ? null
+    : 'Reconnect this line to issue a webhook address.';
+
 const noReplies = () =>
   Promise.reject(new ORPCError('BAD_REQUEST', { message: 'A phone call takes no written reply' }));
 
@@ -61,7 +91,7 @@ export const call = defineProvider({
   name: 'call',
   Config: PbxConfig,
   Secret: PbxSecret,
-  check: (account) => checkPbx(pbxOf(account)),
+  check: async (account) => (await checkRoute(account)) ?? checkPbx(pbxOf(account)),
   send: noReplies,
   disconnect: ({ row }) => unrouteCalls(row.id),
   repair: async ({ row, config, secret }, webhookKey) => {
@@ -77,9 +107,9 @@ export const call = defineProvider({
  */
 export const callpro = defineProvider({
   name: 'callpro',
-  Config: z.object({ phone: z.string(), recordUrl: z.string().default('') }),
+  Config: z.object({ phone: Phone, recordUrl: RecordUrl }),
   Secret: z.object({}),
   // CallPro has no API to ask: the line works while its address takes posts.
-  check: () => Promise.resolve(null),
+  check: checkRoute,
   send: noReplies,
 });

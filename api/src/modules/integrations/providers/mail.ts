@@ -14,7 +14,7 @@ import { automated } from './mailAutomated.ts';
 import { botText } from './botText.ts';
 import { addressesOf, MailData, replySubject } from './mailData.ts';
 import { readReport, type Reported, sentId, suppressedAmong } from './mailSuppressions.ts';
-import { type SyncState, syncFailure } from './mailSync.ts';
+import { MAIL_REPAIR, type SyncState, syncFailure } from './mailSync.ts';
 
 export const Server = z.object({
   host: z.string().trim().min(1).max(255),
@@ -24,9 +24,7 @@ export const Server = z.object({
   user: z.string().trim().min(1).max(320),
 });
 
-const Config = z.object({ imap: Server, smtp: Server });
-
-const Secret = z.object({ imapPassword: z.string(), smtpPassword: z.string() });
+const Secret = z.object({ imapPassword: z.string().min(1), smtpPassword: z.string().min(1) });
 
 /** `Server` as a member types it: an IP must be public, and a name is checked when it's dialed. */
 export const ServerInput = Server.extend({
@@ -35,6 +33,8 @@ export const ServerInput = Server.extend({
     'A public address, not a private one',
   ),
 });
+
+const Config = z.object({ imap: ServerInput, smtp: ServerInput });
 
 /**
  * A member names the host, so it may only be a public address. A socket dials an IP without the
@@ -216,7 +216,9 @@ export const pullMail = async (
 
       const uidValidity = String(mailbox.uidValidity);
 
-      if (!state || state.uidValidity !== uidValidity)
+      if (state && state.uidValidity !== uidValidity) throw new Error('INBOX identifiers changed');
+
+      if (!state)
         return {
           messages: [],
           suppressed: [],
@@ -229,9 +231,8 @@ export const pullMail = async (
       const found = await client.search({ uid: `${state.lastUid + 1}:*` }, { uid: true });
 
       // A failed search gives false or nothing.
-      const fresh = (Array.isArray(found) ? found : [])
-        .filter((uid) => uid > state.lastUid)
-        .toSorted((a, b) => a - b);
+      if (!Array.isArray(found)) throw new Error('INBOX search failed');
+      const fresh = found.filter((uid) => uid > state.lastUid).toSorted((a, b) => a - b);
 
       if (fresh.length === 0) return { messages, suppressed, state };
 
@@ -296,7 +297,9 @@ export const checkMail = async (config: z.infer<typeof Config>, secret: z.infer<
 
     return null;
   } catch (error) {
-    return error instanceof Error ? error.message : 'The mail server refused the login';
+    logger.warn({ err: error }, 'mail login failed');
+
+    return MAIL_REPAIR;
   }
 };
 

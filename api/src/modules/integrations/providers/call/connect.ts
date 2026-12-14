@@ -11,7 +11,6 @@ import { PERMISSIONS } from '#/permissions.ts';
 import { type Tx, withOrg } from '#/db/client.ts';
 import { callOperators, callQueues } from '#/db/calls.ts';
 import { currentConnection, integrationAccounts } from '#/db/integrations.ts';
-import { isBlockedIp } from '#/modules/outbound.ts';
 import { reads, writesWithCore } from '#/orpc.ts';
 import {
   Account,
@@ -22,24 +21,12 @@ import {
   saveAccount,
   webhookKeyOf,
 } from '../../store.ts';
-import { call, callApi } from './call.ts';
+import { call, callApi, Host, Phone, TimeZone } from './call.ts';
 import { Lines, saveLines } from './lines.ts';
 import { checkPbx } from './pbx.ts';
 import { queueChannelsOf, saveQueueChannels } from './queueChannels.ts';
 import { takesCalls } from './record.ts';
 import { callWebhookUrl, followedQueues, routeCalls, sameRoute, unrouteCalls } from './relay.ts';
-
-const Host = z
-  .string()
-  .trim()
-  .regex(/^[a-z0-9.-]+(:\d{1,5})?$/i, 'A host name, with a port if not 443')
-  .refine((host) => !isBlockedIp(host.replace(/:\d+$/, '')), 'A public address, not a private one');
-
-const TimeZone = z.string().refine((zone) => Intl.supportedValuesOf('timeZone').includes(zone), {
-  message: 'An IANA time zone, such as Asia/Ulaanbaatar',
-});
-
-export const Phone = z.string().trim().min(3).max(30);
 
 /** A trunk's name on the PBX, as its CDRs and events name it. */
 const Trunk = z.string().trim().max(100).default('');

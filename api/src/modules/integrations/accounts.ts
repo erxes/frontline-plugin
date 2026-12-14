@@ -14,6 +14,7 @@ import {
 } from '#/db/integrations.ts';
 import { logger } from '#/logger.ts';
 import { reads, writes, writesWithCore } from '#/orpc.ts';
+import { MAIL_REPAIR } from './providers/mailSync.ts';
 import { signalLines } from './providers/call/lines.ts';
 import { notifyMembers } from '../notify.ts';
 import { AccountRefused, type AccountRow } from './provider.ts';
@@ -34,7 +35,19 @@ export const checkAccount = async (row: AccountRow, repair?: { webhookKey: strin
 
       return provider.check();
     })
-    .catch((failure: unknown) => (failure instanceof Error ? failure.message : String(failure)));
+    .catch((failure: unknown) => {
+      logger.warn({ err: failure, accountId: row.id }, 'account check failed');
+
+      return 'Check the account settings and reconnect.';
+    });
+
+  if (error && row.provider === 'mail') return recordCheck(row, MAIL_REPAIR);
+
+  if (error && (row.provider === 'call' || row.provider === 'callpro'))
+    return recordCheck(
+      row,
+      'Check the phone settings and webhook, then reconnect the line and verify calls.',
+    );
 
   return recordCheck(row, error);
 };
@@ -44,7 +57,11 @@ export const checkAccount = async (row: AccountRow, repair?: { webhookKey: strin
  * connected an account that just broke hears of it once: the row stays locked while it changes,
  * so of two replies that find the token refused at once, only the first tells.
  */
-export const recordCheck = async (row: AccountRow, error: string | null) => {
+export const recordCheck = async (
+  row: AccountRow,
+  error: string | null,
+  retry?: { failedRuns: number; retryAt: number },
+) => {
   const { checked, wasHealthy } = await withOrg(row.orgId, async (tx) => {
     const [locked] = await tx
       .select({ status: integrationAccounts.status })
@@ -54,7 +71,14 @@ export const recordCheck = async (row: AccountRow, error: string | null) => {
 
     const [updated] = await tx
       .update(integrationAccounts)
-      .set({ status: error ? 'broken' : 'healthy', error, checkedAt: sql`now()` })
+      .set({
+        status: error ? 'broken' : 'healthy',
+        error,
+        checkedAt: sql`now()`,
+        syncState:
+          retry &&
+          sql`(${integrationAccounts.syncState} - 'failure') || ${JSON.stringify(retry)}::jsonb`,
+      })
       .where(currentConnection(row))
       .returning(accountColumns);
 
@@ -150,7 +174,10 @@ const repair = writesWithCore(
   .handler(async ({ context: { tx, member, fromCore } }) => {
     if (!fromCore) throw new ORPCError('NOT_FOUND', { message: 'No such integration account' });
 
-    if (fromCore.status === 'healthy')
+    if (
+      fromCore.status === 'healthy' &&
+      (fromCore.provider === 'facebook' || fromCore.provider === 'instagram')
+    )
       await enqueueJob(tx, {
         orgId: member.orgId,
         name: JOBS.history.name,

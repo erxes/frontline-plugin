@@ -356,18 +356,22 @@ describe('mail', () => {
     const health = async () =>
       (await owner.integrations.accounts.list({ provider: 'mail' })).accounts;
 
-    // A server that stops answering is retried; the fifth failed run in a row shows it broken.
     mailbox.down = true;
-
-    for (let run = 1; run <= 4; run += 1) await sync('org-mail-d');
-    expect(await health()).toMatchObject([{ status: 'healthy', error: null }]);
     await sync('org-mail-d');
     expect(await health()).toMatchObject([
-      { status: 'broken', error: 'The last 5 mail syncs failed: Connection timed out' },
+      {
+        status: 'broken',
+        error: 'Check IMAP and SMTP settings, then reconnect the mailbox and verify delivery.',
+        syncState: { failedRuns: 1, lastUid: 2 },
+      },
     ]);
     expect(asked.notifications.at(-1)).toMatchObject({ title: 'An integration stopped working' });
 
     mailbox.down = false;
+    await sync('org-mail-d');
+    expect(await health()).toMatchObject([{ status: 'broken', syncState: { failedRuns: 1 } }]);
+    vi.setSystemTime(Date.now() + 121_000);
+    onTestFinished(() => void vi.useRealTimers());
     await sync('org-mail-d');
     expect(await health()).toMatchObject([{ status: 'healthy', error: null }]);
   });

@@ -4,7 +4,6 @@ import { z } from 'zod';
 import { reportSoon } from '../../catalog.ts';
 import { PERMISSIONS } from '#/permissions.ts';
 import { currentConnection, integrationAccounts } from '#/db/integrations.ts';
-import { isBlockedIp } from '#/modules/outbound.ts';
 import { writes } from '#/orpc.ts';
 import {
   Account,
@@ -14,18 +13,9 @@ import {
   intoChannel,
   saveAccount,
 } from '../../store.ts';
-import { newKey, Phone } from './connect.ts';
+import { Phone, RecordUrl } from './call.ts';
+import { newKey } from './connect.ts';
 import { EXTENSION, saveLines } from './lines.ts';
-
-/** Where CallPro serves the line's recordings, a call's at `id=<call id>`; empty, it keeps none. */
-const RecordUrl = z
-  .union([
-    z.literal(''),
-    z
-      .url({ protocol: /^https?$/, message: 'A web address, such as https://…' })
-      .refine((url) => !isBlockedIp(new URL(url).hostname), 'A public address, not a private one'),
-  ])
-  .default('');
 
 /** The members who answer the line, by the operator number CallPro posts as a call's `owner`. */
 const Operators = z
