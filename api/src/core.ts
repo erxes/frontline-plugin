@@ -289,6 +289,8 @@ export const JOBS = {
   discordGateway: { name: 'integrations.discord-gateway', cron: '* * * * *' },
   /** Copies a call's recording from the PBX to core's storage. */
   recording: { name: 'calls.recording', retry: { attempts: 5, delay: 60, maxDelay: 1800 } },
+  /** Loads what a repaired account's webhook missed, as the provider keeps it. */
+  history: { name: 'integrations.history', retry: { attempts: 5, delay: 60, maxDelay: 1800 } },
   /** Copies a Facebook or Instagram message's files from Meta's CDN to core's storage. */
   metaFiles: {
     name: 'integrations.meta-files',

@@ -1,7 +1,8 @@
 import { ORPCError } from '@orpc/server';
 import { eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { INTEGRATION_BROKEN } from '#/core.ts';
+import { enqueueJob } from '@erxes/plugin-sdk';
+import { INTEGRATION_BROKEN, JOBS } from '#/core.ts';
 import { PERMISSIONS } from '#/permissions.ts';
 import { withOrg } from '#/db/client.ts';
 import { integrationAccounts, PROVIDERS } from '#/db/integrations.ts';
@@ -107,11 +108,14 @@ const list = reads(PERMISSIONS.integrationView)
     return { accounts, canManage: member.can(PERMISSIONS.integrationManage) };
   });
 
+/** How far back a repair loads what the account's webhook missed. */
+const HISTORY_MS = 14 * 24 * 60 * 60 * 1000;
+
 /**
  * Repair, as the old plugin had it: points the provider's events at frontline again (Meta's page
  * subscription and relay route, Telegram's webhook), then asks whether the account works and
  * marks it healthy or broken. The provider is asked before any transaction opens, so a slow one
- * holds no connection.
+ * holds no connection. A healthy account then loads what it missed (`loadHistory`) in a job.
  */
 const repair = writesWithCore(
   PERMISSIONS.integrationManage,
@@ -128,10 +132,20 @@ const repair = writesWithCore(
 )
   .route({
     summary:
-      "Repair a connected account: point the provider's webhooks back here, then mark it healthy or broken",
+      "Repair a connected account: point the provider's webhooks back here, mark it healthy or broken, and load the last two weeks' messages it missed",
   })
   .output(Account)
-  .handler(({ context: { fromCore } }) => fromCore);
+  .handler(async ({ context: { tx, member, fromCore } }) => {
+    if (fromCore.status === 'healthy')
+      await enqueueJob(tx, {
+        orgId: member.orgId,
+        name: JOBS.history.name,
+        payload: { accountId: fromCore.id, since: new Date(Date.now() - HISTORY_MS).toISOString() },
+        dedupeKey: `history:${fromCore.id}:${fromCore.checkedAt?.toISOString() ?? ''}`,
+      });
+
+    return fromCore;
+  });
 
 /**
  * Disconnects the accounts: their keys go, then the provider stops sending their events. A

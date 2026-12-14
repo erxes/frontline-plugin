@@ -9,6 +9,7 @@ import { checkAccount, recordCheck } from './accounts.ts';
 import { reportIntegrations } from './catalog.ts';
 import { deliverInbound } from './inbound.ts';
 import type { AccountRow } from './provider.ts';
+import { providerOf } from './providers/index.ts';
 import { mail, pullMail } from './providers/mail.ts';
 import { queueMetaBackfill } from './providers/metaFiles.ts';
 import { SyncState, syncFailure } from './providers/mailSync.ts';
@@ -114,6 +115,27 @@ export const syncMail = async (job: PluginJobDelivery) => {
         logger.error({ err: error, accountId: row.id }, 'failed mail sync not recorded');
       }),
   );
+};
+
+const History = z.object({ accountId: z.string(), since: z.coerce.date() });
+
+/**
+ * Loads what reached a repaired account from `since` on, as the provider keeps it, for the
+ * messages its webhook missed: each joins its conversation at the time it was sent, and one the
+ * inbox has adds nothing. An account gone since, or a provider that keeps none, loads nothing.
+ */
+export const loadHistory = async (job: PluginJobDelivery) => {
+  const { accountId, since } = History.parse(job.payload);
+
+  const [row] = await withOrg(job.orgId, (tx) =>
+    tx.select().from(integrationAccounts).where(eq(integrationAccounts.id, accountId)),
+  );
+
+  const history = row && providerOf(row.provider).open(row).history;
+
+  if (!row || !history) return;
+
+  await deliverInbound(row, await history(since));
 };
 
 /**

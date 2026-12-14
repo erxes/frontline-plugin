@@ -136,15 +136,24 @@ const subscribeEach = async (orgId: string, pages: Page[], refused: RefusedPage[
   };
 };
 
-/**
- * Subscribes every page the connection may use (`pagesOf`) and the Instagram account linked to
- * each, on the token core gives (`credentials`), used once and never stored. A page Meta refuses
- * is left out and named in `refused`; only when no page connects does it fail.
- */
-const subscribePages = async (orgId: string, connectionId: string) => {
+/** The pages the connection may use (`pagesOf`), on the token core gives, used once and never stored. */
+const connectionPages = async (orgId: string, connectionId: string) => {
   const { accessToken, appId, appSecret } = await askCore(credentialsOf(orgId, connectionId));
-  const found = await askMeta(pagesOf(accessToken, { appId, appSecret }));
-  const done = await subscribeEach(orgId, found.pages, found.refused);
+
+  return askMeta(pagesOf(accessToken, { appId, appSecret }));
+};
+
+/**
+ * Subscribes the connection's pages, only those in `pageIds` when it names some, and the
+ * Instagram account linked to each. A page Meta refuses is left out and named in `refused`; only
+ * when no page connects does it fail.
+ */
+const subscribePages = async (orgId: string, connectionId: string, pageIds?: string[]) => {
+  const found = await connectionPages(orgId, connectionId);
+  const picked = pageIds && new Set(pageIds);
+  const pages = picked ? found.pages.filter((page) => picked.has(page.id)) : found.pages;
+  const refused = picked ? found.refused.filter((page) => picked.has(page.pageId)) : found.refused;
+  const done = await subscribeEach(orgId, pages, refused);
 
   if (done.accounts.length === 0)
     throw new ORPCError('BAD_REQUEST', {
@@ -174,23 +183,65 @@ const savePages = (
     return saved;
   });
 
+/** The pages a Facebook connection may connect, for a member to pick from; never their tokens. */
+const pages = readsWithCore(
+  PERMISSIONS.integrationManage,
+  z.object({ connectionId: z.string().min(1) }),
+  (member, input) => connectionPages(member.orgId, input.connectionId),
+)
+  .route({
+    summary:
+      'List the Facebook pages a connection may connect, with their linked Instagram accounts, to pick from',
+  })
+  .output(
+    z.object({
+      data: z.array(
+        z.object({ id: z.string(), name: z.string(), instagram: z.string().nullable() }),
+      ),
+    }),
+  )
+  .handler(({ context: { fromCore } }) => ({
+    data: [
+      ...fromCore.pages.map((page) => ({
+        id: page.id,
+        name: page.name,
+        instagram: page.instagram_business_account?.username ?? null,
+      })),
+      ...fromCore.refused.map((page) => ({
+        id: page.pageId,
+        name: page.name ?? page.pageId,
+        instagram: null,
+      })),
+    ],
+  }));
+
 /**
- * Connects the connection's pages (`subscribePages`). Meta and meta-relay are asked before the
- * transaction opens. Each account records the connection, whose app checks its webhooks. Pages
- * connected before are refreshed and linked to it. Started from a channel, they join it.
+ * Connects the connection's pages (`subscribePages`): those in `pageIds`, or every one. Meta and
+ * meta-relay are asked before the transaction opens. Each account records the connection, whose
+ * app checks its webhooks. Pages connected before are refreshed and linked to it. Started from a
+ * channel, the member picks the pages, and only they join it.
  */
 const connect = writesWithCore(
   PERMISSIONS.integrationManage,
-  z.object({ connectionId: z.string().min(1), ...Into }),
+  z
+    .object({
+      connectionId: z.string().min(1),
+      pageIds: z.array(z.string().min(1)).min(1).max(200).optional(),
+      ...Into,
+    })
+    .refine((input) => !input.channelId || input.pageIds, {
+      message: 'Pick the pages that join the channel',
+      path: ['pageIds'],
+    }),
   async (member, input) => {
     await checkInto(member, input.channelId);
 
-    return subscribePages(member.orgId, input.connectionId);
+    return subscribePages(member.orgId, input.connectionId, input.pageIds);
   },
 )
   .route({
     summary:
-      'Connect every page a Facebook connection may use and their linked Instagram accounts, optionally to a channel; pages Meta refuses come back in refused',
+      'Connect the Facebook pages you pick, or every page a connection may use, with their linked Instagram accounts, optionally to a channel; pages Meta refuses come back in refused',
   })
   .output(
     z.object({
@@ -205,7 +256,7 @@ const connect = writesWithCore(
     refused: fromCore.refused,
   }));
 
-export const metaConnectProcedures = { connections, connect };
+export const metaConnectProcedures = { connections, pages, connect };
 
 const Changed = z.object({ key: z.string(), connectionId: z.string(), change: z.string() });
 

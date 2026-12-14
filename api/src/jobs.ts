@@ -6,7 +6,7 @@ import { takeBackWaiting } from '#/modules/inbox/agentTakeBack.ts';
 import { checkReplies, sendAwayReply } from '#/modules/inbox/replyCheck.ts';
 import { sendReply } from '#/modules/inbox/send.ts';
 import { publishScheduled } from '#/modules/knowledgebase/publish.ts';
-import { checkAccounts, syncMail } from '#/modules/integrations/jobs.ts';
+import { checkAccounts, loadHistory, syncMail } from '#/modules/integrations/jobs.ts';
 import { copyRecording } from '#/modules/integrations/providers/call/recording.ts';
 import { keepDiscordGateways } from '#/modules/integrations/providers/discordGateway.ts';
 import { copyPicture } from '#/modules/integrations/pictures.ts';
@@ -26,6 +26,7 @@ export const JOB_RUNS: Record<string, (job: PluginJobDelivery) => Promise<unknow
   [JOBS.send.name]: sendReply,
   [JOBS.mailSync.name]: syncMail,
   [JOBS.check.name]: checkAccounts,
+  [JOBS.history.name]: loadHistory,
   [JOBS.discordGateway.name]: keepDiscordGateways,
   [JOBS.recording.name]: copyRecording,
   [JOBS.metaFiles.name]: copyMetaFiles,

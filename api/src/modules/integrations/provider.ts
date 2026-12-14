@@ -46,6 +46,11 @@ export interface InboundMessage {
   fromTeam?: boolean;
   /** Runs in the transaction that keeps the message when it is new, with the row it got. */
   kept?: (tx: Tx, message: { id: string; orgId: string }) => Promise<unknown>;
+  /**
+   * When it was sent, for history loaded after the fact (`ProviderSpec.history`): it is kept at
+   * that moment, and nothing is announced, answered or started for it.
+   */
+  sentAt?: Date;
 }
 
 /** A file in a message the provider holds: read only to keep it. */
@@ -148,6 +153,11 @@ interface ProviderSpec<Config, Secret> {
    * webhook stopped. `webhookKey` is the key its deliveries name it by.
    */
   repair?: (account: OpenAccount<Config, Secret>, webhookKey: string | null) => Promise<void>;
+  /**
+   * The messages the provider keeps from `since` on, oldest first, each with its `sentAt`, for a
+   * repair to load what its webhook missed.
+   */
+  history?: (account: OpenAccount<Config, Secret>, since: Date) => Promise<InboundMessage[]>;
   /** The name of a person the provider's events give only by id, or null when it has none. */
   whoIs?: (account: OpenAccount<Config, Secret>, externalId: string) => Promise<Person | null>;
   /**
@@ -170,7 +180,7 @@ export interface Person {
 export const defineProvider = <Config, Secret>(spec: ProviderSpec<Config, Secret>) => ({
   name: spec.name,
   open: (row: AccountRow) => {
-    const { react, typing, repair, pictureOf } = spec;
+    const { react, typing, repair, history, pictureOf } = spec;
 
     const account: OpenAccount<Config, Secret> = {
       row,
@@ -193,6 +203,7 @@ export const defineProvider = <Config, Secret>(spec: ProviderSpec<Config, Secret
       repair: async (webhookKey: string | null) => {
         await repair?.(account, webhookKey);
       },
+      history: history ? (since: Date) => history(account, since) : null,
       whoIs: async (externalId: string) => (await spec.whoIs?.(account, externalId)) ?? null,
       pictureOf: pictureOf ? (externalId: string) => pictureOf(account, externalId) : null,
     };

@@ -5,17 +5,16 @@ import { CONVERSATION_EVENTS, MESSAGE_RECEIVED_EVENT } from '#/core.ts';
 import type { MessageBlock } from '#/db/blocks.ts';
 import { type Tx, withOrg } from '#/db/client.ts';
 import { conversations, integrations, messages } from '#/db/inbox.ts';
-import { channels, ReplyPolicy } from '#/db/schema.ts';
 import type { StoredFile } from '#/db/table.ts';
 import { afterCustomerMessage } from './replies.ts';
-import { ANSWERED, startWaiting, waitEnded } from './replyClock.ts';
+import { waitEnded } from './replyClock.ts';
 import {
   conversationLink,
   publishConversationEvents,
   signalArrival,
   signalConversations,
-  statusFrom,
 } from './shared.ts';
+import { customerWrote, historyWrote, teamWrote } from './written.ts';
 
 /**
  * Publishes a customer's message for automations, keyed by the message so a replay adds nothing.
@@ -60,6 +59,11 @@ export type Incoming = {
   /** The team wrote it outside erxes: kept as sent, by `sentBy` if a member did it here, and answers the customer. */
   fromTeam?: boolean;
   sentBy?: string;
+  /**
+   * When the provider says it was sent, for history loaded after the fact: kept at that moment,
+   * with no event, reply clock, away message, assignment or arrival.
+   */
+  sentAt?: Date;
 };
 
 /** The conversation `incoming` belongs to, locked, or a new one with its `started` event. */
@@ -114,6 +118,7 @@ const conversationOf = async (tx: Tx, orgId: string, incoming: Incoming) => {
       integrationId: incoming.integrationId,
       customerId: incoming.customerId,
       externalId: incoming.externalConversationId,
+      ...(incoming.sentAt && { createdAt: incoming.sentAt, lastMessageAt: incoming.sentAt }),
     })
     .onConflictDoNothing({
       target: [conversations.orgId, conversations.integrationId, conversations.externalId],
@@ -142,15 +147,16 @@ const conversationOf = async (tx: Tx, orgId: string, incoming: Incoming) => {
     return { ...joined, kind: integration.kind, channelId: integration.channelId };
   }
 
-  await publishConversationEvents(tx, orgId, null, [
-    {
-      conversationId: created.id,
-      customerId: created.customerId,
-      type: CONVERSATION_EVENTS.started.type,
-      summary: 'Started a conversation',
-      payload: { integrationId: incoming.integrationId },
-    },
-  ]);
+  if (!incoming.sentAt)
+    await publishConversationEvents(tx, orgId, null, [
+      {
+        conversationId: created.id,
+        customerId: created.customerId,
+        type: CONVERSATION_EVENTS.started.type,
+        summary: 'Started a conversation',
+        payload: { integrationId: incoming.integrationId },
+      },
+    ]);
 
   return { ...created, kind: integration.kind, channelId: integration.channelId };
 };
@@ -165,72 +171,6 @@ const messageWith = async (tx: Tx, conversationId: string, externalId: string | 
     .where(and(eq(messages.conversationId, conversationId), eq(messages.externalId, externalId)));
 
   return found?.id;
-};
-
-/** Whether the conversation's customer already waits on a reply, and its channel's rules. */
-const waitingOf = async (tx: Tx, conversationId: string) => {
-  const [row] = await tx
-    .select({
-      waitingSince: conversations.waitingSince,
-      firstRespondedAt: conversations.firstRespondedAt,
-      replyPolicy: channels.replyPolicy,
-    })
-    .from(conversations)
-    .innerJoin(channels, eq(channels.id, conversations.channelId))
-    .where(eq(conversations.id, conversationId));
-
-  if (!row) throw new ORPCError('INTERNAL_SERVER_ERROR');
-
-  return { ...row, replyPolicy: ReplyPolicy.parse(row.replyPolicy) };
-};
-
-/**
- * The conversation after its customer's `message`: unread by everyone, reopened, and waiting on a
- * reply unless a member started it. Returns whether the wait began now, and the channel's rules.
- */
-const customerWrote = async (
-  tx: Tx,
-  conversationId: string,
-  message: { content: string; createdAt: Date },
-  incoming: Pick<Incoming, 'outgoing'>,
-) => {
-  const waiting = await waitingOf(tx, conversationId);
-  const waits = incoming.outgoing ? {} : startWaiting(waiting);
-
-  await tx
-    .update(conversations)
-    .set({
-      content: message.content,
-      messageCount: sql`${conversations.messageCount} + 1`,
-      lastMessageAt: message.createdAt,
-      customerRespondedLast: true,
-      readBy: sql`'{}'`,
-      status: statusFrom('resolved', 'open'),
-      resolvedAt: null,
-      resolvedBy: null,
-      ...waits,
-    })
-    .where(eq(conversations.id, conversationId));
-
-  return { started: 'waitingSince' in waits, replyPolicy: waiting.replyPolicy };
-};
-
-/** The conversation after the team's own reply from outside erxes: answered, its unread state kept. */
-const teamWrote = async (
-  tx: Tx,
-  conversationId: string,
-  message: { content: string; createdAt: Date },
-) => {
-  await tx
-    .update(conversations)
-    .set({
-      content: message.content,
-      messageCount: sql`${conversations.messageCount} + 1`,
-      lastMessageAt: message.createdAt,
-      customerRespondedLast: false,
-      ...ANSWERED,
-    })
-    .where(eq(conversations.id, conversationId));
 };
 
 /**
@@ -258,6 +198,7 @@ export const receiveIn = async (tx: Tx, orgId: string, incoming: Incoming) => {
       externalId: incoming.externalId,
       providerData: incoming.providerData,
       replyToId,
+      ...(incoming.sentAt && { createdAt: incoming.sentAt, queuedAt: incoming.sentAt }),
       ...(incoming.fromTeam && {
         customerId: null,
         userId: incoming.sentBy,
@@ -284,8 +225,11 @@ export const receiveIn = async (tx: Tx, orgId: string, incoming: Incoming) => {
     return { message: existing, changed: null };
   }
 
-  if (incoming.fromTeam) {
-    await teamWrote(tx, conversation.id, message);
+  // History and the team's own replies start nothing: no event, clock or arrival.
+  if (incoming.sentAt || incoming.fromTeam) {
+    await (incoming.sentAt
+      ? historyWrote(tx, conversation.id, message, Boolean(incoming.fromTeam))
+      : teamWrote(tx, conversation.id, message));
 
     return { message, changed: conversation };
   }

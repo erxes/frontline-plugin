@@ -13,6 +13,7 @@ import {
 import { type MetaAccount, reactThrough, typing, watched } from './metaActions.ts';
 import { blockMessages, blockText, plainText, quickReplies, textMessage } from './metaBlocks.ts';
 import { graph, Secret } from './metaGraph.ts';
+import { metaHistory } from './metaHistory.ts';
 import { metaText } from './metaText.ts';
 import { routeThroughRelay, unrouteFromRelay } from './metaRelay.ts';
 import { postOfThread } from './metaWebhook.ts';
@@ -354,6 +355,8 @@ export const facebook = defineProvider({
   disconnect: disconnectFrom('facebook'),
   repair: (account, webhookKey) =>
     resubscribe('facebook', account, account.row.externalId, webhookKey),
+  history: (account, since) =>
+    metaHistory(account, { platform: 'messenger', pageId: account.row.externalId }, since),
   whoIs: whoIsOn('facebook'),
   pictureOf: pictureOn,
 });
@@ -370,6 +373,8 @@ export const instagram = defineProvider({
   disconnect: disconnectFrom('instagram'),
   repair: (account, webhookKey) =>
     resubscribe('instagram', account, account.config.pageId, webhookKey),
+  history: (account, since) =>
+    metaHistory(account, { platform: 'instagram', pageId: account.config.pageId }, since),
   whoIs: whoIsOn('instagram'),
   pictureOf: pictureOn,
 });
