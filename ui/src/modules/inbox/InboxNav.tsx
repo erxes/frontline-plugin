@@ -127,7 +127,7 @@ export const InboxNav = () => {
   const { t } = useTranslation('frontline');
   const main = useCan()('inboxAll');
   const inboxes = useInboxes();
-  const last = useLastInbox(inboxes.error ? [] : inboxes.data);
+  const last = useLastInbox(inboxes.data);
   const first = inboxes.data?.[0];
   const team = last?.id ?? (main ? undefined : first?.id);
   const counts = useInboxCounts().data;
@@ -135,7 +135,7 @@ export const InboxNav = () => {
   useInboxSignal();
   useArrivalSound();
 
-  if (!main && (!team || inboxes.error)) return null;
+  if (!main && !team) return null;
   const to = last?.to ?? (team ? channelPath(team, 'inbox') : INBOX_PATH);
 
   return (
@@ -154,7 +154,7 @@ export const InboxGroups = () => {
   const { filter, search } = useListFilterParams();
   const main = useCan()('inboxAll');
   const inboxes = useInboxes();
-  const channels = inboxes.error ? [] : (inboxes.data ?? []);
+  const channels = inboxes.data ?? [];
   const personal = channels.find((channel) => channel.personal);
   const current = channels.find((channel) => channel.id === channelOfPath(pathname));
   const counts = useInboxCounts(main ? undefined : (current?.id ?? null)).data;
@@ -180,11 +180,9 @@ export const InboxGroups = () => {
         </Sidebar.Menu>
       </Sidebar.Group>
       {queuePath && <Queues counts={counts} path={queuePath} />}
-      {inboxes.isPending ? (
-        <NavSkeleton />
-      ) : inboxes.error ? (
-        <RetryButton error={inboxes.error} retry={() => void inboxes.refetch()} />
-      ) : (
+      {inboxes.isPending && <NavSkeleton />}
+      {inboxes.error && <RetryButton error={inboxes.error} retry={() => void inboxes.refetch()} />}
+      {inboxes.data && (
         <Channels
           channels={channels.filter((channel) => !channel.personal)}
           badges={badges}

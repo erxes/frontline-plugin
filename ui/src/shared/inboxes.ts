@@ -1,4 +1,4 @@
-import type { InferClientOutputs } from '@orpc/client';
+import { type InferClientOutputs, ORPCError } from '@orpc/client';
 import type { Client } from '@frontline/api';
 import { useQuery } from '@tanstack/react-query';
 import { useHostSession } from 'erxes-ui';
@@ -29,13 +29,18 @@ export const useInboxes = (conversationId?: string) => {
     input: { conversationId: conversationId || undefined },
   });
 
-  return useQuery({
+  const { data, error, isPending, refetch } = useQuery({
     ...options,
     queryKey: [...options.queryKey, useInboxAccess()],
     enabled: useCan()('inboxView'),
     staleTime: conversationId ? 0 : REFERENCE_MS,
     retry: false,
   });
+
+  // Keep this member's links through a temporary outage, but never after a refusal.
+  const refused = error instanceof ORPCError && error.status < 500;
+
+  return { data: refused ? undefined : data, error, isPending, refetch };
 };
 
 /** A channel scope narrows the queues. Channel and source badges always cover every permitted destination. */

@@ -272,6 +272,9 @@ test('a restricted member can follow a shared link and switch teams before count
     .getByRole('link', { name: 'Participated' })
     .press('Enter');
   await expect(page).toHaveURL(new RegExp(`/channels/${support.id}/inbox.*participantIds`));
+  await expect(second).toHaveAttribute('href', /participantIds/);
+  await second.press('Enter');
+  await expect(page).toHaveURL(/participantIds/);
   await page.goto(INBOX);
   await expect(page).toHaveURL(new RegExp(`/channels/${support.id}/inbox.*participantIds`));
 });

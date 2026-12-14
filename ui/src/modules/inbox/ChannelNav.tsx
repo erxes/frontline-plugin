@@ -100,8 +100,7 @@ export const ChannelItem = ({ channel, badge }: { channel: Channel; badge?: Chan
   const open = toggled ?? inside;
   const prefetch = usePrefetchInbox();
   const inbox = channelPath(channel.id, 'inbox');
-  const saved = useInboxDestination(channel.id);
-  const to = inside ? inbox : saved;
+  const to = useInboxDestination(channel.id);
   const works = useCan()('channelView');
 
   const faces =
