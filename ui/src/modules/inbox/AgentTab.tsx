@@ -226,7 +226,7 @@ const Answering = ({
   const turn = (agent: boolean) => {
     const [only, ...others] = agents;
 
-    setChoosing(agent);
+    setChoosing(agent && (!only || others.length > 0));
 
     if (!agent && agentId) pick(null);
 

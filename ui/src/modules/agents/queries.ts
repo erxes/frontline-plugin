@@ -82,10 +82,12 @@ export const useSetAgent = () => {
 
   const setAsync = async (input: SetAgent) => {
     if (input.agentId) {
-      const agent = await orpc.agents.get.call({ id: input.agentId }).catch(change.onError);
+      const agent = await orpc.integrations.reviewAgent
+        .call({ id: input.id, agentId: input.agentId })
+        .catch(change.onError);
 
-      if (!agent || !('knowledge' in agent)) return;
-      const sources = agent.knowledge.map((item) => item.title);
+      if (!agent || !('sources' in agent)) return;
+      const { sources, reviewed } = agent;
 
       if (agent.web) sources.push(t('agent-web-source', 'Web search'));
       await confirm({
@@ -99,6 +101,8 @@ export const useSetAgent = () => {
         ),
         options: { okLabel: t('agent-enable', 'Enable answers') },
       });
+
+      return mutateAsync({ ...input, reviewed });
     }
 
     return mutateAsync(input);

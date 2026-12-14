@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vite-plus/test';
 import { z } from 'zod';
+import { PERMISSIONS } from '#/permissions.ts';
 import { answeredBy } from '#/test/agents.ts';
+import { clientAs } from '#/test/member.ts';
 import { core } from './standIns.ts';
 import { connect, coreEvent, messenger, Sent, send, setUp, write } from './visitors.ts';
 
@@ -76,6 +78,36 @@ const withAgent = async (orgId: string) => {
 };
 
 describe("a messenger's agent", () => {
+  it('lets channel admins confirm current sources without seeing instructions', async () => {
+    const orgId = 'org-review-agent';
+    const { owner, teammate, id } = await setUp(orgId);
+    const admin = clientAs(orgId, [PERMISSIONS.channelView]);
+    const agent = await owner.agents.create({ name: 'Helper', instructions: 'Private' });
+    const topic = await owner.knowledgebase.topics.create({ title: 'Help' });
+    const pick = { id, agentId: agent.id };
+    await expect(teammate.integrations.reviewAgent(pick)).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    });
+    await expect(clientAs('other').integrations.reviewAgent(pick)).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    await expect(admin.integrations.setAgent(pick)).rejects.toMatchObject({ code: 'CONFLICT' });
+    const before = await admin.integrations.reviewAgent(pick);
+    await owner.agents.attach({ id: agent.id, topicId: topic.id });
+    await expect(
+      admin.integrations.setAgent({ ...pick, reviewed: before.reviewed }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    const attached = await admin.integrations.reviewAgent(pick);
+    await owner.agents.update({ id: agent.id, web: true });
+    await expect(
+      admin.integrations.setAgent({ ...pick, reviewed: attached.reviewed }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect((await owner.integrations.get({ id })).agentId).toBeNull();
+    const { reviewed, ...review } = await admin.integrations.reviewAgent(pick);
+    expect(review).toEqual({ name: 'Helper', sources: ['Help'], web: true });
+    await expect(admin.integrations.setAgent({ ...pick, reviewed })).resolves.toMatchObject(pick);
+  });
+
   it('gets each visitor message, by its conversation', async () => {
     const { owner, id, key, signed, hers, token } = await withAgent('org-id-agent-a');
     const stranger = await send(token, 'Do you ship to Darkhan?');

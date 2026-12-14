@@ -29,7 +29,15 @@ test('the AI agents, one of them, and the one that answers a messenger', async (
   );
 
   await rpc('agents/attach', { id, topicId }, z.unknown());
-  await rpc('integrations/setAgent', { id: messenger?.id, agentId: id }, z.unknown());
+  const pick = { id: messenger?.id, agentId: id };
+
+  const { reviewed } = await rpc(
+    'integrations/reviewAgent',
+    pick,
+    z.object({ reviewed: z.string() }),
+  );
+
+  await rpc('integrations/setAgent', { ...pick, reviewed }, z.unknown());
 
   await page.goto('/frontline/agents');
   await expectAccessible(page, page.getByRole('link', { name, exact: true }));
