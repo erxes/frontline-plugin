@@ -221,6 +221,7 @@ test('a Facebook Post thread shows its parent, comment actions and the reply box
   );
   await expect(page.getByText('Everyone who can see this post')).toBeVisible();
   await page.getByRole('textbox', { name: 'Reply' }).fill('Public answer');
+  await expect(page.getByRole('button', { name: 'Post publicly' })).toBeEnabled();
   await thread.getByRole('button', { name: 'Reply privately' }).click();
   await expect(page.getByText('Only this person on Messenger')).toBeVisible();
   const privateBox = page.getByRole('textbox', { name: 'Private message' });
@@ -235,6 +236,13 @@ test('a Facebook Post thread shows its parent, comment actions and the reply box
   await page.getByRole('tab', { name: 'Private message' }).click();
   await expect(privateBox).toHaveValue('Private answer');
   await expectAccessible(page, page.locator('[data-composer]'));
+  await page.route('**/rpc/integrations/meta/privateReply', async (route) => {
+    await route.fulfill({ json: { json: { sent: true, conversationId: 'private-chat' } } });
+  });
+  await page.getByRole('button', { name: 'Send privately' }).click();
+  await expect(page.getByText('Sent privately')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Open private chat' })).toBeVisible();
+  await expect(thread).not.toContainText('Private answer');
 });
 
 test('Instagram keeps each private draft on its comment and never posts an uncertain reply', async ({

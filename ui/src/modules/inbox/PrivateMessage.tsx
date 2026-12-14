@@ -65,11 +65,17 @@ export const PrivateOutcome = ({
 
   return (
     <span className="inline-flex items-center gap-1 text-xs text-success-text">
-      {t('sent-privately', 'Sent privately')}
-      {id && (
+      {code === 'already_sent'
+        ? t('private-already-sent', 'This comment already has a private reply.')
+        : t('sent-privately', 'Sent privately')}
+      {id ? (
         <Button variant="link" size="xs" onClick={() => void open(id)} type="button">
           {t('open-private-chat', 'Open private chat')}
         </Button>
+      ) : (
+        <span className="text-muted-foreground">
+          {t('private-chat-missing', 'Chat unavailable here. Check the Meta inbox.')}
+        </span>
       )}
     </span>
   );
@@ -79,15 +85,15 @@ export const PrivateOutcome = ({
 export const PrivateMessage = ({ comment, commentId }: { comment: Message; commentId: string }) => {
   const { t } = useTranslation('frontline');
   const queryClient = useQueryClient();
-  const { value, save, clear } = useDraft(privateDrafts, comment.id, '');
+  const { value, save } = useDraft(privateDrafts, comment.id, '');
   const expired = useMinute() >= comment.createdAt.getTime() + WINDOW_MS;
 
   const send = useMutation(
     orpc.integrations.meta.privateReply.mutationOptions({
       retry: false,
       onError: useRefusal(),
-      onSuccess: (result) => {
-        if (result.sent) clear();
+      onSuccess: (result, input) => {
+        if (result.sent) save((current) => (current.trim() === input.message ? '' : current));
       },
       onSettled: () => refreshInbox(queryClient),
     }),

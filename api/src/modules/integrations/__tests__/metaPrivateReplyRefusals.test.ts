@@ -176,6 +176,7 @@ describe('a private reply that is not sent', () => {
     ],
     ['answers 503', () => Response.json({ error: { message: 'Try later' } }, { status: 503 })],
     ['gives the message no id', () => ({ recipient_id: 'psid-7' })],
+    ['gives the message a blank id', () => ({ message_id: ' ', recipient_id: 'psid-7' })],
   ])('is uncertain, and never sent again, when Meta %s', async (how, answer) => {
     const orgId = `org-pr-unknown-${how.replaceAll(' ', '-')}`;
     let asks = 0;

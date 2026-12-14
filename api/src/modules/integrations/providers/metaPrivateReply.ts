@@ -157,7 +157,10 @@ const prepare = (reply: PrivateReply) =>
 
 type Prepared = Awaited<ReturnType<typeof prepare>>;
 
-const Sent = z.object({ message_id: z.string(), recipient_id: z.string().optional() });
+const Sent = z.object({
+  message_id: z.string().trim().min(1),
+  recipient_id: z.string().optional(),
+});
 
 type Outcome = Pick<
   typeof metaPrivateReplies.$inferSelect,
@@ -347,8 +350,7 @@ export const sendPrivateReply = async (reply: PrivateReply): Promise<Result> => 
 
   if (thread)
     await withOrg(reply.orgId, async (tx) => {
-      if (!result.sent && result.code !== 'already_sent')
-        await handToPerson(tx, reply.orgId, [thread]);
+      if (!result.sent && !result.metaMessageId) await handToPerson(tx, reply.orgId, [thread]);
       await signalMembers(tx, reply.orgId, [thread.id]);
     });
 

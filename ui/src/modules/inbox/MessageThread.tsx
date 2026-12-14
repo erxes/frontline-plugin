@@ -173,7 +173,6 @@ const MessageRows = ({
   quoteOf,
   replyOf,
   sending,
-  facebookPost,
   email,
 }: {
   conversation: Conversation;
@@ -188,7 +187,6 @@ const MessageRows = ({
   quoteOf: ReturnType<typeof useQuotes>['quoteOf'];
   replyOf: ReturnType<typeof useQuotes>['replyOf'];
   sending?: Sending;
-  facebookPost: boolean;
   email: ReturnType<typeof useEmailCompose>;
 }) => {
   const { messages } = thread;
@@ -227,7 +225,6 @@ const MessageRows = ({
               onReply={replyOf(message)}
               onEmailAction={email.actionOf(message)}
               emailComposer={email.cardOf(message)}
-              facebookPost={facebookPost}
               commentActions={isCommentThread(conversation) && <CommentActions message={message} />}
             />
             {index === messages.length - 1 && <div aria-hidden className="h-6" />}
@@ -336,7 +333,6 @@ export const MessageThread = ({ conversation, send, sending }: ThreadProps) => {
               quoteOf={quoteOf}
               replyOf={replyOf}
               sending={sending}
-              facebookPost={facebookPost}
               email={email}
             />
           )}

@@ -196,12 +196,12 @@ const MessageHeading = ({
   message,
   customerName,
   fromCustomer,
-  facebookComment,
+  comment,
 }: {
   message: Message;
   customerName: string;
   fromCustomer: boolean;
-  facebookComment: boolean;
+  comment: boolean;
 }) => {
   const { t } = useTranslation('frontline');
 
@@ -215,7 +215,7 @@ const MessageHeading = ({
       <span className="font-medium text-foreground">
         <Author message={message} customerName={customerName} />
       </span>
-      {facebookComment && (
+      {comment && (
         <Badge variant="muted" size="sm">
           {t('comment', 'Comment')}
         </Badge>
@@ -258,8 +258,7 @@ type BubbleProps = {
   onEmailAction?: (mode: EmailComposeMode) => void;
   /** Inline email reply/forward card rendered beneath this email when open. */
   emailComposer?: ReactNode;
-  /** A comment on a Facebook post, which reads as one and shows its comment actions. */
-  facebookPost?: boolean;
+  /** The exact comment's public and private reply controls. */
   commentActions?: ReactNode;
 };
 
@@ -281,7 +280,6 @@ export const Bubble = ({
   onReply,
   onEmailAction,
   emailComposer,
-  facebookPost = false,
   commentActions,
 }: BubbleProps) => {
   const { t } = useTranslation('frontline');
@@ -289,7 +287,7 @@ export const Bubble = ({
   const [editing, setEditing] = useState(false);
   const fromCustomer = Boolean(message.customerId);
   const isMail = kind === 'mail' && !message.internal;
-  const facebookComment = facebookPost && fromCustomer && !message.internal;
+  const comment = Boolean(commentActions) && fromCustomer && !message.internal;
 
   return (
     <article
@@ -320,7 +318,7 @@ export const Bubble = ({
             message={message}
             customerName={customer.name}
             fromCustomer={fromCustomer}
-            facebookComment={facebookComment}
+            comment={comment}
           />
         )}
         {quote && <QuoteButton quote={quote} />}
@@ -336,14 +334,14 @@ export const Bubble = ({
             onReply={onReply}
           />
         ) : null}
-        {commentActions}
-        {facebookComment && <FacebookCommentActions />}
+        {comment && commentActions}
+        {comment && kind === 'facebook-post' && <FacebookCommentActions />}
         {!fromCustomer && !message.internal && <Delivery message={message} />}
         <Carried message={message} />
         {isMail && onEmailAction ? (
           <EmailActionRow message={message} kind={kind} onAction={onEmailAction} />
         ) : (
-          <Reactions message={message} kind={kind} />
+          !commentActions && <Reactions message={message} kind={kind} />
         )}
         {emailComposer}
       </div>
