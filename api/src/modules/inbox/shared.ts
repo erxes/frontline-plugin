@@ -94,7 +94,7 @@ export const Conversation = createSelectSchema(conversations)
     isRead: z.boolean(),
     /** The type of the last message's file, such as `image/png`, when that message has no text. */
     attachmentType: z.string().nullable(),
-    /** A call has its own conversation. Both fields stay null without call access. */
+    /** A call has its own conversation. Its fields stay null without call access. */
     callDirection: z.enum(CALL_DIRECTIONS).nullable(),
     callStatus: z.enum(CALL_STATUSES).nullable(),
     missedCallCount: z.number().nullable(),
