@@ -2,6 +2,8 @@ import {
   IconCheck,
   IconLayoutSidebarLeftCollapse,
   IconLayoutSidebarLeftExpand,
+  IconLayoutSidebarRightCollapse,
+  IconLayoutSidebarRightExpand,
   IconPlus,
   IconRefresh,
   IconTag,
@@ -23,7 +25,7 @@ import { atom, useAtom } from 'jotai';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
-import { PLUGIN } from '~/plugin.ts';
+import { CONVERSATION_TYPE, PLUGIN } from '~/plugin.ts';
 import { MemberButton } from '~/shared/MemberPicker.tsx';
 import { ConversationIdentity } from './ConversationIdentity.tsx';
 import { ConversationMenu } from './ConversationPresence.tsx';
@@ -169,11 +171,40 @@ const ListToggle = () => {
       <Button
         variant="ghost"
         tone="muted"
-        size="icon"
+        size={shown ? 'icon' : 'sm'}
         aria-label={label}
+        aria-expanded={shown}
         onClick={() => setShown(!shown)}
       >
         {shown ? <IconLayoutSidebarLeftCollapse /> : <IconLayoutSidebarLeftExpand />}
+        {!shown && (
+          <span className="hidden @2xl:inline">{t('conversations', 'Conversations')}</span>
+        )}
+      </Button>
+    </IconTip>
+  );
+};
+
+/** Core's conversation panel includes Activity and Fields even without a customer record. */
+const ContextToggle = ({ id }: { id: string }) => {
+  const { t } = useTranslation('frontline');
+  const { open, dismiss } = useOpenRecord();
+  const record = useCurrentRecord();
+  const shown = record?.contentType === CONVERSATION_TYPE && record.contentId === id;
+  const label = t('conversation-details', 'Conversation details');
+
+  return (
+    <IconTip label={label}>
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label={label}
+        aria-expanded={shown}
+        onClick={() =>
+          shown ? dismiss(record) : open({ contentType: CONVERSATION_TYPE, contentId: id })
+        }
+      >
+        {shown ? <IconLayoutSidebarRightCollapse /> : <IconLayoutSidebarRightExpand />}
       </Button>
     </IconTip>
   );
@@ -216,12 +247,13 @@ export const ConversationHeader = ({ conversation }: { conversation: Conversatio
   const resolved = conversation.status === 'resolved';
 
   return (
-    <header className="@container flex h-14 shrink-0 items-center gap-2 border-b px-3">
+    <header className="@container flex min-h-14 shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1">
       <ListToggle />
-      <ConversationIdentity conversation={conversation} />
-      <span className="flex-1" />
+      <span className="min-w-0 flex-1 basis-32">
+        <ConversationIdentity conversation={conversation} />
+      </span>
       <ReplyDue conversation={conversation} />
-      <span className="flex shrink-0 items-center gap-1.5">
+      <span className="flex min-w-0 max-w-full items-center gap-1.5">
         <ConversationCall conversation={conversation} />
         <MemberButton
           value={conversation.assigneeId}
@@ -263,6 +295,7 @@ export const ConversationHeader = ({ conversation }: { conversation: Conversatio
       {(conversation.kind === 'messenger' || conversation.agentId) && (
         <ConversationMenu conversation={conversation} />
       )}
+      <ContextToggle id={conversation.id} />
     </header>
   );
 };

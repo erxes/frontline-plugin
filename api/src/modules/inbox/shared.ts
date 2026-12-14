@@ -1,11 +1,14 @@
 import type { PluginMember } from '@erxes/plugin-sdk';
 import { ORPCError } from '@orpc/server';
 import { and, eq, getTableColumns, inArray, type SQL, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { createSelectSchema } from 'drizzle-zod';
 import { z } from 'zod';
 import { CONVERSATION_TIMELINE } from '#/core.ts';
 import { PLUGIN } from '#/config.ts';
+import { CALL_DIRECTIONS, CALL_STATUSES, calls } from '#/db/calls.ts';
 import type { Tx } from '#/db/client.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import {
   type CONVERSATION_STATUSES,
   conversations,
@@ -50,6 +53,29 @@ const attachmentTypeOf = sql<string | null>`case when ${conversations.content} =
   order by ${messages.createdAt} desc limit 1
 ) end`;
 
+const priorCall = alias(calls, 'prior_call');
+const priorThread = alias(conversations, 'prior_thread');
+
+/** Count misses up to this ring, after the last answer in this channel. Other channels can be private. */
+const missedCalls = sql<
+  number | null
+>`case when ${calls.direction} = 'incoming' and ${calls.status} = 'missed' then (
+  with history as (
+    select ${priorCall.status}, ${priorCall.direction}, ${priorCall.startedAt}, ${priorCall.id}
+    from ${calls} as ${priorCall}
+    join ${conversations} as ${priorThread} on ${priorThread.id} = ${priorCall.conversationId}
+    where ${priorThread.channelId} = ${conversations.channelId}
+      and ${priorCall.customerId} = ${calls.customerId}
+      and ${priorCall.customerPhone} = ${calls.customerPhone}
+      and (${priorCall.startedAt}, ${priorCall.id}) <= (${calls.startedAt}, ${calls.id})
+  )
+  select count(*)::int from history
+  where direction = 'incoming' and status = 'missed'
+    and (started_at, id) > all (
+      select started_at, id from history where status = 'answered' order by started_at desc, id desc limit 1
+    )
+) end`;
+
 /** Whether `member` read the conversation since the customer last wrote. */
 export const readSql = (member: PluginMember) =>
   sql<boolean>`${member.userId} = any(${conversations.readBy})`;
@@ -70,6 +96,10 @@ export const Conversation = createSelectSchema(conversations)
     isRead: z.boolean(),
     /** The type of the last message's file, such as `image/png`, when that message has no text. */
     attachmentType: z.string().nullable(),
+    /** A call has its own conversation. Its fields stay null without call access. */
+    callDirection: z.enum(CALL_DIRECTIONS).nullable(),
+    callStatus: z.enum(CALL_STATUSES).nullable(),
+    missedCallCount: z.number().nullable(),
   });
 
 /** Conversations as the caller sees them. */
@@ -87,10 +117,17 @@ export const conversationRows = (tx: Tx, member: PluginMember) => {
       tagIds: tagIdsOf,
       isRead: readSql(member),
       attachmentType: attachmentTypeOf,
+      callDirection: calls.direction,
+      callStatus: calls.status,
+      missedCallCount: missedCalls,
     })
     .from(conversations)
     .innerJoin(visible, eq(visible.id, conversations.integrationId))
     .innerJoin(channels, eq(channels.id, conversations.channelId))
+    .leftJoin(
+      calls,
+      member.can(PERMISSIONS.callView) ? eq(calls.conversationId, conversations.id) : sql`false`,
+    )
     .$dynamic();
 };
 

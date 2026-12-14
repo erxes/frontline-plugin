@@ -124,7 +124,10 @@ export const VisitorPresence = ({
           count: visitor.sessionCount,
         })}
       </span>
-      {!compact && visitor.browser.url && <span className="truncate">{visitor.browser.url}</span>}
+      {!compact && visitor.browser.language && <span>{visitor.browser.language}</span>}
+      {!compact && (visitor.browser.url || visitor.browser.hostname) && (
+        <span className="w-full break-all">{visitor.browser.url || visitor.browser.hostname}</span>
+      )}
     </p>
   );
 };

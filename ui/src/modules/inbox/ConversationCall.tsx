@@ -1,8 +1,8 @@
 import { IconChevronRight, IconMicrophone, IconPhone } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
-import { Button, IconTip, PanelSection, useOpenRecord } from 'erxes-ui';
+import { Button, IconTip, PanelSection, useFormat, useOpenRecord } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
-import { CALL_ICONS, CallStatus } from '@/calls/CallFields.tsx';
+import { CALL_ICONS, CallPreview, DirectionIcon } from '@/calls/CallFields.tsx';
 import { RecordingPlayer } from '@/calls/RecordingPlayer.tsx';
 import { SharedCustomers } from '@/calls/SharedCustomers.tsx';
 import { durationText, useCallsSignal } from '@/calls/queries.ts';
@@ -17,7 +17,7 @@ const useConversationCall = (conversation: Conversation) => {
 
   return useQuery({
     ...orpc.calls.get.queryOptions({ input: { conversationId: conversation.id } }),
-    enabled: conversation.kind === 'call' || conversation.kind === 'callpro',
+    enabled: conversation.callStatus !== null,
     retry: false,
   }).data;
 };
@@ -46,7 +46,7 @@ export const ConversationCall = ({ conversation }: { conversation: Conversation 
         aria-label={t('open-call', 'Open the call')}
         onClick={() => open({ contentType: CALL_TYPE, contentId: call.id })}
       >
-        <IconPhone />
+        <DirectionIcon call={call} />
         {duration && <span className="tabular-nums">{duration}</span>}
         {call.recording && (
           <IconMicrophone aria-label={t('recording', 'Recording')} className="text-success" />
@@ -62,6 +62,7 @@ export const ConversationCall = ({ conversation }: { conversation: Conversation 
  */
 export const ConversationCallSection = ({ conversation }: { conversation: Conversation }) => {
   const { t } = useTranslation('frontline');
+  const format = useFormat();
   const { open } = useOpenRecord();
   const call = useConversationCall(conversation);
 
@@ -71,7 +72,10 @@ export const ConversationCallSection = ({ conversation }: { conversation: Conver
     <>
       <PanelSection title={t('call', 'Call')} icon={IconPhone}>
         <InfoRow icon={CALL_ICONS.status} label={t('status', 'Status')}>
-          <CallStatus status={call.status} />
+          <CallPreview direction={call.direction} status={call.status} />
+        </InfoRow>
+        <InfoRow icon={CALL_ICONS.startedAt} label={t('started-at', 'Started at')}>
+          {format.dateTime(call.startedAt)}
         </InfoRow>
         {call.durationSec !== null && (
           <InfoRow icon={CALL_ICONS.durationSec} label={t('duration', 'Duration')}>
