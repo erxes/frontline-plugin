@@ -1,0 +1,5 @@
+/* The messenger settings load their own utilities with the editor. */
+@import 'tailwindcss/theme.css' theme(reference inline);
+@import 'erxes-ui/theme.css' theme(inline);
+@import 'tailwindcss/utilities.css' layer(utilities) source(none);
+@source '.';

@@ -134,6 +134,8 @@ describe('messenger', () => {
   it('saves its settings and shows visitors them with its team', async () => {
     const { owner, integration, key } = await setUp('org-ms-a', {
       greetingTitle: 'Hello',
+      heroStyle: 'mesh',
+      navigation: 'fluid',
       supporterIds: ['u2', 'u1'],
       availability: 'auto',
       timezone: 'Asia/Ulaanbaatar',
@@ -148,7 +150,8 @@ describe('messenger', () => {
 
     expect(connected.messenger).toMatchObject({
       greetingTitle: 'Hello',
-      heroStyle: 'glossy',
+      heroStyle: 'mesh',
+      navigation: 'fluid',
       supporters: [
         { id: 'u2', name: 'Name of u2' },
         { id: 'u1', name: 'Name of u1' },
@@ -229,9 +232,7 @@ describe('messenger', () => {
     });
 
     expect((await fetch(fileUrl('guide', token))).status).toBe(404);
-    const conversationId = await write(token, 'Send survey');
-
-    await owner.surveys.send({ id: survey.id, conversationId });
+    await owner.surveys.send({ id: survey.id, conversationId: await write(token, 'Send survey') });
     expect((await fetch(fileUrl('guide', token))).status).toBe(200);
     expect((await fetch(fileUrl('guide', other))).status).toBe(404);
   });

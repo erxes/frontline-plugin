@@ -20,6 +20,7 @@ export const ImageField = ({
 
   return (
     <Upload.Root
+      className="flex-wrap min-w-0"
       value={value}
       onChange={({ url, name, type, size }) =>
         onChange(url ? { url, name: name ?? url, type, size } : null)
@@ -27,7 +28,12 @@ export const ImageField = ({
     >
       <Upload.Preview className={value ? undefined : 'hidden'} />
       {value ? (
-        <Upload.RemoveButton type="button" variant="ghost" />
+        <>
+          <Upload.Button type="button" variant="outline" size="sm">
+            {t('replace-image', 'Replace')}
+          </Upload.Button>
+          <Upload.RemoveButton type="button" variant="ghost" />
+        </>
       ) : (
         <Upload.Button type="button" variant="dashed" className="h-16">
           <IconPhotoPlus />

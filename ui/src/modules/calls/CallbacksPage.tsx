@@ -2,7 +2,6 @@ import { usePageCustomers } from '~/shared/customers.ts';
 import { PageCustomers } from '~/shared/Person.tsx';
 import { IconPhone, IconPhoneCall, IconRepeat, IconUserCircle } from '@tabler/icons-react';
 import {
-  Button,
   ListFilter,
   ListFilterEmpty,
   PageContainer,
@@ -12,7 +11,7 @@ import {
   ViewBar,
 } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
+
 import { ListEmpty, ListError } from '~/shared/List.tsx';
 import { TextCell } from '~/shared/Records.tsx';
 import { column as columnOf, DateCell, PagedRows } from '~/shared/Table.tsx';
@@ -20,41 +19,12 @@ import { conversationTags } from '@/inbox/queries.ts';
 import { CALL_ICONS, queueLabel, useCallbackFields } from './CallFields.tsx';
 import { CallName } from './CallHistoryPage.tsx';
 import { CallsHeader } from './CallsHeader.tsx';
-import { type Callback, PHONE_PATH, useCallbacks } from './queries.ts';
-import { dialOn, useLivePhone } from './softphone/live.ts';
+import { type Callback, useCallbacks } from './queries.ts';
+import { CallBack } from './softphone/DialPad.tsx';
 
 const LIST = 'frontline-callbacks';
 
 const column = columnOf<Callback>;
-
-/**
- * Calls the caller back on the line they rang, then opens the Phone page with the call. Only a
- * member with a softphone on that line can.
- */
-const CallBack = ({ callback }: { callback: Callback }) => {
-  const { t } = useTranslation('frontline');
-  const navigate = useNavigate();
-  const live = useLivePhone();
-  const onLine = live?.lines.some((line) => line.accountId === callback.accountId) ?? false;
-
-  return (
-    <Button
-      variant="secondary"
-      size="sm"
-      disabled={!onLine || Boolean(live?.phone.call)}
-      aria-label={t('call-back-number', 'Call back {{number}}', {
-        number: callback.customerPhone,
-      })}
-      onClick={() => {
-        dialOn({ accountId: callback.accountId, number: callback.customerPhone });
-        void navigate(PHONE_PATH);
-      }}
-    >
-      <IconPhoneCall />
-      {t('call-back', 'Call back')}
-    </Button>
-  );
-};
 
 /** Who rang, how often since anyone talked to them, when last, on which line, and Call back. */
 const useColumns = (): RecordTableColumnDef<Callback>[] => {
@@ -78,7 +48,7 @@ const useColumns = (): RecordTableColumnDef<Callback>[] => {
     column('queue', t('queue', 'Queue'), CALL_ICONS.queue, 160, (callback) => (
       <TextCell value={queueLabel(callback)} />
     )),
-    column('callBack', '', IconPhone, 130, (callback) => (
+    column('callBack', '', IconPhone, 200, (callback) => (
       <RecordTableInlineCell>
         <CallBack callback={callback} />
       </RecordTableInlineCell>

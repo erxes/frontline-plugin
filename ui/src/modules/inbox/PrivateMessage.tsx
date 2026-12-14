@@ -7,8 +7,35 @@ import { z } from 'zod';
 import { orpc } from '~/orpc.ts';
 import { draftsOf, useDraft } from '~/shared/drafts.ts';
 import { useMinute, useRefusal } from '~/shared/hooks.ts';
-import { refreshInbox, type Message, useOpenConversation } from './queries.ts';
+import { isCommentThread } from './composerDraft.ts';
+import { type Conversation, refreshInbox, type Message, useOpenConversation } from './queries.ts';
 import { useSendShortcut } from './useSendShortcut.ts';
+
+export const ReplyWindow = ({
+  conversation,
+  messages,
+}: {
+  conversation: Conversation;
+  messages: Message[];
+}) => {
+  const { t } = useTranslation('frontline');
+  const now = useMinute();
+
+  if (!['facebook', 'instagram'].includes(conversation.kind) || isCommentThread(conversation))
+    return null;
+  const last = messages.findLast((message) => message.customerId);
+
+  if (!last || now - last.createdAt.getTime() < 24 * 60 * 60_000) return null;
+
+  return (
+    <p className="px-3 py-1 text-xs text-warning-text">
+      {t(
+        'meta-reply-window',
+        'The 24-hour reply window closed. Only human support replies are allowed for up to seven days. After that, wait for a new message.',
+      )}
+    </p>
+  );
+};
 
 const privateDrafts = draftsOf('private-comment', z.string());
 const WINDOW_MS = 7 * 24 * 60 * 60_000;

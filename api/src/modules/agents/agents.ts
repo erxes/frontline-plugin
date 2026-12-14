@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { AssistantModelId, AssistantProvider } from '@erxes/core-contract';
 import { ORPCError } from '@orpc/server';
 import { asc, eq, getTableColumns, sql } from 'drizzle-orm';
@@ -51,6 +52,24 @@ export const agentById = async (tx: Tx, id: string) => {
   const { orgId, carriedAt, ...agent } = await agentFor(tx, id);
 
   return { ...agent, knowledge: await knowledgeOf(tx, id) };
+};
+
+/** Hold the agent through assignment so web search and new attachments can't race the review. */
+export const sourcesOf = async (tx: Tx, id: string) => {
+  const [agent] = await tx
+    .select({ name: agents.name, web: agents.web })
+    .from(agents)
+    .where(eq(agents.id, id))
+    .for('update');
+
+  if (!agent) throw new ORPCError('NOT_FOUND', { message: 'No such agent' });
+  const sources = await knowledgeOf(tx, id);
+
+  const reviewed = createHash('sha256')
+    .update(JSON.stringify([id, agent, sources]))
+    .digest('base64url');
+
+  return { ...agent, sources: sources.map((source) => source.title), reviewed };
 };
 
 /**

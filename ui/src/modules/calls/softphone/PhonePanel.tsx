@@ -18,7 +18,8 @@ import { CallerContext } from './CallerContext.tsx';
 import { CallNote } from './CallNote.tsx';
 import { Transfer } from './CallTools.tsx';
 import type { CurrentCall } from './current.ts';
-import { DialPad, Dialer } from './DialPad.tsx';
+import { QuickDial } from './QuickDial.tsx';
+import { DialPad } from './DialPad.tsx';
 import type { LivePhone } from './live.ts';
 import type { Line, Phone, PhoneCall, PhoneStatus } from './useSip.ts';
 
@@ -230,7 +231,11 @@ export const PhonePanel = ({
       >
         <div className="flex items-center justify-between gap-2">
           {lines.length > 1 ? (
-            <Select value={line.accountId} onValueChange={(next) => next && pickLine(next)}>
+            <Select
+              disabled={Boolean(phone.call)}
+              value={line.accountId}
+              onValueChange={(next) => next && pickLine(next)}
+            >
               <Select.Trigger aria-label={t('phone-line', 'Line')}>
                 <Select.Value>{() => lineName(line)}</Select.Value>
               </Select.Trigger>
@@ -250,7 +255,7 @@ export const PhonePanel = ({
         {phone.call ? (
           <OnCall phone={phone} call={phone.call} line={line} caller={caller} current={current} />
         ) : (
-          <Dialer status={phone.status} onDial={phone.dial} />
+          <QuickDial phone={phone} />
         )}
       </section>
       {notes.length === 0 ? (

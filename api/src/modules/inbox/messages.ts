@@ -41,7 +41,7 @@ export const Message = createSelectSchema(messages, {
   blocks: () => z.array(MessageBlock),
 })
   .omit({ orgId: true, providerData: true })
-  .extend(MailHeaderFields);
+  .extend({ ...MailHeaderFields, fromAgent: z.boolean() });
 
 /** The message `id` of a conversation the caller sees, locked, or NOT_FOUND. */
 const messageFor = async (tx: Tx, member: PluginMember, id: string) => {

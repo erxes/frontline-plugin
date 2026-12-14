@@ -17,8 +17,8 @@ import { agents } from '#/db/agents.ts';
 import { type Tx, withOrg } from '#/db/client.ts';
 import { conversations, integrations, messages } from '#/db/inbox.ts';
 import { logger } from '#/logger.ts';
-import { writes } from '#/orpc.ts';
-import { agentFor } from '../agents/agents.ts';
+import { reads, writes } from '#/orpc.ts';
+import { sourcesOf } from '../agents/agents.ts';
 import { ADAPTERS } from './adapters.ts';
 import { holdConnection, integrationConnected } from './shownIn.ts';
 import { integrationFor } from './integrations.ts';
@@ -249,6 +249,7 @@ const postAnswer = (orgId: string, eventId: string, finished: z.output<typeof Fi
     const posted = await addBotMessage(tx, orgId, conversation, finished.answer, {
       id: eventId,
       blocks: finished.blocks,
+      agentId: finished.agentId,
     });
 
     if (posted) await signalConversations(tx, orgId, [conversation]);
@@ -322,6 +323,23 @@ export const onAgentEvent = async ({ id, type, organizationId, data }: Delivered
   }
 };
 
+const reviewAgent = reads(PERMISSIONS.channelView)
+  .route({ summary: 'Review the sources of an agent before it answers this integration' })
+  .input(z.object({ id: z.string(), agentId: z.string() }))
+  .output(
+    z.object({
+      name: z.string(),
+      web: z.boolean(),
+      sources: z.array(z.string()),
+      reviewed: z.string(),
+    }),
+  )
+  .handler(async ({ input, context: { tx, member } }) => {
+    await integrationFor(tx, member, input.id);
+
+    return sourcesOf(tx, input.agentId);
+  });
+
 /**
  * The agent that answers the integration's conversations while the bot has them, or none with
  * null, for a member who may change it.
@@ -335,7 +353,8 @@ const setAgent = writes(PERMISSIONS.channelView)
     z
       .object({
         id: z.string(),
-        agentId: z.string().nullable().optional(),
+        agentId: z.string().min(1).nullable().optional(),
+        reviewed: z.string().optional(),
         /** Minutes a customer waits on a person before the agent answers again; null never. */
         takeBackMinutes: z.number().int().min(5).max(43_200).nullable().optional(),
       })
@@ -360,7 +379,10 @@ const setAgent = writes(PERMISSIONS.channelView)
         message: 'An agent answers chats and email, not calls or imported history',
       });
 
-    if (input.agentId) await agentFor(tx, input.agentId);
+    if (input.agentId && (await sourcesOf(tx, input.agentId)).reviewed !== input.reviewed)
+      throw new ORPCError('CONFLICT', {
+        message: 'Review the current agent sources before enabling answers.',
+      });
 
     const [saved] = await tx
       .update(integrations)
@@ -377,4 +399,4 @@ const setAgent = writes(PERMISSIONS.channelView)
     return saved;
   });
 
-export const integrationAgentProcedures = { setAgent };
+export const integrationAgentProcedures = { reviewAgent, setAgent };

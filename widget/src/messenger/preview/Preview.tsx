@@ -3,13 +3,14 @@ import {
   PREVIEW_READY,
   type PreviewMessage,
   visitorView,
+  webLink,
 } from '@frontline/api/messenger/view';
 import { useEffect, useState } from 'preact/hooks';
 import type { Settings } from '../api.ts';
-import { Composer, Identify } from '../Composer.tsx';
 import { Home } from '../Home.tsx';
 import { hasLauncher, Shell } from '../Messenger.tsx';
 import { Bar, BotMenu, TeamNote } from '../Thread.tsx';
+import { Loading, useComposer } from '../lazy.tsx';
 
 const isPreview = (data: unknown): data is PreviewMessage =>
   typeof data === 'object' && data !== null && 'type' in data && data.type === PREVIEW_MESSAGE;
@@ -25,9 +26,20 @@ const usePosted = () => {
       const { name, config, supporters } = event.data;
 
       // A link half typed in the form isn't a URL yet, and the home page reads its host.
-      const links = config.links.filter((link) => URL.canParse(link));
+      const links = config.links.filter(webLink);
 
-      setSettings(visitorView({ ...config, links, name }, supporters, new Date()));
+      setSettings(
+        visitorView(
+          {
+            ...config,
+            links,
+            name,
+            websiteApps: config.websiteApps.filter((app) => webLink(app.url)),
+          },
+          supporters,
+          new Date(),
+        ),
+      );
     };
 
     window.addEventListener('message', take);
@@ -44,28 +56,34 @@ const usePosted = () => {
  * the contact form a messenger that asks for one shows first. It follows the order `Thread` draws
  * them in; a change to one is a change to both.
  */
-const NewConversation = ({ settings, onBack }: { settings: Settings; onBack: () => void }) => (
-  <div class="fl-thread">
-    <Bar settings={settings} onBack={onBack} />
-    <div class="fl-scroll fl-messages">
-      {settings.welcome && <TeamNote>{settings.welcome}</TeamNote>}
-      {settings.botGreeting && <TeamNote>{settings.botGreeting}</TeamNote>}
-      {settings.botMenu.length > 0 && (
-        <BotMenu settings={settings} onPick={() => undefined} onPerson={null} />
+const NewConversation = ({ settings, onBack }: { settings: Settings; onBack: () => void }) => {
+  const [form, retry] = useComposer();
+
+  if (!form) return <Loading retry={retry} />;
+
+  return (
+    <div class="fl-thread">
+      <Bar settings={settings} onBack={onBack} />
+      <div class="fl-scroll fl-messages">
+        {settings.welcome && <TeamNote>{settings.welcome}</TeamNote>}
+        {settings.botGreeting && <TeamNote>{settings.botGreeting}</TeamNote>}
+        {settings.botMenu.length > 0 && (
+          <BotMenu settings={settings} onPick={() => undefined} onPerson={null} />
+        )}
+        {!settings.isOnline && settings.away && <TeamNote>{settings.away}</TeamNote>}
+      </div>
+      {settings.requireAuth ? (
+        <form.Identify onSubmit={() => Promise.resolve()} />
+      ) : (
+        <form.Composer
+          onSend={() => Promise.resolve()}
+          onUpload={() => Promise.reject(new Error('The preview sends nothing'))}
+          onTyping={() => undefined}
+        />
       )}
-      {!settings.isOnline && settings.away && <TeamNote>{settings.away}</TeamNote>}
     </div>
-    {settings.requireAuth ? (
-      <Identify onSubmit={() => Promise.resolve()} />
-    ) : (
-      <Composer
-        onSend={() => Promise.resolve()}
-        onUpload={() => Promise.reject(new Error('The preview sends nothing'))}
-        onTyping={() => undefined}
-      />
-    )}
-  </div>
-);
+  );
+};
 
 /**
  * The messenger as the settings page previews it, in an iframe: the real launcher and panel,

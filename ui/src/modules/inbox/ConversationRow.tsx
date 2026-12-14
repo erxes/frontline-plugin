@@ -1,3 +1,4 @@
+import { botText } from '@frontline/api/messenger/view';
 import {
   Checkbox,
   cn,
@@ -174,7 +175,7 @@ const Preview = ({ conversation }: { conversation: Conversation }) => {
             unread ? 'text-foreground' : 'text-muted-foreground',
           )}
         >
-          {preview}
+          {conversation.customerRespondedLast ? preview : botText(preview, (_, label) => label)}
         </span>
       )}
       {missedCallCount !== null && missedCallCount > 1 && (
