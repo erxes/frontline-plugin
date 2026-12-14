@@ -118,7 +118,7 @@ const SlaClock = ({
   return (
     <PanelField icon={icon} label={label} cell={false}>
       <span className="flex min-w-0 items-center gap-2 px-2 text-xs">
-        {state && <SlaStateBadge state={state} />}
+        {state && due && <SlaStateBadge state={state} due={due} />}
         <span className="truncate text-muted-foreground">
           {done
             ? t('sla-stopped-at', 'Stopped {{at}}', { at: format.dateTime(done) })

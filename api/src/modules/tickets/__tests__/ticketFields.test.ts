@@ -15,6 +15,10 @@ vi.mock('#/core.ts', async (importOriginal) =>
   (await import('#/test/coreUnits.ts')).unitsStandIn(await importOriginal()),
 );
 
+vi.mock('@erxes/plugin-sdk', async (importOriginal) =>
+  (await import('#/modules/integrations/__tests__/standIns.ts')).sdkStandIn(await importOriginal()),
+);
+
 const messenger = serve('/api/public/messenger');
 
 /** The filter bar's one rule, as `useListFilterParams()` sends it. */
@@ -273,11 +277,8 @@ describe('status rights', () => {
       memberIds: ['bob'],
     });
 
-    const mine = await ann.tickets.create({
-      pipelineId: pipeline.id,
-      name: 'Mine',
-      assigneeId: 'ann',
-    });
+    const assignment = { pipelineId: pipeline.id, assigneeId: 'ann' };
+    const mine = await ann.tickets.create({ ...assignment, name: 'Mine' });
 
     const followed = await ann.tickets.create({
       pipelineId: pipeline.id,
@@ -295,11 +296,7 @@ describe('status rights', () => {
       departmentId: care.id,
     });
 
-    const anns = await owner.tickets.create({
-      pipelineId: pipeline.id,
-      name: 'Ann',
-      assigneeId: 'ann',
-    });
+    const anns = await owner.tickets.create({ ...assignment, name: 'Ann' });
 
     const seen = async () => new Set(ids((await bob.tickets.list({})).tickets));
 

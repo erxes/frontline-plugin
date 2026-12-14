@@ -20,7 +20,7 @@ import { TagChange, assertTags } from '../tags/tags.ts';
 import { notifyMembers } from '../notify.ts';
 import { firstPageCount, orderOf, PageInput, PageOutput } from '../paging.ts';
 import { assignConversations } from './assign.ts';
-import { ANSWERED } from './replyClock.ts';
+import { ANSWERED, replyOverdue } from './replyClock.ts';
 import { conversationKind } from './kinds.ts';
 import { channelIdsOf, conversationSeenBy, integrationConnected, shownIn } from './shownIn.ts';
 import {
@@ -58,7 +58,7 @@ export const conversationFilter = (member: PluginMember): FilterFields => ({
   // The customer waits past the channel's reply target.
   'subject.replyOverdue': {
     type: 'boolean',
-    expr: sql<boolean>`(${conversations.waitingSince} is not null and ${conversations.replyBreachedAt} is not null)`,
+    expr: replyOverdue,
   },
   'subject.waitingSince': { type: 'date', expr: conversations.waitingSince },
   // The old inbox's automation states: "Automation responded" is a message from neither the

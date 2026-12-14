@@ -7,7 +7,6 @@ import {
   eq,
   getTableColumns,
   inArray,
-  type SQL,
   type SQLWrapper,
   sql,
 } from 'drizzle-orm';
@@ -29,13 +28,15 @@ const { orgId, ...ticketColumns } = getTableColumns(tickets);
  * Where a ticket stands on one SLA clock: `due` before its time, `overdue` after it, `met` or
  * `missed` once the clock stopped. Null when its pipeline keeps no such clock.
  */
-export const SLA_STATES = ['due', 'overdue', 'met', 'missed'] as const;
+export const SLA_STATES = ['due', 'overdue', 'met', 'missed', 'cancelled', 'paused'] as const;
 
 const slaState = (due: Column, done: Column) =>
   sql<(typeof SLA_STATES)[number] | null>`case
     when ${due} is null then null
     when ${done} is not null then case when ${done} <= ${due} then 'met' else 'missed' end
-    when now() > ${due} then 'overdue'
+    when exists (select 1 from ${pipelineStatuses} where ${pipelineStatuses.id} = ${tickets.statusId} and ${pipelineStatuses.type} = ${STATUS_TYPES.cancelled}) then 'cancelled'
+    when ${tickets.state} = 'archived' then 'paused'
+    when now() >= ${due} then 'overdue'
     else 'due'
   end`;
 
@@ -251,70 +252,6 @@ export const firstStatusOf = (pipelineId: string, type: SQLWrapper | number) =>
     where ${pipelineStatuses.pipelineId} = ${pipelineId} and ${pipelineStatuses.type} = ${type}
     order by ${pipelineStatuses.order}, ${pipelineStatuses.createdAt} limit 1
   )`;
-
-/** The ticket's due time on one clock: its creation plus the minutes its pipeline's SLA rule gives its priority. */
-const dueOf = (clock: 'firstResponseMinutes' | 'resolutionMinutes') =>
-  sql`${tickets.createdAt} + (
-    select make_interval(mins => (sla_rule ->> ${sql.raw(`'${clock}'`)})::int)
-    from jsonb_array_elements(${pipelines.slaPolicy} -> 'rules') as sla_rule
-    where (${pipelines.slaPolicy} ->> 'enabled')::boolean
-      and (sla_rule ->> 'priority')::int = ${tickets.priority}
-  )`;
-
-const stage = sql<number>`(
-  select ${pipelineStatuses.type} from ${pipelineStatuses}
-  where ${pipelineStatuses.id} = ${tickets.statusId}
-)`;
-
-const closing = sql.raw(`${STATUS_TYPES.resolved}, ${STATUS_TYPES.closed}`);
-
-/** A notice's stamp, cleared when its clock's due time moves. */
-const unlessMoved = (due: SQL, was: Column, stamp: Column) =>
-  sql`case when ${due} is distinct from ${was} then null else ${stamp} end`;
-
-/**
- * Brings the tickets' SLA in line with their pipeline, priority and status, in one statement:
- * due times from creation, the first response stamped once a ticket leaves a new status, and the
- * resolution stamped while it is resolved or closed and cleared when it reopens. A clock whose
- * due time moves may warn and breach again.
- */
-export const refreshSla = (tx: Tx, ids: string[]) => {
-  const firstResponseDue = dueOf('firstResponseMinutes');
-  const resolutionDue = dueOf('resolutionMinutes');
-
-  return tx
-    .update(tickets)
-    .set({
-      firstResponseDueAt: firstResponseDue,
-      resolutionDueAt: resolutionDue,
-      firstResponseWarnedAt: unlessMoved(
-        firstResponseDue,
-        tickets.firstResponseDueAt,
-        tickets.firstResponseWarnedAt,
-      ),
-      firstResponseBreachedAt: unlessMoved(
-        firstResponseDue,
-        tickets.firstResponseDueAt,
-        tickets.firstResponseBreachedAt,
-      ),
-      resolutionWarnedAt: unlessMoved(
-        resolutionDue,
-        tickets.resolutionDueAt,
-        tickets.resolutionWarnedAt,
-      ),
-      resolutionBreachedAt: unlessMoved(
-        resolutionDue,
-        tickets.resolutionDueAt,
-        tickets.resolutionBreachedAt,
-      ),
-      firstRespondedAt: sql`case when ${stage} > ${STATUS_TYPES.new}
-        then coalesce(${tickets.firstRespondedAt}, now()) else ${tickets.firstRespondedAt} end`,
-      resolvedAt: sql`case when ${stage} in (${closing})
-        then coalesce(${tickets.resolvedAt}, now()) end`,
-    })
-    .from(pipelines)
-    .where(and(eq(pipelines.id, tickets.pipelineId), inArray(tickets.id, ids)));
-};
 
 /**
  * Tells the organisation's open ticket screens to refetch once the change commits, and the

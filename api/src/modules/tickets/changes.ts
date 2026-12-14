@@ -15,6 +15,7 @@ import { pipelineFor } from '../pipelines/pipelines.ts';
 import { assertDestinations, statusRights, ticketVisible } from '../pipelines/rights.ts';
 import { assertTags, TagChange } from '../tags/tags.ts';
 import { assertTeam } from '../teams/teams.ts';
+import { refreshSla } from './sla.ts';
 import { auditRemoved, changeEvents, publish, snapshot } from './events.ts';
 import {
   DATES_OUT_OF_ORDER,
@@ -22,7 +23,6 @@ import {
   firstStatusOf,
   nextNumbers,
   refine,
-  refreshSla,
   signalTickets,
   Ticket,
   seenTicket,
@@ -238,7 +238,8 @@ export const changeTickets = async (
       })
       .where(inArray(tickets.id, ids));
 
-  if (statusId || pipelineId || fields.priority !== undefined) await refreshSla(tx, ids);
+  if (statusId || pipelineId || fields.priority !== undefined || fields.state === 'active')
+    await refreshSla(tx, inArray(tickets.id, ids), rows, pipelineId);
 
   const after = await snapshot(tx, ids);
 

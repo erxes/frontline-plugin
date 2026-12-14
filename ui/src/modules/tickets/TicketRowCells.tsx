@@ -40,7 +40,7 @@ export const StatusRowPicker = ({ ticket, act }: { ticket: TicketRow; act: Ticke
   const { t } = useTranslation('frontline');
 
   const statuses = useChoices().statuses.filter(
-    (status) => status.pipelineId === ticket.pipelineId,
+    (status) => status.canMove && status.pipelineId === ticket.pipelineId,
   );
 
   return (

@@ -1,4 +1,4 @@
-import { and, asc, count, isNotNull, ne, sql } from 'drizzle-orm';
+import { and, asc, count, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { PERMISSIONS } from '#/permissions.ts';
 import { conversations } from '#/db/inbox.ts';
@@ -6,6 +6,7 @@ import { channelMembers, channels } from '#/db/schema.ts';
 import { reads } from '#/orpc.ts';
 import { membership } from '../channels/access.ts';
 import { conversationSeenBy, shownIn } from './shownIn.ts';
+import { replyOverdue } from './replyClock.ts';
 import { readSql } from './shared.ts';
 import { channelKinds } from './kinds.ts';
 
@@ -66,14 +67,7 @@ const counts = reads(PERMISSIONS.inboxView)
     const [late] = await tx
       .select({ overdue: count() })
       .from(conversations)
-      .where(
-        and(
-          conversationSeenBy(member),
-          ne(conversations.status, 'resolved'),
-          isNotNull(conversations.waitingSince),
-          isNotNull(conversations.replyBreachedAt),
-        ),
-      );
+      .where(and(conversationSeenBy(member), replyOverdue));
 
     const rows = await tx
       .select({

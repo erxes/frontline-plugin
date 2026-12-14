@@ -173,7 +173,8 @@ describe('reply rules', () => {
 
     await owner.conversations.assign({ ids: [id], assigneeId: 'ann' });
     await travel('org-rr-b', sql`reply_due_at = now() - interval '1 minute'`);
-    await expect(checkReplies('org-rr-b')).resolves.toMatchObject({ warned: 0, breached: 1 });
+    expect((await ann.conversations.counts({})).overdue).toBe(1);
+    await expect(checkReplies('org-rr-b', id)).resolves.toMatchObject({ warned: 0, breached: 1 });
 
     // Overdue, the assignee hears, and so do the channel's admins.
     const [breach] = (await eventsOf('org-rr-b', 'frontline.conversation.reply_overdue')).rows;

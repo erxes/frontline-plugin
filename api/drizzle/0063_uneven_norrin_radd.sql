@@ -1,0 +1,1 @@
+ALTER TABLE "frontline_tickets" ADD COLUMN "sla_started_at" timestamp with time zone;

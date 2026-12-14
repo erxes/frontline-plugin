@@ -410,6 +410,8 @@ export const useSlaNames = (): Record<SlaState, string> => {
   const { t } = useTranslation('frontline');
 
   return {
+    cancelled: t('cancelled', 'Cancelled'),
+    paused: t('paused', 'Paused'),
     due: t('sla-due', 'Due'),
     overdue: t('sla-overdue', 'Overdue'),
     met: t('sla-met', 'Met'),

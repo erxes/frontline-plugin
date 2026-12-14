@@ -24,8 +24,7 @@ const minutesOf = (key: keyof ReplyPolicy) =>
 const STAGES = {
   warning: {
     reached: sql`${channels.replyPolicy} ->> 'warnBeforeMinutes' is not null
-      and now() >= ${conversations.replyDueAt} - ${minutesOf('warnBeforeMinutes')}
-      and now() < ${conversations.replyDueAt}`,
+      and now() >= ${conversations.replyDueAt} - ${minutesOf('warnBeforeMinutes')}`,
     stamp: conversations.replyWarnedAt,
     set: { replyWarnedAt: sql`now()` },
     event: CONVERSATION_EVENTS.replyDueSoon,
@@ -62,7 +61,11 @@ const audienceOf = async (
  * their events: on the conversation's timeline, for automations, and to the members who owe the
  * reply. A reply past due warns no more.
  */
-const reach = async (tx: Tx, stage: Stage): Promise<ConversationEvent[]> => {
+const reach = async (
+  tx: Tx,
+  stage: Stage,
+  conversationId?: string,
+): Promise<ConversationEvent[]> => {
   const { reached, stamp, set, event, title } = STAGES[stage];
 
   const rows = await tx
@@ -72,6 +75,7 @@ const reach = async (tx: Tx, stage: Stage): Promise<ConversationEvent[]> => {
     .where(
       and(
         eq(channels.id, conversations.channelId),
+        conversationId ? eq(conversations.id, conversationId) : undefined,
         ne(conversations.status, 'resolved'),
         isNotNull(conversations.waitingSince),
         isNotNull(conversations.replyDueAt),
@@ -162,10 +166,10 @@ const reassignUnanswered = async (tx: Tx, orgId: string) => {
  * has to available members. Each notice is stamped in the transaction that publishes it, so a
  * rerun sends nothing twice.
  */
-export const checkReplies = (orgId: string) =>
+export const checkReplies = (orgId: string, conversationId?: string) =>
   withOrg(orgId, async (tx) => {
-    const warned = await reach(tx, 'warning');
-    const breached = await reach(tx, 'breach');
+    const warned = await reach(tx, 'warning', conversationId);
+    const breached = await reach(tx, 'breach', conversationId);
     const notices = [...warned, ...breached];
 
     await publishConversationEvents(tx, orgId, null, notices);
@@ -177,8 +181,8 @@ export const checkReplies = (orgId: string) =>
         notices.map((notice) => notice.conversationId),
       );
 
-    const reassigned = await reassignUnanswered(tx, orgId);
-    const assigned = await autoAssign(tx, orgId);
+    const reassigned = conversationId ? 0 : await reassignUnanswered(tx, orgId);
+    const assigned = conversationId ? 0 : await autoAssign(tx, orgId);
 
     return { warned: warned.length, breached: breached.length, reassigned, assigned };
   });

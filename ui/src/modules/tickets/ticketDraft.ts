@@ -190,7 +190,7 @@ export const useTicketForm = (defaults: Record<string, unknown>) => {
   const { pipelineId: picked, statusId: pickedStatus, opened, ...fields } = shown;
 
   const permitted = pipelines.filter((pipeline) =>
-    statuses.some((status) => status.pipelineId === pipeline.id),
+    statuses.some((status) => status.canMove && status.pipelineId === pipeline.id),
   );
 
   const pipelineId =
@@ -198,10 +198,12 @@ export const useTicketForm = (defaults: Record<string, unknown>) => {
       permitted.some((pipeline) => pipeline.id === id),
     ) ?? '';
 
+  const choices = statuses.filter((status) => status.canMove && status.pipelineId === pipelineId);
+
   const statusId =
-    statuses.find(
-      (status) =>
-        status.pipelineId === pipelineId && status.id === (picked ? pickedStatus : opener.statusId),
+    (
+      choices.find((status) => status.id === (picked ? pickedStatus : opener.statusId)) ??
+      choices[0]
     )?.id ?? '';
 
   return {

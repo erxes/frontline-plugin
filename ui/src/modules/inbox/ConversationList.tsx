@@ -219,9 +219,13 @@ export const ConversationList = ({
   const rows = useRef<VirtualizerHandle>(null);
   const [openId] = useOpenConversation();
 
+  const deadlines = conversations.flatMap(({ replyDueAt, waitingSince, status }) =>
+    replyDueAt && waitingSince && status !== 'resolved' ? [replyDueAt.getTime()] : [],
+  );
+
   const handlers: RowHandlers = {
     openId,
-    now: useMinute(),
+    now: useMinute(deadlines),
     selection: RecordList.useSelection(),
     select: useSelectConversation(),
     prefetch: usePrefetch(prefetchConversation),

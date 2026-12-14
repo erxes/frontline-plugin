@@ -2,6 +2,8 @@ import { sql } from 'drizzle-orm';
 import { conversations } from '#/db/inbox.ts';
 import type { ReplyPolicy } from '#/db/schema.ts';
 
+export const replyOverdue = sql<boolean>`(${conversations.status} <> 'resolved' and ${conversations.waitingSince} is not null and ${conversations.replyDueAt} is not null and now() >= ${conversations.replyDueAt})`;
+
 /** What a reply that ends the customer's wait writes on the conversation. */
 export const ANSWERED = {
   waitingSince: null,

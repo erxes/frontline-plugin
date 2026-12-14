@@ -43,7 +43,7 @@ const PipelineSelect = ({
   onChange: (pipelineId: string) => void;
 }) => {
   const { t } = useTranslation('frontline');
-  const { pipelines } = useChoices();
+  const { pipelines, statuses } = useChoices();
   const channels = useQuery(channelsQuery).data?.channels ?? [];
   const channelName = new Map(channels.map((channel) => [channel.id, channel.name]));
 
@@ -60,7 +60,13 @@ const PipelineSelect = ({
       </Select.Trigger>
       <Select.Content>
         {pipelines.map((pipeline) => (
-          <Select.Item key={pipeline.id} value={pipeline.id}>
+          <Select.Item
+            key={pipeline.id}
+            value={pipeline.id}
+            disabled={
+              !statuses.some((status) => status.pipelineId === pipeline.id && status.canMove)
+            }
+          >
             {labelOf(pipeline)}
           </Select.Item>
         ))}
@@ -87,10 +93,10 @@ const FilingRows = ({
   onStatus: (statusId: string) => void;
 }) => {
   const { t } = useTranslation('frontline');
-  const { pipelines } = useChoices();
+  const { pipelines, statuses } = useChoices();
 
   const error =
-    pipelines.length === 0
+    pipelines.length === 0 || !statuses.some((status) => status.canMove)
       ? t('ticket-pipeline-first', 'Add a pipeline to one of your channels first.')
       : missing && !pipelineId
         ? t('pick-pipeline', 'Pick a pipeline.')

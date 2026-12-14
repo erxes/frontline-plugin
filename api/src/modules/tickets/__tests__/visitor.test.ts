@@ -6,12 +6,18 @@ import { PERMISSIONS } from '#/permissions.ts';
 import { serve } from '#/test/http.ts';
 import { coreTicketFields } from '#/test/coreUnits.ts';
 import { clientAs } from '#/test/member.ts';
+import { asked } from '../../integrations/__tests__/standIns.ts';
+import { checkSla } from '../sla.ts';
 import { tokenOf } from '../../messenger/session.ts';
 import { subscribe } from '../../messenger/stream.ts';
 
 // Core checks a new ticket's fields.
 vi.mock('#/core.ts', async (importOriginal) =>
   (await import('#/test/coreUnits.ts')).unitsStandIn(await importOriginal()),
+);
+
+vi.mock('@erxes/plugin-sdk', async (importOriginal) =>
+  (await import('#/modules/integrations/__tests__/standIns.ts')).sdkStandIn(await importOriginal()),
 );
 
 const messenger = serve('/api/public/messenger');
@@ -58,6 +64,79 @@ it('checks the default and explicit destinations before filing or moving a membe
     { type: 'frontline.ticket.created', notify: null },
     { type: 'frontline.ticket.moved', notify: null },
   ]);
+});
+
+it('keeps one warning and breach per clock across retries, cancellation and transfer', async () => {
+  const orgId = 'org-clock';
+  const owner = clientAs(orgId);
+  const channel = await owner.channels.create({ name: 'Care' });
+  const pipeline = await owner.pipelines.create({ channelId: channel.id, name: 'Returns' });
+  const other = await owner.pipelines.create({ channelId: channel.id, name: 'Service' });
+
+  const policy = {
+    enabled: true,
+    warnBeforeMinutes: 1,
+    rules: [{ priority: 0 as const, firstResponseMinutes: 3, resolutionMinutes: 7 }],
+  };
+
+  await owner.pipelines.update({ id: pipeline.id, slaPolicy: policy });
+  await owner.pipelines.update({ id: other.id, slaPolicy: policy });
+  const statuses = await owner.pipelines.statuses.list({ pipelineId: pipeline.id });
+  const stage = (type: number) => statuses.find((row) => row.type === type)?.id ?? '';
+  const ticket = await owner.tickets.create({ pipelineId: pipeline.id, name: 'Lost parcel' });
+  const { id } = ticket;
+  expect(asked.jobs).toContainEqual(
+    expect.objectContaining({
+      orgId,
+      payload: { ticketId: id },
+      runAt: new Date(ticket.createdAt.getTime() + 120000),
+    }),
+  );
+  await withOrg(orgId, (tx) =>
+    tx.execute(
+      sql`update frontline_tickets set first_response_due_at=now(), resolution_due_at=now() where id=${id}`,
+    ),
+  );
+  const results = await Promise.all([checkSla(orgId, id), checkSla(orgId, id)]);
+  expect(results.map((row) => row.notified).toSorted((a, b) => a - b)).toEqual([0, 4]);
+  const changed = await owner.tickets.update({ id, priority: 1 });
+  expect(changed.resolutionBreachedAt).toBeInstanceOf(Date);
+  expect(changed.firstResponseSla).toBe('overdue');
+  const cancelled = await owner.tickets.update({ id, statusId: stage(6) });
+  expect(cancelled).toMatchObject({
+    resolutionSla: 'cancelled',
+    firstRespondedAt: null,
+    resolutionBreachedAt: changed.resolutionBreachedAt,
+  });
+  const reopened = await owner.tickets.update({ id, statusId: stage(1), priority: 0 });
+  expect(reopened).toMatchObject({
+    firstResponseSla: 'due',
+    resolutionSla: 'due',
+    resolutionBreachedAt: null,
+  });
+  const answered = await owner.tickets.update({ id, statusId: stage(2) });
+  expect(answered.firstResponseSla).toBe('met');
+  const [moved] = await owner.tickets.bulkUpdate({ ids: [id], pipelineId: other.id });
+  expect(moved?.firstRespondedAt).toBeNull();
+  expect(moved?.resolutionDueAt?.getTime()).toBe(Number(moved?.slaStartedAt) + 420000);
+  await owner.pipelines.update({ id: other.id, slaPolicy: { ...policy, enabled: false } });
+  await expect(owner.tickets.get({ id })).resolves.toMatchObject({
+    resolutionSla: null,
+    firstResponseSla: null,
+  });
+
+  const another = await owner.tickets.create({
+    pipelineId: pipeline.id,
+    name: 'Cancel before deadline',
+  });
+
+  await owner.tickets.update({ id: another.id, statusId: stage(6) });
+  await withOrg(orgId, (tx) =>
+    tx.execute(
+      sql`update frontline_tickets set first_response_due_at=now(), resolution_due_at=now() where id=${another.id}`,
+    ),
+  );
+  await expect(checkSla(orgId)).resolves.toEqual({ notified: 0 });
 });
 
 describe("a messenger visitor's tickets", () => {

@@ -19,6 +19,7 @@ import { tags } from '#/db/tags.ts';
 import { compileFilter } from '@erxes/plugin-sdk/filter';
 import { reads } from '#/orpc.ts';
 import { conversationSeenBy } from '../inbox/shownIn.ts';
+import { replyOverdue } from '../inbox/replyClock.ts';
 import { conversationFilter } from '../inbox/conversations.ts';
 import { conversationKind } from '../inbox/kinds.ts';
 import {
@@ -155,9 +156,7 @@ export const conversationReport = reads(PERMISSIONS.inboxView)
         started: countWhere(started),
         resolved: countWhere(resolved),
         unresolved: countWhere(ne(conversations.status, 'resolved')),
-        overdue: countWhere(
-          and(isNotNull(conversations.waitingSince), isNotNull(conversations.replyBreachedAt)),
-        ),
+        overdue: countWhere(replyOverdue),
         firstResponseSeconds: averageSeconds(
           secondsBetween(conversations.createdAt, conversations.firstRespondedAt),
           within(conversations.firstRespondedAt, range),
