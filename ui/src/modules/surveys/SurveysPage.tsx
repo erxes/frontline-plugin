@@ -16,6 +16,7 @@ import {
   RecordList,
   type TListFilterField,
   useListDisplay,
+  useListFilterParams,
   useOpenRecord,
   ViewBar,
 } from 'erxes-ui';
@@ -113,6 +114,7 @@ export const SurveysPage = () => {
   const create = () => openNew(SURVEY_TYPE, {});
 
   const list = useSurveys();
+  const filter = JSON.stringify(useListFilterParams());
   const { rows: surveys, totalCount, isPending, error } = list;
 
   const manage = surveys.some((survey) => survey.canManage);
@@ -146,11 +148,11 @@ export const SurveysPage = () => {
           }
         />
       ) : display === 'table' ? (
-        <SurveysTable surveys={surveys} manage={manage} paging={list}>
+        <SurveysTable key={filter} surveys={surveys} manage={manage} paging={list}>
           {manage && <SelectionBar>{bulk}</SelectionBar>}
         </SurveysTable>
       ) : (
-        <RecordList.Provider listId={LIST}>
+        <RecordList.Provider key={filter} listId={LIST}>
           <PagedList paging={list}>
             {isPending ? <RecordList.Skeleton /> : <SurveyList surveys={surveys} />}
           </PagedList>

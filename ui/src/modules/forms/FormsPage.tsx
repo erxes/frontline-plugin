@@ -27,6 +27,7 @@ import { useManagedChannels } from '~/shared/ChannelSelect.tsx';
 import { ArchiveButtons } from '~/shared/ArchiveButtons.tsx';
 import { AppHeader } from '~/shared/Header.tsx';
 import { CreateButton, ListEmpty, ListError, PagedList } from '~/shared/List.tsx';
+import { useListParams } from '~/shared/listPath.ts';
 import { DeleteButton, ListSelectionBar, SelectionBar } from '~/shared/Records.tsx';
 import { useSetFormStatus } from './FormCells.tsx';
 import { FormList, FormsTable } from './FormRows.tsx';
@@ -132,6 +133,7 @@ export const FormsPage = () => {
   const canCreate = useManagedChannels().length > 0;
 
   const list = useForms();
+  const filter = JSON.stringify(useListParams());
   const { rows: forms, totalCount, isPending, error } = list;
 
   const manage = forms.some((form) => form.canManage);
@@ -171,11 +173,11 @@ export const FormsPage = () => {
           action={canCreate && <Button onClick={create}>{t('create-form', 'Create form')}</Button>}
         />
       ) : display === 'table' ? (
-        <FormsTable forms={forms} manage={manage} paging={list}>
+        <FormsTable key={filter} forms={forms} manage={manage} paging={list}>
           {manage && <SelectionBar>{bulk}</SelectionBar>}
         </FormsTable>
       ) : (
-        <RecordList.Provider listId={LIST}>
+        <RecordList.Provider key={filter} listId={LIST}>
           <PagedList paging={list}>
             {isPending ? <RecordList.Skeleton /> : <FormList forms={forms} />}
           </PagedList>

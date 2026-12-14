@@ -51,6 +51,8 @@ const RowMenu = ({ survey }: { survey: Survey }) => {
 /** One survey: its title, channel, votes, author, when it changed, and its menu. */
 const SurveyRow = ({ survey }: { survey: ListedSurvey }) => {
   const { t } = useTranslation('frontline');
+  const options = survey.steps[0]?.options ?? [];
+  const hidden = options.slice(3);
 
   return (
     <div className="flex min-w-0 flex-1 items-center gap-3 text-xs">
@@ -58,10 +60,11 @@ const SurveyRow = ({ survey }: { survey: ListedSurvey }) => {
         <SurveyTitle survey={survey} />
       </span>
       <span className="hidden min-w-0 flex-1 items-center gap-2 xl:flex">
-        {survey.steps[0]?.options.slice(0, 3).map((option) => (
+        {options.slice(0, 3).map((option) => (
           <span key={option.id} className="flex min-w-0 flex-1 flex-col" title={option.text}>
-            <span className="truncate">
-              {option.text} · {survey.options[option.id] ?? 0}
+            <span className="flex justify-between gap-1">
+              <span className="truncate">{option.text}</span>
+              <span className="shrink-0 tabular-nums">{survey.options[option.id] ?? 0}</span>
             </span>
             <VoteBar
               label={option.text}
@@ -70,14 +73,17 @@ const SurveyRow = ({ survey }: { survey: ListedSurvey }) => {
             />
           </span>
         ))}
+        {hidden.length > 0 && (
+          <span title={hidden.map((option) => option.text).join(', ')}>+{hidden.length}</span>
+        )}
       </span>
-      <span className="hidden w-36 shrink-0 text-muted-foreground md:flex">
+      <span className="hidden w-28 shrink-0 text-muted-foreground md:flex">
         <ChannelLabel id={survey.channelId} />
       </span>
       <span className="hidden shrink-0 text-muted-foreground lg:block">
         {t('survey-sent', 'Sent')} · {survey.sentCount}
       </span>
-      <span className="w-24 shrink-0 text-muted-foreground">
+      <span className="shrink-0 text-muted-foreground">
         {t('survey-voter-count', { defaultValue: '{{count}} voters', count: survey.voterCount })}
       </span>
       <span className="hidden w-36 shrink-0 md:block">

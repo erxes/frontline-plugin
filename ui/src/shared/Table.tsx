@@ -6,7 +6,7 @@ import {
   useFormat,
 } from 'erxes-ui';
 import type { ComponentProps, ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import type { Paging } from './paging.ts';
 
 /** A column headed by `label` and its icon, drawing each row with `render`. */
@@ -36,12 +36,17 @@ export const Rows = ({ isPending, skeletons = 10 }: { isPending: boolean; skelet
   </RecordTable.Scroll>
 );
 
-/**
- * A table's rows a page at a time: skeletons while loading, the next page fetched on scroll down,
- * and a page the list dropped fetched again on scroll up.
- */
+/** Like PagedList, remember each filtered list separately while a record is open. */
+const useTableSession = () => {
+  const { pathname, search } = useLocation();
+
+  return pathname + search;
+};
+
+/** A table's rows a page at a time, loading in either direction. */
 export const PagedRows = ({ paging, count }: { paging: Paging; count: number }) => (
   <RecordTable.CursorProvider
+    sessionKey={useTableSession()}
     hasNextPage={paging.hasNextPage}
     hasPreviousPage={paging.hasPreviousPage}
     dataLength={count}

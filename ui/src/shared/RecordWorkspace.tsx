@@ -91,12 +91,14 @@ export const WorkspaceHead = ({
 
 /** The column of a record's sections: on a phone it sits above the open one. */
 export const WorkspaceNav = ({
+  className,
   label,
   head,
   sections,
   children,
   foot,
 }: {
+  className?: string;
   label: string;
   head: ReactNode;
   sections: WorkspaceSection[];
@@ -106,7 +108,10 @@ export const WorkspaceNav = ({
 }) => (
   <aside
     aria-label={label}
-    className="flex max-h-56 shrink-0 flex-col border-b md:max-h-none md:w-72 md:border-r md:border-b-0"
+    className={cn(
+      'flex max-h-56 shrink-0 flex-col border-b md:max-h-none md:w-72 md:border-r md:border-b-0',
+      className,
+    )}
   >
     <ScrollArea className="min-h-0 flex-1">
       <nav aria-label={label} className="flex flex-col gap-5 p-3">

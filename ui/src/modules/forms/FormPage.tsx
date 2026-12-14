@@ -183,7 +183,7 @@ const Section = ({
 
 const WIDTH = {
   builder: 'full',
-  settings: 'wide',
+  settings: 'full',
   install: 'settings',
   submissions: 'flush',
   activity: 'settings',
@@ -247,13 +247,13 @@ export const FormPage = () => {
       nav={
         loaded && (
           <WorkspaceNav
+            className="md:w-52"
             label={t('form-sections', 'Form')}
             head={
               <WorkspaceHead
                 to={formPath(id)}
                 mark={<IconForms />}
                 title={loaded.form.name}
-                subtitle={undefined}
                 badges={
                   <>
                     <StatusBadge status={loaded.form.status} />

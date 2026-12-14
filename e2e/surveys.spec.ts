@@ -173,10 +173,14 @@ test('an admin archives, reactivates and deletes surveys', async ({ page }) => {
   ).toBeVisible();
 
   // Narrowed to its channel, the table's bar deletes it.
+  const picked = page.getByRole('checkbox', { name: `Select ${title}`, exact: true });
+  await picked.click();
+  await expect(page.getByText('1 selected')).toBeVisible();
   await page.getByRole('button', { name: 'Filter', exact: true }).click();
   await page.getByRole('option', { name: 'Channel', exact: true }).click();
   await page.getByRole('option', { name: channel, exact: true }).click();
   await page.keyboard.press('Escape');
+  await expect(picked).not.toBeChecked();
   await page.getByRole('button', { name: 'Display' }).click();
   await page.getByRole('button', { name: 'Table', exact: true }).click();
   await page.keyboard.press('Escape');
