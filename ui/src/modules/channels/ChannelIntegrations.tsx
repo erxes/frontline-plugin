@@ -139,10 +139,12 @@ const AccountHealth = ({ id }: { id: string }) => {
     <Button
       variant="ghost"
       size="sm"
-      aria-label={t('account-health', 'Account health for {{name}}', { name: account.name })}
       onClick={() => open({ contentType: ACCOUNT_TYPE, contentId: id })}
     >
       <StatusBadge status={account.status} checkedAt={account.checkedAt} />
+      <span className="sr-only">
+        {t('account-health', 'Account health for {{name}}', { name: account.name })}
+      </span>
     </Button>
   );
 };
