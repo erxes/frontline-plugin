@@ -28,7 +28,12 @@ import type { Paging } from '~/shared/paging.ts';
 import { usePrefetch } from '~/shared/prefetch.ts';
 import { useInboxScroll } from './inboxLocation.ts';
 import { ConversationRow, ROW, type RowHandlers } from './ConversationRow.tsx';
-import { type Conversation, prefetchConversation, useOpenConversation } from './queries.ts';
+import {
+  type Conversation,
+  prefetchConversation,
+  type useConversations,
+  useOpenConversation,
+} from './queries.ts';
 
 /**
  * Opens a conversation as a transition: the open one stays in the pane until the next one's
@@ -211,7 +216,7 @@ export const ConversationList = ({
   conversations: Conversation[];
   navigation: ReturnType<typeof useListKeys>;
   customers: ReadonlyMap<string, CustomerContact>;
-  paging: Paging;
+  paging: ReturnType<typeof useConversations>;
   refresh: () => void;
   rewind: () => unknown;
 }) => {
@@ -220,7 +225,7 @@ export const ConversationList = ({
   const [openId] = useOpenConversation();
 
   const [far, setFar] = useState(false);
-  const remember = useInboxScroll(rows, conversations);
+  const { remember, restoring } = useInboxScroll(rows, paging);
 
   const handlers: RowHandlers = {
     openId,
@@ -241,7 +246,7 @@ export const ConversationList = ({
       <ScrollArea.Root className="relative min-h-0 flex-1">
         {/* The browser would anchor to the loader below the virtual rows as each page arrives. */}
         <ScrollArea.Viewport ref={viewport} className="overflow-anchor-none">
-          <LoadPage paging={paging} newer />
+          {!restoring && <LoadPage paging={paging} newer />}
           <div aria-hidden className="h-1" />
           <Virtualizer
             ref={rows}

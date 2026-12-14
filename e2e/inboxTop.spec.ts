@@ -52,6 +52,10 @@ test('a member far down the inbox goes back to the newest conversations at once'
   await question(0).click({ position: { x: 90, y: 50 } });
   await expect(question(0)).toHaveAttribute('aria-current', 'true');
 
+  // Reload drops the cached pages and does not run React's unmount cleanup.
+  await page.reload();
+  await expect(question(0)).toBeInViewport();
+
   // The host remounts the team's list on Back. Its search and scroll position survive.
   await page.getByRole('link', { name: /^Team inbox/ }).click();
   await expect(page).toHaveURL(new RegExp(`${INBOX}$`));
