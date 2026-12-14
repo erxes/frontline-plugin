@@ -3,30 +3,24 @@ import { useQuery } from '@tanstack/react-query';
 import { AppBreadcrumb, type Crumb, IconComponent, PageHeader } from 'erxes-ui';
 import type { ReactNode } from 'react';
 import { channelPath, useChannelScope } from './channelScope.ts';
-import { useInboxCounts } from '@/inbox/queries.ts';
+import { useInboxes } from './inboxes.ts';
 import { orpc } from '~/orpc.ts';
 import { useCan } from './permissions.ts';
 
-/**
- * The channel the page is inside, read on its own: the member's personal inbox is one too, though
- * the list of channels leaves it out. A member who works only its inbox reads its name and icon
- * from the inbox's counts.
- */
+/** Ticket-only members read their channel through its settings permission. */
 const useScopedChannel = () => {
   const channelId = useChannelScope();
   const can = useCan();
-  const reads = can('channelView');
+  const inboxes = useInboxes();
 
   const own = useQuery({
     ...orpc.channels.get.queryOptions({ input: { id: channelId ?? '' } }),
-    enabled: Boolean(channelId) && reads,
-  }).data;
+    enabled: Boolean(channelId) && can('channelView') && !can('inboxView'),
+  });
 
-  const counted = useInboxCounts(Boolean(channelId) && !reads).data?.channels.find(
-    (channel) => channel.id === channelId,
-  );
+  if (!can('inboxView')) return own.data;
 
-  return own ?? counted;
+  return inboxes.data?.find((channel) => channel.id === channelId);
 };
 
 /** The icon of the channel the page is inside, as the member picked it. */

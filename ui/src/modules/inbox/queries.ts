@@ -1,6 +1,4 @@
-import { ORPCError } from '@orpc/client';
 import { pageCustomersOptions, usePageCustomers } from '~/shared/customers.ts';
-import { useCan } from '~/shared/permissions.ts';
 import type { InferClientOutputs } from '@orpc/client';
 import {
   hashKey,
@@ -34,6 +32,8 @@ import {
 } from '~/shared/reference.ts';
 
 type Outputs = InferClientOutputs<Client>;
+
+export type Counts = Outputs['conversations']['counts'];
 
 export type Conversation = Outputs['conversations']['get'];
 
@@ -318,33 +318,6 @@ export const useLinkPreviews = (message: Message) =>
     staleTime: Infinity,
   });
 
-/**
- * How many conversations wait unread by the member: in all, in each sidebar queue and in each of
- * their channels, kept live by the layout's signal. A refusal isn't asked again, so a member
- * without the inbox sees no outline wait on it.
- */
-export const useInboxCounts = (enabled = true) => {
-  const scope = useScope();
-  const allowed = useCan()('inboxView');
-
-  const query = useQuery(
-    orpc.conversations.counts.queryOptions({
-      input: {},
-      queryKey: [...orpc.conversations.counts.key(), scope],
-      enabled: enabled && allowed,
-      staleTime: FRESH_MS,
-      retry: false,
-      gcTime: 0,
-    }),
-  );
-
-  const refused = query.error instanceof ORPCError && query.error.status < 500;
-
-  return { isPending: query.isPending, data: allowed && !refused ? query.data : undefined };
-};
-
-export type InboxCounts = NonNullable<ReturnType<typeof useInboxCounts>['data']>;
-
 /** The conversation's visitor as the messenger last saw them, kept fresh as they come and go. */
 export const useVisitor = ({ id, customerId }: Pick<Conversation, 'id' | 'customerId'>) => {
   const queryClient = useQueryClient();
@@ -404,4 +377,5 @@ export const useIntegrations = () => useQuery(integrationsQuery);
 export const useIntegration = (id: string) =>
   useQuery(orpc.integrations.get.queryOptions({ input: { id }, staleTime: REFERENCE_MS }));
 
-export const useIntegrationChange = () => useChange(orpc.integrations.key(), ...LISTED);
+export const useIntegrationChange = () =>
+  useChange(orpc.integrations.key(), orpc.channels.inboxes.key(), ...LISTED);

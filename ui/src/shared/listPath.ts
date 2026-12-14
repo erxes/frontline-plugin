@@ -7,7 +7,7 @@ import {
 import { createLoader, createSerializer, parseAsString } from 'nuqs';
 import { useDeferredValue } from 'react';
 import { PLUGIN } from '~/plugin.ts';
-import { channelPath, useChannelScope } from './channelScope.ts';
+import { channelPath } from './channelScope.ts';
 
 /** The address parameter naming the pipeline the tickets page shows. */
 export const PIPELINE_PARAM = 'pipeline';
@@ -45,11 +45,11 @@ export const listParamsOf = (to: string) => {
  * The filter bar's params, a change held back while the list it asks for loads: the old rows stay
  * on screen until the new ones are in, instead of a skeleton.
  */
-export const useListParams = () => {
+export const useListParams = (channelId: string | null = null) => {
   const { filter, search } = useListFilterParams();
 
   return {
-    filter: useDeferredValue(inChannel(filter, useChannelScope())),
+    filter: useDeferredValue(inChannel(filter, channelId)),
     search: useDeferredValue(search),
   };
 };

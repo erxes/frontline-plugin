@@ -1,10 +1,10 @@
-import { and, asc, eq, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { PERMISSIONS } from '#/permissions.ts';
 import { conversations, integrations } from '#/db/inbox.ts';
 import { channelMembers, channels } from '#/db/schema.ts';
 import { reads } from '#/orpc.ts';
-import { membership } from '../channels/access.ts';
+import { membership, seenBy } from '../channels/access.ts';
 import { countWhere } from '../reports/shared.ts';
 import { waiting, overdueReply } from './replyClock.ts';
 import { visibleIntegrations } from './shownIn.ts';
@@ -17,12 +17,13 @@ const counts = reads(PERMISSIONS.inboxView)
     summary:
       'Count unread open conversations by queue, channel and kind, plus waiting and overdue conversations even after reading',
   })
-  .input(z.object({}))
+  .input(z.object({ channelId: z.string().min(1).optional() }))
   .output(
     z.object({
       unread: z.number(),
       assignedToMe: z.number(),
       mentioned: z.number(),
+      participated: z.number(),
       unassigned: z.number(),
       awaitingResponse: z.number(),
       /** Waiting past the channel's reply target, read or not. */
@@ -41,7 +42,7 @@ const counts = reads(PERMISSIONS.inboxView)
       ),
     }),
   )
-  .handler(async ({ context: { tx, member } }) => {
+  .handler(async ({ input, context: { tx, member } }) => {
     const visible = visibleIntegrations(member);
     const unread = sql`not ${readSql(member)}`;
 
@@ -53,6 +54,9 @@ const counts = reads(PERMISSIONS.inboxView)
         assignedToMe: countWhere(and(unread, eq(conversations.assigneeId, member.userId))),
         mentioned: countWhere(
           and(unread, sql`${member.userId} = any(${conversations.mentionedUserIds})`),
+        ),
+        participated: countWhere(
+          and(unread, sql`${member.userId} = any(${conversations.participantIds})`),
         ),
         unassigned: countWhere(and(unread, isNull(conversations.assigneeId))),
         awaitingResponse: countWhere(waiting),
@@ -75,9 +79,9 @@ const counts = reads(PERMISSIONS.inboxView)
         >`array_agg(distinct ${integrations.kind} order by ${integrations.kind}) filter (where ${integrations.isActive})`,
       })
       .from(channels)
-      .innerJoin(channelMembers, membership(member, channels.id))
+      .leftJoin(channelMembers, membership(member, channels.id))
       .leftJoin(integrations, eq(integrations.channelId, channels.id))
-      .where(or(isNull(channels.ownerId), eq(channels.ownerId, member.userId)))
+      .where(seenBy(member, channels.id))
       .groupBy(channels.id)
       .orderBy(sql`${channels.ownerId} is null`, asc(channels.name));
 
@@ -85,6 +89,7 @@ const counts = reads(PERMISSIONS.inboxView)
       unread: 0,
       assignedToMe: 0,
       mentioned: 0,
+      participated: 0,
       unassigned: 0,
       awaitingResponse: 0,
       overdue: 0,
@@ -102,12 +107,16 @@ const counts = reads(PERMISSIONS.inboxView)
     );
 
     for (const group of groups) {
-      totals.unread += group.unread;
-      totals.assignedToMe += group.assignedToMe;
-      totals.mentioned += group.mentioned;
-      totals.unassigned += group.unassigned;
-      totals.awaitingResponse += group.awaitingResponse;
-      totals.overdue += group.overdue;
+      // Only the queue totals follow the selected inbox. All visible channels keep their badges.
+      if (!input.channelId || group.channelIds.includes(input.channelId)) {
+        totals.unread += group.unread;
+        totals.assignedToMe += group.assignedToMe;
+        totals.mentioned += group.mentioned;
+        totals.participated += group.participated;
+        totals.unassigned += group.unassigned;
+        totals.awaitingResponse += group.awaitingResponse;
+        totals.overdue += group.overdue;
+      }
 
       for (const id of group.channelIds) {
         const channel = byChannel.get(id);

@@ -264,7 +264,7 @@ test('a member takes over from the bot, sees the visitor typing and edits a repl
   const conversationId = await visitor.write(question);
 
   await page.goto(INBOX);
-  await expect(page.getByRole('link', { name: /^Inbox \d+ unread$/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /^Team inbox \d+ unread$/ })).toBeVisible();
   await page
     .getByRole('list', { name: 'Conversations' })
     .getByRole('button', { name: new RegExp(question.replace('?', '\\?')) })
@@ -343,33 +343,37 @@ test('the inbox keeps its refusal up while it refetches for a new message', asyn
   const outsider = await newMember(['frontline.channel.view']);
   const refusal = outsider.page.getByText('You need the frontline.inbox.view permission');
 
+  const deniedRequests: string[] = [];
+  await outsider.page.route('**/rpc/conversations/counts*', async (route) => {
+    deniedRequests.push(route.request().url());
+    await route.abort();
+  });
   await outsider.page.goto(`${INBOX}?conversationId=${conversationId}`);
   await expect(refusal).toBeVisible();
 
-  // The same live signal refreshes the owner's counts while the refused member sees no badges.
-  const counts: string[] = [];
-  await outsider.page.route('**/rpc/conversations/counts', (route) => {
-    counts.push(route.request().url());
-
-    return route.abort();
-  });
-
+  // Hold the owner's live refresh. The outsider must still see the refusal without requesting badges.
   await page.goto(INBOX);
-  await expect(page.getByRole('list', { name: 'Work queue' })).toBeVisible();
-  const asked = page.waitForRequest('**/rpc/conversations/counts');
+  await expect(page.getByRole('link', { name: /^Team inbox \d+ unread$/ })).toBeVisible();
+  const gate = Promise.withResolvers<void>();
+  await page.route('**/rpc/conversations/counts*', async (route) => {
+    await gate.promise;
+    await route.continue();
+  });
+  const asked = page.waitForRequest('**/rpc/conversations/counts*');
 
   await visitor.write(`Hello again ${unique()}`, conversationId);
   await asked;
   await outsider.page.evaluate(() => new Promise(requestAnimationFrame));
   expect(await refusal.isVisible()).toBe(true);
-  expect(counts).toEqual([]);
+  expect(deniedRequests).toEqual([]);
+  gate.resolve();
 });
 
 test("a member without the main inbox works each channel's inbox", async ({ page, newMember }) => {
   const member = await newMember(['frontline.inbox.view']);
   const channel = await createChannel(page, member.fullName);
 
-  // The main inbox sends them to their channel's, with no main Inbox link or work queues.
+  // The main inbox sends them to their channel's, with its own queues and no main Inbox link.
   await member.page.goto(INBOX);
   await expect(member.page).toHaveURL(/\/frontline\/channels\/[^/]+\/inbox$/);
   await expect(member.page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText(channel);
@@ -379,6 +383,7 @@ test("a member without the main inbox works each channel's inbox", async ({ page
   // The channel's own Inbox shows; the main one, at /frontline/inbox, does not.
   await expect(sidebar.locator(`a[href="${INBOX}"]`)).toBeHidden();
   await expect(member.page.getByRole('list', { name: 'Work queue' })).toBeHidden();
+  await expect(member.page.getByRole('list', { name: 'Channel queue' })).toBeVisible();
   // Without the channels permission, the channel offers its inbox only.
   await expect(member.page.getByRole('list', { name: 'Channels' })).toContainText(channel);
   await expect(sidebar.getByRole('link', { name: 'Tickets' })).toBeHidden();

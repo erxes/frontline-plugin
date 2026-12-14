@@ -62,14 +62,16 @@ export const PersonAvatar = ({
   name,
   src,
   size = 'xl',
+  ring,
   className,
 }: {
   name: string;
   src?: string | null;
   size?: AvatarProps['size'];
+  ring?: AvatarProps['ring'];
   className?: string;
 }) => (
-  <Avatar size={size} className={cn('flex-none', className)}>
+  <Avatar ring={ring} size={size} className={cn('flex-none', className)}>
     {src && <Avatar.Image src={avatarSource(src)} alt="" />}
     <Avatar.Fallback>
       <span className={cn('grid size-full place-items-center', tintOf(name))}>
@@ -78,6 +80,37 @@ export const PersonAvatar = ({
     </Avatar.Fallback>
   </Avatar>
 );
+
+/** Overlap the first two faces in narrow navigation and keep the rest as a count. */
+export const MemberAvatars = ({ ids, compact = false }: { ids: string[]; compact?: boolean }) => {
+  const shown = ids.slice(0, compact ? 2 : 4);
+  const members = useMembersById(shown, memberQueries);
+
+  return (
+    <span className="flex shrink-0 items-center gap-1" aria-hidden={compact || undefined}>
+      <span className={cn('flex', compact ? '-space-x-1.5' : 'gap-0.5')}>
+        {shown.map((id) => {
+          const member = members.get(id);
+          const name = member ? memberName(member) : '';
+
+          return (
+            <span key={id} title={name}>
+              <PersonAvatar
+                name={name}
+                src={member?.avatarUrl}
+                size={compact ? 'default' : 'lg'}
+                ring={compact ? 'sm' : undefined}
+              />
+            </span>
+          );
+        })}
+      </span>
+      {ids.length > shown.length && (
+        <span className="text-muted-foreground text-xs">+{ids.length - shown.length}</span>
+      )}
+    </span>
+  );
+};
 
 /** A person's avatar and name on one line, in a row's small text. */
 export const PersonLine = ({

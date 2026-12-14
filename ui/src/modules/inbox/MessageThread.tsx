@@ -9,7 +9,8 @@ import { takesNotesOnly } from '~/shared/kinds.tsx';
 import { useCustomer } from '~/shared/Person.tsx';
 import type { Sending, useSendMessage } from './changes.ts';
 import { focusComposer } from './ComposerEditor.tsx';
-import { useQuote } from './composerDraft.ts';
+import { isCommentThread, useQuote } from './composerDraft.ts';
+import { CommentActions, CommentComposer } from './CommentComposer.tsx';
 import { type EmailComposeMode, EmailReplyCard } from './EmailReplyCard.tsx';
 import { Bubble, continues, type QuoteLink, quoteText } from './MessageBubble.tsx';
 import { SendingMessage } from './MessageContent.tsx';
@@ -126,7 +127,7 @@ const useQuotes = (
 ) => {
   const { t } = useTranslation('frontline');
   const quote = useQuote(conversation.id);
-  const replies = !takesNotesOnly(conversation.kind);
+  const replies = !takesNotesOnly(conversation.kind) && !isCommentThread(conversation);
   const textOf = (text: string) => text || t('a-file', 'A file');
 
   const quoteOf = (message: Message): QuoteLink | undefined => {
@@ -172,7 +173,6 @@ const MessageRows = ({
   quoteOf,
   replyOf,
   sending,
-  facebookPost,
   email,
 }: {
   conversation: Conversation;
@@ -187,7 +187,6 @@ const MessageRows = ({
   quoteOf: ReturnType<typeof useQuotes>['quoteOf'];
   replyOf: ReturnType<typeof useQuotes>['replyOf'];
   sending?: Sending;
-  facebookPost: boolean;
   email: ReturnType<typeof useEmailCompose>;
 }) => {
   const { messages } = thread;
@@ -219,14 +218,14 @@ const MessageRows = ({
               kind={conversation.kind}
               first={
                 !continues(message, messages[index - 1]) ||
-                (facebookPost && Boolean(message.externalId) && !message.internal)
+                (isCommentThread(conversation) && Boolean(message.externalId) && !message.internal)
               }
               marked={message.id === marked}
               quote={quoteOf(message)}
               onReply={replyOf(message)}
               onEmailAction={email.actionOf(message)}
               emailComposer={email.cardOf(message)}
-              facebookPost={facebookPost}
+              commentActions={isCommentThread(conversation) && <CommentActions message={message} />}
             />
             {index === messages.length - 1 && <div aria-hidden className="h-6" />}
           </Fragment>
@@ -334,7 +333,6 @@ export const MessageThread = ({ conversation, send, sending }: ThreadProps) => {
               quoteOf={quoteOf}
               replyOf={replyOf}
               sending={sending}
-              facebookPost={facebookPost}
               email={email}
             />
           )}
@@ -343,6 +341,9 @@ export const MessageThread = ({ conversation, send, sending }: ThreadProps) => {
         <ScrollArea.Bar />
         <LatestButton shown={!atEnd && messages.length > 0} unseen={unseen} onClick={toEnd} />
       </ScrollArea.Root>
+      {isCommentThread(conversation) && (
+        <CommentComposer conversation={conversation} send={send} messages={messages} />
+      )}
     </>
   );
 };

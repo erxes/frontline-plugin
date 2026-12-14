@@ -88,7 +88,7 @@ export const VisitorData = z.object({
     .optional(),
 });
 
-type VisitorData = z.infer<typeof VisitorData>;
+export type VisitorData = z.infer<typeof VisitorData>;
 
 /** The organisation's company named `name`, any case, or a new one with the website's data. */
 const companyFor = async (

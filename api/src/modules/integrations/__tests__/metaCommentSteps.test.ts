@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from 'vite-plus/test';
-import { fakeProviders, runQueued, serve } from './fakes.ts';
+import {
+  conversationWith,
+  fakeProviders,
+  fixture,
+  runQueued,
+  serve,
+  signedByMeta,
+} from './fakes.ts';
 import { commentsThrough, metaRefusal, NOT_SENT, privateReplies } from './metaComments.ts';
 
 vi.mock('#/core.ts', async (importOriginal) =>
@@ -31,6 +38,122 @@ const contextOf = (
 });
 
 describe('automation steps on a comment', () => {
+  it('matches the second commenter, sends privately once and acknowledges the exact comment once', async () => {
+    const orgId = 'org-comment-intent';
+
+    const on = await commented(orgId, 'facebook', () => ({
+      recipient_id: 'psid-8',
+      message_id: 'dm-8',
+    }));
+
+    const raw = fixture('meta-feed.json')
+      .replaceAll('asid-7', 'asid-8')
+      .replaceAll('post-9_c', 'post-9_new')
+      .replace('How much is the blue one?', ' МЭДЭЭЛЭЛ,  Авъя?! ');
+
+    await app.deliver('/meta', raw, signedByMeta(raw));
+    await runQueued();
+    const conversationId = await conversationWith(orgId, 'comment:page-1_post-9:asid-8');
+    const { messages } = await on.owner.conversations.messages.list({ conversationId });
+    const step = 'frontline.facebook.comment_to_dm';
+    const input = { message: 'Your private code', acknowledgment: 'Check Messenger' };
+
+    const run = (commentId: string, id: string) =>
+      app.act(
+        step,
+        {
+          input,
+          context: {
+            event: {
+              payload: {
+                conversationId,
+                commentId,
+                messageId: messages.find((m) => m.externalId === commentId)?.id,
+              },
+            },
+          },
+        },
+        { orgId, run: id },
+      );
+
+    expect(await run('post-9_new2', 'unrelated')).toMatchObject({
+      status: 200,
+      body: { matched: false, sent: false },
+    });
+    expect(privateReplies(on.calls)).toHaveLength(0);
+    expect(await run('post-9_new1', 'first')).toMatchObject({
+      status: 200,
+      body: { matched: true, sent: true },
+    });
+    expect(await run('post-9_new1', 'first')).toMatchObject({ body: { alreadySent: true } });
+    expect(await run('post-9_new1', 'duplicate')).toMatchObject({
+      body: { sent: false, code: 'already_sent' },
+    });
+    await expect(
+      on.owner.integrations.meta.privateReply({
+        conversationId,
+        commentId: 'post-9_new1',
+        message: 'Manual',
+      }),
+    ).resolves.toMatchObject({ sent: false, code: 'already_sent' });
+    await expect(
+      on.owner.integrations.meta.privateReply({
+        conversationId: on.conversationId,
+        commentId: 'post-9_new1',
+        message: 'Manual',
+      }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await runQueued();
+    expect(privateReplies(on.calls).map((call) => call.body)).toEqual([
+      { recipient: { comment_id: 'post-9_new1' }, message: { text: input.message } },
+    ]);
+    expect(
+      on.calls
+        .filter(({ url }) => url.pathname.endsWith('/comments'))
+        .map(({ url, body }) => [url.pathname, body]),
+    ).toEqual([['/v23.0/post-9_new1/comments', { message: '@[asid-8] Check Messenger' }]]);
+  });
+
+  it.each([
+    ['permission', () => metaRefusal(200), 'missing_permission'],
+    ['uncertain', () => ({}), 'uncertain'],
+  ] as const)(
+    'hands an Instagram %s failure to a person without a public reply',
+    async (name, answer, code) => {
+      const orgId = `org-comment-${name}`;
+      const on = await commented(orgId, 'instagram', answer);
+      const { conversationId, commentId } = on;
+      const { messages } = await on.owner.conversations.messages.list({ conversationId });
+
+      const body = {
+        input: {
+          phrase: 'is this still in stock',
+          message: 'Details',
+          acknowledgment: 'Check your DMs',
+        },
+        context: {
+          event: {
+            payload: {
+              conversationId,
+              commentId,
+              messageId: messages.find((m) => m.externalId === commentId)?.id,
+            },
+          },
+        },
+      };
+
+      expect(
+        await app.act('frontline.instagram.comment_to_dm', body, { orgId, run: 'first' }),
+      ).toMatchObject({ status: 200, body: { matched: true, sent: false, code } });
+      expect(await on.owner.conversations.get({ id: conversationId })).toMatchObject({
+        operator: 'person',
+      });
+      await runQueued();
+      expect(privateReplies(on.calls)).toHaveLength(1);
+      expect(on.calls.some(({ url }) => url.pathname.endsWith('/replies'))).toBe(false);
+    },
+  );
+
   it.each(['facebook', 'instagram'] as const)(
     'sends one %s private reply per run step',
     async (provider) => {
