@@ -47,7 +47,7 @@ export const useKindNames = (): Record<string, string> => {
  * shows where a conversation came from at a glance: a provider's own mark in its brand colour, as
  * the old inbox drew them, or the outline in a theme tint for frontline's own kinds.
  */
-type KindLook = { icon: Icon } & (
+type KindLook = { icon: Icon; surface?: string } & (
   | { tint: string }
   | {
       mark: IconType;
@@ -57,20 +57,20 @@ type KindLook = { icon: Icon } & (
 );
 
 const KIND_ICONS: Record<string, KindLook> = {
-  messenger: { icon: IconMessageCircle, tint: 'text-primary-text' },
+  messenger: { icon: IconMessageCircle, tint: 'text-primary-text', surface: 'bg-primary/10' },
   facebook: { icon: IconBrandMessenger, mark: SiMessenger },
   'facebook-post': { icon: IconBrandFacebook, mark: SiFacebook },
-  instagram: { icon: IconBrandInstagram, mark: SiInstagram },
+  instagram: { icon: IconBrandInstagram, mark: SiInstagram, surface: 'bg-destructive/10' },
   telegram: { icon: IconBrandTelegram, mark: SiTelegram, color: '#0088CC' },
-  discord: { icon: IconBrandDiscord, mark: SiDiscord },
-  mail: { icon: IconMail, tint: 'text-warning-text' },
-  call: { icon: IconPhone, tint: 'text-success-text' },
-  callpro: { icon: IconPhone, tint: 'text-success-text' },
-  imported: { icon: IconHistory, tint: 'text-muted-foreground' },
+  discord: { icon: IconBrandDiscord, mark: SiDiscord, surface: 'bg-primary/10' },
+  mail: { icon: IconMail, tint: 'text-warning-text', surface: 'bg-warning/10' },
+  call: { icon: IconPhone, tint: 'text-success-text', surface: 'bg-success/10' },
+  callpro: { icon: IconPhone, tint: 'text-success-text', surface: 'bg-success/10' },
+  imported: { icon: IconHistory, tint: 'text-muted-foreground', surface: 'bg-muted' },
   form: { icon: IconForms, tint: 'text-info-text' },
 };
 
-const UNKNOWN: KindLook = { icon: IconPlug, tint: 'text-muted-foreground' };
+const UNKNOWN: KindLook = { icon: IconPlug, tint: 'text-muted-foreground', surface: 'bg-muted' };
 
 /**
  * Whether a kind's conversations take internal notes only, as the API's adapter says
@@ -108,3 +108,28 @@ export const KindIcon = ({ kind, className }: { kind: string; className?: string
 
   return <look.icon className={cn(look.tint, className)} aria-hidden />;
 };
+
+/** Source names in the inbox distinguish a public comment from a private chat. */
+export const useSourceName = (kind: string) => {
+  const { t } = useTranslation('frontline');
+  const names = useKindNames();
+
+  if (kind === 'facebook-post') return t('facebook-comment', 'Facebook comment');
+
+  if (kind === 'facebook') return t('facebook-dm', 'Facebook DM');
+
+  if (kind === 'messenger') return t('web-chat', 'Web chat');
+
+  return names[kind] ?? kind;
+};
+
+export const SourceMark = ({ kind }: { kind: string }) => (
+  <span
+    className={cn(
+      'grid size-5 shrink-0 place-items-center rounded-md',
+      (KIND_ICONS[kind] ?? UNKNOWN).surface ?? 'bg-info/10',
+    )}
+  >
+    <KindIcon kind={kind} className="size-3.5" />
+  </span>
+);

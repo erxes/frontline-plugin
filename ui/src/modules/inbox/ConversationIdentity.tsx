@@ -1,8 +1,7 @@
 import { IconCheck } from '@tabler/icons-react';
 import { Badge, Skeleton, useOpenRecord } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
-import { useChannelScope } from '~/shared/channelScope.ts';
-import { KindIcon } from '~/shared/kinds.tsx';
+import { SourceMark, useSourceName } from '~/shared/kinds.tsx';
 import { PersonAvatar, useCustomer } from '~/shared/Person.tsx';
 import { VisitorPresence, VisitorTyping } from './ConversationPresence.tsx';
 import { type Conversation, useVisitor } from './queries.ts';
@@ -54,16 +53,13 @@ const ConversationState = ({ conversation }: { conversation: Conversation }) => 
  * Who the conversation is with and where it came from, on two lines: the customer's avatar and
  * name, which opens them in core's side panel, and under it the integration's mark, the channel
  * and the integration, then "Typing…" while the visitor writes. A visitor core has no record of
- * reads "Visitor", as in the list, and opens nothing.
+ * reads "Visitor", as in the list. Conversation details are available to both.
  */
 export const ConversationIdentity = ({ conversation }: { conversation: Conversation }) => {
   const { open } = useOpenRecord();
   const customer = useCustomer(conversation.customerId);
 
-  // Inside a channel its name leads the page already; across channels it says where this came in.
-  const source = useChannelScope()
-    ? conversation.integrationName
-    : `${conversation.channelName} · ${conversation.integrationName}`;
+  const source = useSourceLabel(conversation);
 
   const name = customer.isPending ? (
     <Skeleton className="h-4 w-32" />
@@ -93,7 +89,7 @@ export const ConversationIdentity = ({ conversation }: { conversation: Conversat
           title={source}
           className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground"
         >
-          <KindIcon kind={conversation.kind} className="size-3.5 shrink-0" />
+          <SourceMark kind={conversation.kind} />
           <span className="truncate">{source}</span>
           <VisitorTyping conversation={conversation} />
           <VisitorPresence
@@ -106,3 +102,6 @@ export const ConversationIdentity = ({ conversation }: { conversation: Conversat
     </span>
   );
 };
+
+export const useSourceLabel = ({ kind, channelName, integrationName }: Conversation) =>
+  [...new Set([useSourceName(kind), channelName, integrationName].filter(Boolean))].join(' · ');

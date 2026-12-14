@@ -10,3 +10,7 @@
 @source not './modules/pipelines';
 @source not './modules/calls/softphone';
 @source not './modules/reports';
+
+@utility overflow-anchor-none {
+  overflow-anchor: none;
+}

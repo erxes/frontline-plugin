@@ -54,6 +54,19 @@ const ring = async (
 };
 
 describe('callbacks', () => {
+  it('counts simultaneous misses in the order shown in call history', async () => {
+    fakePbx();
+    const { owner, post } = await connectPbx('org-callback-ties');
+    const caller = { phone: '88001122', at: '2026-11-15 09:00:00' };
+    await ring(post, { ...caller, id: 'tie.1' });
+    await ring(post, { ...caller, id: 'tie.2' });
+
+    const { calls } = await owner.calls.list({});
+    const { conversations } = await owner.conversations.list({});
+    const counts = new Map(conversations.map((row) => [row.id, row.missedCallCount]));
+    expect(calls.map((call) => counts.get(call.conversationId))).toEqual([2, 1]);
+  });
+
   it('retains the channel history and recordings while disconnect revokes the line', async () => {
     fakePbx();
     const orgId = 'org-retained';
@@ -134,6 +147,7 @@ describe('callbacks', () => {
     await expect(saraa.calls.get({ id })).rejects.toMatchObject({ code: 'NOT_FOUND' });
     expect(await post('cdr', fixture('cdr-answered.json'))).toBe(404);
   });
+
   it('lists each caller nobody has talked to since, and drops them once someone does', async () => {
     fakePbx();
     const { owner, post } = await connectPbx('org-callback-a');
@@ -145,6 +159,13 @@ describe('callbacks', () => {
     await ring(post, { id: 'c.1', phone: '95550000', at: '2026-11-15 09:30:00', talked: true });
 
     const first = await owner.calls.callbacks.list({});
+
+    expect((await owner.conversations.list({})).conversations).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ externalId: 'a.2', callStatus: 'missed', missedCallCount: 2 }),
+        expect.objectContaining({ externalId: 'a.1', callStatus: 'missed', missedCallCount: 1 }),
+      ]),
+    );
 
     // One row a caller, by their latest call, newest first, with how often they rang.
     expect(first.totalCount).toBe(2);
@@ -171,6 +192,18 @@ describe('callbacks', () => {
 
     // Rang again after the talk: a new callback that counts only the new miss.
     await ring(post, { id: 'e.1', phone: '88001122', at: '2026-11-15 11:00:00' });
+
+    expect((await owner.conversations.list({})).conversations).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          externalId: 'd.1',
+          callDirection: 'outgoing',
+          callStatus: 'answered',
+          missedCallCount: null,
+        }),
+        expect.objectContaining({ externalId: 'e.1', missedCallCount: 1 }),
+      ]),
+    );
 
     expect((await owner.calls.callbacks.list({})).calls).toMatchObject([
       { customerPhone: '88001122', callKey: 'e.1', missedCount: 1 },

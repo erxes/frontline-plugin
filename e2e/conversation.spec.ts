@@ -2,10 +2,11 @@ import type { Locator } from '@playwright/test';
 import {
   addMessenger,
   createChannel,
-  createPipeline,
   expect,
+  Id,
   INBOX,
-  openChannelPipelines,
+  messengerIn,
+  pluginApi,
   recordPanel,
   test,
   unique,
@@ -21,6 +22,7 @@ const typeDay = async (field: Locator, day: string) => {
 };
 
 test('a member makes a ticket from the open conversation, which shows it and which it links back to', async ({
+  api,
   page,
   plugin,
   request,
@@ -28,16 +30,16 @@ test('a member makes a ticket from the open conversation, which shows it and whi
 }) => {
   // The teammate answers the inbox but can't file tickets.
   const teammate = await newMember(['frontline.inbox.view', 'frontline.inbox.view_all']);
-  const channel = await openChannelPipelines(page, teammate.fullName);
-  const pipeline = await createPipeline(page);
+  const rpc = await pluginApi(api, request);
+  const channel = { name: `Support ${unique()}`, memberIds: [teammate.id] };
+  const { id: channelId } = await rpc('channels/create', channel, Id);
+  const pipeline = `Returns ${unique()}`;
+  await rpc('pipelines/create', { channelId, name: pipeline }, Id);
+  const key = await messengerIn(rpc, {}, channelId);
   const panel = recordPanel(page);
   const suffix = unique();
   const name = `Ada ${suffix}`;
   const question = `Where is my parcel ${suffix}`;
-
-  await page.goto(INBOX);
-
-  const key = await addMessenger(page, channel);
 
   const visitor = await visitorOf(request, plugin, key, {
     email: `ada-${suffix}@e2e.test`,

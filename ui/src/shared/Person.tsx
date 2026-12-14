@@ -275,7 +275,7 @@ export const ContactChip = ({
   contentType === 'core:company' ? <CompanyChip {...props} /> : <CustomerChip {...props} />;
 
 /** A member by id, any status, and how they read. */
-const useMember = (id: string | null | undefined) => {
+export const useMember = (id: string | null | undefined) => {
   const member = useMembersById([id], memberQueries).get(id ?? '');
 
   return { member, name: member ? memberName(member) : '' };
