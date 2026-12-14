@@ -7,7 +7,12 @@ import { config } from '#/config.ts';
  * What frontline signs for itself, each with its own key: a visitor's session, a file receipt, a
  * form link, an OAuth `state`. A token for one purpose never passes for another.
  */
-type Purpose = 'messenger visitors' | 'file receipts' | 'form links' | 'meta login';
+type Purpose =
+  | 'messenger visitors'
+  | 'file receipts'
+  | 'form links'
+  | 'meta login'
+  | 'ticket files';
 
 const keys = new Map<Purpose, Uint8Array>();
 

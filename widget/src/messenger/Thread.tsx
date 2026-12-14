@@ -103,12 +103,12 @@ const Messages = ({
   messages: Message[];
   language: string;
 }) => {
-  const { loaded: Survey } = useLazy(
+  const [Survey] = useLazy(
     messages.some((message) => message.surveyId),
     loadSurvey,
   );
 
-  const { loaded: Blocks } = useLazy(
+  const [Blocks] = useLazy(
     messages.some((message) => message.blocks.length > 0),
     loadBlocks,
   );
@@ -315,7 +315,7 @@ const Footer = ({
 }) => {
   const { t } = useText();
 
-  const { loaded: form, retry } = useComposer();
+  const [form, retry] = useComposer();
 
   if (!form) return <Loading retry={retry} />;
 

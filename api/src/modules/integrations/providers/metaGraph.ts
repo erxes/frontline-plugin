@@ -47,6 +47,7 @@ export const graph = (
   token: string | null,
   options: {
     method?: 'GET' | 'POST' | 'DELETE';
+    beforeRequest?: () => Promise<void>;
     query?: Record<string, string>;
     body?: unknown;
   } = {},
@@ -55,6 +56,7 @@ export const graph = (
 
   return graphApi(path, {
     method: options.method ?? 'GET',
+    hooks: options.beforeRequest ? { beforeRequest: [options.beforeRequest] } : {},
     headers: token ? { authorization: `Bearer ${token}` } : {},
     searchParams: options.query,
     ...(body instanceof FormData ? { body } : body ? { json: body } : {}),

@@ -74,7 +74,10 @@ export const manifest = {
   // `server.ts` serves the procedures as REST at /api/v1 and their document here.
   api: {
     url: `${config.publicUrl}/api`,
-    docs: [{ audience: 'member', path: '/openapi/member.json' }],
+    docs: [
+      { audience: 'member', path: '/openapi/member.json' },
+      { audience: 'portal', path: '/openapi/portal.json' },
+    ],
   },
   // "Sign in with erxes" for the desktop app, which then asks `/desktop` where this API is.
   oauth: { redirectUris: [DESKTOP_REDIRECT] },
@@ -91,6 +94,8 @@ export const manifest = {
     'users:read',
     'files:read',
     'files:write',
+    // The customers of a portal file tickets in the pipelines it is on (`modules/pipelines/portals.ts`).
+    'portals:write',
     'units:read',
     'units:write',
     // Records brought from an old system get their old timeline lines (`modules/imports/origin.ts`).

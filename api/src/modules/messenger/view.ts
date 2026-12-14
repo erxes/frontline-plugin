@@ -9,21 +9,16 @@ export const webLink = (url: string) => /^https?:\/\//i.test(url) && URL.canPars
 const LINKS =
   /(\[[^\]\n]+\]\((?:[^\s()]|\([^\s()]*\))*\)|https?:\/\/(?:[^\s<>()[\]]|\([^\s()]*\)|\[[^\s[\]]*\])+(?<![.,:;!?'"]))/gi;
 
-export const botText = <T>(text: string, link: (url: string, label: string, key: string) => T) => {
-  const occurrences = new Map<string, number>();
-
-  return text.split(LINKS).map((part, index) => {
+export const botText = <T>(text: string, link: (url: string, label: string, key: string) => T) =>
+  text.split(LINKS).map((part, index) => {
     if (index % 2 === 0) return part;
     const match = /^\[([^\]]+)\]\((.*)\)$/.exec(part);
     const url = match?.[2] ?? part;
 
     if (!webLink(url)) return part;
-    const count = (occurrences.get(url) ?? 0) + 1;
-    occurrences.set(url, count);
 
-    return link(url, match?.[1] ?? url, `${url}:${count}`);
+    return link(url, match?.[1] ?? url, `${url}:${index}`);
   });
-};
 
 const WEEKDAYS = [
   'sunday',

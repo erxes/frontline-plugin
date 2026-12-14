@@ -1,13 +1,15 @@
+import { createHash, randomUUID } from 'node:crypto';
 import type { CoreCall } from '@erxes/plugin-sdk';
 import { ORPCError } from '@orpc/server';
-import { and, eq, isNotNull } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { META_ACTIONS } from '#/core.ts';
 import { type Tx, withOrg } from '#/db/client.ts';
-import { conversations, messages } from '#/db/inbox.ts';
+import { conversations, integrations, messages } from '#/db/inbox.ts';
 import { META_PROVIDERS, type MetaProvider } from '#/db/meta.ts';
 import { DEFAULT_COMMENT } from '#/sendFields.ts';
-import { sendMessage } from './actions.ts';
+import { postMessage, queueSend } from '../inbox/post.ts';
+import { signalMembers } from '../inbox/shared.ts';
 import { metaAccountIn } from './providers/metaGraph.ts';
 import { postOf } from './providers/metaPosts.ts';
 import { sendPrivateReply } from './providers/metaPrivateReply.ts';
@@ -45,7 +47,7 @@ const CommentCall = z.object({
   input: z.object({
     phrase: Given,
     message: z.string().trim().min(1).max(10_000),
-    acknowledgment: Given,
+    acknowledgment: Given.pipe(z.string().max(10_000).optional()),
   }),
   context: z.object({
     event: z.object({
@@ -99,7 +101,7 @@ const privateReply: Step = async (call, provider, body, key) => {
 
   const { row } = await withOrg(call.orgId, (tx) => accountOf(tx, provider, context));
 
-  return sendPrivateReply({
+  const result = await sendPrivateReply({
     orgId: call.orgId,
     accountId: row.id,
     commentId,
@@ -107,6 +109,10 @@ const privateReply: Step = async (call, provider, body, key) => {
     idempotencyKey: key,
     actorUserId: call.userId,
   });
+
+  if (!result) throw unprocessable('No such comment');
+
+  return result;
 };
 
 const words = (value: string) =>
@@ -117,55 +123,133 @@ const words = (value: string) =>
     .trim();
 
 /** Match only the stored comment that triggered this step. No override or latest-comment lookup. */
+const triggerOf = async (
+  tx: Tx,
+  accountId: string,
+  {
+    conversationId,
+    commentId,
+    messageId,
+  }: z.infer<typeof CommentCall>['context']['event']['payload'],
+) => {
+  const [found] = await tx
+    .select({
+      id: conversations.id,
+      customerId: conversations.customerId,
+      integrationId: conversations.integrationId,
+      externalId: conversations.externalId,
+      content: messages.content,
+      operator: conversations.operator,
+    })
+    .from(messages)
+    .innerJoin(conversations, eq(conversations.id, messages.conversationId))
+    .innerJoin(integrations, eq(integrations.id, conversations.integrationId))
+    .where(
+      and(
+        eq(integrations.accountId, accountId),
+        eq(integrations.isActive, true),
+        eq(messages.conversationId, conversationId),
+        eq(messages.id, messageId),
+        eq(messages.externalId, commentId),
+        eq(messages.internal, false),
+        isNotNull(messages.customerId),
+      ),
+    )
+    .for('update', { of: conversations });
+
+  if (!found || !postOfThread(found.externalId))
+    throw unprocessable('No such comment on this thread');
+
+  return found;
+};
+
 const commentToDm: Step = async (call, provider, body, key) => {
   const { input, context } = CommentCall.parse(body);
-  const { conversationId, commentId, messageId } = context.event.payload;
-
-  const { row, comment } = await withOrg(call.orgId, async (tx) => {
-    const account = await accountOf(tx, provider, context);
-
-    const [found] = await tx
-      .select({ content: messages.content, operator: conversations.operator })
-      .from(messages)
-      .innerJoin(conversations, eq(conversations.id, messages.conversationId))
-      .where(
-        and(
-          eq(messages.conversationId, conversationId),
-          eq(messages.id, messageId),
-          eq(messages.externalId, commentId),
-          isNotNull(messages.customerId),
-        ),
-      );
-
-    if (!account.threadPostId || !found) throw unprocessable('No such comment on this thread');
-
-    return { row: account.row, comment: found };
-  });
-
+  const trigger = context.event.payload;
+  const { row } = await withOrg(call.orgId, (tx) => accountOf(tx, provider, context));
   const phrase = words(input.phrase ?? DEFAULT_COMMENT);
 
-  if (!phrase || words(comment.content) !== phrase || comment.operator === 'person')
-    return { matched: false, sent: false };
+  const matching = async (tx: Tx) => {
+    const comment = await triggerOf(tx, row.id, trigger);
 
-  const result = await sendPrivateReply({
-    orgId: call.orgId,
-    accountId: row.id,
-    commentId,
-    message: input.message,
-    idempotencyKey: key,
-    actorUserId: call.userId,
-  });
+    return phrase && words(comment.content) === phrase && comment.operator !== 'person'
+      ? comment
+      : null;
+  };
 
-  if (result.sent && input.acknowledgment)
-    await sendMessage(
-      call,
-      provider,
-      {
-        input: { message: input.acknowledgment },
-        context: { ...context, subject: null },
-      },
-      `ack:${key}`,
-    );
+  const skipped = { matched: false, sent: false };
+
+  if (!(await withOrg(call.orgId, matching))) return skipped;
+
+  const delivery = createHash('sha256')
+    .update(
+      JSON.stringify([
+        call.orgId,
+        row.id,
+        trigger.messageId,
+        key,
+        input.message,
+        input.acknowledgment,
+      ]),
+    )
+    .digest('base64url');
+
+  const result = await sendPrivateReply(
+    {
+      orgId: call.orgId,
+      accountId: row.id,
+      commentId: trigger.commentId,
+      message: input.message,
+      idempotencyKey: `comment-to-dm:${delivery}`,
+      actorUserId: call.userId,
+    },
+    async (tx) => Boolean(await matching(tx)),
+  );
+
+  if (!result) return skipped;
+  const content = input.acknowledgment;
+
+  if (result.sent && result.metaMessageId && content)
+    await withOrg(call.orgId, async (tx) => {
+      const comment = await matching(tx);
+
+      if (!comment) return;
+
+      const ack = await postMessage(tx, call, comment, {
+        id: `ack:${delivery}`,
+        content,
+        internal: false,
+        attachments: [],
+        mentionedUserIds: [],
+        replyToId: trigger.messageId,
+        providerData: { acknowledgmentFor: trigger.commentId, accountId: row.id },
+      });
+
+      if (ack.deliveryStatus !== 'failed') return;
+
+      // Only a definitive refusal can reopen this exact, unedited acknowledgment.
+      const [retry] = await tx
+        .update(messages)
+        .set({ deliveryStatus: 'queued', queuedAt: sql`now()` })
+        .where(
+          and(
+            eq(messages.id, ack.id),
+            eq(messages.deliveryStatus, 'failed'),
+            eq(messages.conversationId, trigger.conversationId),
+            eq(messages.replyToId, trigger.messageId),
+            eq(messages.content, content),
+            isNull(messages.editedAt),
+            isNull(messages.externalId),
+            sql`${messages.providerData} @> '{"ackRefused":true}'::jsonb`,
+          ),
+        )
+        .returning({ id: messages.id });
+
+      if (retry) {
+        await queueSend(tx, call.orgId, retry.id, `${retry.id}:${randomUUID()}`);
+        await signalMembers(tx, call.orgId, [comment.id]);
+      }
+    });
 
   return { matched: true, ...result };
 };

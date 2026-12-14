@@ -17,11 +17,7 @@ const AGENTS = '/frontline/agents';
 
 const Integrations = z.array(z.object({ id: z.string(), publicKey: z.string() }));
 
-test('an agent is made from a starter, given knowledge, put on a messenger and deleted', async ({
-  page,
-  api,
-  request,
-}) => {
+test('review sources before enabling a new agent', async ({ page, api, request }) => {
   const rpc = await pluginApi(api, request);
   const topic = `Help ${unique()}`;
   const name = `Seller ${unique()}`;
@@ -36,8 +32,9 @@ test('an agent is made from a starter, given knowledge, put on a messenger and d
   );
 
   await page.goto('/frontline/inbox');
+  await page.getByRole('button', { name: 'Switch workspace' }).click();
   await page.getByRole('link', { name: 'AI agents', exact: true }).click();
-  await page.getByRole('button', { name: 'New agent' }).click();
+  await page.getByRole('button', { name: 'Create agent' }).click();
 
   // A starter fills the form in; the member's own name replaces its.
   await page.getByRole('button', { name: 'Shop', exact: true }).click();
@@ -137,7 +134,7 @@ test('a member who can’t manage integrations only reads the agents, and one wi
   const reader = await newMember(['frontline.integration.view', 'frontline.inbox.view']);
 
   await reader.page.goto(AGENTS);
-  await expect(reader.page.getByRole('button', { name: 'New agent' })).toBeHidden();
+  await expect(reader.page.getByRole('button', { name: 'Create agent' })).toBeHidden();
   await reader.page.getByRole('link', { name, exact: true }).click();
   await expect(reader.page.getByRole('textbox', { name: 'Instructions' })).toBeDisabled();
   await expect(reader.page.getByRole('button', { name: 'Save', exact: true })).toBeHidden();

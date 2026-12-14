@@ -30,7 +30,7 @@ test("a channel admin writes, edits and deletes the channel's response templates
   await page.getByRole('link', { name: 'Manage channel response templates' }).click();
 
   await expectPage(page, 'Response templates');
-  await expect(page.getByText('No responses yet')).toBeVisible();
+  await expect(page.getByText('No response templates yet')).toBeVisible();
   await page.getByRole('button', { name: 'Create response template' }).first().click();
 
   // The draft starts in the page's channel.
@@ -96,7 +96,7 @@ test("a channel admin writes, edits and deletes the channel's response templates
     .check();
   await page.getByRole('button', { name: 'Delete' }).click();
   await confirmDelete(page);
-  await expect(page.getByText('No responses yet')).toBeVisible();
+  await expect(page.getByText('No response templates yet')).toBeVisible();
 });
 
 test('a member without frontline permissions is refused the templates', async ({ newMember }) => {

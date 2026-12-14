@@ -11,6 +11,7 @@ import {
   IconTag,
 } from '@tabler/icons-react';
 import {
+  Button,
   DisplayMenu,
   ListFilter,
   PageContainer,
@@ -121,7 +122,7 @@ const useFields = (): TListFilterField[] => {
 
 /**
  * The forms of the member's channels, under core's list bar, grouped by status or as a table (the
- * Display menu), newest first and a page at a time. A form opens in core's side panel, and New
+ * Display menu), newest first and a page at a time. A form opens in core's side panel, and Create
  * form drafts one there.
  */
 export const FormsPage = () => {
@@ -140,7 +141,11 @@ export const FormsPage = () => {
   return (
     <PageContainer>
       <AppHeader icon={IconForms} app={{ label: t('forms', 'Forms') }}>
-        <CreateButton allowed={canCreate} label={t('new-form', 'New form')} onClick={create} />
+        <CreateButton
+          allowed={canCreate}
+          label={t('create-form', 'Create form')}
+          onClick={create}
+        />
       </AppHeader>
       <ViewBar allLabel={t('all-forms', 'All forms')}>
         <ListFilter
@@ -163,6 +168,7 @@ export const FormsPage = () => {
             'no-forms-description',
             'Build a form to gather leads and feedback on your site.',
           )}
+          action={canCreate && <Button onClick={create}>{t('create-form', 'Create form')}</Button>}
         />
       ) : display === 'table' ? (
         <FormsTable forms={forms} manage={manage} paging={list}>

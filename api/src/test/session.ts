@@ -10,7 +10,7 @@ const sha = (body: string) => createHash('sha256').update(body).digest('base64ur
 /**
  * Stands in for core's signing key: core's JWKS address answers with a test key, and every
  * other fetch goes through. Returns signers of the tokens core would issue: a member's session,
- * the desktop app's access token, and a forwarded call, a transfer request, an agent's setup or
+ * the desktop app's access token, a portal's and its customer's, and a forwarded call, a transfer request, an agent's setup or
  * search, or a timeline access check over its body.
  */
 export const fakeCoreSessions = async () => {
@@ -25,11 +25,11 @@ export const fakeCoreSessions = async () => {
     return url === jwks ? Response.json({ keys: [key] }) : passThrough(input, init);
   });
 
-  const sign = (typ: string, claims: JWTPayload, subject: string) =>
+  const sign = (typ: string, claims: JWTPayload, subject: string, audience: string = PLUGIN) =>
     new SignJWT(claims)
       .setProtectedHeader({ alg: 'ES256', kid: 'test', typ })
       .setIssuer('erxes-core')
-      .setAudience(PLUGIN)
+      .setAudience(audience)
       .setSubject(subject)
       .setIssuedAt()
       .setExpirationTime('5m')
@@ -64,6 +64,17 @@ export const fakeCoreSessions = async () => {
         },
         userId,
       ),
+    /** A portal's token, as its app gets for a publishable key (from `origin`, in a browser). */
+    portal: (orgId: string, portalId: string, origin?: string) =>
+      sign(
+        'portal+jwt',
+        { org: orgId, kid: 'key', knd: 'publishable', ori: origin },
+        portalId,
+        'erxes-portal',
+      ),
+    /** The token of a customer signed in to a portal. */
+    customer: (orgId: string, portalId: string, customerId: string) =>
+      sign('customer+jwt', { org: orgId, pid: portalId, sid: 's' }, customerId, 'erxes-customer'),
     /** The token core adds to a signed-out call it forwards, over the call's body. */
     publicCall: async (orgId: string, body = '') =>
       sign('erxes-core-public+jwt', { org: orgId, public: 'test', sha: sha(body) }, 'public:test'),

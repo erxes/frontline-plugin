@@ -30,7 +30,7 @@ export const KbHeader = ({
   return (
     <AppHeader
       icon={IconBook}
-      app={{ label: t('knowledge-base', 'Knowledge Base'), to: KB_PATH }}
+      app={{ label: t('knowledge-base', 'Knowledge base'), to: KB_PATH }}
       levels={levels}
     >
       {children}

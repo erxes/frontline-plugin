@@ -57,8 +57,8 @@ const Page = ({
   open: boolean;
   onView: (view: View) => void;
 }) => {
-  const { loaded: TicketsTab, retry: retryTickets } = useLazy(view.name === 'tickets', loadTickets);
-  const { loaded: HelpTab, retry: retryHelp } = useLazy(view.name === 'articles', loadArticles);
+  const [TicketsTab, retryTickets] = useLazy(view.name === 'tickets', loadTickets);
+  const [HelpTab, retryHelp] = useLazy(view.name === 'articles', loadArticles);
   const home = () => onView({ name: 'home' });
   const { settings, session } = messenger;
 

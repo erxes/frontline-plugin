@@ -20,7 +20,7 @@ import { postOfThread } from './metaWebhook.ts';
 
 const Sent = z.object({ message_id: z.string() });
 
-const Created = z.object({ id: z.string() });
+const Created = z.object({ id: z.string().trim().min(1) });
 
 /** Messenger takes a reply within 24 hours of the customer's message, later only as a person's. */
 const REPLY_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -202,13 +202,25 @@ const replyToComment = async (
   ).id;
 };
 
-const sendThrough = (provider: ProviderName) => (account: MetaAccount, message: OutboundMessage) =>
-  watched(
-    account,
-    postOfThread(message.threadId)
-      ? replyToComment(provider, account, message)
-      : sendMessage(provider, account, message),
-  );
+const sendThrough =
+  (provider: ProviderName) => (account: MetaAccount, message: OutboundMessage) => {
+    const acknowledgment = message.providerData?.acknowledgmentFor;
+
+    if (
+      acknowledgment &&
+      (message.quotedId !== acknowledgment ||
+        message.providerData?.accountId !== account.row.id ||
+        !postOfThread(message.threadId))
+    )
+      throw new Error('The original comment is unavailable');
+
+    return watched(
+      account,
+      postOfThread(message.threadId)
+        ? replyToComment(provider, account, message)
+        : sendMessage(provider, account, message),
+    );
+  };
 
 /**
  * The events frontline reads from a page: messages, postbacks, reactions and feed, and the fields

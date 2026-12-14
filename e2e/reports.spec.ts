@@ -68,6 +68,7 @@ test('call, ticket and conversation tiles on the home dashboard count the period
 
   // The sidebar's Reports group unfolds to the overview: its headline numbers, then a card per report.
   await page.goto('/frontline/inbox');
+  await page.getByRole('button', { name: 'Switch workspace' }).click();
   await page.getByRole('button', { name: 'Reports', exact: true }).click();
   await page.getByRole('link', { name: 'Overview', exact: true }).click();
   await expectPage(page, 'Overview');

@@ -57,7 +57,7 @@ const usePosted = () => {
  * them in; a change to one is a change to both.
  */
 const NewConversation = ({ settings, onBack }: { settings: Settings; onBack: () => void }) => {
-  const { loaded: form, retry } = useComposer();
+  const [form, retry] = useComposer();
 
   if (!form) return <Loading retry={retry} />;
 

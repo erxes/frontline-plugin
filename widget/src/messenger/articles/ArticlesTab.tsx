@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import { Articles, useArticleViews } from '../../articles/Articles.tsx';
-import type { Topic } from '../../articles/api.ts';
+import type { Article, ArticleSummary, Page, Reactions, Topic } from '../../articles/api.ts';
 import styles from '../../articles/articles.css?inline';
 import { useText } from '../../shared/text.ts';
 import type { MessengerApi } from '../api.ts';
@@ -19,10 +19,14 @@ const useTopic = (api: MessengerApi, token: string | undefined) => {
 
     let live = true;
 
-    api.knowledgeBase(token).then(
-      (found) => live && setTopic(found),
-      (failure: unknown) => live && setError(messageOf(failure)),
-    );
+    api
+      .as(token)
+      .get('knowledge-base')
+      .json<Topic>()
+      .then(
+        (found) => live && setTopic(found),
+        (failure: unknown) => live && setError(messageOf(failure)),
+      );
 
     return () => {
       live = false;
@@ -49,14 +53,31 @@ export const ArticlesTab = ({
   const token = session?.token;
   const { topic, error } = useTopic(api, token);
   const views = useArticleViews();
-  const read = useCallback((id: string) => api.article(token ?? '', id), [api, token]);
 
-  const list = useCallback(
-    (id: string, page: number) => api.categoryArticles(token ?? '', id, page),
-    [api, token],
-  );
+  const articles = useMemo(() => {
+    const http = api.as(token ?? '');
 
-  const search = useCallback((term: string) => api.searchArticles(token ?? '', term), [api, token]);
+    return {
+      list: (id: string, page: number) =>
+        http
+          .get(`knowledge-base/categories/${encodeURIComponent(id)}/articles?page=${page}`)
+          .json<Page>(),
+      search: (term: string) =>
+        http.get(`knowledge-base/search?q=${encodeURIComponent(term)}`).json<ArticleSummary[]>(),
+      read: async (id: string) => {
+        const path = `knowledge-base/articles/${encodeURIComponent(id)}`;
+
+        const { reactions, ...article } = await http
+          .get(path)
+          .json<Article & { reactions: Reactions }>();
+
+        const react = (choice: string | null) =>
+          http.post({ choice }, `${path}/reaction`).json<Reactions>();
+
+        return reactions.length > 0 ? { ...article, reactable: { reactions, react } } : article;
+      },
+    };
+  }, [api, token]);
 
   if (!settings || !token) return null;
 
@@ -71,11 +92,7 @@ export const ArticlesTab = ({
             {error}
           </p>
         )}
-        {topic ? (
-          <Articles topic={topic} read={read} list={list} search={search} views={views} />
-        ) : (
-          !error && <Loading />
-        )}
+        {topic ? <Articles topic={topic} {...articles} views={views} /> : !error && <Loading />}
       </div>
     </div>
   );

@@ -323,18 +323,6 @@ export const useLinkPreviews = (message: Message) =>
     staleTime: Infinity,
   });
 
-/**
- * How many conversations wait unread by the member: in all, in each sidebar queue and in each of
- * their channels, kept live by the layout's signal. A refusal isn't asked again, so a member
- * without the inbox sees no outline wait on it.
- */
-export const useInboxCounts = () =>
-  useQuery(
-    orpc.conversations.counts.queryOptions({ input: {}, staleTime: FRESH_MS, retry: false }),
-  );
-
-export type InboxCounts = NonNullable<ReturnType<typeof useInboxCounts>['data']>;
-
 /** The conversation's visitor as the messenger last saw them, kept fresh as they come and go. */
 export const useVisitor = ({ id, customerId }: Pick<Conversation, 'id' | 'customerId'>) => {
   const queryClient = useQueryClient();
@@ -394,4 +382,5 @@ export const useIntegrations = () => useQuery(integrationsQuery);
 export const useIntegration = (id: string) =>
   useQuery(orpc.integrations.get.queryOptions({ input: { id }, staleTime: REFERENCE_MS }));
 
-export const useIntegrationChange = () => useChange(orpc.integrations.key());
+export const useIntegrationChange = () =>
+  useChange(orpc.integrations.key(), orpc.channels.inboxes.key(), orpc.conversations.counts.key());

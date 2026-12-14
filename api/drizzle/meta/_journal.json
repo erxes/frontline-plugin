@@ -414,6 +414,13 @@
       "when": 1797229977877,
       "tag": "0060_one_account_per_channel",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1797233051176,
+      "tag": "0061_public_tickets",
+      "breakpoints": true
     }
   ]
 }

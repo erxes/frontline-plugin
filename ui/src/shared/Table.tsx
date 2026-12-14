@@ -61,13 +61,13 @@ export const PagedRows = ({ paging, count }: { paging: Paging; count: number }) 
 );
 
 /** A count that leads to the list of what it counts. */
-export const CountCell = ({ to, count }: { to: string; count: number }) => {
+export const CountCell = ({ to, count }: { to: string; count: number | undefined }) => {
   const format = useFormat();
 
   return (
     <RecordTableInlineCell>
       <Link to={to} className="tabular-nums hover:underline">
-        {format.number(count)}
+        {count === undefined ? '…' : format.number(count)}
       </Link>
     </RecordTableInlineCell>
   );

@@ -24,19 +24,18 @@ export const Loading = ({ retry, message }: { retry?: () => void; message?: stri
 
 /** A component in its own chunk, fetched the first time it is `wanted`, then kept. */
 export const useLazy = <T,>(wanted: boolean, load: () => Promise<T>) => {
-  const [loaded, setLoaded] = useState<T | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [loaded, setLoaded] = useState<T | null | false>(null);
 
   useEffect(() => {
-    if (!wanted || loaded || failed) return;
+    if (!wanted || loaded !== null) return;
 
     void load().then(
       (component) => setLoaded(() => component),
-      () => setFailed(true),
+      () => setLoaded(false),
     );
-  }, [wanted, loaded, load, failed]);
+  }, [wanted, loaded, load]);
 
-  return { loaded, retry: failed ? () => setFailed(false) : undefined };
+  return loaded === false ? ([null, () => setLoaded(null)] as const) : ([loaded] as const);
 };
 
 const loadComposer = () => import('./compose/Composer.tsx');

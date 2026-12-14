@@ -116,7 +116,7 @@ export const ContactField = ({
             />
           }
         >
-          <IconPencil />
+          <IconPencil className="text-muted-foreground" />
         </Popover.Trigger>
         <Popover.Content align="end">
           <EntityPicker
@@ -206,14 +206,14 @@ export const TicketLabels = ({ ticket }: { ticket: Ticket }) => {
 
   return (
     <PanelSection title={t('labels', 'Labels')}>
-      <PanelField icon={IconTag} label={t('tags', 'Tags')} cell={false}>
+      <PanelField icon={IconTag} label={t('tags', 'Tags')}>
         <TagsField
           tags={ticketTags}
           value={ticket.tagIds}
           onChange={(tagIds) => edit({ tagIds })}
         />
       </PanelField>
-      <PanelField icon={IconBuildingStore} label={t('branch', 'Branch')} cell={false}>
+      <PanelField icon={IconBuildingStore} label={t('branch', 'Branch')}>
         <TeamField
           kind="branch"
           label={t('branch', 'Branch')}
@@ -221,7 +221,7 @@ export const TicketLabels = ({ ticket }: { ticket: Ticket }) => {
           onChange={(branchId) => edit({ branchId })}
         />
       </PanelField>
-      <PanelField icon={IconSitemap} label={t('department', 'Department')} cell={false}>
+      <PanelField icon={IconSitemap} label={t('department', 'Department')}>
         <TeamField
           kind="department"
           label={t('department', 'Department')}

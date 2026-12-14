@@ -151,8 +151,8 @@ export const useMarkRead = () =>
           // Only open conversations count as waiting.
           if (!conversation || conversation.isRead || conversation.status === 'resolved') return;
 
-          queryClient.setQueryData(
-            orpc.conversations.counts.queryKey({ input: {} }),
+          queryClient.setQueriesData<Counts>(
+            { queryKey: orpc.conversations.counts.key({ input: {} }), type: 'active' },
             (counts) => counts && readCounts(counts, conversation),
           );
         },
