@@ -70,7 +70,7 @@ export const assertTags = async (tx: Tx, type: (typeof TAG_TYPES)[number], ids: 
 };
 
 const TAG_FILTER: FilterFields = {
-  'subject.groupName': { type: 'text', expr: tags.groupName },
+  'subject.groupName': { type: 'select', expr: tags.groupName },
   'subject.description': { type: 'text', expr: tags.description },
   'subject.name': { type: 'text', expr: tags.name },
   'subject.type': { type: 'select', expr: tags.type },

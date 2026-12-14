@@ -30,6 +30,7 @@ import {
   type Provider,
   isMeta,
   useAccounts,
+  useCanAddToChannel,
   useBots,
   useRepairAccount,
   useProviderNames,
@@ -42,6 +43,7 @@ const MoreCell = ({ row }: { row: Row }) => {
   const { t } = useTranslation('frontline');
   const { open, openNew } = useOpenRecord();
   const repair = useRepairAccount();
+  const canAdd = useCanAddToChannel(row.id);
   const remove = useRemoveAccount();
 
   const bot = isMeta(row)
@@ -68,13 +70,21 @@ const MoreCell = ({ row }: { row: Row }) => {
     <RowActions
       label={t('account-actions', 'Actions for {{name}}', { name: row.name })}
       actions={[
-        {
-          value: 'channel',
-          icon: <IconCircles />,
-          label: t('add-to-channel', 'Add to a channel'),
-          onSelect: () =>
-            openNew(INTEGRATION_TYPE, { kind: row.provider, accountId: row.id, name: row.name }),
-        },
+        ...(canAdd
+          ? [
+              {
+                value: 'channel',
+                icon: <IconCircles />,
+                label: t('add-to-channel', 'Add to a channel'),
+                onSelect: () =>
+                  openNew(INTEGRATION_TYPE, {
+                    kind: row.provider,
+                    accountId: row.id,
+                    name: row.name,
+                  }),
+              },
+            ]
+          : []),
         ...bot,
         {
           value: 'repair',
@@ -171,7 +181,7 @@ const useColumns = (canManage: boolean): RecordTableColumnDef<Row>[] => {
       header: () => <RecordTable.InlineHead label={t('status', 'Status')} icon={IconHeartbeat} />,
       cell: ({ row }) => (
         <RecordTableInlineCell>
-          <StatusBadge status={row.original.status} />
+          <StatusBadge status={row.original.status} checkedAt={row.original.checkedAt} />
         </RecordTableInlineCell>
       ),
       size: 130,

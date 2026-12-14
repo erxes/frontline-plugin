@@ -41,7 +41,11 @@ export const CallStats = ({ report }: { report: CallReport }) => {
       />
       <Stat
         label={t('service-level', 'Service level')}
-        value={percentText(report.serviceLevel)}
+        value={
+          report.serviceLevel === null
+            ? t('metric-unavailable', 'Unavailable')
+            : percentText(report.serviceLevel)
+        }
         hint={t('answered-within', 'Answered within {{count}} s', {
           count: report.serviceLevelSeconds,
         })}

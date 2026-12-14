@@ -56,9 +56,7 @@ const QueueName = ({ queue }: { queue: Queue }) => (
   >
     <span className="truncate">{queue.name || queue.queue}</span>
     {queue.name && queue.name !== queue.queue && (
-      <span className="text-muted-foreground text-xs tabular-nums max-w-80 whitespace-normal">
-        {queue.queue}
-      </span>
+      <span className="text-muted-foreground text-xs tabular-nums">{queue.queue}</span>
     )}
   </Link>
 );
@@ -131,7 +129,7 @@ export const AgentStatus = () => {
       <div key={agent.id} className="flex items-center gap-2">
         {agent.heardAt && (
           <span
-            className="text-muted-foreground text-xs tabular-nums"
+            className="max-w-80 whitespace-normal text-muted-foreground text-xs tabular-nums"
             title={t('agent-heard-at', 'As the PBX counted at {{time}}', {
               time: format.dateTime(agent.heardAt),
             })}

@@ -142,11 +142,7 @@ const AccountHealth = ({ id }: { id: string }) => {
       aria-label={t('account-health', 'Account health for {{name}}', { name: account.name })}
       onClick={() => open({ contentType: ACCOUNT_TYPE, contentId: id })}
     >
-      {account.checkedAt ? (
-        <StatusBadge status={account.status} />
-      ) : (
-        t('not-checked', 'Not checked')
-      )}
+      <StatusBadge status={account.status} checkedAt={account.checkedAt} />
     </Button>
   );
 };
@@ -177,7 +173,7 @@ const IntegrationRow = ({ integration }: { integration: Integration }) => {
             : (names[integration.kind] ?? integration.kind)}
         </span>
       </button>
-      <AgentChip integration={integration} />
+      {integration.isActive && <AgentChip integration={integration} />}
       {integration.accountId && integration.isConnected && (
         <AccountHealth id={integration.accountId} />
       )}

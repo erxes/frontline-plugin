@@ -3,6 +3,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import type { Client } from '@frontline/api';
 import { useTranslation } from 'react-i18next';
 import { useIntegrationChange } from '@/inbox/queries.ts';
+import { channelsQuery, integrationsQuery } from '~/shared/reference.ts';
 import { useCan } from '~/shared/permissions.ts';
 import { orpc } from '~/orpc.ts';
 import { useConfirmDelete } from '~/shared/Records.tsx';
@@ -45,6 +46,28 @@ export const useAccounts = () =>
     ...orpc.integrations.accounts.list.queryOptions({ input: {} }),
     enabled: useCan()('integrationView'),
   });
+
+/** Only offer the draft when the member manages a channel that can take this account. */
+export const useCanAddToChannel = (id: string) => {
+  const enabled = useCan()('channelView');
+  const channels = useQuery({ ...channelsQuery, enabled }).data?.channels;
+  const rows = useQuery({ ...integrationsQuery, enabled }).data;
+
+  return (
+    enabled &&
+    rows &&
+    channels?.some(
+      (channel) =>
+        channel.canManage &&
+        !rows.some(
+          (row) =>
+            row.accountId === id &&
+            (row.channelId === channel.id ||
+              (row.isActive && (row.kind === 'call' || row.kind === 'callpro'))),
+        ),
+    )
+  );
+};
 
 /** One connected account, read from the list the page and the side panel share. */
 export const useAccount = (id: string) =>

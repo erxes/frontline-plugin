@@ -92,6 +92,14 @@ describe('tags', () => {
       await expect(agent.tags.list({ search })).resolves.toMatchObject({
         data: [{ id: tag.id, groupName: 'Priority', description: 'Same day reply' }],
       });
+    await expect(
+      agent.tags.list({
+        filter: JSON.stringify({
+          match: 'all',
+          rules: [{ path: 'subject.groupName', op: 'eq', value: 'Priority' }],
+        }),
+      }),
+    ).resolves.toMatchObject({ data: [{ id: tag.id }] });
     await expect(agent.tags.get({ id: tag.id })).resolves.toMatchObject({ name: 'VIP' });
     await expect(agent.tags.update({ id: tag.id, name: 'Gold' })).rejects.toMatchObject({
       code: 'FORBIDDEN',

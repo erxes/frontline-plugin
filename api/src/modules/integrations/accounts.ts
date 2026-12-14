@@ -38,7 +38,9 @@ export const checkAccount = async (row: AccountRow, repair?: { webhookKey: strin
     .catch((failure: unknown) => {
       logger.warn({ err: failure, accountId: row.id }, 'account check failed');
 
-      return 'Check the account settings and reconnect.';
+      return failure instanceof AccountRefused
+        ? failure.message
+        : 'Check the account settings and reconnect.';
     });
 
   if (error && row.provider === 'mail') return recordCheck(row, MAIL_REPAIR);

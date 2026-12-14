@@ -43,6 +43,7 @@ import {
   type Account,
   isMeta,
   useAccount,
+  useCanAddToChannel,
   useRepairAccount,
   useProviderNames,
   useRemoveAccount,
@@ -63,6 +64,7 @@ export const AccountActions = ({ contentId }: TRecordSlotProps) => {
   const { openNew } = useOpenRecord();
   const account = useAccount(contentId).data;
   const repair = useRepairAccount();
+  const canAdd = useCanAddToChannel(contentId);
   const remove = useRemoveAccount();
 
   const canManage = useCanConnect();
@@ -77,17 +79,21 @@ export const AccountActions = ({ contentId }: TRecordSlotProps) => {
         </Button>
       }
       actions={[
-        {
-          value: 'channel',
-          icon: <IconCircles />,
-          label: t('add-to-channel', 'Add to a channel'),
-          onSelect: () =>
-            openNew(INTEGRATION_TYPE, {
-              kind: account.provider,
-              accountId: account.id,
-              name: account.name,
-            }),
-        },
+        ...(canAdd
+          ? [
+              {
+                value: 'channel',
+                icon: <IconCircles />,
+                label: t('add-to-channel', 'Add to a channel'),
+                onSelect: () =>
+                  openNew(INTEGRATION_TYPE, {
+                    kind: account.provider,
+                    accountId: account.id,
+                    name: account.name,
+                  }),
+              },
+            ]
+          : []),
         {
           value: 'repair',
           icon: <IconRefresh />,
@@ -284,7 +290,7 @@ export const AccountDetail = ({ contentId }: TRecordSlotProps) => {
           {names[data.provider]}
         </InfoRow>
         <InfoRow icon={IconHeartbeat} label={t('status', 'Status')}>
-          <StatusBadge status={data.status} />
+          <StatusBadge status={data.status} checkedAt={data.checkedAt} />
           {data.status === 'broken' &&
             (canManage ? (
               <Link className="underline" to={integrationPage(data.provider)}>

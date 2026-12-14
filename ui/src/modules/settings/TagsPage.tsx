@@ -228,6 +228,8 @@ export const TagsPage = () => {
   const canManage = useCanManageSettings();
   const types = useTagTypeNames();
   const tags = useQuery(orpc.tags.list.queryOptions({ input: { filter, search } }));
+  const all = useQuery(orpc.tags.list.queryOptions({ input: {} }));
+  const groups = new Set(all.data?.data.map((tag) => tag.groupName).filter(Boolean));
 
   return (
     <SettingsList
@@ -240,7 +242,8 @@ export const TagsPage = () => {
         {
           path: 'subject.groupName',
           label: t('tag-group', 'Group'),
-          type: 'text',
+          type: 'select',
+          options: [...groups].map((value) => ({ value, label: value })),
           icon: IconCategory,
         },
         {
