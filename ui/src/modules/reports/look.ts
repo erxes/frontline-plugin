@@ -153,7 +153,7 @@ export const useLook = (spec: CardSpec, chart?: SavedChart) => {
     },
     resetPeriod:
       !chart && kept.period
-        ? () => setKept(({ visual, filter, fieldId }) => ({ visual, filter, fieldId }))
+        ? () => setKept({ visual: look.visual, filter: look.filter, fieldId: look.fieldId })
         : undefined,
     change: (patch: Partial<Look>) => {
       const next =
