@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vite-plus/test';
-import { conversationWith, serve } from './fakes.ts';
-import { commentsThrough, NOT_SENT, privateReplies } from './metaComments.ts';
+import { SEND_ATTEMPTS } from '#/core.ts';
+import { withOrg } from '#/db/client.ts';
+import { metaPrivateReplies } from '#/db/meta.ts';
+import * as meta from '../providers/metaGraph.ts';
+import { conversationWith, fakeProviders, runQueued, serve } from './fakes.ts';
+import { commentsThrough, metaRefusal, NOT_SENT, privateReplies } from './metaComments.ts';
 import { messagingWith, said } from './metaMessaging.ts';
 import { asked } from './standIns.ts';
 
@@ -17,6 +21,83 @@ const commented = commentsThrough(app);
 const messaging = messagingWith(app.deliver);
 
 describe('a private reply', () => {
+  it('can retry interrupted preparation before dispatch', async () => {
+    const { calls, reply } = await commented('org-pr-interrupted');
+    vi.spyOn(meta, 'graph').mockRejectedValueOnce(new Error('Request preparation failed'));
+
+    await expect(reply()).rejects.toThrow('Request preparation failed');
+    expect(privateReplies(calls)).toHaveLength(0);
+    expect(await reply()).toMatchObject({ sent: true });
+    expect(privateReplies(calls)).toHaveLength(1);
+  });
+
+  it('never retries a dispatch that lost its receipt, even a day later', async () => {
+    const orgId = 'org-pr-stale';
+    const { calls, reply, account, commentId } = await commented(orgId);
+    await withOrg(orgId, (tx) =>
+      tx.insert(metaPrivateReplies).values({
+        orgId,
+        provider: 'facebook',
+        accountId: account.id,
+        commentId,
+        status: 'sending',
+        idempotencyKey: 'key',
+        updatedAt: new Date(Date.now() - 86_400_000),
+      }),
+    );
+    expect(await reply('Hello', 'key')).toMatchObject({ sent: false, code: 'uncertain' });
+    expect(privateReplies(calls)).toHaveLength(0);
+  });
+
+  it.each(['refused', 'uncertain'] as const)(
+    'replays an action after a %s acknowledgment',
+    async (outcome) => {
+      const orgId = `org-ack-${outcome}`;
+      const { owner, calls, conversationId, commentId } = await commented(orgId);
+      const { messages } = await owner.conversations.messages.list({ conversationId });
+      const messageId = messages.find((m) => m.externalId === commentId)?.id;
+
+      const run = (id: string, acknowledgment = 'Check Messenger') =>
+        app.act(
+          'frontline.facebook.comment_to_dm',
+          {
+            input: { phrase: 'how much is the blue one', message: 'Secret code', acknowledgment },
+            context: { event: { payload: { conversationId, commentId, messageId } } },
+          },
+          { orgId, run: id },
+        );
+
+      expect(await run('original')).toMatchObject({ body: { sent: true } });
+      vi.restoreAllMocks();
+      const publicCalls = fakeProviders(() => (outcome === 'refused' ? metaRefusal(4) : {}));
+
+      const attempt = await Promise.allSettled([
+        runQueued(outcome === 'refused' ? SEND_ATTEMPTS : 1),
+      ]);
+
+      expect(attempt[0]?.status).toBe(outcome === 'refused' ? 'rejected' : 'fulfilled');
+
+      expect(await run('other')).toMatchObject({ body: { sent: false } });
+      expect(await run('original', 'Changed')).toMatchObject({ body: { sent: false } });
+      await runQueued();
+      expect(publicCalls).toHaveLength(1);
+
+      vi.restoreAllMocks();
+      const retries = fakeProviders(() => ({ id: 'public-ack' }));
+      expect(await run('original')).toMatchObject({ body: { sent: true, alreadySent: true } });
+      await runQueued();
+      await run('original');
+      await runQueued();
+
+      expect(privateReplies(calls)).toHaveLength(1);
+      expect(retries.map(({ url, body }) => [url.pathname, body])).toEqual(
+        outcome === 'refused'
+          ? [[`/v23.0/${commentId}/comments`, { message: '@[asid-7] Check Messenger' }]]
+          : [],
+      );
+    },
+  );
+
   it.each(['facebook', 'instagram'] as const)(
     'answers a %s comment once and shows in the inbox as the customer’s chat',
     async (provider) => {

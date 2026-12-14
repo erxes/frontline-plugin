@@ -63,17 +63,16 @@ const mockFacebookPost = async (
       const envelope = Envelope.parse(await response.json());
       const data = RecordValue.parse(envelope.json);
 
-      const messages = z
-        .array(RecordValue)
-        .parse(data.messages)
-        .map((message) =>
-          message.conversationId === conversationId && message.customerId
-            ? {
-                ...message,
-                externalId: message.content === 'Another question' ? 'comment-2' : 'comment-1',
-              }
-            : message,
-        );
+      const rows = z.array(RecordValue).parse(data.messages);
+
+      const messages = rows.map((message, index) =>
+        message.conversationId === conversationId && message.customerId
+          ? {
+              ...message,
+              externalId: instagram && rows.length === 1 ? null : `comment-${rows.length - index}`,
+            }
+          : message,
+      );
 
       await route.fulfill({
         response,
@@ -155,7 +154,6 @@ const prepareFacebookPostThread = async ({
   const postId = `post-${suffix}`;
   const externalId = `comment:${postId}:person-${suffix}`;
 
-  if (instagram) await visitor.write('Another question', conversationId);
   await mockFacebookPost(
     page,
     conversationId,
@@ -169,6 +167,7 @@ const prepareFacebookPostThread = async ({
 
   return {
     conversationId,
+    visitor,
     customerName,
     postText,
     preview: page.getByRole('region', { name: 'Facebook post preview' }),
@@ -250,13 +249,19 @@ test('Instagram keeps each private draft on its comment and never posts an uncer
   plugin,
   request,
 }) => {
-  const { conversationId, thread } = await prepareFacebookPostThread({
+  const { conversationId, thread, visitor } = await prepareFacebookPostThread({
     page,
     plugin,
     request,
     instagram: true,
   });
 
+  await expect(page.getByText('Select a customer comment to reply.')).toBeVisible();
+  await visitor.write('Another question', conversationId);
+  await expect(thread.getByRole('button', { name: 'Reply privately' })).toHaveCount(2);
+  await expect(page.getByText('Everyone who can see this post').locator('..')).toContainText(
+    'Another question',
+  );
   const sends: unknown[] = [];
   await page.route('**/rpc/integrations/meta/privateReply', async (route) => {
     sends.push(Envelope.parse(route.request().postDataJSON()).json);
@@ -271,6 +276,9 @@ test('Instagram keeps each private draft on its comment and never posts an uncer
   await expect(box).toHaveValue('');
   await box.fill('Other details');
   await actions.first().click();
+  await expect(box).toHaveValue('Private details');
+  await visitor.write('One more thing', conversationId);
+  await expect(thread).toContainText('One more thing');
   await expect(box).toHaveValue('Private details');
   const send = page.getByRole('button', { name: 'Send privately' });
   await send.click();

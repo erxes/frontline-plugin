@@ -3,7 +3,40 @@ import { z } from 'zod';
 import type { Tx } from '#/db/client.ts';
 import { conversations, integrations } from '#/db/inbox.ts';
 import { metaPrivateReplies as replies, PRIVATE_REPLY_STATUSES } from '#/db/meta.ts';
+import { AccountRefused } from '../provider.ts';
+import { ProviderRefused } from '../providerApi.ts';
 import { TOKEN_REFUSED } from './metaGraph.ts';
+
+export type Outcome = Pick<
+  typeof replies.$inferSelect,
+  'status' | 'metaMessageId' | 'recipientId' | 'metaCode' | 'metaSubcode' | 'error'
+>;
+
+export const UNSENT = {
+  metaMessageId: null,
+  recipientId: null,
+  metaCode: null,
+  metaSubcode: null,
+  error: null,
+};
+
+export const failed = (error: unknown): Outcome => {
+  const why = error instanceof Error ? error.message : 'Meta did not answer';
+
+  if (error instanceof AccountRefused)
+    return { ...UNSENT, status: 'refused', metaCode: TOKEN_REFUSED, error: why };
+
+  if (error instanceof ProviderRefused && error.status >= 400 && error.status < 500)
+    return {
+      ...UNSENT,
+      status: 'refused',
+      metaCode: error.code ?? null,
+      metaSubcode: error.subcode ?? null,
+      error: why,
+    };
+
+  return { ...UNSENT, status: 'unknown', error: why };
+};
 
 const PRIVATE_REPLY_CODES = [
   'wrong_account',

@@ -54,8 +54,10 @@ export const CommentComposer = ({
 }) => {
   const { t } = useTranslation('frontline');
   const { value, save } = useCommentTarget(conversation.id);
-  const [initial] = useState(() => messages.findLast(isComment)?.id);
-  const id = value?.id ?? initial;
+  const [initial, setInitial] = useState(() => messages.findLast(isComment)?.id);
+  const id = value?.id ?? initial ?? messages.findLast(isComment)?.id;
+
+  if (!initial && id) setInitial(id);
   const comment = messages.find((row) => row.id === id && isComment(row));
   const mode = value?.mode ?? 'reply';
   const note = mode === 'note';
