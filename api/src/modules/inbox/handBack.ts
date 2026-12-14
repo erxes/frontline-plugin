@@ -1,5 +1,5 @@
 import { ORPCError } from '@orpc/server';
-import { integrationConnected } from './shownIn.ts';
+import { holdConnection } from './shownIn.ts';
 import { and, desc, eq, inArray, isNotNull, not } from 'drizzle-orm';
 import { z } from 'zod';
 import { PERMISSIONS } from '#/permissions.ts';
@@ -120,7 +120,7 @@ const setOperator = writes(PERMISSIONS.inboxView)
               integrations.id,
               rows.map((row) => row.integrationId),
             ),
-            not(integrationConnected),
+            not(holdConnection),
           ),
         )
         .limit(1);

@@ -146,8 +146,8 @@ interface ProviderSpec<Config, Secret> {
     everyMs: number;
     show: (account: OpenAccount<Config, Secret>, threadId: string) => Promise<unknown>;
   };
-  /** Stops the provider sending events for an account that is being removed. */
-  disconnect?: (account: OpenAccount<Config, Secret>) => Promise<void>;
+  /** Relay routes can be removed by id even after the account's credentials are gone. */
+  disconnect?: (tx: Tx, row: AccountRow) => Promise<void>;
   /**
    * Points the provider's events at frontline again, as connecting did, for an account whose
    * webhook stopped. `webhookKey` is the key its deliveries name it by.
@@ -179,6 +179,7 @@ export interface Person {
  */
 export const defineProvider = <Config, Secret>(spec: ProviderSpec<Config, Secret>) => ({
   name: spec.name,
+  disconnect: spec.disconnect,
   open: (row: AccountRow) => {
     const { react, typing, repair, history, pictureOf } = spec;
 
@@ -196,9 +197,6 @@ export const defineProvider = <Config, Secret>(spec: ProviderSpec<Config, Secret
       typing: typing && {
         everyMs: typing.everyMs,
         show: (threadId: string) => typing.show(account, threadId),
-      },
-      disconnect: async () => {
-        await spec.disconnect?.(account);
       },
       repair: async (webhookKey: string | null) => {
         await repair?.(account, webhookKey);
