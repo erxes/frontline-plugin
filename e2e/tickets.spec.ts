@@ -94,7 +94,9 @@ test('a member files, changes and filters tickets in the list', async ({ page })
   // Cancel asks before it throws a draft away.
   const draftName = panel.getByRole('textbox', { name: 'Name' });
   await page.getByRole('button', { name: 'Add a ticket to New' }).click();
+  await draftName.click();
   await draftName.fill('Dropped');
+  await expect(draftName).toHaveValue('Dropped');
   await panel.getByRole('button', { name: 'Cancel' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Discard' }).click();
   await page.getByRole('button', { name: 'Add a ticket to New' }).click();
