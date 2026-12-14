@@ -77,6 +77,11 @@ describe('a Facebook page in several channels', () => {
       [chat, post].toSorted(),
     );
     expect((await agent.conversations.get({ id: chat })).id).toBe(chat);
+    expect(await agent.channels.inboxes({ conversationId: chat })).toMatchObject([
+      { id: second.id, kinds: ['facebook'] },
+    ]);
+    expect((await agent.conversations.list({ channelId: home.channelId })).totalCount).toBe(0);
+    expect((await agent.conversations.counts({ channelId: home.channelId })).unread).toBe(0);
 
     // The channel filter and the sidebar count the page's threads in each channel.
     expect((await owner.conversations.list({ filter: inChannels(second.id) })).totalCount).toBe(2);

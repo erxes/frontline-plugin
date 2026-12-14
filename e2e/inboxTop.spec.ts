@@ -6,6 +6,11 @@ test('a member far down the inbox goes back to the newest conversations at once'
   request,
 }) => {
   const channel = await createChannel(page);
+
+  const channelPath = new URL(page.url()).pathname
+    .replace('/settings/channels/', '/channels/')
+    .replace('/integrations', '/inbox');
+
   const suffix = unique();
 
   await page.goto(INBOX);
@@ -17,7 +22,7 @@ test('a member far down the inbox goes back to the newest conversations at once'
 
   // A short window, so twenty conversations scroll well past the point the button shows.
   await page.setViewportSize({ width: 1280, height: 700 });
-  await page.goto(`${INBOX}?${new URLSearchParams({ searchValue: suffix })}`);
+  await page.goto(`${channelPath}?${new URLSearchParams({ searchValue: suffix })}`);
 
   const conversations = page.getByRole('list', { name: 'Conversations' });
   const newest = conversations.getByRole('listitem').filter({ hasText: `Question 19 ${suffix}` });
@@ -35,6 +40,13 @@ test('a member far down the inbox goes back to the newest conversations at once'
     box?.scrollTo({ top: box.scrollHeight });
   });
 
+  await expect(back).toBeVisible();
+
+  // The host remounts the team's list on Back. Its search and scroll position survive.
+  await page.getByRole('link', { name: /^Team inbox/ }).click();
+  await expect(page).toHaveURL(new RegExp(`${INBOX}$`));
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(suffix));
   await expect(back).toBeVisible();
   await back.click();
 
