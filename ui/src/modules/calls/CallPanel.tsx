@@ -78,7 +78,7 @@ const Fields = ({ call }: { call: Call }) => {
   return (
     <PanelSection title={t('call', 'Call')}>
       <InfoRow icon={CALL_ICONS.status} label={t('status', 'Status')}>
-        <CallStatus status={call.status} />
+        <CallStatus call={call} />
       </InfoRow>
       <InfoRow icon={CALL_ICONS.direction} label={t('direction', 'Direction')}>
         {directions[call.direction]}

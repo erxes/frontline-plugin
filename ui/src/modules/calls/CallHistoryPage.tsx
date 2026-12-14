@@ -52,7 +52,7 @@ export const CallName = ({ call }: { call: Call }) => {
       className="min-w-0 justify-start"
       onClick={() => open({ contentType: CALL_TYPE, contentId: call.id })}
     >
-      <DirectionIcon direction={call.direction} />
+      <DirectionIcon call={call} />
       {customer.isPending ? (
         <Skeleton className="h-4 w-24" />
       ) : (
@@ -78,7 +78,7 @@ const useColumns = (): RecordTableColumnDef<Call>[] => {
     )),
     column('status', t('status', 'Status'), CALL_ICONS.status, 120, (call) => (
       <RecordTableInlineCell>
-        <CallStatus status={call.status} />
+        <CallStatus call={call} />
       </RecordTableInlineCell>
     )),
     column('number', t('line', 'Line'), CALL_ICONS.number, 120, (call) => (

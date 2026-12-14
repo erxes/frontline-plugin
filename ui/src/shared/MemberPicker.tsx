@@ -6,6 +6,7 @@ import {
   cn,
   Combobox,
   EntityPicker,
+  IconTip,
   type Member,
   memberName,
   Popover,
@@ -156,30 +157,59 @@ export const MemberAvatarPicker = ({
   noneLabel,
   label,
   disabled,
+  participants = [],
 }: Omit<OneMember, 'placeholder'> & {
   label: (name?: string) => string;
   disabled?: boolean;
+  /** Other members who wrote in the conversation, distinct from its one assignee. */
+  participants?: string[];
 }) => {
   const [open, setOpen] = useState(false);
+  const { t } = useTranslation('frontline');
+  const members = useMembersById([value, ...participants], memberQueries);
+  const assignee = value && members.get(value);
+
+  const names = participants.flatMap((id) => {
+    const member = members.get(id);
+
+    return member ? [memberName(member)] : [];
+  });
+
+  const title = [
+    label(assignee ? memberName(assignee) : undefined),
+    names.length > 0 &&
+      t('participants-names', 'Participants: {{names}}', { names: names.join(', ') }),
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <Combobox.Trigger
-        variant="ghost"
-        hideChevron
-        size="icon"
-        disabled={disabled}
-        className="w-7 shrink-0"
-      >
-        {value ? (
-          <MemberAvatar id={value} label={label} size="lg" />
-        ) : (
-          <>
-            <IconUserCircle aria-hidden className="size-4 text-muted-foreground" />
-            <span className="sr-only">{label()}</span>
-          </>
-        )}
-      </Combobox.Trigger>
+      <IconTip label={title}>
+        <Combobox.Trigger
+          aria-label={title}
+          variant="ghost"
+          hideChevron
+          size="icon"
+          disabled={disabled}
+          className="w-auto min-w-7 shrink-0"
+        >
+          {value ? (
+            <MemberAvatar id={value} label={label} size={participants.length ? 'sm' : 'lg'} />
+          ) : (
+            <>
+              <IconUserCircle aria-hidden className="size-4 text-muted-foreground" />
+              <span className="sr-only">{label()}</span>
+            </>
+          )}
+          {participants[0] && (
+            <span className="-ml-2 flex items-center gap-0.5 text-xs text-muted-foreground">
+              <MemberAvatar id={participants[0]} label={(name) => name} />
+              {participants.length > 1 && <span>+{participants.length - 1}</span>}
+            </span>
+          )}
+        </Combobox.Trigger>
+      </IconTip>
       <Combobox.Content align="end">
         <MemberOptions
           value={value ? [value] : []}

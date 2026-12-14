@@ -7,12 +7,13 @@ import {
   IconPhoneCall,
   IconPhoneIncoming,
   IconPhoneOutgoing,
+  IconPhoneX,
   IconProgressCheck,
   IconTag,
   IconUser,
   IconUsersGroup,
 } from '@tabler/icons-react';
-import { Badge, type BadgeProps, type TListFilterField } from 'erxes-ui';
+import { Badge, type BadgeProps, cn, type TListFilterField } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { conversationTags } from '@/inbox/queries.ts';
 import { type Call, useQueues, useSetCallTags } from './queries.ts';
@@ -21,15 +22,15 @@ import { useChannelField } from '~/shared/channelField.ts';
 
 type Status = Call['status'];
 
-const BADGES: Record<Status, BadgeProps['variant']> = {
-  ringing: 'info',
-  active: 'info',
-  answered: 'success',
-  missed: 'destructive',
-  busy: 'warning',
-  failed: 'destructive',
-  voicemail: 'secondary',
-};
+const OUTCOMES = {
+  ringing: { variant: 'info', text: 'text-info-text' },
+  active: { variant: 'success', text: 'text-success-text' },
+  answered: { variant: 'success', text: 'text-success-text' },
+  missed: { variant: 'destructive', text: 'text-destructive-text' },
+  busy: { variant: 'warning', text: 'text-warning-text' },
+  failed: { variant: 'destructive', text: 'text-destructive-text' },
+  voicemail: { variant: 'secondary', text: 'text-muted-foreground' },
+} satisfies Record<Status, { variant: BadgeProps['variant']; text: string }>;
 
 /** Each call status's name. */
 export const useCallStatusNames = (): Record<Status, string> => {
@@ -60,15 +61,53 @@ export const useDirectionNames = (): Record<Call['direction'], string> => {
 export const queueLabel = (call: Pick<Call, 'queue' | 'queueName'>) =>
   call.queue && call.queueName ? `${call.queueName} · ${call.queue}` : call.queue;
 
-export const CallStatus = ({ status }: { status: Status }) => (
-  <Badge variant={BADGES[status]}>{useCallStatusNames()[status]}</Badge>
+type Outcome = Pick<Call, 'direction' | 'status'>;
+
+/** An unanswered outgoing attempt isn't a missed customer call. */
+const useOutcome = ({ direction, status }: Outcome) => {
+  const { t } = useTranslation('frontline');
+  const names = useCallStatusNames();
+
+  return direction === 'outgoing' && status === 'missed'
+    ? t('call-no-answer', 'No answer')
+    : names[status];
+};
+
+export const CallStatus = ({ call }: { call: Outcome }) => (
+  <Badge variant={OUTCOMES[call.status].variant}>{useOutcome(call)}</Badge>
 );
 
-/** The call's direction as its icon, named for screen readers. */
-export const DirectionIcon = ({ direction }: { direction: Call['direction'] }) => {
-  const Icon = direction === 'incoming' ? IconPhoneIncoming : IconPhoneOutgoing;
+const DIRECTION_ICONS = { incoming: IconPhoneIncoming, outgoing: IconPhoneOutgoing };
 
-  return <Icon className="size-4 shrink-0" aria-label={useDirectionNames()[direction]} />;
+/** History names the direction for screen readers. Inbox rows spell it out beside the outcome. */
+export const DirectionIcon = ({ call }: { call: Outcome }) => {
+  const Icon = DIRECTION_ICONS[call.direction];
+
+  return (
+    <Icon
+      className={cn('size-4 shrink-0', OUTCOMES[call.status].text)}
+      aria-label={useDirectionNames()[call.direction]}
+    />
+  );
+};
+
+export const CallPreview = ({ direction, status }: Outcome) => {
+  const Icon = status === 'missed' || status === 'failed' ? IconPhoneX : DIRECTION_ICONS[direction];
+  const outcome = useOutcome({ direction, status });
+
+  return (
+    <span
+      className={cn(
+        'flex min-w-0 flex-1 items-center gap-1.5 text-sm font-medium',
+        OUTCOMES[status].text,
+      )}
+    >
+      <Icon aria-hidden className="size-4 shrink-0" />
+      <span className="truncate">
+        {useDirectionNames()[direction]} · {outcome}
+      </span>
+    </span>
+  );
 };
 
 /** The call's tags, its conversation's, picked in place. */
