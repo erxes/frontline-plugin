@@ -6,7 +6,18 @@ import { channelPath } from '~/shared/channelScope.ts';
 
 /** Opens the member's personal inbox, made by the API on the first visit, inside it. */
 export const PersonalChannel = () => {
-  const channel = useQuery(orpc.channels.personal.queryOptions());
+  const channel = useQuery({
+    ...orpc.channels.personal.queryOptions(),
+    queryFn: async ({ client }) => {
+      const personal = await orpc.channels.personal.call();
+      // The sidebar may have started loading before this channel existed.
+      const inboxes = { queryKey: orpc.channels.inboxes.key() };
+      await client.cancelQueries(inboxes);
+      void client.invalidateQueries(inboxes);
+
+      return personal;
+    },
+  });
 
   if (channel.data) return <Navigate to={channelPath(channel.data.id, 'inbox')} replace />;
 

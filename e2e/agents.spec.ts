@@ -36,6 +36,7 @@ test('an agent is made from a starter, given knowledge, put on a messenger and d
   );
 
   await page.goto('/frontline/inbox');
+  await page.getByRole('button', { name: 'Switch workspace' }).click();
   await page.getByRole('link', { name: 'AI agents', exact: true }).click();
   await page.getByRole('button', { name: 'Create agent' }).click();
 

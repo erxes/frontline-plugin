@@ -20,10 +20,10 @@ import { CHANNEL_TYPE } from '~/plugin.ts';
 import { channelSettingsPath } from '~/shared/channelScope.ts';
 import { useChange } from '~/shared/hooks.ts';
 import { useCan } from '~/shared/permissions.ts';
-import type { InboxCounts } from './queries.ts';
+import type { InboxChannel } from '~/shared/inboxes.ts';
 
 /** A channel's menu in the sidebar: its settings, and each of their sections straight away. */
-export const ChannelActions = ({ channel }: { channel: InboxCounts['channels'][number] }) => {
+export const ChannelActions = ({ channel }: { channel: InboxChannel }) => {
   const { t } = useTranslation('frontline');
   const navigate = useNavigate();
 
