@@ -16,6 +16,7 @@ import {
   RecordList,
   type TListFilterField,
   useListDisplay,
+  useListFilterParams,
   useOpenRecord,
   ViewBar,
 } from 'erxes-ui';
@@ -24,7 +25,7 @@ import { SURVEY_TYPE } from '~/plugin.ts';
 import { useManagedChannels } from '~/shared/ChannelSelect.tsx';
 import { ArchiveButtons } from '~/shared/ArchiveButtons.tsx';
 import { AppHeader } from '~/shared/Header.tsx';
-import { CreateButton, ListEmpty, ListError, LoadPage } from '~/shared/List.tsx';
+import { CreateButton, ListEmpty, ListError, PagedList } from '~/shared/List.tsx';
 import { DeleteButton, ListSelectionBar, SelectionBar } from '~/shared/Records.tsx';
 import { SurveyList, SurveysTable } from './SurveyRows.tsx';
 import {
@@ -113,6 +114,7 @@ export const SurveysPage = () => {
   const create = () => openNew(SURVEY_TYPE, {});
 
   const list = useSurveys();
+  const filter = JSON.stringify(useListFilterParams());
   const { rows: surveys, totalCount, isPending, error } = list;
 
   const manage = surveys.some((survey) => survey.canManage);
@@ -146,13 +148,14 @@ export const SurveysPage = () => {
           }
         />
       ) : display === 'table' ? (
-        <SurveysTable surveys={surveys} manage={manage} paging={list}>
+        <SurveysTable key={filter} surveys={surveys} manage={manage} paging={list}>
           {manage && <SelectionBar>{bulk}</SelectionBar>}
         </SurveysTable>
       ) : (
-        <RecordList.Provider listId={LIST}>
-          {isPending ? <RecordList.Skeleton /> : <SurveyList surveys={surveys} />}
-          <LoadPage paging={list} />
+        <RecordList.Provider key={filter} listId={LIST}>
+          <PagedList paging={list}>
+            {isPending ? <RecordList.Skeleton /> : <SurveyList surveys={surveys} />}
+          </PagedList>
           {manage && (
             <ListSelectionBar shown={surveys.map((survey) => survey.id)}>{bulk}</ListSelectionBar>
           )}

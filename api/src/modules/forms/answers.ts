@@ -30,7 +30,7 @@ export const VisitorAnswers = z.record(
 /** The field types whose answer is files. */
 export const FILE_FIELDS: ReadonlySet<string> = new Set(['file', 'core:customer:avatar']);
 
-type Field = typeof formFields.$inferSelect;
+type Field = Omit<typeof formFields.$inferSelect, 'orgId'>;
 
 /** A field the visitor got wrong, and what to fix, as the form shows it under the field. */
 type AnswerError = { fieldId: string; message: string };

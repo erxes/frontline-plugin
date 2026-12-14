@@ -120,13 +120,6 @@ const startOf = (opener: Opener): TicketDraft => ({
 });
 
 /**
- * The draft the panel shows: an unwritten one opened elsewhere starts over from `opener` as it
- * renders, so what the member types into the panel from its first frame is kept.
- */
-const shownOf = (held: TicketDraft, opener: Opener) =>
-  !written(held) && startsElsewhere(held, opener) ? startOf(opener) : held;
-
-/**
  * A written draft opened elsewhere asks once to be dropped, as the old create sheet did, and
  * keeping it shows the draft where it was. Returns how many times the draft was dropped, so the
  * form remounts with the new values.
@@ -180,7 +173,15 @@ export const useTicketForm = (defaults: Record<string, unknown>) => {
   const draft = useTicketDraft();
   const opener = openerOf(defaults);
   const starts = useDropElsewhere(draft, opener);
-  const shown = shownOf(draft.value, opener);
+  const [pickedFor, setPickedFor] = useState<string>();
+
+  // Only a new opener can replace a blank draft's filing. Keep a pick made in this panel.
+  const shownOf = (held: TicketDraft) =>
+    pickedFor !== starts && !written(held) && startsElsewhere(held, opener)
+      ? startOf(opener)
+      : held;
+
+  const shown = shownOf(draft.value);
   // What the conversation filled in only tells `written` apart; the ticket doesn't take it.
   const { pipelineId: picked, statusId: pickedStatus, opened, ...fields } = shown;
   const firstPipeline = fields.conversationId ? '' : (pipelines[0]?.id ?? '');
@@ -194,14 +195,15 @@ export const useTicketForm = (defaults: Record<string, unknown>) => {
     statusId,
     fields,
     save: (patch: Partial<TicketDraft>) =>
-      draft.save((last) => ({ ...shownOf(last, opener), pipelineId, statusId, ...patch })),
+      draft.save((last) => ({ ...shownOf(last), pipelineId, statusId, ...patch })),
     /**
      * Files the draft in another pipeline, under its first status. Its properties follow the old
      * pipeline, so they go; ones typed before any pipeline apply to every pipeline, so they stay.
      */
-    pickPipeline: (next: string) =>
+    pickPipeline: (next: string) => {
+      setPickedFor(starts);
       draft.save((last) => {
-        const held = shownOf(last, opener);
+        const held = shownOf(last);
 
         return {
           ...held,
@@ -209,6 +211,7 @@ export const useTicketForm = (defaults: Record<string, unknown>) => {
           statusId: '',
           propertiesData: pipelineId ? {} : held.propertiesData,
         };
-      }),
+      });
+    },
   };
 };

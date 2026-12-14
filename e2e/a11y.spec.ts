@@ -289,6 +289,8 @@ test("a form's builder, embed and submissions", async ({ page, api, request }) =
 
   expect(sent.status()).toBe(201);
   await page.goto(`${FORMS}/${formId}/submissions`);
+  // Core adds Export after the rows load. Let its entrance animation finish with the others.
+  await expect(page.getByRole('button', { name: 'Export', exact: true })).toBeVisible();
   await expectAccessible(page, page.getByRole('row', { name: /Acme/ }));
 });
 
