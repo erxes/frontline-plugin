@@ -42,7 +42,8 @@ export const TicketName = ({ ticket }: { ticket: TicketRow }) => {
     <div className="flex min-w-0 flex-col items-start">
       <Button
         variant="ghost"
-        className="max-w-full h-auto justify-start"
+        size="flush"
+        className="max-w-full justify-start"
         onClick={() => open({ contentType: TICKET_TYPE, contentId: ticket.id })}
         {...prefetch(ticket.id)}
       >
