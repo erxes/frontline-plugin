@@ -159,8 +159,11 @@ const useDial = (
 
   const host = new URL(line.webSocketUrl).hostname;
 
-  return (number: string) => {
-    if (busy.current || !agent.current?.isRegistered() || !/^[+*#\d]+$/.test(number)) return;
+  return (raw: string) => {
+    const number = raw.replace(/[\s().-]/g, '');
+    const ua = agent.current;
+
+    if (busy.current || !ua?.isRegistered() || !/^\+?[*#\d]+$/.test(number)) return;
     void confirm({
       message: t('confirm-line', 'Call {{number}} from {{name}}, ext. {{extension}}?', {
         number,
@@ -169,9 +172,9 @@ const useDial = (
       }),
       options: { okLabel: t('call', 'Call') },
     }).then(() => {
-      if (busy.current || !agent.current?.isRegistered()) return null;
+      if (busy.current || agent.current !== ua || !ua.isRegistered()) return null;
 
-      return agent.current.call(`sip:${number}@${host}`, {
+      return ua.call(`sip:${number}@${host}`, {
         mediaConstraints: AUDIO_ONLY,
         pcConfig: pcConfig(),
       });

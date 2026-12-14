@@ -84,7 +84,7 @@ const Contacts = ({ phone }: { phone: Phone }) => {
           className="w-full justify-between"
           variant="ghost"
           disabled={phone.status !== 'ready'}
-          onClick={() => phone.dial(row.primaryPhone?.replace(/[^+\d]/g, '') ?? '')}
+          onClick={() => phone.dial(row.primaryPhone ?? '')}
         >
           <span className="truncate">{customerTitle(row)}</span>
           {row.primaryPhone}

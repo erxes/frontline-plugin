@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { type Call, PHONE_PATH } from '@/calls/queries.ts';
-import { dialOn, useLivePhone } from './live.ts';
+import { useLivePhone } from './live.ts';
 import type { PhoneStatus } from './useSip.ts';
 
 /**
@@ -36,7 +36,10 @@ export const CallBack = ({ callback }: { callback: Call }) => {
       title={reason || undefined}
       aria-label={reason ? `${reason}. ${label}` : label}
       onClick={() => {
-        dialOn({ accountId: callback.accountId, number: callback.customerPhone });
+        if (!live || reason) return;
+
+        if (live.line.accountId === callback.accountId) live.phone.dial(callback.customerPhone);
+        else live.pickLine(callback.accountId, callback.customerPhone);
         void navigate(PHONE_PATH);
       }}
     >

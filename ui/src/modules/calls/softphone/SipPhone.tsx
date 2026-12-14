@@ -5,7 +5,7 @@ import {
   IconPhoneIncoming,
   IconPhoneOff,
 } from '@tabler/icons-react';
-import { addPluginStyles, Button, Popover } from 'erxes-ui';
+import { addPluginStyles, Button, Popover, toast } from 'erxes-ui';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -15,7 +15,7 @@ import { CallerContext } from './CallerContext.tsx';
 import { CallNotes } from './CallNotes.tsx';
 import { type CurrentCall, useCallNotes, useCurrentCall } from './current.ts';
 import { DesktopLink, desktop } from './DesktopLink.tsx';
-import { publishPhone, takePendingDial, usePendingDial } from './live.ts';
+import { type LivePhone, publishPhone } from './live.ts';
 import { QuickDial } from './QuickDial.tsx';
 import { StatusDot, useCallText } from './PhonePanel.tsx';
 import { useRingtone } from './ringtone.ts';
@@ -28,6 +28,31 @@ addPluginStyles(`${PLUGIN}:softphone`, css);
 type OverPage = { phone: Phone; call: PhoneCall; caller: string | null };
 
 type Ringing = OverPage & { current: CurrentCall };
+
+/** Only the newly mounted line gets this callback, once, even if it reconnects later. */
+const usePendingCall = (phone: Phone, name: string, number?: string) => {
+  const { t } = useTranslation('frontline');
+  const pending = useRef(number);
+
+  useEffect(() => {
+    const dial = pending.current;
+
+    if (!dial || (!phone.call && phone.status === 'connecting')) return;
+    pending.current = undefined;
+
+    if (phone.call) return;
+
+    if (phone.status === 'ready') phone.dial(dial);
+    else
+      toast({
+        title: name,
+        description: t(
+          'line-offline-hint',
+          'Line offline. Check your connection and SIP settings.',
+        ),
+      });
+  }, [phone, name, t]);
+};
 
 /**
  * An incoming call over whatever page the member is on: who, what they rang about before, and
@@ -111,10 +136,12 @@ const LinePhone = ({
   line,
   lines,
   pickLine,
+  number,
 }: {
   line: Line;
   lines: Line[];
-  pickLine: (accountId: string) => void;
+  pickLine: LivePhone['pickLine'];
+  number?: string;
 }) => {
   const audio = useRef<HTMLAudioElement>(null);
   const phone = useSip(line, audio);
@@ -134,24 +161,7 @@ const LinePhone = ({
   );
   useEffect(() => () => publishPhone(null), []);
 
-  // Confirm a callback once connected. Never keep it queued across calls or a disconnect.
-  const dialing = usePendingDial();
-
-  useEffect(() => {
-    if (!dialing) return;
-
-    if (dialing.accountId !== line.accountId || call || phone.status === 'offline') {
-      takePendingDial();
-
-      return;
-    }
-
-    if (phone.status !== 'ready') return;
-
-    const taken = takePendingDial();
-
-    if (taken) phone.dial(taken.number);
-  }, [dialing, line.accountId, phone, call]);
+  usePendingCall(phone, line.name, number);
 
   return (
     <>
@@ -201,8 +211,16 @@ const LinePhone = ({
 /** The member's softphone on one of their lines at a time. */
 export const SipPhone = ({ lines }: { lines: [Line, ...Line[]] }) => {
   const [first] = lines;
-  const [accountId, setAccountId] = useState(first.accountId);
-  const line = lines.find((other) => other.accountId === accountId) ?? first;
+  const [selected, select] = useState<{ accountId: string; number?: string }>(first);
+  const line = lines.find((other) => other.accountId === selected.accountId) ?? first;
 
-  return <LinePhone key={line.accountId} line={line} lines={lines} pickLine={setAccountId} />;
+  return (
+    <LinePhone
+      key={line.accountId}
+      line={line}
+      lines={lines}
+      pickLine={(accountId, number) => select({ accountId, number })}
+      number={line.accountId === selected.accountId ? selected.number : undefined}
+    />
+  );
 };
