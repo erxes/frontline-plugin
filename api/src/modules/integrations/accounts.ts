@@ -14,7 +14,7 @@ import {
 } from '#/db/integrations.ts';
 import { logger } from '#/logger.ts';
 import { reads, writes, writesWithCore } from '#/orpc.ts';
-import { MAIL_REPAIR } from './providers/mailSync.ts';
+import { MAIL_REPAIR, retryState } from './providers/mailSync.ts';
 import { signalLines } from './providers/call/lines.ts';
 import { notifyMembers } from '../notify.ts';
 import { AccountRefused, type AccountRow } from './provider.ts';
@@ -27,6 +27,11 @@ import { integrationPage, reportSoon } from './catalog.ts';
  * at frontline again when `repair` names the account's webhook key.
  */
 export const checkAccount = async (row: AccountRow, repair?: { webhookKey: string | null }) => {
+  const phone = row.provider === 'call' || row.provider === 'callpro';
+  const retry = retryState(row.syncState);
+
+  if (!repair && (phone || row.provider === 'mail') && (retry?.retryAt ?? 0) > Date.now()) return;
+
   const error = await Promise.resolve()
     .then(async () => {
       const provider = providerOf(row.provider).open(row);
@@ -45,11 +50,19 @@ export const checkAccount = async (row: AccountRow, repair?: { webhookKey: strin
 
   if (error && row.provider === 'mail') return recordCheck(row, MAIL_REPAIR);
 
-  if (error && (row.provider === 'call' || row.provider === 'callpro'))
+  if (phone) {
+    // The automatic check runs daily. An explicit repair always checks the new route immediately.
+    const failedRuns = (retry?.failedRuns ?? 0) + 1;
+    const retryAt = Date.now() + Math.min(7, 2 ** (failedRuns - 1)) * 86_400_000;
+
     return recordCheck(
       row,
-      'Check the phone settings and webhook, then reconnect the line and verify calls.',
+      error
+        ? 'Check the phone settings and webhook, then reconnect the line and verify calls.'
+        : null,
+      error ? { failedRuns, retryAt } : null,
     );
+  }
 
   return recordCheck(row, error);
 };
@@ -62,7 +75,7 @@ export const checkAccount = async (row: AccountRow, repair?: { webhookKey: strin
 export const recordCheck = async (
   row: AccountRow,
   error: string | null,
-  retry?: { failedRuns: number; retryAt: number },
+  retry?: { failedRuns: number; retryAt: number } | null,
 ) => {
   const { checked, wasHealthy } = await withOrg(row.orgId, async (tx) => {
     const [locked] = await tx
@@ -78,8 +91,10 @@ export const recordCheck = async (
         error,
         checkedAt: sql`now()`,
         syncState:
-          retry &&
-          sql`(${integrationAccounts.syncState} - 'failure') || ${JSON.stringify(retry)}::jsonb`,
+          retry === null
+            ? sql`${integrationAccounts.syncState} - 'failedRuns' - 'retryAt'`
+            : retry &&
+              sql`(${integrationAccounts.syncState} - 'failure') || ${JSON.stringify(retry)}::jsonb`,
       })
       .where(currentConnection(row))
       .returning(accountColumns);
