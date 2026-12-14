@@ -251,6 +251,11 @@ export const JOBS = {
    * conversations to available members.
    */
   replies: { name: 'inbox.replies', cron: '* * * * *' },
+  /** Takes deleted conversations' entries off core's timelines (`modules/inbox/forget.ts`). */
+  forget: {
+    name: 'inbox.forget-conversations',
+    retry: { attempts: 5, delay: 60, maxDelay: 1800 },
+  },
   /** Gives the agent back the conversations whose customer waited too long on a person. */
   agentTakeBack: { name: 'inbox.agent-take-back', cron: '*/5 * * * *' },
   /**

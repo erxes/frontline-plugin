@@ -6,17 +6,33 @@ import { conversations, integrations, messages } from '#/db/inbox.ts';
 import { serve } from '#/test/http.ts';
 import { only } from '#/test/filter.ts';
 import { clientAs } from '#/test/member.ts';
+import { runQueued } from '#/modules/integrations/__tests__/fakes.ts';
+import { asked } from '#/modules/integrations/__tests__/standIns.ts';
 
-// Tests never reach core: the customer a visitor becomes comes from this stand-in.
+// Tests never reach core: the customer a visitor becomes, its timelines and its job queue come
+// from these stand-ins.
 vi.mock('#/core.ts', async (importOriginal) =>
   (await import('#/modules/integrations/__tests__/standIns.ts')).coreStandIn(
     await importOriginal(),
   ),
 );
 
+vi.mock('@erxes/plugin-sdk', async (importOriginal) =>
+  (await import('#/modules/integrations/__tests__/standIns.ts')).sdkStandIn(await importOriginal()),
+);
+
 const { get, post } = serve('/api/public/messenger');
 
 const Connected = z.looseObject({ token: z.string() });
+
+/** An entry on core's `targetType` timeline about conversation `entityId`. */
+const timelineEntry = (id: string, targetType: string, targetId: string, entityId: string) => ({
+  id,
+  targetType,
+  targetId,
+  entityType: 'frontline.conversation',
+  entityId,
+});
 
 /** An organisation's owner, a channel with `teammate` in it, its messenger and a visitor's token. */
 const setUp = async (orgId: string) => {
@@ -164,6 +180,29 @@ describe('integrations', () => {
     ]);
     // The teammate worked the old channel only, so the conversation left their inbox with it.
     expect((await teammate.conversations.list({})).totalCount).toBe(0);
+  });
+
+  it('takes a deleted integration’s conversations off core’s timelines, and nothing else', async () => {
+    const { owner, integration, token } = await setUp('org-in-forget');
+
+    await post('/messages', { content: 'Where is my parcel?' }, token);
+
+    const [chat] = (await owner.conversations.list({})).conversations;
+
+    if (!chat) throw new Error('the message started no conversation');
+
+    // Three entries on the customer's timeline make two of core's pages.
+    asked.timeline.push(
+      timelineEntry('started', 'frontline.conversation', chat.id, chat.id),
+      timelineEntry('kept', 'customer', chat.customerId, 'another-conversation'),
+      timelineEntry('customer-started', 'customer', chat.customerId, chat.id),
+      timelineEntry('customer-resolved', 'customer', chat.customerId, chat.id),
+    );
+
+    await owner.integrations.remove({ id: integration.id });
+    await runQueued();
+
+    expect(asked.timeline.map(({ id }) => id)).toEqual(['kept']);
   });
 
   it('reports a Facebook page’s conversations, who wrote in them, and its comments and the posts they were on', async () => {
