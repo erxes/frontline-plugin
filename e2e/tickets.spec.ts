@@ -226,43 +226,37 @@ test('a member changes tickets in one go, sees them on the board and deletes the
 test('a member labels a ticket with tags, a department and a property, and filters by them', async ({
   page,
   api,
-  request,
 }) => {
   const tag = `Urgent ${unique()}`;
   const department = `Care ${unique()}`;
   const property = `Plan ${unique()}`;
   const name = `Invoice ${unique()}`;
+  const other = `Refund ${unique()}`;
   const panel = recordPanel(page);
 
-  const rpc = await pluginApi(api, request);
+  const rpc = await pluginApi(api, page.request);
   await rpc('tags/create', { type: 'ticket', name: tag }, Id);
   // Departments are core's; frontline copies the new one when core tells it.
   await api.units.create({ kind: 'department', name: department });
   // Ticket fields are core's Data Extensions fields on `frontline.ticket`.
   const code = `plan${unique()}`;
 
-  const group = await api.dataFieldGroups.create({
-    recordType: 'frontline.ticket',
-    label: property,
-    code,
-  });
+  const field = { recordType: 'frontline.ticket', label: property };
+  const group = await api.dataFieldGroups.create({ ...field, code });
 
   await api.dataFields.create({
-    recordType: 'frontline.ticket',
+    ...field,
     key: code,
     groupId: group.id,
-    label: property,
     type: 'select',
-    options: [
-      { value: 'gold', label: 'Gold' },
-      { value: 'silver', label: 'Silver' },
-    ],
+    options: ['Gold', 'Silver'].map((label) => ({ value: label.toLowerCase(), label })),
   });
 
   const channel = `Support ${unique()}`;
   const pipeline = `Returns ${unique()}`;
   const { id: channelId } = await rpc('channels/create', { name: channel }, Id);
   const { id } = await rpc('pipelines/create', { channelId, name: pipeline }, Id);
+  await rpc('tickets/create', { pipelineId: id, name: other }, Id);
   await page.goto(`${TICKETS}?pipeline=${id}`);
 
   await page.getByRole('button', { name: 'Create ticket' }).first().click();
@@ -295,13 +289,17 @@ test('a member labels a ticket with tags, a department and a property, and filte
   // The filter bar narrows the list by the ticket's tag; its card shows the tag and the value.
   await panel.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(panel).toBeHidden();
+  await expect(ticket(page, other)).toBeVisible();
   await filterBy(page, 'Tags', tag);
+  await expect(ticket(page, other)).toBeHidden();
   await expect(ticket(page, name)).toBeVisible();
   await display(page, 'Board');
   await expect(page.getByText(`${property}: Gold`)).toBeVisible();
   await display(page, 'List');
   await page.getByRole('button', { name: 'Remove Tags filter' }).click();
+  await expect(ticket(page, other)).toBeVisible();
   await filterBy(page, 'Department', department);
+  await expect(ticket(page, other)).toBeHidden();
   await expect(ticket(page, name)).toBeVisible();
   await page.getByRole('button', { name: 'Remove Department filter' }).click();
   await filterBy(page, property, 'Silver');

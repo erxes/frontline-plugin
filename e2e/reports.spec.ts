@@ -106,7 +106,8 @@ test('call, ticket and conversation tiles on the home dashboard count the period
 test('a custom overview period uses both calendar clicks', async ({ page }) => {
   await page.goto('/frontline/reports');
   const summary = page.getByRole('region', { name: 'Summary' });
-  await pick(page, summary.getByRole('combobox', { name: 'Period' }), 'Custom');
+  const period = summary.getByRole('combobox', { name: 'Period' });
+  await pick(page, period, 'Custom');
   const dates = summary.getByRole('button', { name: /Custom/ });
   await dates.click();
   const calendar = page.getByRole('grid');
@@ -118,6 +119,9 @@ test('a custom overview period uses both calendar clicks', async ({ page }) => {
   await calendar.getByText('12', { exact: true }).click();
   await page.keyboard.press('Escape');
   await expect(dates).toHaveText(/10.*13/);
+  await pick(page, period, 'Last year');
+  await pick(page, period, 'Custom');
+  await expect(dates).toHaveText(/Jan 1, .*Dec 31,/);
 });
 
 test('a failed overview chart retries only its own period', async ({ page }) => {
@@ -146,14 +150,10 @@ test('a failed overview chart retries only its own period', async ({ page }) => 
 
 test('a ticket tile number opens the tickets it counts', async ({ page, api, request }) => {
   const rpc = await pluginApi(api, request);
-  const channel = await rpc('channels/create', { name: `Counted ${unique()}` }, Id);
+  const { id: channelId } = await rpc('channels/create', { name: `Counted ${unique()}` }, Id);
   const pipeline = `Counted ${unique()}`;
 
-  const { id: pipelineId } = await rpc(
-    'pipelines/create',
-    { channelId: channel.id, name: pipeline },
-    Id,
-  );
+  const { id: pipelineId } = await rpc('pipelines/create', { channelId, name: pipeline }, Id);
 
   const { statuses } = await rpc(
     'pipelines/choices',

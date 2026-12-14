@@ -188,7 +188,7 @@ const useColumns = (manage: boolean, domains: boolean): RecordTableColumnDef<Hel
           <RecordTableInlineCell>
             <span className="truncate" title={messenger?.label}>
               {center.messengerId
-                ? (messenger?.channel ?? t('unavailable', 'Unavailable'))
+                ? (messenger?.channel ?? t('hc-channel-name-unavailable', 'Name unavailable'))
                 : t('none', 'None')}
             </span>
           </RecordTableInlineCell>

@@ -281,7 +281,8 @@ const ListCard = ({ spec, chart, placement }: CardProps<CardSpec>) => {
       }
     >
       <CardRecords
-        key={JSON.stringify([look.period, input.from, look.to, look.filter])}
+        key={JSON.stringify([look.period, input.from, look.to, look.filter, input.timeZone])}
+        timeZone={input.timeZone}
         records={spec.records}
         filter={filter}
         empty={t(...spec.empty)}

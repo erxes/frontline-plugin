@@ -102,10 +102,12 @@ const Pager = ({
 export const CardRecords = ({
   records,
   filter,
+  timeZone,
   empty,
 }: {
   records: Records;
   filter: string;
+  timeZone: string;
   empty: string;
 }) => {
   const labels = useListLabels();
@@ -116,7 +118,7 @@ export const CardRecords = ({
   const cursor = cursors.at(-1);
 
   const pageOf = (at: string | undefined) => ({
-    queryKey: [...RECORDS_KEY, records, filter, at ?? null],
+    queryKey: [...RECORDS_KEY, records, filter, timeZone, at ?? null],
     retry: false,
     queryFn: () => source.fetch(filter, at, PAGE, labels),
   });

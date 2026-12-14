@@ -111,7 +111,7 @@ export const PeriodPick = ({
         onValueChange={(value) => {
           const period = periods.find((key) => key === value);
 
-          if (period === 'custom' && (!look.from || !look.to))
+          if (period === 'custom' && look.period !== 'custom')
             change({ period, ...rangeOf(look.period, minuteEnd(), zone) });
           else if (period) change({ period });
         }}
