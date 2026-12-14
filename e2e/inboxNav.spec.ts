@@ -1,7 +1,6 @@
 import {
-  addMessenger,
-  createChannel,
   expect,
+  expectPage,
   Id,
   INBOX,
   messengerIn,
@@ -20,24 +19,23 @@ const MEMBER = [
 ];
 
 test('the sidebar’s queues and channels filter the inbox and count what waits unread, live', async ({
-  page,
+  api,
   plugin,
   request,
   newMember,
 }) => {
   const teammate = await newMember(MEMBER);
-  const channel = await createChannel(page, teammate.fullName);
+  const rpc = await pluginApi(api, request);
+  const channel = `Support ${unique()}`;
+  const { id } = await rpc('channels/create', { name: channel, memberIds: [teammate.id] }, Id);
+  const visitor = await visitorOf(request, plugin, await messengerIn(rpc, {}, id));
   const refund = `Refund for ${unique()}`;
-
-  await page.goto(INBOX);
-
-  const visitor = await visitorOf(request, plugin, await addMessenger(page, channel));
-
   const refundId = await visitor.write(refund);
 
   const member = teammate.page;
 
   await member.goto(INBOX);
+  await expectPage(member, 'Inbox');
 
   const queues = member.getByRole('list', { name: 'Work queue' });
   const conversations = member.getByRole('list', { name: 'Conversations' });
@@ -92,9 +90,11 @@ test('the sidebar’s queues and channels filter the inbox and count what waits 
   // Opening it reads it. Mentions filters by the member's mentions; a second click clears it.
   await row.click();
   await expect(channelInbox.getByLabel('1 unread')).toBeVisible();
-  await queues.getByRole('link', { name: /^Mentions/ }).click();
+  const mentions = queues.getByRole('link', { name: /^Mentions/ });
+  await mentions.click();
   await expect(member).toHaveURL(/mentionedUserIds/);
-  await queues.getByRole('link', { name: /^Mentions/ }).click();
+  await expect(mentions).toHaveAttribute('aria-current', 'page');
+  await mentions.click();
   await expect(member).toHaveURL(new RegExp(`${INBOX}$`));
 
   // Once assigned to the member, it shows under Assigned to me.
@@ -249,14 +249,20 @@ test('a restricted member can follow a shared link and switch teams before count
   await expect(channels).not.toContainText(hidden);
   await expect(page.getByRole('link', { name: 'Team inbox' })).toBeHidden();
   await expect(second).toContainText('…');
-  await channels.getByRole('link', { name: 'Messenger' }).press('Enter');
+  const messenger = channels.getByRole('link', { name: 'Messenger' });
+  await messenger.press('Enter');
+  await expect(messenger).toHaveAttribute('aria-current', 'page');
+  await expect(thread).toContainText('Pick a conversation');
   await page
     .getByRole('list', { name: 'Conversations' })
     .getByRole('button', { name: /Which team/ })
     .click();
+  await expect(page).toHaveURL(new RegExp(`conversationId=${conversationId}`));
   await expect(thread).toContainText(message);
   await first.press('Enter');
   await expect(page).toHaveURL(new RegExp(`/channels/${sales.id}/inbox$`));
+  await expect(first).toHaveAttribute('aria-current', 'page');
+  await expect(second).toHaveAttribute('href', /kind/);
   gate.resolve();
   await second.press('Enter');
   await expect(page).toHaveURL(/kind/);
