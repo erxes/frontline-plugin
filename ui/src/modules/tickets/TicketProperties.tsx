@@ -82,7 +82,12 @@ export const TicketPropertyBadges = ({ ticket }: { ticket: TicketRow }) => {
       ? valueText(field, ticket.propertiesData[field.id])
       : '';
 
-    return text ? [[field.groupLabel, `${field.label}: ${text}`].filter(Boolean).join(' / ')] : [];
+    const label =
+      field.groupLabel && field.groupLabel !== field.label
+        ? `${field.groupLabel} / ${field.label}`
+        : field.label;
+
+    return text ? [`${label}: ${text}`] : [];
   });
 
   return labels.length > 0 ? <Badges labels={labels} max={3} /> : null;

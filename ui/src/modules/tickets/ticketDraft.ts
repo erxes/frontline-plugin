@@ -198,6 +198,7 @@ export const useTicketForm = (defaults: Record<string, unknown>) => {
       permitted.some((pipeline) => pipeline.id === id),
     ) ?? '';
 
+  const reset = picked && picked !== pipelineId ? { propertiesData: {} } : {};
   const choices = statuses.filter((status) => status.canMove && status.pipelineId === pipelineId);
 
   const statusId =
@@ -212,9 +213,15 @@ export const useTicketForm = (defaults: Record<string, unknown>) => {
     starts,
     pipelineId,
     statusId,
-    fields,
+    fields: { ...fields, ...reset },
     save: (patch: Partial<TicketDraft>) =>
-      draft.save((last) => ({ ...shownOf(last, opener), pipelineId, statusId, ...patch })),
+      draft.save((last) => ({
+        ...shownOf(last, opener),
+        pipelineId,
+        statusId,
+        ...reset,
+        ...patch,
+      })),
     /**
      * Files the draft in another pipeline, under its first status. Its properties follow the old
      * pipeline, so they go; ones typed before any pipeline apply to every pipeline, so they stay.

@@ -273,10 +273,17 @@ test('a member labels a ticket with tags, a department and a property, and filte
   await page.getByRole('button', { name: 'Create ticket' }).first().click();
   await pick(page, panel.getByRole('combobox', { name: 'Pipeline' }), `${channel} › ${pipeline}`);
   await panel.getByLabel('Name').fill(name);
-  await pick(page, panel.getByLabel(property, { exact: true }), 'Gold');
+  const plan = panel.getByLabel(property, { exact: true });
+  const groupToggle = panel.locator('summary').filter({ hasText: property });
+
+  await expect(groupToggle).toBeVisible();
+  await expect(plan).toBeHidden();
+  await groupToggle.click();
+  await pick(page, plan, 'Gold');
   await panel.getByRole('button', { name: 'Create ticket' }).click();
   await expect(panel.getByRole('button', { name: `Name ${name}` })).toBeVisible();
 
+  await expect(panel.getByText(`${property}: Gold`)).toBeVisible();
   await panel.getByRole('button', { name: 'Tags' }).click();
   await page.getByRole('option', { name: tag }).click();
   await page.keyboard.press('Escape');
