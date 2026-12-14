@@ -61,9 +61,7 @@ test('call, ticket and conversation tiles on the home dashboard count the period
 
   // Core keeps the layout, so the tiles are still there after a reload.
   await page.reload();
-  await expect(
-    tileOf(page, 'Top numbers').getByRole('row').filter({ hasText: caller }),
-  ).toBeVisible();
+  await expect(row).toBeVisible();
   await expect(tileOf(page, 'Ticket summary')).toBeVisible();
 
   // The sidebar's Reports group unfolds to the overview: its headline numbers, then a card per report.
