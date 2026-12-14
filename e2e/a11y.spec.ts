@@ -113,7 +113,7 @@ test("a help center's draft, and its page's install code and domain", async ({
 
   await page.goto(HELP_CENTERS);
   // The header's button; an empty list offers a second.
-  await page.getByRole('button', { name: 'Add help center' }).first().click();
+  await page.getByRole('button', { name: 'Create help center' }).first().click();
   await expectAccessible(page, panel.getByLabel('Title'));
   const center = await rpc('helpCenters/create', { title, kbTopicId }, Id);
 
@@ -199,7 +199,7 @@ test("a survey's draft and the survey it saves", async ({ page, api, request }) 
     await pluginApi(api, request)
   )('channels/create', { name: channel }, Id);
   await page.goto(SURVEYS);
-  await page.getByRole('button', { name: 'New survey' }).first().click();
+  await page.getByRole('button', { name: 'Create survey' }).first().click();
   await pick(page, panel.getByRole('combobox', { name: 'Channel' }), channel);
   await panel.getByRole('textbox', { name: 'Title', exact: true }).fill(title);
   await question.fill('How did we do?');
@@ -242,7 +242,7 @@ test("a form's draft, and the settings of the form it saves", async ({ page, api
     await pluginApi(api, request)
   )('channels/create', { name: channel }, Id);
   await page.goto(FORMS);
-  await page.getByRole('button', { name: 'New form' }).first().click();
+  await page.getByRole('button', { name: 'Create form' }).first().click();
   await pick(page, panel.getByRole('combobox', { name: 'Channel' }), channel);
   await panel.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
   await panel.getByLabel('Form title').fill('Book a demo');

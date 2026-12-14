@@ -13,6 +13,7 @@ import {
   IconUser,
 } from '@tabler/icons-react';
 import {
+  Button,
   buttonVariants,
   DisplayMenu,
   ListFilter,
@@ -173,7 +174,7 @@ const LIST = 'frontline-kb-topics';
 /**
  * The knowledge base's topics under core's list bar, as cards that open their articles or as a
  * table (the Display menu). In the table a topic opens in core's side panel and its counts lead
- * to its articles and categories. New topic drafts one in the panel.
+ * to its articles and categories. Create topic drafts one in the panel.
  */
 export const TopicsPage = () => {
   const { t } = useTranslation('frontline');
@@ -181,6 +182,8 @@ export const TopicsPage = () => {
   const { data, isPending, error } = useTopics();
   const topics = data?.topics ?? [];
   const columns = useColumns();
+  const canCreate = data?.can.topics ?? false;
+  const create = () => openNew(KB_TOPIC_TYPE);
 
   const displays = [
     { key: 'cards', label: t('cards', 'Cards'), icon: IconLayoutGrid },
@@ -194,9 +197,9 @@ export const TopicsPage = () => {
       <OldLink param="createTopic" contentType={KB_TOPIC_TYPE} id={() => 'new'} />
       <KbHeader>
         <CreateButton
-          allowed={data?.can.topics ?? false}
-          label={t('kb-new-topic', 'New topic')}
-          onClick={() => openNew(KB_TOPIC_TYPE)}
+          allowed={canCreate}
+          label={t('kb-create-topic', 'Create topic')}
+          onClick={create}
         />
       </KbHeader>
       <ViewBar allLabel={t('kb-all-topics', 'All topics')}>
@@ -214,11 +217,14 @@ export const TopicsPage = () => {
       ) : !isPending && topics.length === 0 ? (
         <ListEmpty
           icon={<IconBook />}
-          title={t('kb-no-topics-yet', 'There are no topics yet')}
+          title={t('kb-no-topics-yet', 'No topics yet')}
           description={t(
             'kb-no-topics-description',
             'Create your first topic and start your knowledge base.',
           )}
+          action={
+            canCreate && <Button onClick={create}>{t('kb-create-topic', 'Create topic')}</Button>
+          }
         />
       ) : display === 'cards' ? (
         <TopicCards topics={topics} isPending={isPending} />

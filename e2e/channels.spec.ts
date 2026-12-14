@@ -19,7 +19,7 @@ test('the owner creates a channel with a teammate, who sees its settings read-on
   const panel = recordPanel(page);
 
   await page.goto(CHANNELS);
-  await page.getByRole('button', { name: 'Create channel' }).click();
+  await page.getByRole('button', { name: 'Create channel' }).first().click();
 
   await panel.getByLabel('Name').fill(name);
   await panel.getByRole('button', { name: 'Add', exact: true }).click();

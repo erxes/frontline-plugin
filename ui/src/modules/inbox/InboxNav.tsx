@@ -93,8 +93,8 @@ export const InboxNav = () => {
  * channel first, for a member who may use the main inbox, then the member's channels, their own
  * inbox among them, each a place to work inside. Each shows how many conversations wait unread,
  * kept live: the layout shows them on every page, so they keep the inbox live for all of them. A
- * member who can't use the inbox gets none of them, once the API refuses; until the counts come,
- * the groups' outline shows.
+ * member who can't use the inbox gets none of them; until the counts come, the groups' outline
+ * shows.
  */
 export const InboxGroups = () => {
   const { data: counts, isPending } = useInboxCounts();
@@ -102,6 +102,8 @@ export const InboxGroups = () => {
 
   useInboxSignal();
   useArrivalSound();
+
+  if (!can('inboxView')) return null;
 
   if (isPending) return <NavSkeleton />;
 

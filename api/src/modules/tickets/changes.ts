@@ -49,6 +49,7 @@ const Changes = createUpdateSchema(tickets, refine).pick({
   startDate: true,
   targetDate: true,
   attachments: true,
+  isPublic: true,
   state: true,
   statusId: true,
   pipelineId: true,

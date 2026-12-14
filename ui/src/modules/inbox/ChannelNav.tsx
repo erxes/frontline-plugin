@@ -2,7 +2,7 @@ import {
   IconCaretRightFilled,
   IconCircles,
   IconInbox,
-  IconLayoutKanban,
+  IconGitBranch,
   IconMinus,
   IconPlus,
   IconTicket,
@@ -132,7 +132,7 @@ const ChannelItem = ({ channel, icon }: { channel: Channel; icon: ReactNode }) =
                   isActive={pathname === tickets && picked === pipeline.id}
                   render={<Link to={channelTicketsPath(channel.id, pipeline.id)} />}
                 >
-                  <IconLayoutKanban />
+                  <IconGitBranch />
                   <span className="min-w-0 truncate">{pipeline.name}</span>
                 </Sidebar.SubButton>
               </Sidebar.SubItem>

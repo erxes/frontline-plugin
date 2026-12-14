@@ -37,12 +37,12 @@ const retype = async (page: Page, button: Locator, placeholder: string, value: s
   await page.keyboard.press('Enter');
 };
 
-/** Creates the form `name` in `channel` from New form, which opens its page, then goes back to the list. */
+/** Creates the form `name` in `channel` from Create form, which opens its page, then goes back to the list. */
 const newForm = async (page: Page, channel: string, name: string) => {
   const panel = recordPanel(page);
 
   await page.goto(FORMS);
-  await page.getByRole('button', { name: 'New form' }).first().click();
+  await page.getByRole('button', { name: 'Create form' }).first().click();
   await pick(page, panel.getByRole('combobox', { name: 'Channel' }), channel);
   await panel.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
   await panel.getByRole('button', { name: 'Create form' }).click();
@@ -105,9 +105,9 @@ test('an admin builds a form and a visitor sends it from a website and its addre
   const panel = recordPanel(page);
   const name = `Demo request ${unique()}`;
 
-  // New form drafts one in core's side panel; the form then opens on its own page.
+  // Create form drafts one in core's side panel; the form then opens on its own page.
   await page.goto(FORMS);
-  await page.getByRole('button', { name: 'New form' }).first().click();
+  await page.getByRole('button', { name: 'Create form' }).first().click();
   await pick(page, panel.getByRole('combobox', { name: 'Channel' }), channel);
   await panel.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
   await panel.getByLabel('Form title').fill('Book a demo');
@@ -306,16 +306,16 @@ test('an admin drafts, duplicates, archives and deletes forms', async ({ page })
   const panel = recordPanel(page);
   const nameBox = panel.getByRole('textbox', { name: 'Name', exact: true });
 
-  // What was typed in New form stays when the member leaves; Cancel asks, then throws it away.
+  // What was typed in Create form stays when the member leaves; Cancel asks, then throws it away.
   await page.goto(FORMS);
-  await page.getByRole('button', { name: 'New form' }).first().click();
+  await page.getByRole('button', { name: 'Create form' }).first().click();
   await nameBox.fill('Half a form');
   await page.goto(FORMS);
-  await page.getByRole('button', { name: 'New form' }).first().click();
+  await page.getByRole('button', { name: 'Create form' }).first().click();
   await expect(nameBox).toHaveValue('Half a form');
   await panel.getByRole('button', { name: 'Cancel' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Discard' }).click();
-  await page.getByRole('button', { name: 'New form' }).first().click();
+  await page.getByRole('button', { name: 'Create form' }).first().click();
   await expect(nameBox).toHaveValue('');
   await newForm(page, channel, name);
   await page.getByRole('button', { name: `Actions for ${name}` }).click();
@@ -349,7 +349,7 @@ test('an admin tags a form and narrows the forms by its tag', async ({ page }) =
   const tag = `Events ${unique()}`;
 
   await page.goto('/frontline/settings/tags');
-  await page.getByRole('button', { name: 'Add tag' }).click();
+  await page.getByRole('button', { name: 'Add tag' }).first().click();
   const sheet = page.getByRole('dialog');
 
   await sheet.getByLabel('Name', { exact: true }).fill(tag);

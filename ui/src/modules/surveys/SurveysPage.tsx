@@ -9,6 +9,7 @@ import {
   IconSend,
 } from '@tabler/icons-react';
 import {
+  Button,
   DisplayMenu,
   ListFilter,
   PageContainer,
@@ -101,7 +102,7 @@ const useFields = (): TListFilterField[] => {
 
 /**
  * The surveys of the member's channels under core's list bar, grouped by status or as a table
- * (the Display menu), newest first and a page at a time. A survey opens on its own page; New
+ * (the Display menu), newest first and a page at a time. A survey opens on its own page; Create
  * survey drafts one in core's side panel.
  */
 export const SurveysPage = () => {
@@ -109,6 +110,7 @@ export const SurveysPage = () => {
   const { openNew } = useOpenRecord();
   const [display] = useListDisplay(LIST, DISPLAYS);
   const canCreate = useManagedChannels().length > 0;
+  const create = () => openNew(SURVEY_TYPE, {});
 
   const list = useSurveys();
   const { rows: surveys, totalCount, isPending, error } = list;
@@ -120,8 +122,8 @@ export const SurveysPage = () => {
       <AppHeader icon={IconChecklist} app={{ label: t('surveys', 'Surveys') }}>
         <CreateButton
           allowed={canCreate}
-          label={t('new-survey', 'New survey')}
-          onClick={() => openNew(SURVEY_TYPE, {})}
+          label={t('create-survey', 'Create survey')}
+          onClick={create}
         />
       </AppHeader>
       <ViewBar allLabel={t('all-surveys', 'All surveys')}>
@@ -139,6 +141,9 @@ export const SurveysPage = () => {
             'no-surveys-description',
             'Ask customers a quick question and see how they vote.',
           )}
+          action={
+            canCreate && <Button onClick={create}>{t('create-survey', 'Create survey')}</Button>
+          }
         />
       ) : display === 'table' ? (
         <SurveysTable surveys={surveys} manage={manage} paging={list}>
