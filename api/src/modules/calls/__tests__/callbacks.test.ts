@@ -53,6 +53,19 @@ const ring = async (
 };
 
 describe('callbacks', () => {
+  it('counts simultaneous misses in the order shown in call history', async () => {
+    fakePbx();
+    const { owner, post } = await connectPbx('org-callback-ties');
+    const caller = { phone: '88001122', at: '2026-11-15 09:00:00' };
+    await ring(post, { ...caller, id: 'tie.1' });
+    await ring(post, { ...caller, id: 'tie.2' });
+
+    const { calls } = await owner.calls.list({});
+    const { conversations } = await owner.conversations.list({});
+    const counts = new Map(conversations.map((row) => [row.id, row.missedCallCount]));
+    expect(calls.map((call) => counts.get(call.conversationId))).toEqual([2, 1]);
+  });
+
   it('lists each caller nobody has talked to since, and drops them once someone does', async () => {
     fakePbx();
     const { owner, post } = await connectPbx('org-callback-a');

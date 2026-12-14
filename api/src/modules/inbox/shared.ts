@@ -61,17 +61,19 @@ const missedCalls = sql<
   number | null
 >`case when ${calls.direction} = 'incoming' and ${calls.status} = 'missed' then (
   with history as (
-    select ${priorCall.status}, ${priorCall.direction}, ${priorCall.startedAt}
+    select ${priorCall.status}, ${priorCall.direction}, ${priorCall.startedAt}, ${priorCall.id}
     from ${calls} as ${priorCall}
     join ${conversations} as ${priorThread} on ${priorThread.id} = ${priorCall.conversationId}
     where ${priorThread.channelId} = ${conversations.channelId}
       and ${priorCall.customerId} = ${calls.customerId}
       and ${priorCall.customerPhone} = ${calls.customerPhone}
-      and ${priorCall.startedAt} <= ${calls.startedAt}
+      and (${priorCall.startedAt}, ${priorCall.id}) <= (${calls.startedAt}, ${calls.id})
   )
   select count(*)::int from history
   where direction = 'incoming' and status = 'missed'
-    and started_at > coalesce((select max(started_at) from history where status = 'answered'), '-infinity')
+    and (started_at, id) > all (
+      select started_at, id from history where status = 'answered' order by started_at desc, id desc limit 1
+    )
 ) end`;
 
 /** Whether `member` read the conversation since the customer last wrote. */
