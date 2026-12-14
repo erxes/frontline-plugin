@@ -4,7 +4,15 @@ import {
   IconChevronUp,
   IconExternalLink,
 } from '@tabler/icons-react';
-import { Button, buttonVariants, Card, cn, RelativeDateDisplay, Skeleton } from 'erxes-ui';
+import {
+  Button,
+  buttonVariants,
+  Card,
+  cn,
+  RelativeDateDisplay,
+  ScrollArea,
+  Skeleton,
+} from 'erxes-ui';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type FacebookPost, useFacebookPost } from './facebookPost.ts';
@@ -256,11 +264,13 @@ export const FacebookPostPreview = ({ conversation }: { conversation: Conversati
 
   return (
     <>
-      <section
+      <ScrollArea
+        render={<section />}
         aria-label={t('facebook-post-preview', 'Facebook post preview')}
-        className="min-h-0 overflow-y-auto px-4 py-2"
+        className="min-h-0"
+        fitWidth
       >
-        <div className="mx-auto w-full max-w-4xl">
+        <div className="mx-auto w-full max-w-4xl px-4 py-2">
           {post.isPending ? (
             <PostSkeleton />
           ) : !post.data ? (
@@ -271,7 +281,7 @@ export const FacebookPostPreview = ({ conversation }: { conversation: Conversati
             <ExpandedPost post={post.data} pageName={pageName} onCollapse={toggle} />
           )}
         </div>
-      </section>
+      </ScrollArea>
       <CommentsDivider />
     </>
   );
