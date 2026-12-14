@@ -220,7 +220,7 @@ export const ConversationList = ({
   const rows = useRef<VirtualizerHandle>(null);
   const [openId] = useOpenConversation();
 
-  useInboxScroll(viewport);
+  useInboxScroll(rows);
 
   const handlers: RowHandlers = {
     openId,

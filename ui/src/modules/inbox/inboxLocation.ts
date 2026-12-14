@@ -2,6 +2,7 @@ import { listFilterQuery, storedFamily } from 'erxes-ui';
 import { useAtom } from 'jotai';
 import { createSerializer, parseAsString, useQueryStates } from 'nuqs';
 import { type RefObject, useEffect, useLayoutEffect } from 'react';
+import type { VirtualizerHandle } from 'virtua';
 import { z } from 'zod';
 import { PLUGIN } from '~/plugin.ts';
 import { channelPath, useChannelScope } from '~/shared/channelScope.ts';
@@ -23,8 +24,8 @@ const searches = storedFamily({
 
 const positions = storedFamily({
   key: `${PLUGIN}:inbox-position`,
-  schema: z.number(),
-  initial: 0,
+  schema: z.object({ index: z.int().nonnegative(), offset: z.number() }),
+  initial: { index: 0, offset: 0 },
   session: true,
 });
 
@@ -61,18 +62,23 @@ export const useLastInbox = (channels: InboxChannel[] = []) => {
   return channel && { id: channel.id, to };
 };
 
-/** The list remounts on a team or filter change. Restore it before the browser paints. */
-export const useInboxScroll = (viewport: RefObject<HTMLDivElement | null>) => {
+/** Anchor at the first visible row. Before measurement the list can be shorter than its saved scrollTop. */
+export const useInboxScroll = (rows: RefObject<VirtualizerHandle | null>) => {
   const key = JSON.stringify([useInboxAccess(), useChannelScope(), useListParams()]);
-  const [top, setTop] = useAtom(positions(key));
+  const [{ index, offset }, save] = useAtom(positions(key));
 
   useLayoutEffect(() => {
-    const node = viewport.current;
+    const list = rows.current;
 
-    if (!node) return;
+    if (!list) return;
 
-    node.scrollTo({ top });
+    if (index || offset) list.scrollToIndex(index, { offset });
 
-    return () => setTop(node.scrollTop);
-  }, [viewport, top, setTop]);
+    return () => {
+      const top = list.scrollOffset;
+      const first = list.findItemIndex(top);
+
+      save({ index: first, offset: top - list.getItemOffset(first) });
+    };
+  }, [rows, index, offset, save]);
 };

@@ -343,18 +343,30 @@ test('the inbox keeps its refusal up while it refetches for a new message', asyn
   const outsider = await newMember(['frontline.channel.view']);
   const refusal = outsider.page.getByText('You need the frontline.inbox.view permission');
 
+  const deniedRequests: string[] = [];
+  await outsider.page.route('**/rpc/conversations/counts*', async (route) => {
+    deniedRequests.push(route.request().url());
+    await route.abort();
+  });
   await outsider.page.goto(`${INBOX}?conversationId=${conversationId}`);
   await expect(refusal).toBeVisible();
 
-  // The message makes every page ask for the inbox's counts again, which never come.
-  await outsider.page.route('**/rpc/conversations/counts', () => {});
-
-  const asked = outsider.page.waitForRequest('**/rpc/conversations/counts');
+  // Hold the owner's live refresh. The outsider must still see the refusal without requesting badges.
+  await page.goto(INBOX);
+  await expect(page.getByRole('link', { name: /^Team inbox \d+ unread$/ })).toBeVisible();
+  const gate = Promise.withResolvers<void>();
+  await page.route('**/rpc/conversations/counts*', async (route) => {
+    await gate.promise;
+    await route.continue();
+  });
+  const asked = page.waitForRequest('**/rpc/conversations/counts*');
 
   await visitor.write(`Hello again ${unique()}`, conversationId);
   await asked;
   await outsider.page.evaluate(() => new Promise(requestAnimationFrame));
   expect(await refusal.isVisible()).toBe(true);
+  expect(deniedRequests).toEqual([]);
+  gate.resolve();
 });
 
 test("a member without the main inbox works each channel's inbox", async ({ page, newMember }) => {
