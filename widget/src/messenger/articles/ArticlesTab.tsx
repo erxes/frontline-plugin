@@ -4,7 +4,8 @@ import type { Topic } from '../../articles/api.ts';
 import styles from '../../articles/articles.css?inline';
 import { useText } from '../../shared/text.ts';
 import type { MessengerApi } from '../api.ts';
-import { Bar, Loading } from '../Thread.tsx';
+import { Bar } from '../Thread.tsx';
+import { Loading } from '../lazy.tsx';
 import type { MessengerState } from '../useMessenger.ts';
 
 /** The topic the messenger offers, loaded when the tab opens. */

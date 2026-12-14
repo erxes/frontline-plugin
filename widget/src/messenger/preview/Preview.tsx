@@ -9,8 +9,8 @@ import { useEffect, useState } from 'preact/hooks';
 import type { Settings } from '../api.ts';
 import { Home } from '../Home.tsx';
 import { hasLauncher, Shell } from '../Messenger.tsx';
-import { Bar, BotMenu, Loading, TeamNote } from '../Thread.tsx';
-import { useComposer } from '../lazy.ts';
+import { Bar, BotMenu, TeamNote } from '../Thread.tsx';
+import { Loading, useComposer } from '../lazy.tsx';
 
 const isPreview = (data: unknown): data is PreviewMessage =>
   typeof data === 'object' && data !== null && 'type' in data && data.type === PREVIEW_MESSAGE;
@@ -57,9 +57,9 @@ const usePosted = () => {
  * them in; a change to one is a change to both.
  */
 const NewConversation = ({ settings, onBack }: { settings: Settings; onBack: () => void }) => {
-  const form = useComposer();
+  const { loaded: form, retry } = useComposer();
 
-  if (!form) return <Loading />;
+  if (!form) return <Loading retry={retry} />;
 
   return (
     <div class="fl-thread">

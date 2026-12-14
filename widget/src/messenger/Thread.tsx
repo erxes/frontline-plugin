@@ -6,7 +6,7 @@ import { statusOf, timeOf } from './hours.ts';
 import { BackIcon, FileIcon } from '../shared/icons.tsx';
 import { useText } from '../shared/text.ts';
 import type { MessengerState } from './useMessenger.ts';
-import { useComposer, useLazy } from './lazy.ts';
+import { Loading, useComposer, useLazy } from './lazy.tsx';
 import { useNewestInView, useThread } from './useThread.ts';
 
 const loadSurvey = async () => (await import('./survey/SurveyCard.tsx')).SurveyCard;
@@ -103,12 +103,12 @@ const Messages = ({
   messages: Message[];
   language: string;
 }) => {
-  const Survey = useLazy(
+  const { loaded: Survey } = useLazy(
     messages.some((message) => message.surveyId),
     loadSurvey,
   );
 
-  const Blocks = useLazy(
+  const { loaded: Blocks } = useLazy(
     messages.some((message) => message.blocks.length > 0),
     loadBlocks,
   );
@@ -148,17 +148,6 @@ export const Bar = ({ settings, onBack }: { settings: Settings; onBack: () => vo
         </span>
       </div>
     </header>
-  );
-};
-
-/** In place of a page or list that is still on its way. */
-export const Loading = () => {
-  const { t } = useText();
-
-  return (
-    <p class="fl-loading" role="status">
-      {t('Loading…')}
-    </p>
   );
 };
 
@@ -326,9 +315,9 @@ const Footer = ({
 }) => {
   const { t } = useText();
 
-  const form = useComposer();
+  const { loaded: form, retry } = useComposer();
 
-  if (!form) return <Loading />;
+  if (!form) return <Loading retry={retry} />;
 
   if (settings?.requireAuth && !session?.identified) return <form.Identify onSubmit={connect} />;
 

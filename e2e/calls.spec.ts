@@ -220,6 +220,8 @@ test('keypad, contacts and callbacks confirm the number on the right line', asyn
   await cancel.click();
   await page.getByRole('tab', { name: 'Recent calls' }).click();
   await page.getByRole('button', { name: /Call back.*0001/ }).click();
+  await expect(page.getByText('Offline', { exact: true }).first()).toBeVisible();
+  await page.getByRole('tab', { name: 'Recent calls' }).click();
   await expect(page.getByRole('button', { name: /Offline.*Call back.*0001/ })).toBeDisabled();
   await expect(review).toHaveCount(0);
   expect(invites).toEqual([]);

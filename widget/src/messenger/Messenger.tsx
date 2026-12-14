@@ -5,8 +5,8 @@ import type { MessengerApi, Settings } from './api.ts';
 import { Home } from './Home.tsx';
 import { ChatIcon, CloseIcon } from '../shared/icons.tsx';
 import { languageOf, TextProvider, useText, useTextIn } from '../shared/text.ts';
-import { Loading, Thread } from './Thread.tsx';
-import { useLazy } from './lazy.ts';
+import { Thread } from './Thread.tsx';
+import { Loading, useLazy } from './lazy.tsx';
 import { type MessengerState, useMessenger } from './useMessenger.ts';
 
 /** A website opens a messenger it hides the launcher of with this event on `window`. */
@@ -57,8 +57,8 @@ const Page = ({
   open: boolean;
   onView: (view: View) => void;
 }) => {
-  const TicketsTab = useLazy(view.name === 'tickets', loadTickets);
-  const HelpTab = useLazy(view.name === 'articles', loadArticles);
+  const { loaded: TicketsTab, retry: retryTickets } = useLazy(view.name === 'tickets', loadTickets);
+  const { loaded: HelpTab, retry: retryHelp } = useLazy(view.name === 'articles', loadArticles);
   const home = () => onView({ name: 'home' });
   const { settings, session } = messenger;
 
@@ -95,10 +95,18 @@ const Page = ({
     );
 
   if (view.name === 'tickets')
-    return TicketsTab ? <TicketsTab api={api} messenger={messenger} onBack={home} /> : <Loading />;
+    return TicketsTab ? (
+      <TicketsTab api={api} messenger={messenger} onBack={home} />
+    ) : (
+      <Loading retry={retryTickets} />
+    );
 
   if (view.name === 'articles')
-    return HelpTab ? <HelpTab api={api} messenger={messenger} onBack={home} /> : <Loading />;
+    return HelpTab ? (
+      <HelpTab api={api} messenger={messenger} onBack={home} />
+    ) : (
+      <Loading retry={retryHelp} />
+    );
 
   return (
     <Thread
@@ -123,7 +131,7 @@ const Connection = ({
   messenger: MessengerState;
   open: boolean;
 }) => {
-  const { t, messageOf } = useText();
+  const { messageOf } = useText();
   const [failure, setFailure] = useState<{ error: unknown } | null>(null);
 
   useEffect(() => {
@@ -133,14 +141,7 @@ const Connection = ({
 
   if (!failure || session) return null;
 
-  return (
-    <p class="fl-retry" role="alert">
-      <span class="fl-error">{messageOf(failure.error)}</span>
-      <button type="button" class="fl-link" onClick={() => setFailure(null)}>
-        {t('Try again')}
-      </button>
-    </p>
-  );
+  return <Loading message={messageOf(failure.error)} retry={() => setFailure(null)} />;
 };
 
 /**
