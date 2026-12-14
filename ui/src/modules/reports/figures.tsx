@@ -7,12 +7,13 @@ import { useTranslation } from 'react-i18next';
 import { MemberLine } from '~/shared/Person.tsx';
 import { DayChart, Heatmap, PieChart, type SeriesVisual } from './Charts.tsx';
 import type { Visual } from './period.ts';
-import { BarList, type BarRow, MiniTable } from './Tile.tsx';
+import { BarList, type BarRow, MiniTable, RateMeter, percentText } from './Tile.tsx';
 
 /** A table cell: text, a number, a member shown by name, or a post shown by its text. */
 export type Cell =
   | string
   | number
+  | { share: number | null }
   | { member: string | null }
   | { postId: string; conversationId: string };
 
@@ -62,6 +63,8 @@ export const useFiguresTable = (figures: Figures | undefined) => {
     if (typeof cell === 'number') return format.number(cell);
 
     if (typeof cell === 'string') return cell;
+
+    if ('share' in cell) return percentText(cell.share);
 
     if ('postId' in cell) return cell.postId;
 
@@ -155,6 +158,14 @@ export const saveTable = async (
 const CellView = ({ cell, text }: { cell: Cell; text: string }) => {
   if (typeof cell !== 'object') return text;
 
+  if ('share' in cell)
+    return (
+      <>
+        {text}
+        <RateMeter share={cell.share} label={text} />
+      </>
+    );
+
   return 'member' in cell ? <MemberLine id={cell.member} /> : <PostLine {...cell} />;
 };
 
@@ -198,7 +209,15 @@ export const FiguresView = ({
         return {
           key: figures.type === 'table' ? (figures.rows[index]?.key ?? first) : `${index}`,
           lead: cells?.[0] === undefined ? first : <CellView cell={cells[0]} text={first} />,
-          numbers: rest,
+          numbers: rest.map((text, i) => {
+            const cell = cells?.[i + 1];
+
+            return cell === undefined ? (
+              text
+            ) : (
+              <CellView key={table.heads[i + 1]} cell={cell} text={text} />
+            );
+          }),
         };
       })}
       empty={empty}

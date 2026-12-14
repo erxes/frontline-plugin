@@ -36,6 +36,7 @@ export const TicketStats = ({
       <Stat
         label={t('tickets-resolved', 'Resolved')}
         value={format.number(report.resolved)}
+        tone="text-success-text"
         to={links.resolved()}
       />
       <Stat
@@ -46,6 +47,7 @@ export const TicketStats = ({
       <Stat
         label={t('tickets-overdue', 'Overdue now')}
         value={format.number(report.overdue)}
+        tone="text-destructive-text"
         hint={t('past-sla', 'Past an SLA due time')}
         to={links.open({
           match: 'any',

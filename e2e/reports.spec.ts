@@ -296,9 +296,21 @@ test('a ticket report card changes its chart, downloads, lists its tickets and s
   await expectPage(page, 'Ticket');
   await expect(page.getByRole('region', { name: 'Summary' })).toContainText('Overdue now');
 
-  // The list card names the period's tickets, and its first cell opens one in the side panel.
-  const list = page.getByRole('region', { name: 'Tickets', exact: true });
+  const pagePeriod = page
+    .getByRole('region', { name: 'Summary' })
+    .getByRole('combobox', { name: 'Period' });
 
+  const list = page.getByRole('region', { name: 'Tickets', exact: true });
+  const listPeriod = list.getByRole('combobox', { name: 'Period' });
+  await pick(page, pagePeriod, 'Last 7 days');
+  await expect(listPeriod).toHaveText('Last 7 days');
+  await pick(page, listPeriod, 'Today');
+  await pick(page, pagePeriod, 'Last 90 days');
+  await expect(listPeriod).toHaveText('Today');
+  await list.getByRole('button', { name: 'Use page period' }).press('Enter');
+  await expect(listPeriod).toHaveText('Last 90 days');
+
+  // The list card names the period's tickets, and its first cell opens one in the side panel.
   await list.getByRole('button', { name, exact: true }).click();
   await expect(page).toHaveURL(new RegExp(ticket.id));
   await page.keyboard.press('Escape');
@@ -327,6 +339,9 @@ test('a ticket report card changes its chart, downloads, lists its tickets and s
   await page.reload();
   await expect(cards).toHaveCount(before + 1);
   await expect(cards.last().getByRole('table')).toBeVisible();
+  await pick(page, pagePeriod, 'Today');
+  await expect(card.getByRole('combobox', { name: 'Period' })).toHaveText('Today');
+  await expect(cards.last().getByRole('combobox', { name: 'Period' })).toHaveText('Last 90 days');
 
   await cards.last().getByRole('button', { name: 'Tickets by priority actions' }).click();
   await page.getByRole('option', { name: 'Remove chart' }).click();

@@ -52,12 +52,14 @@ const CustomRange = ({ look, change }: Selection) => {
         <>
           <Input
             type="time"
+            className="w-auto"
             aria-label={t('period-from-time', 'From time')}
             value={timeOf(from)}
             onChange={({ target }) => target.value && change({ from: atTime(from, target.value) })}
           />
           <Input
             type="time"
+            className="w-auto"
             aria-label={t('period-to-time', 'To time')}
             value={timeOf(to)}
             onChange={({ target }) =>
@@ -73,26 +75,21 @@ const CustomRange = ({ look, change }: Selection) => {
   );
 };
 
-/**
- * A card's or the page header's period: one of `periods`, every period unless it names some, or
- * a custom range of days picked on a calendar, narrowed by a time.
- */
+/** Page and card periods share the same presets and custom bounds. */
 export const PeriodPick = ({
   look,
   change,
-  periods: offered,
   compact = true,
 }: Selection & {
-  periods?: readonly Period[];
   /** The card's small trigger; the header's is full height. */
   compact?: boolean;
 }) => {
   const { t } = useTranslation('frontline');
   const names = usePeriodNames();
-  const periods = offered ?? Object.keys(names).filter((key): key is Period => key in names);
+  const periods = Object.keys(names).filter((key): key is Period => key in names);
 
   return (
-    <span className="flex items-center gap-1">
+    <span className="flex min-w-0 flex-wrap items-center gap-1">
       <Select
         value={look.period}
         onValueChange={(value) => {

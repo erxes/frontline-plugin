@@ -36,10 +36,18 @@ const useAxes = (
       dataKey="day"
       tickLine={false}
       axisLine={false}
-      minTickGap={24}
+      interval="preserveStartEnd"
+      minTickGap={12}
       tickFormatter={(day: string) => format.date(localDay(day), 'MMM d')}
     />,
-    <YAxis key="y" allowDecimals={false} tickLine={false} axisLine={false} width={32} />,
+    <YAxis
+      key="y"
+      allowDecimals={false}
+      tickLine={false}
+      axisLine={false}
+      width="auto"
+      tickFormatter={(count: number) => format.number(count)}
+    />,
     <Tooltip
       key="tooltip"
       content={
@@ -231,49 +239,53 @@ export const Heatmap = ({
   const weekdayName = (weekday: number) => format.date(new Date(2024, 0, weekday), 'EEE');
 
   return (
-    <figure
-      aria-label={t('calls-by-hour-label', 'Calls by weekday and hour')}
-      className="flex flex-col gap-1 text-xs"
-    >
-      {WEEKDAYS.map((weekday) => (
-        <div key={weekday} className="flex items-center gap-2">
-          <span className="w-8 shrink-0 text-muted-foreground">{weekdayName(weekday)}</span>
-          <div className="grid flex-1 grid-cols-24 gap-0.5">
-            {HOURS.map((hour) => {
-              const cell = byCell.get(`${weekday}-${hour}`);
-              const cssVariables = { '--heat': String((cell?.total ?? 0) / max) };
+    <div className="overflow-x-auto">
+      <figure
+        aria-label={t('calls-by-hour-label', 'Calls by weekday and hour')}
+        className="flex min-w-xl flex-col gap-1 text-xs"
+      >
+        {WEEKDAYS.map((weekday) => (
+          <div key={weekday} className="flex items-center gap-2">
+            <span className="w-8 shrink-0 text-muted-foreground">{weekdayName(weekday)}</span>
+            <div className="grid flex-1 grid-cols-24 gap-0.5">
+              {HOURS.map((hour) => {
+                const cell = byCell.get(`${weekday}-${hour}`);
+                const cssVariables = { '--heat': String((cell?.total ?? 0) / max) };
 
-              return (
-                <span
-                  key={hour}
-                  style={cssVariables}
-                  title={t(
-                    'calls-in-hour',
-                    '{{day}} {{hour}}:00, {{total}} calls, {{answered}} answered',
-                    {
-                      day: weekdayName(weekday),
-                      hour,
-                      total: cell?.total ?? 0,
-                      answered: cell?.answered ?? 0,
-                    },
-                  )}
-                  className="h-4 rounded-xs bg-muted"
-                >
-                  <span className="block size-full rounded-xs bg-primary opacity-(--heat)" />
-                </span>
-              );
-            })}
+                return (
+                  <span
+                    key={hour}
+                    style={cssVariables}
+                    title={t(
+                      'calls-in-hour',
+                      '{{day}} {{hour}}:00, {{total}} calls, {{answered}} answered',
+                      {
+                        day: weekdayName(weekday),
+                        hour,
+                        total: cell?.total ?? 0,
+                        answered: cell?.answered ?? 0,
+                      },
+                    )}
+                    className="h-4 rounded-xs bg-muted"
+                  >
+                    <span className="block size-full rounded-xs bg-primary opacity-(--heat)" />
+                  </span>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+        <div className="flex gap-2 text-muted-foreground">
+          <span className="w-8 shrink-0" />
+          <div className="grid flex-1 grid-cols-24 gap-0.5">
+            {HOURS.map((hour) => (
+              <span key={hour} className="text-center tabular-nums">
+                {String(hour).padStart(2, '0')}
+              </span>
+            ))}
           </div>
         </div>
-      ))}
-      <div className="flex gap-2 text-muted-foreground">
-        <span className="w-8 shrink-0" />
-        <div className="grid flex-1 grid-cols-4">
-          {[0, 6, 12, 18].map((hour) => (
-            <span key={hour}>{`${hour}:00`}</span>
-          ))}
-        </div>
-      </div>
-    </figure>
+      </figure>
+    </div>
   );
 };

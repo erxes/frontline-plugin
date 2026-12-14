@@ -1,5 +1,5 @@
 import { TZDateMini } from '@date-fns/tz';
-import { localTimeZone, useHostSession } from 'erxes-ui';
+import { localTimeZone, useHostSession, useFormat } from 'erxes-ui';
 import { useSyncExternalStore } from 'react';
 import type { InferClientInputs } from '@orpc/client';
 import type { Client } from '@frontline/api';
@@ -16,6 +16,15 @@ export type Section = ChartInput['section'];
 
 export const useReportZone = () =>
   useHostSession()?.organization.timezone || localTimeZone() || 'UTC';
+
+/** Show list and export timestamps in the same zone as the report's days. */
+export const useReportDate = () => {
+  const format = useFormat();
+  const zone = useReportZone();
+
+  return (date: Date | null) =>
+    date ? format.date(new TZDateMini(date, zone), 'yyyy-MM-dd HH:mm') : '';
+};
 
 const everyFewSeconds = (tick: () => void) => {
   const timer = setInterval(tick, 10_000);
