@@ -49,7 +49,7 @@ export const ListEmpty = ({
  * when one is given, and spins until they settle. The API's refusals, such as a missing
  * permission, get none: asking again changes nothing.
  */
-export const RetryButton = ({ error, retry }: { error: Error; retry?: () => void }) => {
+export const RetryButton = ({ error, retry }: { error: Error; retry?: () => unknown }) => {
   const { t } = useTranslation('frontline');
   const queryClient = useQueryClient();
 

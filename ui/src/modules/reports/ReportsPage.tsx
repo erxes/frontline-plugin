@@ -86,8 +86,11 @@ const RefreshButton = () => {
       size="icon"
       aria-label={t('refresh', 'Refresh')}
       onClick={() => {
-        void queryClient.invalidateQueries({ queryKey: orpc.reports.key() });
-        void queryClient.invalidateQueries({ queryKey: RECORDS_KEY });
+        void queryClient.invalidateQueries(
+          { queryKey: orpc.reports.key() },
+          { cancelRefetch: false },
+        );
+        void queryClient.invalidateQueries({ queryKey: RECORDS_KEY }, { cancelRefetch: false });
       }}
     >
       <IconRefresh className={fetching ? 'animate-spin' : undefined} />

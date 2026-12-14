@@ -1,6 +1,7 @@
-import { contactQueries, memberQueries } from '@erxes/core-contract/client';
+import { memberQueries } from '@erxes/core-contract/client';
 import { IconPhone, IconUserCircle } from '@tabler/icons-react';
-import { useQuery } from '@tanstack/react-query';
+import { usePageCustomers } from '~/shared/customers.ts';
+import { use } from 'react';
 import {
   Button,
   customerTitle,
@@ -9,12 +10,11 @@ import {
   RecordTable,
   type RecordTableColumnDef,
   RecordTableInlineCell,
-  Skeleton,
   useOpenRecord,
   ViewBar,
 } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
-import { MemberChip, PersonAvatar } from '~/shared/Person.tsx';
+import { MemberChip, PersonAvatar, PageCustomers } from '~/shared/Person.tsx';
 import { CALL_TYPE } from '~/plugin.ts';
 import { ListEmpty, ListError } from '~/shared/List.tsx';
 import { TextCell } from '~/shared/Records.tsx';
@@ -41,8 +41,8 @@ const column = columnOf<Call>;
  */
 export const CallName = ({ call }: { call: Call }) => {
   const { open } = useOpenRecord();
-  const customer = useQuery(contactQueries.customer(call.customerId));
-  const title = customer.data ? customerTitle(customer.data) : '';
+  const customer = use(PageCustomers)?.get(call.customerId);
+  const title = customer ? customerTitle(customer) : '';
   const named = /\p{L}/u.test(title);
   const name = named ? title : call.customerPhone;
 
@@ -53,14 +53,8 @@ export const CallName = ({ call }: { call: Call }) => {
       onClick={() => open({ contentType: CALL_TYPE, contentId: call.id })}
     >
       <DirectionIcon direction={call.direction} />
-      {customer.isPending ? (
-        <Skeleton className="h-4 w-24" />
-      ) : (
-        <>
-          {named && <PersonAvatar name={name} src={customer.data?.avatarUrl} size="lg" />}
-          <span className="truncate">{name}</span>
-        </>
-      )}
+      {named && <PersonAvatar name={name} src={customer?.avatarUrl} size="lg" />}
+      <span className="truncate">{name}</span>
       {named && <span className="text-muted-foreground">{call.customerPhone}</span>}
     </Button>
   );
@@ -114,6 +108,10 @@ export const CallHistoryPage = () => {
   const fields = useCallFields();
   const columns = useColumns();
 
+  const customers = usePageCustomers(
+    list.data?.pages.map((page) => page.calls.map((row) => row.customerId)),
+  );
+
   return (
     <PageContainer>
       <CallsHeader levels={[{ label: t('call-history', 'Call history') }]} />
@@ -145,7 +143,9 @@ export const CallHistoryPage = () => {
           stickyColumns={['customerPhone']}
           className="m-3"
         >
-          <PagedRows paging={list} count={calls.length} />
+          <PageCustomers value={customers}>
+            <PagedRows paging={list} count={calls.length} />
+          </PageCustomers>
         </RecordTable.Provider>
       )}
     </PageContainer>

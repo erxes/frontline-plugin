@@ -59,7 +59,7 @@ export type Records = 'conversations' | 'tickets' | 'calls';
 type Text = [key: string, text: string];
 
 /** What a chart card draws, once its report loads. */
-export type CardBody = { error: Error | null; refetch: () => void; figures?: Figures };
+export type CardBody = { error: Error | null; refetch: () => unknown; figures?: Figures };
 
 /** A chart card's report: it loads it over `input` and hands `children` the figures to draw. */
 export type CardBodyComponent = (props: {
@@ -111,7 +111,7 @@ export const fromReport = <Data>(
   useReport: (input: CardInput) => {
     data: Data | undefined;
     error: Error | null;
-    refetch: () => unknown;
+    refetch: (options: { cancelRefetch: boolean }) => unknown;
   },
   toFigures: (data: Data, labels: Labels, filter: TConditionGroup | null) => Figures,
 ) =>
@@ -121,7 +121,7 @@ export const fromReport = <Data>(
 
     return children({
       error: query.error,
-      refetch: () => void query.refetch(),
+      refetch: () => query.refetch({ cancelRefetch: false }),
       figures: query.data === undefined ? undefined : toFigures(query.data, labels, filter),
     });
   };

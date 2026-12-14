@@ -346,15 +346,23 @@ test('the inbox keeps its refusal up while it refetches for a new message', asyn
   await outsider.page.goto(`${INBOX}?conversationId=${conversationId}`);
   await expect(refusal).toBeVisible();
 
-  // The message makes every page ask for the inbox's counts again, which never come.
-  await outsider.page.route('**/rpc/conversations/counts', () => {});
+  // The same live signal refreshes the owner's counts while the refused member sees no badges.
+  const counts: string[] = [];
+  await outsider.page.route('**/rpc/conversations/counts', (route) => {
+    counts.push(route.request().url());
 
-  const asked = outsider.page.waitForRequest('**/rpc/conversations/counts');
+    return route.abort();
+  });
+
+  await page.goto(INBOX);
+  await expect(page.getByRole('list', { name: 'Work queue' })).toBeVisible();
+  const asked = page.waitForRequest('**/rpc/conversations/counts');
 
   await visitor.write(`Hello again ${unique()}`, conversationId);
   await asked;
   await outsider.page.evaluate(() => new Promise(requestAnimationFrame));
   expect(await refusal.isVisible()).toBe(true);
+  expect(counts).toEqual([]);
 });
 
 test("a member without the main inbox works each channel's inbox", async ({ page, newMember }) => {

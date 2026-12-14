@@ -122,6 +122,7 @@ export const CardRecords = ({
 
   const pageOf = (at: string | undefined) => ({
     queryKey: [...RECORDS_KEY, records, filter, at ?? null],
+    retry: false,
     queryFn: () => source.fetch(filter, at, PAGE, labels),
   });
 
@@ -133,7 +134,7 @@ export const CardRecords = ({
     return (
       <div role="alert" className="flex flex-col items-start gap-2">
         <p className="text-sm text-destructive">{query.error.message}</p>
-        <RetryButton error={query.error} />
+        <RetryButton error={query.error} retry={() => query.refetch({ cancelRefetch: false })} />
       </div>
     );
 

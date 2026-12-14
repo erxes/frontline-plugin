@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { AppBreadcrumb, type Crumb, IconComponent, PageHeader } from 'erxes-ui';
 import type { ReactNode } from 'react';
 import { channelPath, useChannelScope } from './channelScope.ts';
+import { useInboxCounts } from '@/inbox/queries.ts';
 import { orpc } from '~/orpc.ts';
 import { useCan } from './permissions.ts';
 
@@ -21,10 +22,9 @@ const useScopedChannel = () => {
     enabled: Boolean(channelId) && reads,
   }).data;
 
-  const counted = useQuery({
-    ...orpc.conversations.counts.queryOptions({ input: {}, retry: false }),
-    enabled: Boolean(channelId) && !reads && can('inboxView'),
-  }).data?.channels.find((channel) => channel.id === channelId);
+  const counted = useInboxCounts(Boolean(channelId) && !reads).data?.channels.find(
+    (channel) => channel.id === channelId,
+  );
 
   return own ?? counted;
 };

@@ -1,3 +1,5 @@
+import { usePageCustomers } from '~/shared/customers.ts';
+import { PageCustomers } from '~/shared/Person.tsx';
 import { IconPhone, IconPhoneCall, IconRepeat, IconUserCircle } from '@tabler/icons-react';
 import {
   Button,
@@ -97,6 +99,10 @@ export const CallbacksPage = () => {
   const fields = useCallbackFields();
   const columns = useColumns();
 
+  const customers = usePageCustomers(
+    list.data?.pages.map((page) => page.calls.map((row) => row.customerId)),
+  );
+
   return (
     <PageContainer>
       <CallsHeader levels={[{ label: t('callbacks', 'Callbacks') }]} />
@@ -127,7 +133,9 @@ export const CallbacksPage = () => {
           stickyColumns={['customerPhone']}
           className="m-3"
         >
-          <PagedRows paging={list} count={rows.length} />
+          <PageCustomers value={customers}>
+            <PagedRows paging={list} count={rows.length} />
+          </PageCustomers>
         </RecordTable.Provider>
       )}
     </PageContainer>

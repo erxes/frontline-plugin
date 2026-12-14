@@ -36,9 +36,7 @@ import { MemberLine, PersonAvatar } from '~/shared/Person.tsx';
 import { CHANNEL_TYPE } from '~/plugin.ts';
 import { channelPath, channelSettingsPath } from '~/shared/channelScope.ts';
 import { channelRule, listPath } from '~/shared/listPath.ts';
-import { orpc } from '~/orpc.ts';
-import { FRESH_MS } from '~/shared/reference.ts';
-import { useQuery } from '@tanstack/react-query';
+import { useInboxCounts } from '@/inbox/queries.ts';
 import { CreateButton, ListEmpty } from '~/shared/List.tsx';
 import { DeleteButton, RowActions, SelectionBar, TextCell } from '~/shared/Records.tsx';
 import { column as columnOf, CountCell, DateCell, Rows } from '~/shared/Table.tsx';
@@ -113,9 +111,7 @@ const MemberAvatars = ({ ids }: { ids: string[] }) => {
 
 /** Each channel's unread conversations, by id: those the member works in. */
 const useUnread = () => {
-  const counts = useQuery(
-    orpc.conversations.counts.queryOptions({ input: {}, staleTime: FRESH_MS, retry: false }),
-  ).data;
+  const counts = useInboxCounts().data;
 
   return new Map(counts?.channels.map((channel) => [channel.id, channel.unread]));
 };
