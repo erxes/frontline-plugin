@@ -105,7 +105,7 @@ const useColumns = (): RecordTableColumnDef<Channel>[] => {
     )),
     // The inbox narrowed to the channel, where its unread conversations wait.
     column('unread', t('unread', 'Unread'), IconInbox, 90, (channel) => (
-      <CountCell to={channelPath(channel.id, 'inbox')} count={unread.get(channel.id) ?? 0} />
+      <CountCell to={channelPath(channel.id, 'inbox')} count={unread.get(channel.id)} />
     )),
     column('integrations', t('integrations', 'Integrations'), IconPlugConnected, 220, (channel) => (
       <IntegrationBadges channelId={channel.id} />

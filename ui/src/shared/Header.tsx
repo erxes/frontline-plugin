@@ -18,7 +18,9 @@ const useScopedChannel = () => {
     enabled: Boolean(channelId) && can('channelView') && !can('inboxView'),
   });
 
-  return can('inboxView') ? inboxes.data?.find((channel) => channel.id === channelId) : own.data;
+  if (!can('inboxView')) return own.data;
+
+  return inboxes.error ? undefined : inboxes.data?.find((channel) => channel.id === channelId);
 };
 
 /** The icon of the channel the page is inside, as the member picked it. */

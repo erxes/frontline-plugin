@@ -274,7 +274,7 @@ const InboxBody = ({ onConnect }: { onConnect?: () => void }) => {
   // A conversation the filters no longer match stays open beside the empty list.
   const empty = conversations.length === 0;
   // Another filter is another list, so what was picked in the last one goes.
-  const filter = JSON.stringify(useListParams(false));
+  const filter = JSON.stringify(useListParams());
 
   if (empty && !openId) return <InboxEmpty onConnect={onConnect} />;
 

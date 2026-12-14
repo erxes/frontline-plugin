@@ -41,7 +41,8 @@ export const useRememberInbox = (channelId: string) => {
 
   useEffect(() => {
     setLast(channelId);
-    setSearch(search);
+
+    if (channelId) setSearch(search);
   }, [channelId, search, setLast, setSearch]);
 };
 
@@ -62,7 +63,7 @@ export const useLastInbox = (channels: InboxChannel[] = []) => {
 
 /** The list remounts on a team or filter change. Restore it before the browser paints. */
 export const useInboxScroll = (viewport: RefObject<HTMLDivElement | null>) => {
-  const key = JSON.stringify([useInboxAccess(), useChannelScope(), useListParams(false)]);
+  const key = JSON.stringify([useInboxAccess(), useChannelScope(), useListParams()]);
   const [top, setTop] = useAtom(positions(key));
 
   useLayoutEffect(() => {

@@ -44,7 +44,7 @@ import type { Counts } from './queries.ts';
 const SHOWN = 8;
 
 /** More team channels than this get a filter box above them. */
-const FILTER_FROM = 8;
+const FILTER_FROM = SHOWN;
 
 type ChannelBadge = Counts['channels'][number];
 

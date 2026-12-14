@@ -17,6 +17,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { z } from 'zod';
 import { inboxPage } from '~/pages.ts';
 import { PLUGIN } from '~/plugin.ts';
+import { useInboxAccess } from '~/shared/inboxes.ts';
 import { listPath } from '~/shared/listPath.ts';
 import { usePrefetch } from '~/shared/prefetch.ts';
 import { prefetchInbox } from './queries.ts';
@@ -148,7 +149,7 @@ export const NavGroup = ({
   action?: ReactNode;
   children: ReactNode;
 }) => {
-  const [open, setOpen] = useAtom(groupOpen(id));
+  const [open, setOpen] = useAtom(groupOpen(`${useInboxAccess()}:${id}`));
 
   return (
     <Collapsible open={open} onOpenChange={setOpen} render={<Sidebar.Group variant="compact" />}>

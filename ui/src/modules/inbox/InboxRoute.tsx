@@ -32,7 +32,7 @@ const ChannelInboxRedirect = () => {
   return <Navigate to={search || !last ? channelPath(id, 'inbox') + search : last.to} replace />;
 };
 
-const TeamInbox = ({ id }: { id: string }) => {
+const SelectedInbox = ({ id }: { id: string }) => {
   useRememberInbox(id);
 
   return <Inbox />;
@@ -44,7 +44,7 @@ export const InboxRoute = () => {
 
   if (!can('inboxView')) return <Inbox />;
 
-  if (channelId) return <TeamInbox id={channelId} />;
+  if (!channelId && !can('inboxAll')) return <ChannelInboxRedirect />;
 
-  return can('inboxAll') ? <Inbox /> : <ChannelInboxRedirect />;
+  return <SelectedInbox id={channelId ?? ''} />;
 };

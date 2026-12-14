@@ -177,9 +177,7 @@ const rowsOf = (page: ListPage) => page.conversations;
  */
 export const useConversations = () => {
   const query = usePaged(
-    useSuspenseInfiniteQuery(
-      conversationsOptions(useListParams(false), useChannelScope() ?? undefined),
-    ),
+    useSuspenseInfiniteQuery(conversationsOptions(useListParams(), useChannelScope() ?? undefined)),
     rowsOf,
   );
 
@@ -192,7 +190,7 @@ export const useConversations = () => {
  */
 export const useRewindConversations = () => {
   const queryClient = useQueryClient();
-  const { queryKey } = conversationsOptions(useListParams(false), useChannelScope() ?? undefined);
+  const { queryKey } = conversationsOptions(useListParams(), useChannelScope() ?? undefined);
 
   return () => queryClient.resetQueries({ queryKey });
 };
@@ -204,7 +202,7 @@ export const useRewindConversations = () => {
 export const useConversationCount = () =>
   usePaged(
     useInfiniteQuery({
-      ...conversationsOptions(useListParams(false), useChannelScope() ?? undefined),
+      ...conversationsOptions(useListParams(), useChannelScope() ?? undefined),
       enabled: false,
     }),
     rowsOf,

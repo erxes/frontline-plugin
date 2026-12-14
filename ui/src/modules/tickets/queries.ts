@@ -119,7 +119,7 @@ const useListInput = (statusId?: string) => {
   const [{ sort, direction }] = useTicketSort();
 
   return {
-    ...useListParams(),
+    ...useListParams(useChannelScope()),
     pipelineId: useShownPipelineId(),
     statusId,
     sort: useDeferredValue(sort),

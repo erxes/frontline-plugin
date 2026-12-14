@@ -127,20 +127,22 @@ export const InboxNav = () => {
   const { t } = useTranslation('frontline');
   const main = useCan()('inboxAll');
   const inboxes = useInboxes();
-  const last = useLastInbox(inboxes.data);
-  const team = last?.id ?? inboxes.data?.[0]?.id;
+  const last = useLastInbox(inboxes.error ? [] : inboxes.data);
+  const first = inboxes.data?.[0];
+  const team = last?.id ?? (main ? undefined : first?.id);
   const counts = useInboxCounts().data;
 
   useInboxSignal();
   useArrivalSound();
 
   if (!main && (!team || inboxes.error)) return null;
+  const to = last?.to ?? (team ? channelPath(team, 'inbox') : INBOX_PATH);
 
   return (
     <InboxLink
       name={t('inbox', 'Inbox')}
-      to={main ? INBOX_PATH : (last?.to ?? channelPath(team ?? '', 'inbox'))}
-      count={main ? counts?.unread : counts?.channels.find(({ id }) => id === team)?.unread}
+      to={to}
+      count={team ? counts?.channels.find(({ id }) => id === team)?.unread : counts?.unread}
     />
   );
 };
