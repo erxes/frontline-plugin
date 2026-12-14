@@ -1,5 +1,42 @@
+import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import type { Tx } from '#/db/client.ts';
+import { conversations, integrations } from '#/db/inbox.ts';
+import { metaPrivateReplies as replies, PRIVATE_REPLY_STATUSES } from '#/db/meta.ts';
+import { AccountRefused } from '../provider.ts';
+import { ProviderRefused } from '../providerApi.ts';
 import { TOKEN_REFUSED } from './metaGraph.ts';
+
+export type Outcome = Pick<
+  typeof replies.$inferSelect,
+  'status' | 'metaMessageId' | 'recipientId' | 'metaCode' | 'metaSubcode' | 'error'
+>;
+
+export const UNSENT = {
+  metaMessageId: null,
+  recipientId: null,
+  metaCode: null,
+  metaSubcode: null,
+  error: null,
+};
+
+export const failed = (error: unknown): Outcome => {
+  const why = error instanceof Error ? error.message : 'Meta did not answer';
+
+  if (error instanceof AccountRefused)
+    return { ...UNSENT, status: 'refused', metaCode: TOKEN_REFUSED, error: why };
+
+  if (error instanceof ProviderRefused && error.status >= 400 && error.status < 500)
+    return {
+      ...UNSENT,
+      status: 'refused',
+      metaCode: error.code ?? null,
+      metaSubcode: error.subcode ?? null,
+      error: why,
+    };
+
+  return { ...UNSENT, status: 'unknown', error: why };
+};
 
 const PRIVATE_REPLY_CODES = [
   'wrong_account',
@@ -34,6 +71,43 @@ const CODE_OF = new Map<number, Code>([
 
 export const codeOf = (metaCode: number | null): Code =>
   (metaCode === null ? undefined : CODE_OF.get(metaCode)) ?? 'meta_refused';
+
+export const PrivateDelivery = {
+  privateStatus: z.enum(PRIVATE_REPLY_STATUSES).nullable(),
+  privateRefusal: z.enum(PRIVATE_REPLY_CODES).nullable(),
+  privateConversationId: z.string().nullable(),
+};
+
+/** Only the same integration's private thread can be opened from a comment. */
+export const privateDeliveries = (tx: Tx, integrationId: string) =>
+  tx
+    .select({
+      commentId: replies.commentId,
+      status: replies.status,
+      refusal: sql<
+        number | null
+      >`case when ${replies.status} = 'refused' then coalesce(${replies.metaCode}, 0) end`
+        .mapWith(codeOf)
+        .as('refusal'),
+      conversationId: conversations.id,
+    })
+    .from(replies)
+    .innerJoin(
+      integrations,
+      and(
+        eq(integrations.id, integrationId),
+        eq(integrations.accountId, replies.accountId),
+        eq(integrations.kind, replies.provider),
+      ),
+    )
+    .leftJoin(
+      conversations,
+      and(
+        eq(conversations.integrationId, integrationId),
+        eq(conversations.externalId, replies.recipientId),
+      ),
+    )
+    .as('private_deliveries');
 
 export const PrivateReplyResult = z.object({
   sent: z.boolean(),

@@ -86,16 +86,18 @@ export const useInboxScroll = (
 ) => {
   const key = JSON.stringify([useInboxAccess(), useChannelScope(), useListParams()]);
   const [saved, save] = useAtom(positions(key));
+  const { id, index, offset, page: savedPage } = saved;
   const anchor = useRef(saved);
   // The cursor chain still counts pages that fell out of the ten-page window.
   const page = paging.data.pageParams.at(-1)?.before.length ?? 0;
-  const [through, setThrough] = useState(saved.page);
+  const [through, setThrough] = useState(savedPage);
   const restoring = page < through && paging.hasNextPage && !paging.isFetchNextPageError;
 
   if (through && !restoring) setThrough(0);
 
   useLayoutEffect(() => {
-    anchor.current = saved;
+    // Storage validates into a fresh object on mount. Only changed values should run cleanup.
+    anchor.current = { id, index, offset, page: savedPage };
     const remember = () => save(anchor.current);
     window.addEventListener('pagehide', remember);
 
@@ -103,7 +105,7 @@ export const useInboxScroll = (
       window.removeEventListener('pagehide', remember);
       remember();
     };
-  }, [saved, save]);
+  }, [id, index, offset, savedPage, save]);
 
   useLayoutEffect(() => {
     if (restoring) {

@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vite-plus/test';
 import { z } from 'zod';
-import { SEND_ACTIONS } from '#/core.ts';
+import { SEND_ACTIONS, SEND_ATTEMPTS } from '#/core.ts';
 import { withOrg } from '#/db/client.ts';
 import { clientAs } from '#/test/member.ts';
 import { asked } from './standIns.ts';
@@ -91,7 +91,7 @@ describe('facebook comments and postbacks', () => {
       body: { message: '@[asid-7] It is 120,000₮' },
     });
 
-    // A picked comment the customer deleted is answered at their latest instead.
+    // A deleted comment must not redirect the reply to another comment.
     const retried = fakeProviders((call) =>
       call.url.pathname.endsWith('post-9_c1/comments')
         ? Response.json({ error: { message: 'Object does not exist' } }, { status: 400 })
@@ -103,12 +103,14 @@ describe('facebook comments and postbacks', () => {
       content: 'Blue is sold out',
       replyToId: messages[1]?.id ?? null,
     });
-    await runQueued();
-
-    expect(retried.map(({ url }) => url.pathname)).toEqual([
-      '/v23.0/post-9_c1/comments',
-      '/v23.0/post-9_c2/comments',
-    ]);
+    await expect(runQueued(SEND_ATTEMPTS)).rejects.toThrow('Object does not exist');
+    expect(retried.map(({ url }) => url.pathname)).toEqual(['/v23.0/post-9_c1/comments']);
+    expect(
+      (await owner.conversations.messages.list({ conversationId: threadId })).messages[0],
+    ).toMatchObject({
+      content: 'Blue is sold out',
+      deliveryStatus: 'failed',
+    });
 
     const chatId = await conversationWith('org-fb-a', 'psid-2');
     const chat = await owner.conversations.messages.list({ conversationId: chatId });

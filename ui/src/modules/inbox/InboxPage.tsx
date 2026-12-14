@@ -29,6 +29,7 @@ import { QueryBoundary } from '~/shared/QueryBoundary.tsx';
 import { BulkBar } from './BulkBar.tsx';
 import { sendingTo, useMarkRead, useSendMessage } from './changes.ts';
 import { Composer } from './Composer.tsx';
+import { isCommentThread } from './composerDraft.ts';
 import { ConversationHeader, useListShown } from './ConversationHeader.tsx';
 import { ConversationList, RowSkeletons, useListKeys } from './ConversationList.tsx';
 import { useInboxFields } from './InboxFilter.tsx';
@@ -151,7 +152,9 @@ const OpenConversation = ({ id }: { id: string }) => {
             sending={sendingTo(send, id)}
           />
         </QueryBoundary>
-        <Composer key={id} conversation={conversation} send={send} />
+        {!isCommentThread(conversation) && (
+          <Composer key={id} conversation={conversation} send={send} />
+        )}
       </div>
     </div>
   );

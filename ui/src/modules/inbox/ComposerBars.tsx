@@ -9,7 +9,7 @@ import { AttachButton, AttachedFiles, type useComposerFiles } from './ComposerFi
 import { editorTall, ExpandToggle, focusComposer, ShortcutHint } from './ComposerEditor.tsx';
 import { TemplatePicker } from './TemplatePicker.tsx';
 
-export type Mode = 'reply' | 'note';
+export type Mode = 'reply' | 'note' | 'private';
 
 /**
  * The card's top strip: Reply or Internal note as tabs on its rule, and in a note, on the right,
@@ -19,11 +19,13 @@ export const ModeBar = ({
   mode,
   notesOnly,
   mail = false,
+  comment = false,
   onChange,
 }: {
   mode: Mode;
   notesOnly: boolean;
   mail?: boolean;
+  comment?: boolean;
   onChange: (mode: Mode) => void;
 }) => {
   const { t } = useTranslation('frontline');
@@ -32,7 +34,7 @@ export const ModeBar = ({
   return (
     <div
       className={cn(
-        'flex min-w-0 items-center gap-3 border-b px-2 transition-colors',
+        'flex min-w-0 flex-wrap items-center gap-x-3 border-b px-2 transition-colors',
         note && 'border-warning/40',
       )}
     >
@@ -41,7 +43,13 @@ export const ModeBar = ({
           {!notesOnly && (
             <Tabs.Trigger value="reply" size="sm" aria-keyshortcuts="Shift+Tab">
               <IconMessage2 />
-              {t('reply', 'Reply')}
+              {comment ? t('public-reply', 'Public reply') : t('reply', 'Reply')}
+            </Tabs.Trigger>
+          )}
+          {comment && (
+            <Tabs.Trigger value="private" size="sm">
+              <IconSend />
+              {t('private-message', 'Private message')}
             </Tabs.Trigger>
           )}
           <Tabs.Trigger value="note" size="sm" aria-keyshortcuts={notesOnly ? undefined : 'Tab'}>
@@ -73,10 +81,12 @@ export const ModeBar = ({
  */
 const SendButton = ({
   note,
+  comment,
   disabled,
   busy,
 }: {
   note: boolean;
+  comment: boolean;
   disabled: boolean;
   busy: boolean;
 }) => {
@@ -90,7 +100,11 @@ const SendButton = ({
       ) : (
         <Icon />
       )}
-      {note ? t('add-note', 'Add note') : t('send', 'Send')}
+      {note
+        ? t('add-note', 'Add note')
+        : comment
+          ? t('post-publicly', 'Post publicly')
+          : t('send', 'Send')}
     </Button>
   );
 };
@@ -102,6 +116,7 @@ const SendButton = ({
  */
 export const Toolbar = ({
   conversation,
+  comment,
   note,
   disabled,
   busy,
@@ -111,6 +126,7 @@ export const Toolbar = ({
   onTemplate,
 }: {
   conversation: Conversation;
+  comment: boolean;
   note: boolean;
   disabled: boolean;
   busy: boolean;
@@ -135,7 +151,7 @@ export const Toolbar = ({
       <div className="flex min-w-0 items-center gap-0.5 px-2 pt-1 pb-2">
         {!note && <TemplatePicker channelId={conversation.channelId} onPick={onTemplate} />}
         <AttachButton files={files} />
-        {!note && <SendSurvey conversationId={conversation.id} />}
+        {!note && !comment && <SendSurvey conversationId={conversation.id} />}
         <Separator orientation="vertical" className="mx-1 h-4" />
         <ExpandToggle
           tall={tall}
@@ -148,7 +164,7 @@ export const Toolbar = ({
         <ShortcutHint
           action={note ? t('shortcut-add-note', 'to add') : t('shortcut-send', 'to send')}
         />
-        <SendButton note={note} disabled={disabled} busy={busy} />
+        <SendButton note={note} comment={comment} disabled={disabled} busy={busy} />
       </div>
     </>
   );
