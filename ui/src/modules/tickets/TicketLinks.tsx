@@ -167,7 +167,7 @@ export const TicketContacts = ({ ticket }: { ticket: Ticket }) => {
 };
 
 /** A department or branch picked in place. */
-const TeamField = ({
+export const TeamField = ({
   kind,
   label,
   value,

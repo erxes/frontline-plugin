@@ -1,15 +1,70 @@
 import {
+  IconLetterCase,
+  IconAlignLeft,
   IconAlarm,
   IconCalendarBolt,
   IconCalendarX,
   IconClockCheck,
   IconPaperclip,
 } from '@tabler/icons-react';
-import { DatePicker, PanelDescriptionField, PanelField, PanelSection, useFormat } from 'erxes-ui';
+import {
+  PanelFormRow,
+  Editor,
+  DatePicker,
+  PanelDescriptionField,
+  PanelField,
+  PanelSection,
+  useFormat,
+} from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { FileList, FilePicker } from '~/shared/Files.tsx';
+import type { useTicketForm } from './ticketDraft.ts';
+import { TextRow } from '~/shared/TextRow.tsx';
 import { SlaStateBadge } from './SlaBadge.tsx';
 import { type Ticket, useEditTicket } from './queries.ts';
+
+export const DraftContent = ({
+  fields: { name, description, ...rest },
+  save,
+}: Pick<ReturnType<typeof useTicketForm>, 'fields' | 'save'>) => {
+  const { t } = useTranslation('frontline');
+
+  return (
+    <>
+      <TextRow
+        label={t('name', 'Name')}
+        icon={IconLetterCase}
+        name="name"
+        defaultValue={name}
+        required
+        placeholder={t('name', 'Name')}
+      />
+      <PanelFormRow label={t('description', 'Description')} icon={IconAlignLeft}>
+        <Editor
+          initialContent={description}
+          onChange={(next) => save({ description: next })}
+          label={t('description', 'Description')}
+          variant="outline"
+          className="min-h-24"
+        />
+      </PanelFormRow>
+      <PanelFormRow label={t('files', 'Files')} icon={IconPaperclip}>
+        <div className="flex min-w-0 flex-col gap-1">
+          <FileList
+            files={rest.attachments}
+            onRemove={(file) =>
+              save({ attachments: rest.attachments.filter((item) => item !== file) })
+            }
+          />
+          <FilePicker
+            label={t('attach-file', 'Attach a file')}
+            onUploaded={(file) => save({ attachments: [...rest.attachments, file] })}
+          />
+        </div>
+      </PanelFormRow>
+    </>
+  );
+};
 
 /** A picked day, or null when the picker clears. */
 export const dayOf = (value: unknown) => (value instanceof Date ? value : null);
