@@ -280,6 +280,13 @@ export const AgentTab = ({ contentId }: TRecordSlotProps) => {
 
   if (!integration.data || !agents.data) return <PanelSkeleton rows={2} />;
 
+  if (!integration.data.isConnected)
+    return (
+      <p className="p-3 text-sm text-muted-foreground">
+        {t('reconnect-needed', 'Reconnect needed')}
+      </p>
+    );
+
   if (takesNotesOnly(integration.data.kind))
     return (
       <p className="p-3 text-sm text-muted-foreground">

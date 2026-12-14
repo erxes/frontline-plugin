@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { core, JOBS, refusedByCore } from '#/core.ts';
 import { withOrg } from '#/db/client.ts';
 import { customerLinks } from '#/db/inbox.ts';
-import { integrationAccounts } from '#/db/integrations.ts';
+import { connectedAccount, integrationAccounts } from '#/db/integrations.ts';
 import { logger } from '#/logger.ts';
 import { downloadFile, FileRefused, storeFile } from '../files.ts';
 import { AccountRefused, type AccountRow, inOrder } from './provider.ts';
@@ -64,7 +64,7 @@ const linkedOf = (orgId: string, { accountId, externalId }: z.infer<typeof Paylo
     const [account] = await tx
       .select()
       .from(integrationAccounts)
-      .where(eq(integrationAccounts.id, accountId));
+      .where(and(connectedAccount, eq(integrationAccounts.id, accountId)));
 
     if (!account) return null;
 

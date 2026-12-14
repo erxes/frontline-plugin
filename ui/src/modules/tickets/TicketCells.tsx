@@ -73,7 +73,7 @@ export const StatusSelect = ({
       </Select.Trigger>
       <Select.Content>
         {statuses.map((status) => (
-          <Select.Item key={status.id} value={status.id}>
+          <Select.Item key={status.id} value={status.id} disabled={!status.canMove}>
             <span className="flex items-center gap-2">
               <StageIcon type={status.type} color={status.color} />
               {status.name}

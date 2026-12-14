@@ -6,13 +6,14 @@ import { PLUGIN } from '#/config.ts';
 import { JOBS } from '#/core.ts';
 import { type Tx, withOrg } from '#/db/client.ts';
 import { type CALL_STATUSES, callLegs, callOperators, calls } from '#/db/calls.ts';
-import { integrationAccounts } from '#/db/integrations.ts';
+import { connectedAccount, integrationAccounts } from '#/db/integrations.ts';
 import { conversations } from '#/db/inbox.ts';
 import { logger } from '#/logger.ts';
 import type { Adapter } from '../../../inbox/adapters.ts';
 import { assignConversations } from '../../../inbox/assign.ts';
 import { receiveIn } from '../../../inbox/receive.ts';
 import { signalConversations, signalMembers } from '../../../inbox/shared.ts';
+import { stillConnected } from '../../store.ts';
 import type { AccountRow } from '../../provider.ts';
 import { callerOf } from './callers.ts';
 import {
@@ -96,6 +97,7 @@ export const takesCalls = async (tx: Tx, row: AccountRow) =>
  * logged and kept nowhere.
  */
 const callOrIntegration = async (tx: Tx, row: AccountRow, init: NewCall) => {
+  if (!(await stillConnected(tx, row))) return {};
   const existing = await callByKey(tx, row.id, init.callKey);
 
   if (existing) return { callId: existing.id };
@@ -191,7 +193,7 @@ const operatorOf = async (tx: Tx, accountId: string, extensions: string[]) => {
     })
     .from(callOperators)
     .innerJoin(integrationAccounts, eq(integrationAccounts.id, callOperators.accountId))
-    .where(and(eq(integrationAccounts.provider, 'call'), samePbx));
+    .where(and(connectedAccount, eq(integrationAccounts.provider, 'call'), samePbx));
 
   // The account's own operators come first, then the PBX's other accounts'.
   const ranked = found.toSorted(
@@ -210,6 +212,7 @@ export const updateCall = (
   change: (tx: Tx, call: typeof calls.$inferSelect) => Promise<Partial<typeof calls.$inferInsert>>,
 ) =>
   withOrg(row.orgId, async (tx) => {
+    if (!(await stillConnected(tx, row))) return;
     const [call] = await tx.select().from(calls).where(eq(calls.id, callId)).for('update');
 
     if (!call) throw new ORPCError('NOT_FOUND', { message: 'No such call' });

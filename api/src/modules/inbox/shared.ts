@@ -23,7 +23,12 @@ import { channelMembers, channels } from '#/db/schema.ts';
 import { publishEvents } from '../events.ts';
 import { assertTags } from '../tags/tags.ts';
 import { conversationKind } from './kinds.ts';
-import { carries, conversationSeenBy, visibleIntegrations } from './shownIn.ts';
+import {
+  carries,
+  conversationSeenBy,
+  integrationConnected,
+  visibleIntegrations,
+} from './shownIn.ts';
 
 /** The row without `org_id`, which the caller already knows. */
 // The field values load with the record's Fields tab, not with every row.
@@ -112,7 +117,7 @@ export const conversationRows = (tx: Tx, member: PluginMember) => {
       ...columns,
       kind: conversationKind,
       integrationName: visible.name,
-      agentId: visible.agentId,
+      agentId: sql<string | null>`case when ${integrationConnected} then ${visible.agentId} end`,
       channelName: channels.name,
       tagIds: tagIdsOf,
       isRead: readSql(member),

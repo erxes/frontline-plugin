@@ -1,17 +1,17 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { ORPCError } from '@orpc/server';
-import { eq, getTableColumns, sql } from 'drizzle-orm';
+import { and, eq, getTableColumns, inArray, sql } from 'drizzle-orm';
 import { createSelectSchema } from 'drizzle-zod';
 import { z } from 'zod';
 import type { PluginMember } from '@erxes/plugin-sdk';
 import { config } from '#/config.ts';
-import { logger } from '#/logger.ts';
+import { reportSoon } from '../../catalog.ts';
 import { PERMISSIONS } from '#/permissions.ts';
-import { type Tx, withOrg } from '#/db/client.ts';
+import type { Tx } from '#/db/client.ts';
 import { callOperators, callQueues } from '#/db/calls.ts';
-import { integrationAccounts } from '#/db/integrations.ts';
+import { connectedAccount, currentConnection, integrationAccounts } from '#/db/integrations.ts';
 import { isBlockedIp } from '#/modules/outbound.ts';
-import { reads, writesWithCore } from '#/orpc.ts';
+import { reads, writes, writesWithCore } from '#/orpc.ts';
 import {
   Account,
   accountColumns,
@@ -26,7 +26,7 @@ import { Lines, saveLines } from './lines.ts';
 import { checkPbx } from './pbx.ts';
 import { queueChannelsOf, saveQueueChannels } from './queueChannels.ts';
 import { takesCalls } from './record.ts';
-import { callWebhookUrl, followedQueues, routeCalls, sameRoute, unrouteCalls } from './relay.ts';
+import { callWebhookUrl, followedQueues, routeCalls, sameRoute } from './relay.ts';
 
 const Host = z
   .string()
@@ -66,56 +66,104 @@ const relayRefused = (error: unknown) => {
 const ConnectInput = PbxInput.extend({
   host: Host,
   queues: Lines.queues.default([]),
-  operators: Lines.operators.default([]),
+  operators: Lines.operators.optional(),
   ...Into,
 });
 
-/** What connect sets up with the PBX and pbx-relay before it saves the account. */
-type Routed = { id: string; webhookSecret: string; webhookKey: string };
+/** The same phone on one host can have several routes. Match the relay's normalized trunks and queues. */
+const routeOf = async (tx: Tx, input: z.infer<typeof ConnectInput>) => {
+  const routes = await tx
+    .select()
+    .from(integrationAccounts)
+    .where(
+      and(
+        eq(integrationAccounts.provider, 'call'),
+        sql`lower(${integrationAccounts.config}->>'host') = ${input.host.toLowerCase()} and ${integrationAccounts.config}->>'phone' = ${input.phone}`,
+      ),
+    )
+    .orderBy(integrationAccounts.id)
+    .for('update');
+
+  if (!routes.length) return;
+
+  const queues = input.queues.map((line) => line.queue);
+
+  const followed = await tx
+    .select({ id: callQueues.accountId, queue: callQueues.queue })
+    .from(callQueues)
+    .where(
+      inArray(
+        callQueues.accountId,
+        routes.map((row) => row.id),
+      ),
+    );
+
+  const matches = routes.filter((row) => {
+    const trunks = PbxInput.pick({ srcTrunk: true, dstTrunk: true }).parse(row.config);
+    const current = followed.filter((line) => line.id === row.id).map((line) => line.queue);
+
+    return sameRoute([trunks, current], [input, queues]);
+  });
+
+  if (matches.length > 1)
+    throw new ORPCError('CONFLICT', { message: 'More than one account matches this PBX route' });
+
+  return matches[0];
+};
 
 /** Saves a connected PBX as an account in its channel, with its queues and operators. */
-const saveConnected = async (
-  tx: Tx,
-  member: PluginMember,
-  input: z.infer<typeof ConnectInput>,
-  routed: Routed,
-) => {
+const saveConnected = async (tx: Tx, member: PluginMember, input: z.infer<typeof ConnectInput>) => {
   const { channelId, name, queues, operators, ...settings } = input;
+
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${`frontline-pbx:${member.orgId}:${input.host.toLowerCase()}:${input.phone}`}, 0))`,
+  );
+  const existing = await routeOf(tx, input);
+
+  const active = existing?.status === 'disconnected' ? undefined : existing;
+  const id = existing?.id ?? randomUUID();
+  const webhookKey = (active && (await webhookKeyOf(tx, active))) ?? newKey();
+
+  const webhookSecret = active
+    ? call.open(active).account.secret.webhookSecret
+    : randomBytes(32).toString('hex');
 
   const account = await saveAccount(
     tx,
     member,
     {
-      id: routed.id,
+      id,
       provider: 'call',
       // The account's own id: a PBX's accounts are told apart by their trunks and queues.
-      externalId: routed.id,
+      externalId: id,
       name: name || input.phone,
       config: settings,
-      secret: { webhookSecret: routed.webhookSecret },
-      webhookKey: routed.webhookKey,
+      secret: { webhookSecret },
+      webhookKey,
     },
     await intoChannel(tx, member, channelId),
   );
 
   await saveLines(tx, member.orgId, account.id, { queues, operators });
-  await saveQueueChannels(tx, member, account, queues);
+
+  if (!existing || queues.some((line) => line.channelId))
+    await saveQueueChannels(tx, member, account, queues);
+
+  // Don't replace a working route until every database write has succeeded.
+  await routeCalls(
+    { id, ...settings, webhookSecret },
+    queues.map(({ queue }) => queue),
+    webhookKey,
+  ).catch(relayRefused);
 
   return account;
 };
 
-/**
- * Connects a Grandstream UCM: frontline signs in to it as the install's API user
- * (`CALL_API_USER`), then hands out the address and secret its events are signed with, and with
- * pbx-relay routes its trunks and queues here, all before the transaction opens, so a refusal
- * saves nothing. Its queues and operators can come with it, as the old form took them.
- * Each connect is a new account, so one PBX can have several, each with its own trunks and queues;
- * pbx-relay refuses a trunk or queue another account already routes.
- */
+/** Check the PBX first. A relay refusal rolls back the account, lines and channel changes. */
 const connect = writesWithCore(
   PERMISSIONS.integrationManage,
   ConnectInput,
-  async (member, input): Promise<Routed> => {
+  async (member, input) => {
     const refused = await checkPbx({
       orgId: member.orgId,
       host: input.host,
@@ -123,42 +171,17 @@ const connect = writesWithCore(
     });
 
     if (refused) throw new ORPCError('BAD_REQUEST', { message: refused });
-
-    await withOrg(member.orgId, (tx) => intoChannel(tx, member, input.channelId));
-
-    const pbx = {
-      id: randomUUID(),
-      host: input.host,
-      srcTrunk: input.srcTrunk,
-      dstTrunk: input.dstTrunk,
-      webhookSecret: randomBytes(32).toString('hex'),
-      webhookKey: newKey(),
-    };
-
-    await routeCalls(
-      pbx,
-      input.queues.map(({ queue }) => queue),
-      pbx.webhookKey,
-    ).catch(relayRefused);
-
-    return pbx;
   },
 )
   .route({
-    summary:
-      'Connect a Grandstream UCM phone system as a new account, routing its trunks and queues here',
+    summary: 'Connect a Grandstream UCM phone system, routing its trunks and queues here',
   })
   .output(Account)
-  .handler(({ input, context: { tx, member, fromCore } }) =>
-    // The route is already up: an account that isn't saved takes it down again, or its trunks and
-    // queues would stay held for an account that doesn't exist.
-    saveConnected(tx, member, input, fromCore).catch(async (error: unknown) => {
-      await unrouteCalls(fromCore.id).catch((cause: unknown) =>
-        logger.error({ err: cause, accountId: fromCore.id }, 'pbx-relay kept an unsaved route'),
-      );
-      throw error;
-    }),
-  );
+  .handler(({ input, context: { tx, member, afterCommit } }) => {
+    afterCommit(() => reportSoon(member.orgId));
+
+    return saveConnected(tx, member, input);
+  });
 
 const Queue = createSelectSchema(callQueues).omit({ orgId: true, live: true }).extend({
   /** The channel the queue's calls go to; null, the account's own channel. */
@@ -242,7 +265,14 @@ const settings = reads(PERMISSIONS.integrationManage)
 
 /** A PBX account, refusing a CallPro line, which has no settings past its number. */
 const pbxAccount = async (tx: Tx, id: string) => {
-  const row = await phoneAccount(tx, id);
+  const [row] = await tx
+    .select()
+    .from(integrationAccounts)
+    .where(and(connectedAccount, eq(integrationAccounts.id, id)))
+    .for('update');
+
+  if (!row || (row.provider !== 'call' && row.provider !== 'callpro'))
+    throw new ORPCError('NOT_FOUND', { message: 'No such phone account' });
 
   if (row.provider !== 'call')
     throw new ORPCError('BAD_REQUEST', { message: 'A CallPro line has no queues or operators' });
@@ -250,46 +280,9 @@ const pbxAccount = async (tx: Tx, id: string) => {
   return row;
 };
 
-/**
- * Saves a PBX's settings and name, the queues frontline follows and the members who answer it by
- * extension, as `saveLines` keeps them. A change of its trunks or queues routes them through
- * pbx-relay first, before the transaction opens, so a refusal saves nothing.
- */
-const saveSettings = writesWithCore(
-  PERMISSIONS.integrationManage,
-  PbxInput.extend({
-    accountId: z.string(),
-    ...Lines,
-  }),
-  async (member, input) => {
-    if (!config.pbxRelay) return;
-
-    const { row, queues, key } = await withOrg(member.orgId, async (tx) => {
-      const pbx = await pbxAccount(tx, input.accountId);
-
-      return {
-        row: pbx,
-        queues: await followedQueues(tx, pbx.id),
-        key: await webhookKeyOf(tx, pbx),
-      };
-    });
-
-    const { config: stored, secret } = call.open(row).account;
-    const wanted = input.queues.map(({ queue }) => queue);
-
-    if (sameRoute([stored, queues], [input, wanted])) return;
-
-    const pbx = {
-      id: row.id,
-      host: stored.host,
-      srcTrunk: input.srcTrunk,
-      dstTrunk: input.dstTrunk,
-      webhookSecret: secret.webhookSecret,
-    };
-
-    await routeCalls(pbx, wanted, key).catch(relayRefused);
-  },
-)
+/** Change the relay last, under the same lock as disconnect and reconnect. */
+const saveSettings = writes(PERMISSIONS.integrationManage)
+  .input(PbxInput.extend({ accountId: z.string(), ...Lines }))
   .route({
     summary:
       "Save a phone system's settings, name, followed queues with each queue's channel, and operators by extension",
@@ -299,7 +292,8 @@ const saveSettings = writesWithCore(
     const { accountId, queues, operators, name, ...changes } = input;
     const row = await pbxAccount(tx, accountId);
 
-    const { config: stored } = call.open(row).account;
+    const { config: stored, secret } = call.open(row).account;
+    const before = await followedQueues(tx, accountId);
 
     const [saved] = await tx
       .update(integrationAccounts)
@@ -307,13 +301,22 @@ const saveSettings = writesWithCore(
         config: { ...stored, ...changes },
         name: name || changes.phone,
       })
-      .where(eq(integrationAccounts.id, accountId))
+      .where(currentConnection(row))
       .returning(accountColumns);
 
-    if (!saved) throw new ORPCError('INTERNAL_SERVER_ERROR');
+    if (!saved) throw new ORPCError('NOT_FOUND');
 
     await saveLines(tx, member.orgId, accountId, { queues, operators });
     await saveQueueChannels(tx, member, saved, queues);
+
+    const wanted = queues.map(({ queue }) => queue);
+
+    if (config.pbxRelay && !sameRoute([stored, before], [input, wanted]))
+      await routeCalls(
+        { id: accountId, ...stored, ...changes, ...secret },
+        wanted,
+        await webhookKeyOf(tx, row),
+      ).catch(relayRefused);
 
     return saved;
   });

@@ -109,17 +109,8 @@ export const listRows = (tx: Tx, member: PluginMember) => rowsOf(tx, member, row
 /** The tickets of `ids` as the caller sees them, oldest first. */
 export const ticketsById = (tx: Tx, member: PluginMember, ids: string[]) =>
   ticketRows(tx, member)
-    .where(inArray(tickets.id, ids))
+    .where(and(inArray(tickets.id, ids), ticketsSeenBy(member)))
     .orderBy(asc(tickets.createdAt), asc(tickets.id));
-
-/** One ticket the caller just wrote, as they see it. */
-export const ticketById = async (tx: Tx, member: PluginMember, id: string) => {
-  const [ticket] = await ticketsById(tx, member, [id]);
-
-  if (!ticket) throw new ORPCError('NOT_FOUND', { message: 'No such ticket' });
-
-  return ticket;
-};
 
 export const DATES_OUT_OF_ORDER = "The target date can't be before the start date";
 
@@ -177,7 +168,8 @@ export const ticketsFor = async (
       .from(tickets)
       .leftJoin(channelMembers, membership(member, tickets.channelId))
       .where(and(inArray(tickets.id, ids), ticketsSeenBy(member)))
-      .orderBy(asc(tickets.createdAt), asc(tickets.id)),
+      .orderBy(asc(tickets.createdAt), asc(tickets.id))
+      .for('update', { of: tickets }),
     { change: remove, noun: 'ticket' },
   );
 

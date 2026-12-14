@@ -1,10 +1,23 @@
 import type { PluginMember } from '@erxes/plugin-sdk';
-import { and, eq, getTableName, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
+import { and, eq, getTableName, inArray, isNull, notInArray, or, type SQL, sql } from 'drizzle-orm';
 import { alias, QueryBuilder } from 'drizzle-orm/pg-core';
 import { conversations, integrations } from '#/db/inbox.ts';
+import { connectedAccount, integrationAccounts } from '#/db/integrations.ts';
 import { channelMembers, channels } from '#/db/schema.ts';
 import { managesAll } from '../channels/access.ts';
 import { ROUTES_ITSELF } from '../integrations/routing.ts';
+
+/** Native integrations have no account. A disconnected provider keeps its integration for history. */
+const connected = (lock: SQL) => sql<boolean>`(${integrations.accountId} is null or exists (
+  select 1 from ${integrationAccounts}
+  where ${integrationAccounts.id} = ${integrations.accountId} and ${connectedAccount}
+  ${lock}
+))`;
+
+export const integrationConnected = connected(sql``);
+
+/** Hold the account through a change of bot ownership, so disconnect waits for it. */
+export const holdConnection = connected(sql`for share`);
 
 // A select built inside `sql` names its fields by their keys, so the ones here write their own.
 const SHOWN = 'frontline_shown_integrations';
@@ -47,6 +60,7 @@ export const visibleIntegrations = (member: PluginMember) => {
       name: home.name,
       kind: home.kind,
       agentId: home.agentId,
+      accountId: home.accountId,
       channelIds: sql<string[]>`array_agg(distinct ${shown.channelId})`.as('visible_channels'),
     })
     .from(home)

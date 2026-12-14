@@ -357,7 +357,7 @@ describe('integration accounts', () => {
     const account = await owner.integrations.telegram.connect({ token: '777:good-token-abc' });
     const { path, signed } = webhookOf(calls);
 
-    await channelFor('org-acc-d', 'telegram', account.id);
+    const integration = await channelFor('org-acc-d', 'telegram', account.id);
     await expect(
       clientAs('org-acc-e').integrations.accounts.remove({ ids: [account.id] }),
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
@@ -367,5 +367,14 @@ describe('integration accounts', () => {
     expect((await owner.integrations.accounts.list({})).accounts).toEqual([]);
     expect(await deliver(path, fixture('telegram-update.json'), signed)).toBe(200);
     expect((await owner.conversations.list({})).totalCount).toBe(0);
+    await expect(owner.integrations.create(integration)).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    const before = calls.length;
+    await owner.integrations.accounts.remove({ ids: [account.id] });
+    expect(calls).toHaveLength(before);
+    await expect(
+      owner.integrations.telegram.connect({ token: '777:good-token-abc' }),
+    ).resolves.toMatchObject({ id: account.id, status: 'healthy' });
   });
 });

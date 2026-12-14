@@ -16,6 +16,7 @@ import type { FilterFields } from '@erxes/plugin-sdk/filter';
 import { compileFilter, FilterInput, filtersBy, likeText } from '../filter.ts';
 import { firstPageCount, orderOf, PageInput, PageOutput } from '../paging.ts';
 import { pipelineFor } from '../pipelines/pipelines.ts';
+import { assertDestinations } from '../pipelines/rights.ts';
 import { assertLinks } from './changes.ts';
 import { createdEvent, publish, snapshot } from './events.ts';
 import { checkProperties, propertyFilter } from './properties.ts';
@@ -32,7 +33,6 @@ import {
   seenTicket,
   signalTickets,
   Ticket,
-  ticketById,
   TicketRow,
 } from './shared.ts';
 
@@ -199,7 +199,7 @@ type NewTicket = Omit<
  */
 export const fileTicket = async (
   tx: Tx,
-  actor: { orgId: string; userId: string | null },
+  actor: PluginMember | { orgId: string; userId: null },
   pipeline: { id: string; channelId: string },
   input: NewTicket,
 ) => {
@@ -220,6 +220,8 @@ export const fileTicket = async (
     .limit(1);
 
   if (!status) throw new ORPCError('BAD_REQUEST', { message: 'Pick a status of this pipeline' });
+
+  if (actor.userId !== null) await assertDestinations(tx, actor, [status.id]);
 
   return insertTicket(tx, actor, {
     ...input,
@@ -290,7 +292,7 @@ const create = writesWithCore(
       await conversationById(tx, member, input.conversationId);
     }
 
-    return ticketById(
+    return seenTicket(
       tx,
       member,
       await fileTicket(tx, member, pipeline, { ...input, propertiesData: fromCore }),

@@ -1,5 +1,6 @@
 import { ORPCError } from '@orpc/server';
 import { z } from 'zod';
+import { reportSoon } from '../catalog.ts';
 import { PERMISSIONS } from '#/permissions.ts';
 import { writesWithCore } from '#/orpc.ts';
 import { Account, Into, intoChannel, saveAccount } from '../store.ts';
@@ -48,8 +49,10 @@ const connect = writesWithCore(
       'Connect a mailbox by its IMAP and SMTP login; only mail arriving from now on reaches the inbox',
   })
   .output(Account)
-  .handler(async ({ input, context: { tx, member, fromCore } }) =>
-    saveAccount(
+  .handler(async ({ input, context: { tx, afterCommit, member, fromCore } }) => {
+    afterCommit(() => reportSoon(member.orgId));
+
+    return saveAccount(
       tx,
       member,
       {
@@ -61,8 +64,8 @@ const connect = writesWithCore(
         syncState: fromCore.syncState,
       },
       await intoChannel(tx, member, input.channelId),
-    ),
-  );
+    );
+  });
 
 export const mailProcedures = {
   connect,

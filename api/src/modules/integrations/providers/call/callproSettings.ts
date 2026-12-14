@@ -1,8 +1,9 @@
 import { ORPCError } from '@orpc/server';
-import { eq } from 'drizzle-orm';
+
 import { z } from 'zod';
+import { reportSoon } from '../../catalog.ts';
 import { PERMISSIONS } from '#/permissions.ts';
-import { integrationAccounts } from '#/db/integrations.ts';
+import { currentConnection, integrationAccounts } from '#/db/integrations.ts';
 import { isBlockedIp } from '#/modules/outbound.ts';
 import { writes } from '#/orpc.ts';
 import {
@@ -44,8 +45,10 @@ const connect = writes(PERMISSIONS.integrationManage)
   .route({ summary: 'Connect a CallPro line by its phone number, with where it keeps recordings' })
   .input(z.object({ phone: Phone, recordUrl: RecordUrl, ...Into }))
   .output(Account)
-  .handler(async ({ input, context: { tx, member } }) =>
-    saveAccount(
+  .handler(async ({ input, context: { tx, afterCommit, member } }) => {
+    afterCommit(() => reportSoon(member.orgId));
+
+    return saveAccount(
       tx,
       member,
       {
@@ -57,8 +60,8 @@ const connect = writes(PERMISSIONS.integrationManage)
         webhookKey: newKey(),
       },
       await intoChannel(tx, member, input.channelId),
-    ),
-  );
+    );
+  });
 
 /**
  * Saves a CallPro line's recordings address and its operators: the member behind a call's `owner`
@@ -77,10 +80,10 @@ const saveSettings = writes(PERMISSIONS.integrationManage)
     const [saved] = await tx
       .update(integrationAccounts)
       .set({ config: { ...row.config, recordUrl: input.recordUrl } })
-      .where(eq(integrationAccounts.id, row.id))
+      .where(currentConnection(row))
       .returning(accountColumns);
 
-    if (!saved) throw new ORPCError('INTERNAL_SERVER_ERROR');
+    if (!saved) throw new ORPCError('NOT_FOUND');
 
     await saveLines(tx, member.orgId, row.id, { queues: [], operators: input.operators });
 

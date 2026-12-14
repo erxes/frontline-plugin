@@ -8,7 +8,7 @@ import { TAG_NAME_INDEX, TAG_TYPES, tags } from '#/db/tags.ts';
 import { forms } from '#/db/forms.ts';
 import { tickets } from '#/db/tickets.ts';
 import { reads, writes } from '#/orpc.ts';
-import { Color, Title } from '../fields.ts';
+import { Color, Title, Ids } from '../fields.ts';
 import { compileFilter, type FilterFields } from '@erxes/plugin-sdk/filter';
 import { FilterInput, likeText } from '../filter.ts';
 import { inOrder } from '../integrations/provider.ts';
@@ -44,6 +44,12 @@ const tagById = async (tx: Tx, id: string) => {
 
   return row;
 };
+
+export const TagChange = z.object({
+  ids: Ids,
+  tagId: z.string().min(1),
+  action: z.enum(['add', 'remove']),
+});
 
 /** Refuses ids that aren't tags of `type`, so a record holds only real tags. */
 export const assertTags = async (tx: Tx, type: (typeof TAG_TYPES)[number], ids: string[]) => {
