@@ -5,7 +5,7 @@ import { z } from 'zod';
 import type { Tx } from '#/db/client.ts';
 import { customerLinks, messages } from '#/db/inbox.ts';
 import type { Adapter, Outgoing } from '../inbox/adapters.ts';
-import { markRefused } from './accounts.ts';
+import { markRefused } from './health.ts';
 import type { AccountRow, ProviderName } from './provider.ts';
 import { providerOf } from './providers/index.ts';
 

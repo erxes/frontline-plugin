@@ -88,6 +88,8 @@ describe('tags', () => {
       description: 'Same day reply',
     });
 
+    await owner.tags.create({ type: 'ticket', name: 'Invoice', groupName: 'Billing' });
+
     for (const search of ['priority', 'day reply'])
       await expect(agent.tags.list({ search })).resolves.toMatchObject({
         data: [{ id: tag.id, groupName: 'Priority', description: 'Same day reply' }],

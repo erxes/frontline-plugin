@@ -9,7 +9,7 @@ import { customerFor } from '../inbox/customers.ts';
 import { receiveIn } from '../inbox/receive.ts';
 import { signalConversations, signalMembers } from '../inbox/shared.ts';
 import { FileRefused, storeFile } from '../files.ts';
-import { markRefused } from './accounts.ts';
+import { markRefused } from './health.ts';
 import { askPictures } from './pictures.ts';
 import {
   type AccountRow,

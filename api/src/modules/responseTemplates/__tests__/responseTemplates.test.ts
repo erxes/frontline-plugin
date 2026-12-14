@@ -50,6 +50,7 @@ describe('response templates', () => {
       name: 'Reply',
       content: '<p>Returns&nbsp;&amp; exchanges &#39;today&#39;</p>',
     });
+    await owner.responseTemplates.create({ channelId, name: 'Welcome', content: '<p>Hello</p>' });
     const result = await owner.responseTemplates.list({ channelId, search: 'Returns & exchanges' });
     expect(result.templates).toMatchObject([{ content: "Returns & exchanges 'today'" }]);
   });

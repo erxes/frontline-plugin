@@ -14,7 +14,15 @@ import { automated } from './mailAutomated.ts';
 import { botText } from './botText.ts';
 import { addressesOf, MailData, replySubject } from './mailData.ts';
 import { readReport, type Reported, sentId, suppressedAmong } from './mailSuppressions.ts';
-import { MAIL_REPAIR, type SyncState, syncFailure } from './mailSync.ts';
+
+/** Where the last pull left off in INBOX. A new `uidValidity` means the uids started over. */
+export const SyncState = z.object({
+  uidValidity: z.string().min(1),
+  lastUid: z.number().int().nonnegative(),
+});
+
+export const MAIL_REPAIR =
+  'Check IMAP and SMTP settings, then reconnect the mailbox and verify delivery.';
 
 export const Server = z.object({
   host: z.string().trim().min(1).max(255),
@@ -315,9 +323,11 @@ export const mail = defineProvider({
   name: 'mail',
   Config,
   Secret,
-  // A mailbox that logs in but keeps failing to sync stays broken until a sync gets through.
-  check: async ({ config, secret, row }) =>
-    (await checkMail(config, secret)) ?? syncFailure(row.syncState),
+  check: async ({ config, secret, row }) => {
+    SyncState.parse(row.syncState);
+
+    return checkMail(config, secret);
+  },
   // A mail goes to explicit recipients when given, else the address its thread is with.
   send: async ({ config, secret, row }, message) => {
     const own = MailData.safeParse(message.providerData ?? {}).data;

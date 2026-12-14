@@ -4,7 +4,7 @@ import { JOBS, SEND_ATTEMPTS } from '#/core.ts';
 import { withOrg } from '#/db/client.ts';
 import { clientAs } from '#/test/member.ts';
 import { channelFor, fakeProviders, fixture, runJob, runQueued } from './fakes.ts';
-import { asked } from './standIns.ts';
+import { asked, mailbox } from './standIns.ts';
 
 vi.mock('#/core.ts', async (importOriginal) =>
   (await import('./standIns.ts')).coreStandIn(await importOriginal()),
@@ -14,45 +14,15 @@ vi.mock('@erxes/plugin-sdk', async (importOriginal) =>
   (await import('./standIns.ts')).sdkStandIn(await importOriginal()),
 );
 
-/** The mailbox's INBOX, which IMAP reads, what went out over SMTP, and whether the server is down. */
-const mailbox = vi.hoisted(() => ({
-  inbox: [] as string[],
-  down: false,
-  sent: [] as ({ messageId?: string } & Record<string, unknown>)[],
-}));
-
-vi.mock('imapflow', () => ({
-  ImapFlow: class {
-    mailbox = {
-      uidValidity: 1n,
-      get uidNext() {
-        return mailbox.inbox.length + 1;
-      },
-    };
-    connect = async () => {
-      if (mailbox.down) throw new Error('Connection timed out');
-    };
-    logout = async () => {};
-    getMailboxLock = async () => ({ release: () => undefined });
-    search = async ({ uid }: { uid: string }) => {
-      const uids = mailbox.inbox.map((_, i) => i + 1);
-      const found = uids.filter((each) => each >= Number(uid.split(':')[0]));
-
-      return found.length > 0 ? found : uids.slice(-1);
-    };
-    async *fetch(range: string) {
-      const uids = new Set(range.split(',').map(Number));
-
-      for (const [index, source] of mailbox.inbox.entries())
-        if (uids.has(index + 1))
-          yield { uid: index + 1, size: source.length, source: Buffer.from(source) };
-    }
-  },
-}));
+vi.mock('imapflow', async () => ({ ImapFlow: (await import('./standIns.ts')).ImapFlow }));
 
 vi.mock('nodemailer', () => ({
   createTransport: () => ({
-    verify: async () => true,
+    verify: async () => {
+      if (mailbox.smtpDown) throw new Error('SMTP refused login');
+
+      return true;
+    },
     sendMail: async (mail: (typeof mailbox.sent)[number]) => {
       mailbox.sent.push(mail);
 
@@ -194,6 +164,36 @@ describe('mail', () => {
     expect(events.rows).toEqual([
       { type: 'frontline.mail.received', entity_id: conversationId, summary: null },
     ]);
+  });
+
+  it('keeps an SMTP failure during an IMAP pull and repairs before the next retry', async () => {
+    const orgId = 'org-mail-repair';
+    const owner = clientAs(orgId);
+    mailbox.inbox.length = 0;
+    await mailChannel(orgId);
+
+    const check = () => runJob({ orgId, name: JOBS.check.name, payload: {} });
+    const account = async () => (await owner.integrations.accounts.list({})).accounts[0];
+    const search = vi.spyOn(mailbox, 'duringSearch').mockImplementationOnce(check);
+    onTestFinished(() => {
+      mailbox.smtpDown = false;
+      search.mockRestore();
+    });
+
+    mailbox.smtpDown = true;
+    await sync(orgId);
+    const broken = await account();
+    expect(broken).toMatchObject({ status: 'broken', syncState: { failedRuns: 1, lastUid: 0 } });
+    expect(broken?.syncState.retryAt).toBeGreaterThan(Date.now());
+    mailbox.smtpDown = false;
+    await check();
+    expect(await account()).toEqual(broken);
+
+    mailbox.inbox.push(replyTo('<repair@example.mn>'));
+    const repaired = await owner.integrations.accounts.repair({ id: broken?.id ?? '' });
+    expect(repaired.status).toBe('healthy');
+    expect(repaired.syncState).toEqual({ uidValidity: '1', lastUid: 1 });
+    expect((await owner.conversations.list({})).totalCount).toBe(1);
   });
 
   it('reads 50 mails a run and goes on from the last one it kept', async () => {

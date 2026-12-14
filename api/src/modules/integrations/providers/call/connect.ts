@@ -22,7 +22,7 @@ import {
   webhookKeyOf,
 } from '../../store.ts';
 import { call, callApi, Host, Phone, TimeZone } from './call.ts';
-import { Lines, saveLines } from './lines.ts';
+import { Lines, queueColumns, saveLines } from './lines.ts';
 import { checkPbx } from './pbx.ts';
 import { queueChannelsOf, saveQueueChannels } from './queueChannels.ts';
 import { takesCalls } from './record.ts';
@@ -222,8 +222,6 @@ const Queue = createSelectSchema(callQueues).omit({ orgId: true, live: true }).e
 const Operator = createSelectSchema(callOperators)
   .omit({ orgId: true, sipSecret: true })
   .extend({ hasSipPassword: z.boolean() });
-
-const { orgId: _queueOrg, live: _live, ...queueColumns } = getTableColumns(callQueues);
 
 const {
   orgId: _operatorOrg,

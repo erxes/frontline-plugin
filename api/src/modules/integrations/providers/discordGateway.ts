@@ -12,7 +12,7 @@ import { and, eq, or, sql } from 'drizzle-orm';
 import { withOrg } from '#/db/client.ts';
 import { connectedAccount, currentConnection, integrationAccounts } from '#/db/integrations.ts';
 import { logger } from '#/logger.ts';
-import { recordCheck } from '../accounts.ts';
+import { recordCheck } from '../health.ts';
 import { deliverInbound } from '../inbound.ts';
 import type { AccountRow } from '../provider.ts';
 import { discord } from './discord.ts';

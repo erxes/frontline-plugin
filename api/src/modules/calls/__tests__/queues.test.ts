@@ -84,6 +84,14 @@ describe('call queues', () => {
     expect(await post('queue-stats', JSON.stringify([{ queue: '6500', slaRate: 0 }]))).toBe(200);
     expect(await saraa.calls.queues.list({})).toMatchObject([{ totalCalls: null, slaRate: 0 }]);
 
+    const partial = { member_extension: '1002', abandon: 0 };
+    const board = JSON.stringify({ queue: '6500', state: { agents: [partial] } });
+
+    expect(await post('queue-live', board)).toBe(200);
+    expect(await saraa.calls.agents.mine({})).toMatchObject([
+      { answered: null, abandoned: 0, talkSeconds: null },
+    ]);
+
     const paused = await saraa.calls.agents.setStatus({
       accountId: mine?.accountId ?? '',
       status: 'paused',
