@@ -1,5 +1,5 @@
 import type { PluginMember } from '@erxes/plugin-sdk';
-import { and, type Column, eq, exists, isNull, notInArray, or, type SQL, sql } from 'drizzle-orm';
+import { and, eq, getTableName, inArray, isNull, notInArray, or, type SQL, sql } from 'drizzle-orm';
 import { alias, QueryBuilder } from 'drizzle-orm/pg-core';
 import { conversations, integrations } from '#/db/inbox.ts';
 import { connectedAccount, integrationAccounts } from '#/db/integrations.ts';
@@ -36,10 +36,7 @@ type Integrations = typeof integrations | typeof shown;
  * that integration, or an active one of the same connected account in another channel, unless
  * that account routes each conversation itself.
  */
-export const carries = (
-  by: Integrations,
-  integrationId: Column | SQL | string = conversations.integrationId,
-) =>
+export const carries = (by: Integrations, integrationId: string | typeof home.id) =>
   or(
     eq(by.id, integrationId),
     and(
@@ -47,35 +44,27 @@ export const carries = (
       notInArray(by.kind, [...ROUTES_ITSELF]),
       eq(
         by.accountId,
-        sql`(select ${home.accountId} from ${integrations} ${sql.identifier(HOME)}
-          where ${eq(home.id, integrationId)})`,
+        typeof integrationId === 'string'
+          ? sql`(select ${home.accountId} from ${integrations} ${sql.identifier(HOME)}
+          where ${eq(home.id, integrationId)})`
+          : home.accountId,
       ),
     ),
   );
 
-/** The ids of the channels a conversation shows in, for the filter bar. */
-export const channelIdsOf = sql<string[]>`array(
-  select distinct ${shown.channelId} from ${integrations} ${sql.identifier(SHOWN)}
-  where ${carries(shown)}
-)`;
-
-/** Whether the conversation shows in the channel `channelId`. */
-export const shownIn = (channelId: Column | string) =>
-  exists(
-    new QueryBuilder()
-      .select({ id: shown.id })
-      .from(shown)
-      .where(and(eq(shown.channelId, channelId), carries(shown))),
-  );
-
-/**
- * Whether `member` sees the conversation: it shows in a channel of theirs, or in any channel for
- * one who manages them all, but never through someone else's personal inbox.
- */
-export const conversationSeenBy = (member: PluginMember, channelId?: string) => {
+/** One row per home integration. Shared accounts count once, with only the channels the caller sees. */
+export const visibleIntegrations = (member: PluginMember) => {
   const through = new QueryBuilder()
-    .select({ id: shown.id })
-    .from(shown)
+    .select({
+      id: home.id,
+      name: home.name,
+      kind: home.kind,
+      agentId: home.agentId,
+      accountId: home.accountId,
+      channelIds: sql<string[]>`array_agg(distinct ${shown.channelId})`.as('visible_channels'),
+    })
+    .from(home)
+    .innerJoin(shown, carries(shown, home.id))
     .innerJoin(shownChannels, eq(shownChannels.id, shown.channelId))
     .$dynamic();
 
@@ -86,13 +75,18 @@ export const conversationSeenBy = (member: PluginMember, channelId?: string) => 
         and(eq(shownMembers.channelId, shown.channelId), eq(shownMembers.userId, member.userId)),
       );
 
-  return exists(
-    theirs.where(
-      and(
-        carries(shown),
-        channelId ? eq(shown.channelId, channelId) : undefined,
-        or(isNull(shownChannels.ownerId), eq(shownChannels.ownerId, member.userId)),
-      ),
-    ),
+  return theirs
+    .where(or(isNull(shownChannels.ownerId), eq(shownChannels.ownerId, member.userId)))
+    .groupBy(home.id)
+    .as(getTableName(integrations));
+};
+
+/** For queries that don't already join the permitted integrations. */
+export const conversationSeenBy = (member: PluginMember) => {
+  const visible = visibleIntegrations(member);
+
+  return inArray(
+    conversations.integrationId,
+    new QueryBuilder().select({ id: visible.id }).from(visible),
   );
 };

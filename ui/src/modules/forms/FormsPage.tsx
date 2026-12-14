@@ -1,3 +1,5 @@
+import { PageCustomers } from '~/shared/Person.tsx';
+import { usePageCustomers } from '~/shared/customers.ts';
 import { memberQueries } from '@erxes/core-contract/client';
 import {
   IconAddressBook,
@@ -126,12 +128,25 @@ const useFields = (): TListFilterField[] => {
  * form drafts one there.
  */
 export const FormsPage = () => {
+  const list = useForms();
+
+  const customers = usePageCustomers(
+    list.data?.pages.map((page) => page.forms.map((form) => form.lastSubmittedBy)),
+  );
+
+  return (
+    <PageCustomers value={customers}>
+      <Forms list={list} />
+    </PageCustomers>
+  );
+};
+
+const Forms = ({ list }: { list: ReturnType<typeof useForms> }) => {
   const { t } = useTranslation('frontline');
   const { openNew } = useOpenRecord();
   const [display] = useListDisplay(LIST, DISPLAYS);
   const canCreate = useManagedChannels().length > 0;
 
-  const list = useForms();
   const { rows: forms, totalCount, isPending, error } = list;
 
   const manage = forms.some((form) => form.canManage);

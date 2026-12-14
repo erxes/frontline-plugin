@@ -23,7 +23,12 @@ import { channelMembers, channels } from '#/db/schema.ts';
 import { publishEvents } from '../events.ts';
 import { assertTags } from '../tags/tags.ts';
 import { conversationKind } from './kinds.ts';
-import { carries, conversationSeenBy, integrationConnected } from './shownIn.ts';
+import {
+  carries,
+  conversationSeenBy,
+  integrationConnected,
+  visibleIntegrations,
+} from './shownIn.ts';
 
 /** The row without `org_id`, which the caller already knows. */
 // The field values load with the record's Fields tab, not with every row.
@@ -102,18 +107,17 @@ export const Conversation = createSelectSchema(conversations)
     missedCallCount: z.number().nullable(),
   });
 
-/** Conversations as the caller sees them. Callers narrow them with `conversationSeenBy`. */
+/** Conversations as the caller sees them. */
 export const conversationRows = (tx: Tx, member: PluginMember) => {
   const { readBy, ...columns } = conversationColumns;
+  const visible = visibleIntegrations(member);
 
   return tx
     .select({
       ...columns,
       kind: conversationKind,
-      integrationName: integrations.name,
-      agentId: sql<
-        string | null
-      >`case when ${integrationConnected} then ${integrations.agentId} end`,
+      integrationName: visible.name,
+      agentId: sql<string | null>`case when ${integrationConnected} then ${visible.agentId} end`,
       channelName: channels.name,
       tagIds: tagIdsOf,
       isRead: readSql(member),
@@ -123,7 +127,7 @@ export const conversationRows = (tx: Tx, member: PluginMember) => {
       missedCallCount: missedCalls,
     })
     .from(conversations)
-    .innerJoin(integrations, eq(integrations.id, conversations.integrationId))
+    .innerJoin(visible, eq(visible.id, conversations.integrationId))
     .innerJoin(channels, eq(channels.id, conversations.channelId))
     .leftJoin(
       calls,
@@ -134,9 +138,7 @@ export const conversationRows = (tx: Tx, member: PluginMember) => {
 
 /** One conversation as the caller sees it, or NOT_FOUND. */
 export const conversationById = async (tx: Tx, member: PluginMember, id: string) => {
-  const [conversation] = await conversationRows(tx, member).where(
-    and(eq(conversations.id, id), conversationSeenBy(member)),
-  );
+  const [conversation] = await conversationRows(tx, member).where(eq(conversations.id, id));
 
   if (!conversation) throw new ORPCError('NOT_FOUND', { message: 'No such conversation' });
 

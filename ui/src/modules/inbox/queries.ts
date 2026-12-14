@@ -1,23 +1,21 @@
-import { contactQueries, orpc as core } from '@erxes/core-contract/client';
+import { pageCustomersOptions, usePageCustomers } from '~/shared/customers.ts';
 import type { InferClientOutputs } from '@orpc/client';
 import {
   hashKey,
   type InfiniteData,
   type QueryClient,
   type QueryKey,
-  queryOptions,
   useInfiniteQuery,
   useMutation,
-  useQueries,
   useQuery,
   useQueryClient,
   useSuspenseInfiniteQuery,
   useSuspenseQuery,
 } from '@tanstack/react-query';
 import type { Client } from '@frontline/api';
-import { useLiveSignal } from 'erxes-ui';
+import { useHostSession, useLiveSignal } from 'erxes-ui';
 import { parseAsString, useQueryState } from 'nuqs';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { orpc } from '~/orpc.ts';
 import { PLUGIN } from '~/plugin.ts';
 import { channelOfPath, useChannelScope } from '~/shared/channelScope.ts';
@@ -35,6 +33,8 @@ import {
 
 type Outputs = InferClientOutputs<Client>;
 
+export type Counts = Outputs['conversations']['counts'];
+
 export type Conversation = Outputs['conversations']['get'];
 
 /** One run of a conversation's core agent, with its API calls. */
@@ -47,8 +47,6 @@ export type Integration = Outputs['integrations']['get'];
 export type ListPage = Outputs['conversations']['list'];
 
 export type MessagePages = InfiniteData<Outputs['conversations']['messages']['list'], PageParam>;
-
-export type Counts = Outputs['conversations']['counts'];
 
 /** The open conversation, in the address as the old inbox kept it. */
 export const useOpenConversation = () =>
@@ -80,7 +78,11 @@ const gather = (queryClient: QueryClient) => {
   setTimeout(() => {
     gathering.delete(queryClient);
 
-    for (const queryKey of due.values()) void queryClient.invalidateQueries({ queryKey });
+    for (const queryKey of due.values()) {
+      // A signal during a slow fetch still needs one refresh after that request finishes.
+      if (queryClient.isFetching({ queryKey })) refresh(queryClient, [queryKey]);
+      else void queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false });
+    }
   }, REFRESH_MS);
 
   return due;
@@ -91,7 +93,7 @@ const gather = (queryClient: QueryClient) => {
  * member's own changes with them, become one refetch at its end. Only the queries on screen
  * refetch; the rest wait until they show again.
  */
-const refresh = (queryClient: QueryClient, keys: QueryKey[]) => {
+export const refresh = (queryClient: QueryClient, keys: QueryKey[]) => {
   const due = gathering.get(queryClient) ?? gather(queryClient);
 
   for (const key of keys) due.set(hashKey(key), key);
@@ -100,12 +102,38 @@ const refresh = (queryClient: QueryClient, keys: QueryKey[]) => {
 /** Refetches what the member's own change to a conversation shows in. */
 export const refreshInbox = (queryClient: QueryClient) => refresh(queryClient, CHANGED);
 
-/**
- * Keeps the inbox's lists and counts live as another member, a visitor or a provider changes a
- * conversation. The layout calls it once, for every page under it.
- */
+/** Include the member and grants, even when web reuses its query client. */
+const useScope = () => {
+  const session = useHostSession();
+
+  return hashKey([session?.organization.id, session?.user.id, session?.permissions.toSorted()]);
+};
+
+const scopes = new WeakMap<QueryClient, string>();
+
 export const useInboxSignal = () => {
   const queryClient = useQueryClient();
+
+  const scope = useScope();
+  useLayoutEffect(() => {
+    const previous = scopes.get(queryClient);
+    scopes.set(queryClient, scope);
+
+    if (!previous || previous === scope) return;
+    gathering.get(queryClient)?.clear();
+
+    for (const queryKey of [
+      orpc.conversations.key(),
+      orpc.calls.key(),
+      orpc.reports.key(),
+      orpc.channels.key(),
+      orpc.integrations.key(),
+      orpc.forms.key(),
+      [PLUGIN],
+    ]) {
+      void queryClient.resetQueries({ queryKey });
+    }
+  }, [queryClient, scope]);
 
   useLiveSignal(PLUGIN, 'conversations', () => refresh(queryClient, LISTED));
 };
@@ -122,41 +150,7 @@ export const useConversationSignal = (id: string) => {
   );
 };
 
-/** How long a customer core sent counts as fresh, as core's own customer queries keep them. */
-const CUSTOMER_MS = 60_000;
-
-/**
- * The customers of one page's conversations, in one request. Each lands where a customer's own
- * query reads it, so the open conversation's thread and sidebar ask for none.
- */
-const pageCustomersOptions = (queryClient: QueryClient, page: ListPage) => {
-  const ids = [...new Set(page.conversations.map((row) => row.customerId))].toSorted();
-
-  return queryOptions({
-    queryKey: [PLUGIN, 'page-customers', ids],
-    queryFn: async () => {
-      const { data } = await core.customers.list.call({ ids: ids.join(','), limit: ids.length });
-
-      for (const customer of data)
-        queryClient.setQueryData(contactQueries.customer(customer.id).queryKey, customer);
-
-      return data;
-    },
-    enabled: ids.length > 0,
-    staleTime: CUSTOMER_MS,
-  });
-};
-
-/** The customers of the list's conversations by id, one request a page. */
-const usePageCustomers = (pages: ListPage[]) => {
-  const queryClient = useQueryClient();
-
-  return useQueries({
-    queries: pages.map((page) => pageCustomersOptions(queryClient, page)),
-    combine: (results) =>
-      new Map(results.flatMap((result) => result.data ?? []).map((row) => [row.id, row])),
-  });
-};
+const customerIds = (page: ListPage) => page.conversations.map((row) => row.customerId);
 
 /**
  * The conversations under the filter bar's `params`, in `channelId`'s inbox or the main one,
@@ -181,7 +175,7 @@ export const useConversations = () => {
     rowsOf,
   );
 
-  return { ...query, customers: usePageCustomers(query.data.pages) };
+  return { ...query, customers: usePageCustomers(query.data.pages.map(customerIds)) };
 };
 
 /**
@@ -221,13 +215,14 @@ export const prefetchInbox = async (queryClient: QueryClient, to: string) => {
 
   const page = list.pages[0];
 
-  if (page?.conversations.length) await queryClient.query(pageCustomersOptions(queryClient, page));
+  if (page?.conversations.length)
+    await queryClient.query(pageCustomersOptions(queryClient, customerIds(page)));
 };
 
 export const LISTS = orpc.conversations.list.key({ type: 'infinite' });
 
 /** A conversation's row in a list the cache holds, and when that list loaded. */
-export const listedRow = (queryClient: QueryClient, id: string) => {
+const listedRow = (queryClient: QueryClient, id: string) => {
   for (const [queryKey, data] of queryClient.getQueriesData<InfiniteData<ListPage>>({
     queryKey: LISTS,
   })) {
@@ -380,4 +375,4 @@ export const useIntegration = (id: string) =>
   useQuery(orpc.integrations.get.queryOptions({ input: { id }, staleTime: REFERENCE_MS }));
 
 export const useIntegrationChange = () =>
-  useChange(orpc.integrations.key(), orpc.channels.inboxes.key(), orpc.conversations.counts.key());
+  useChange(orpc.integrations.key(), orpc.channels.inboxes.key(), ...LISTED);

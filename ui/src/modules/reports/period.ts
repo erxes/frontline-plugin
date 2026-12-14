@@ -1,3 +1,6 @@
+import { TZDateMini } from '@date-fns/tz';
+import { localTimeZone, useHostSession } from 'erxes-ui';
+import { useSyncExternalStore } from 'react';
 import type { InferClientInputs } from '@orpc/client';
 import type { Client } from '@frontline/api';
 import { useTranslation } from 'react-i18next';
@@ -11,29 +14,14 @@ export type Visual = ChartInput['visual'];
 
 export type Section = ChartInput['section'];
 
-/** The start of the day `days` days after `date`'s, in the browser's time zone. */
-const dayStart = (date: Date, days = 0) => {
-  const start = new Date(date);
+export const useReportZone = () =>
+  useHostSession()?.organization.timezone || localTimeZone() || 'UTC';
 
-  start.setHours(0, 0, 0, 0);
-  start.setDate(start.getDate() + days);
+const everyFewSeconds = (tick: () => void) => {
+  const timer = setInterval(tick, 10_000);
 
-  return start;
+  return () => clearInterval(timer);
 };
-
-/** The start of the week holding `date`, a Monday, `weeks` weeks on. */
-const weekStart = (date: Date, weeks = 0) => {
-  const start = dayStart(date);
-
-  start.setDate(start.getDate() - ((start.getDay() + 6) % 7) + weeks * 7);
-
-  return start;
-};
-
-const monthStart = (date: Date, months = 0) =>
-  new Date(date.getFullYear(), date.getMonth() + months, 1);
-
-const yearStart = (date: Date, years = 0) => new Date(date.getFullYear() + years, 0, 1);
 
 /** The end of the current minute, so what happened seconds ago counts. */
 export const minuteEnd = () => {
@@ -44,45 +32,55 @@ export const minuteEnd = () => {
   return end.getTime();
 };
 
-/**
- * The days `period` covers, in the browser's time zone, up to `now` for one that runs to today:
- * whole calendar days, today's to the current minute. A custom period runs from the start of
- * `from`'s day to the end of `to`'s.
- */
-export const rangeOf = (
+/** Resolve preset days in the office zone. The picker already converted custom bounds. */
+const rangeOf = (
   period: Period,
   now: number,
-  custom: { from: Date | null; to: Date | null } = { from: null, to: null },
-): { from: Date; to: Date } => {
-  const today = new Date(now);
+  timeZone: string,
+  custom?: { from: Date | null; to: Date | null },
+) => {
+  const today = new TZDateMini(now - 1, timeZone);
   const end = new Date(now);
+
+  const start = (day: number, month = today.getMonth()) =>
+    new Date(new TZDateMini(today.getFullYear(), month, day, timeZone));
+
+  const day = today.getDate();
+  const monday = day - ((today.getDay() + 6) % 7);
 
   switch (period) {
     case '7':
     case '30':
     case '90':
-      return { from: dayStart(today, 1 - Number(period)), to: end };
+      return { from: start(day + 1 - Number(period)), to: end };
     case 'today':
-      return { from: dayStart(today), to: end };
+      return { from: start(day), to: end };
     case 'yesterday':
-      return { from: dayStart(today, -1), to: dayStart(today) };
+      return { from: start(day - 1), to: start(day) };
     case 'this-week':
-      return { from: weekStart(today), to: end };
+      return { from: start(monday), to: end };
     case 'last-week':
-      return { from: weekStart(today, -1), to: weekStart(today) };
+      return { from: start(monday - 7), to: start(monday) };
     case 'this-month':
-      return { from: monthStart(today), to: end };
+      return { from: start(1), to: end };
     case 'last-month':
-      return { from: monthStart(today, -1), to: monthStart(today) };
+      return { from: start(1, today.getMonth() - 1), to: start(1) };
     case 'this-year':
-      return { from: yearStart(today), to: end };
+      return { from: start(1, 0), to: end };
     case 'last-year':
-      return { from: yearStart(today, -1), to: yearStart(today) };
+      return { from: start(1, -12), to: start(1, 0) };
     case 'custom':
-      return custom.from && custom.to
-        ? { from: custom.from, to: new Date(custom.to.getTime() + 60_000) }
-        : { from: dayStart(today, -29), to: end };
+      return custom?.from && custom.to
+        ? { from: custom.from, to: custom.to }
+        : { from: start(day - 29), to: end };
   }
+};
+
+export const useReportRange = (period: Period, custom?: { from: Date | null; to: Date | null }) => {
+  const timeZone = useReportZone();
+  const now = useSyncExternalStore(everyFewSeconds, minuteEnd);
+
+  return { ...rangeOf(period, now, timeZone, custom), timeZone };
 };
 
 /** Each period's name, in the order the menu lists them; a period added to the API fails here. */

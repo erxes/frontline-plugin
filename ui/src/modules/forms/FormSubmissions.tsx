@@ -13,7 +13,8 @@ import {
 import { useTranslation } from 'react-i18next';
 import { FORM_SUBMISSION_TYPE } from '~/plugin.ts';
 import { ListEmpty, ListError } from '~/shared/List.tsx';
-import { ContactChip } from '~/shared/Person.tsx';
+import { usePageCustomers } from '~/shared/customers.ts';
+import { ContactChip, PageCustomers } from '~/shared/Person.tsx';
 import { DeleteButton, RowActions, SelectionBar, TextCell } from '~/shared/Records.tsx';
 import { column as columnOf, PagedRows } from '~/shared/Table.tsx';
 import { useAnswerText } from './answers.ts';
@@ -135,8 +136,12 @@ export const FormSubmissions = ({ form, fields }: { form: Form; fields: FormFiel
 
   const columns = useColumns(fields, manage);
 
+  const customers = usePageCustomers(
+    list.data?.pages.map((page) => page.submissions.map((row) => row.customerId)),
+  );
+
   return (
-    <>
+    <PageCustomers value={customers}>
       <ViewBar allLabel={t('all-submissions', 'All submissions')}>
         <ListFilter id={LIST} fields={useFields(fields)} totalCount={totalCount} />
       </ViewBar>
@@ -172,6 +177,6 @@ export const FormSubmissions = ({ form, fields }: { form: Form; fields: FormFiel
           )}
         </RecordTable.Provider>
       )}
-    </>
+    </PageCustomers>
   );
 };

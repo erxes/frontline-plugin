@@ -8,6 +8,7 @@ import {
 } from '@tanstack/react-query';
 import type { Client } from '@frontline/api';
 import { useListFilterParams, useLiveSignal } from 'erxes-ui';
+import { refresh } from '@/inbox/queries.ts';
 import { orpc } from '~/orpc.ts';
 import { type PageParam, pageOptions, usePaged } from '~/shared/paging.ts';
 import { PLUGIN } from '~/plugin.ts';
@@ -80,7 +81,7 @@ export const useCallsSignal = () => {
   const queryClient = useQueryClient();
 
   useLiveSignal(PLUGIN, 'calls', () => {
-    for (const queryKey of CALL_KEYS) void queryClient.invalidateQueries({ queryKey });
+    refresh(queryClient, CALL_KEYS);
   });
 };
 

@@ -106,6 +106,30 @@ test('call, ticket and conversation tiles on the home dashboard count the period
   await expect(page.getByRole('region', { name: 'Summary' })).toContainText('Direct conversations');
 });
 
+test('a failed overview chart retries only its own period', async ({ page }) => {
+  await page.goto('/frontline/reports');
+  const summary = page.getByRole('region', { name: 'Summary' });
+  const chart = tileOf(page, 'Conversations started');
+  await expect(summary).toContainText('Unresolved now');
+  const periods: string[] = [];
+  await page.route('**/rpc/reports/conversations', async (route) => {
+    const body = z
+      .object({ json: z.object({ from: z.string() }) })
+      .parse(route.request().postDataJSON());
+
+    periods.push(body.json.from);
+
+    if (periods.length === 1) await route.fulfill({ status: 500, body: 'Report timed out' });
+    else await route.continue();
+  });
+  await pick(page, chart.getByRole('combobox', { name: 'Period' }), 'Last 7 days');
+  await expect(chart.getByRole('alert')).toBeVisible();
+  await expect(summary).toContainText('Unresolved now');
+  await chart.getByRole('button', { name: 'Try again' }).click();
+  await expect(chart.getByRole('alert')).toBeHidden();
+  expect(periods).toEqual([periods[0], periods[0]]);
+});
+
 test('a ticket tile number opens the tickets it counts', async ({ page, api, request }) => {
   const rpc = await pluginApi(api, request);
   const channel = await rpc('channels/create', { name: `Counted ${unique()}` }, Id);

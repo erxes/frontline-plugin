@@ -1,7 +1,7 @@
 import type { DraggableAttributes, DraggableSyntheticListeners } from '@dnd-kit/core';
 import { IconArrowsHorizontal, IconDeviceFloppy, IconDots, IconTrash } from '@tabler/icons-react';
-import { Button, DragHandle, localTimeZone, Skeleton, TextField, toast } from 'erxes-ui';
-import { type ReactNode, useState, useSyncExternalStore } from 'react';
+import { Button, DragHandle, Skeleton, TextField, toast } from 'erxes-ui';
+import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { RetryButton } from '~/shared/List.tsx';
 import { ActionsMenu, useConfirmDelete } from '~/shared/Records.tsx';
@@ -18,9 +18,8 @@ import {
   useSaveChart,
   useUpdateChart,
 } from './look.ts';
-import { minuteEnd, rangeOf, type Visual } from './period.ts';
+import { useReportRange, type Visual } from './period.ts';
 import { listFilter, useExportRecords } from './records.ts';
-import { everyFewSeconds } from './Tile.tsx';
 
 /** Where a card sits on its page, and its handle's drag props. */
 export type Placement = {
@@ -170,13 +169,10 @@ const CardFrame = ({
   );
 };
 
-/** What the card asks its report or list for: its period's bounds, the browser's zone, its filter. */
+/** What the card asks its report or list for: its period's bounds, the office zone, its filter. */
 const useInput = (look: Look): CardInput => {
-  const now = useSyncExternalStore(everyFewSeconds, minuteEnd);
-
   return {
-    ...rangeOf(look.period, now, look),
-    timeZone: localTimeZone() ?? 'UTC',
+    ...useReportRange(look.period, look),
     filter: look.filter ? JSON.stringify(look.filter) : undefined,
     fieldId: look.fieldId,
   };

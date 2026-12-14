@@ -7,6 +7,7 @@ import {
   cn,
   companyTitle,
   customerTitle,
+  type CustomerContact,
   MEMBER_CONTENT_TYPE,
   memberName,
   readImage,
@@ -16,7 +17,7 @@ import {
   useMembersById,
   useOpenRecord,
 } from 'erxes-ui';
-import type { ReactNode } from 'react';
+import { createContext, type ReactNode, use } from 'react';
 import { useTranslation } from 'react-i18next';
 
 // Every person in frontline, customer or member, is drawn from this file: erxes-ui's own
@@ -27,13 +28,7 @@ import { useTranslation } from 'react-i18next';
  * The theme's text tints for a fallback avatar's initials, one picked per name; the integration
  * icons use the same ones, so they add nothing to the stylesheet.
  */
-const TINTS = [
-  'text-primary-text',
-  'text-info-text',
-  'text-success-text',
-  'text-warning-text',
-  'text-destructive-text',
-];
+const TINTS = ['text-primary-text', 'text-info-text', 'text-success-text', 'text-warning-text'];
 
 /** The same name always gets the same tint. */
 const tintOf = (name: string) => {
@@ -47,11 +42,20 @@ const tintOf = (name: string) => {
 /** Up to two initials: "Bolormaa Ganbaatar" reads "BG". */
 const initialsOf = (name: string) =>
   name
+    .replace(/(?:\s*\[[^\]]*\])+\s*$/u, '')
     .split(/\s+/)
     .filter(Boolean)
     .slice(0, 2)
     .map((word) => word.charAt(0))
     .join('');
+
+/** Old exports sometimes kept the full read-file address instead of the storage key. */
+const avatarSource = (value: string) => {
+  const url = URL.parse(value, window.location.origin);
+  const key = url?.pathname.endsWith('/read-file') && url.searchParams.get('key');
+
+  return readImage(key || value.trim());
+};
 
 /** A person's picture, else their initials in a tint of their own. */
 export const PersonAvatar = ({
@@ -68,7 +72,7 @@ export const PersonAvatar = ({
   className?: string;
 }) => (
   <Avatar ring={ring} size={size} className={cn('flex-none', className)}>
-    {src && <Avatar.Image src={readImage(src)} alt="" />}
+    {src && <Avatar.Image src={avatarSource(src)} alt="" />}
     <Avatar.Fallback>
       <span className={cn('grid size-full place-items-center', tintOf(name))}>
         {initialsOf(name)}
@@ -139,13 +143,11 @@ const PersonChip = ({
   name,
   avatarUrl,
   loading,
-  failed,
 }: {
   record: RecordRef;
   name: string;
   avatarUrl?: string | null;
   loading: boolean;
-  failed?: boolean;
 }) => {
   const { open, canOpen } = useOpenRecord();
 
@@ -154,7 +156,7 @@ const PersonChip = ({
   const face = (
     <>
       <PersonAvatar name={name} src={avatarUrl} size="sm" className="size-4" />
-      <span className={cn('truncate', failed && 'text-destructive')}>{name}</span>
+      <span className="truncate">{name}</span>
     </>
   );
 
@@ -185,13 +187,26 @@ const PersonChip = ({
   );
 };
 
-/** A customer's title and picture, the title '' while core knows no name for them. */
-const useCustomerFace = (id: string | null | undefined) =>
-  useQuery({
+export const PageCustomers = createContext<Map<string, CustomerContact> | null>(null);
+
+/** A page's batch is authoritative, even if a customer was missing or refused. */
+const useCustomerFace = (id: string | null | undefined) => {
+  const page = use(PageCustomers);
+
+  const query = useQuery({
     ...contactQueries.customer(id ?? ''),
-    enabled: Boolean(id),
-    select: (customer) => ({ title: customerTitle(customer), avatarUrl: customer.avatarUrl }),
+    enabled: Boolean(id) && !page,
+    retry: false,
+    retryOnMount: false,
   });
+
+  const customer = page ? page.get(id ?? '') : query.data;
+
+  return {
+    data: customer && { title: customerTitle(customer), avatarUrl: customer.avatarUrl },
+    isPending: !page && query.isPending,
+  };
+};
 
 /**
  * The customer's name, else their email or phone, else "Visitor", and their picture; `found`
@@ -217,24 +232,25 @@ const ContactFace = ({
   contentId,
   placeholder,
   unnamed,
-  contact: { data, isPending, error },
+  contact: { data, isPending },
 }: ContactProps & {
   contentType: TContactContentType;
   unnamed: string;
   contact: {
     data?: { title: string; avatarUrl: string | null };
     isPending: boolean;
-    error: Error | null;
   };
-}) => (
-  <PersonChip
-    record={{ contentType, contentId }}
-    name={error?.message || data?.title || placeholder || unnamed}
-    avatarUrl={data?.avatarUrl}
-    loading={isPending}
-    failed={Boolean(error)}
-  />
-);
+}) =>
+  !data && !isPending ? (
+    <span className="text-xs text-muted-foreground">{placeholder || unnamed}</span>
+  ) : (
+    <PersonChip
+      record={{ contentType, contentId }}
+      name={data?.title || placeholder || unnamed}
+      avatarUrl={data?.avatarUrl}
+      loading={isPending}
+    />
+  );
 
 const CustomerChip = (props: ContactProps) => {
   const { t } = useTranslation('frontline');
@@ -254,6 +270,8 @@ const CompanyChip = (props: ContactProps) => {
 
   const contact = useQuery({
     ...contactQueries.company(props.contentId),
+    retry: false,
+    retryOnMount: false,
     select: (company) => ({ title: companyTitle(company), avatarUrl: company.avatarUrl }),
   });
 

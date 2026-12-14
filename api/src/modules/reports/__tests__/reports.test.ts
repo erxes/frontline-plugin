@@ -71,6 +71,18 @@ describe('conversation report', () => {
       ]);
     });
 
+    const filter = JSON.stringify({
+      match: 'all',
+      rules: [
+        { path: 'subject.status', op: 'in', value: ['resolved', 'open'] },
+        { path: 'subject.createdAt', op: 'gte', value: '2026-03-01T09:00:00+08:00' },
+        { path: 'subject.createdAt', op: 'lt', value: secondStart.toISOString() },
+      ],
+    });
+
+    const exact = await teammate.conversations.list({ channelId: inOurs.channelId, filter });
+    expect(exact.conversations.map((row) => row.id)).toEqual([first]);
+    expect((await teammate.reports.conversations({ ...PERIOD, filter })).started).toBe(1);
     expect(await teammate.reports.conversations(PERIOD)).toEqual({
       started: 2,
       resolved: 1,
@@ -92,10 +104,42 @@ describe('conversation report', () => {
 
     // One who manages every channel sees the other channel's conversation too.
     await expect(owner.reports.conversations(PERIOD)).resolves.toMatchObject({ started: 3 });
+    await expect(
+      teammate.reports.conversations({
+        ...PERIOD,
+        from: PERIOD.to,
+        to: seconds(PERIOD.to, 3600),
+      }),
+    ).resolves.toMatchObject({
+      started: 0,
+      resolved: 0,
+      unresolved: 2,
+      members: [],
+      sources: [],
+      tags: [],
+      replySeconds: null,
+      firstResponseSeconds: null,
+      resolutionSeconds: null,
+    });
 
     await expect(clientAs('org-rp-elsewhere').reports.conversations(PERIOD)).resolves.toMatchObject(
       { started: 0, unresolved: 0, sources: [], members: [] },
     );
+  });
+
+  it('allows 366 office days across two fall clock changes but refuses a 367th day', async () => {
+    const owner = clientAs('org-rp-dst');
+
+    const range = {
+      timeZone: 'America/New_York',
+      from: at('2025-11-02T00:00:00-04:00'),
+      to: at('2026-11-03T00:00:00-05:00'),
+    };
+
+    expect((await owner.reports.conversations(range)).days).toHaveLength(366);
+    await expect(
+      owner.reports.conversations({ ...range, to: seconds(range.to, 1) }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
   });
 
   it('refuses a period that ends before it starts, or an unknown time zone', async () => {
@@ -148,6 +192,18 @@ describe('ticket report', () => {
       await move([old.id], { createdAt: at('2026-02-01T02:00:00Z') });
     });
 
+    const filter = JSON.stringify({
+      match: 'all',
+      rules: [
+        { path: 'subject.resolvedAt', op: 'gte', value: '2026-03-01T13:00:00+08:00' },
+        { path: 'subject.resolvedAt', op: 'lt', value: '2026-03-01T05:01:00Z' },
+      ],
+    });
+
+    expect((await teammate.tickets.list({ filter })).tickets.map((row) => row.id)).toEqual([
+      outage.id,
+    ]);
+    expect((await teammate.reports.tickets({ ...PERIOD, filter })).resolved).toBe(1);
     const report = await teammate.reports.tickets(PERIOD);
 
     expect(report.statuses.toSorted((a, b) => a.statusId.localeCompare(b.statusId))).toEqual(
