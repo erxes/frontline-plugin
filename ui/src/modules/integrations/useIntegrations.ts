@@ -95,6 +95,13 @@ export const useUpdateBot = (bot: Bot) => {
 export const useFacebookConnections = () =>
   useQuery(orpc.integrations.meta.connections.queryOptions({ input: {} }));
 
+/** The pages a Facebook connection may connect, once one is picked. */
+export const useFacebookPages = (connectionId: string) =>
+  useQuery({
+    ...orpc.integrations.meta.pages.queryOptions({ input: { connectionId } }),
+    enabled: connectionId !== '',
+  });
+
 /** Points the provider's events at frontline again, then records whether the account works. */
 export const useRepairAccount = () =>
   useMutation(orpc.integrations.accounts.repair.mutationOptions(useIntegrationChange()));

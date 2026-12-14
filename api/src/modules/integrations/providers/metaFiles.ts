@@ -97,7 +97,7 @@ const storeMetaBlob = async (orgId: string, url: string, fallbackName: string, b
     bytes: await blob.bytes(),
   });
 
-const GraphAttachments = z.object({
+export const GraphAttachments = z.object({
   attachments: z
     .object({
       data: z.array(
@@ -113,6 +113,16 @@ const GraphAttachments = z.object({
 });
 
 type FreshAttachment = { url: string; name: string };
+
+/** A message's files as Graph gives them, at their signed links on Meta's CDN. */
+export const graphFilesOf = ({ attachments }: z.infer<typeof GraphAttachments>) =>
+  (attachments?.data ?? []).flatMap((item): FreshAttachment[] => {
+    const url = item.image_data?.url ?? item.video_data?.url ?? item.file_url;
+
+    return url && onMetaCdn({ url, name: '' })
+      ? [{ url, name: cleanName(item.name ?? 'attachment') }]
+      : [];
+  });
 
 /**
  * Asks Meta's Graph API for fresh signed attachment URLs on a message whose stored CDN links
@@ -132,15 +142,7 @@ const freshAttachmentsOf = async (
 
     const parsed = GraphAttachments.safeParse(raw);
 
-    if (!parsed.success) return [];
-
-    return (parsed.data.attachments?.data ?? []).flatMap((item): FreshAttachment[] => {
-      const url = item.image_data?.url ?? item.video_data?.url ?? item.file_url;
-
-      return url && onMetaCdn({ url, name: '' })
-        ? [{ url, name: cleanName(item.name ?? 'attachment') }]
-        : [];
-    });
+    return parsed.success ? graphFilesOf(parsed.data) : [];
   } catch (error) {
     if (error instanceof ProviderRefused || error instanceof AccountRefused) {
       logger.warn({ err: error, externalId }, 'Meta refused attachment refresh');

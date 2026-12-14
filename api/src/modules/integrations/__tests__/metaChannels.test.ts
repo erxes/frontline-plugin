@@ -6,6 +6,7 @@ import {
   fakeProviders,
   fixture,
   graphApi,
+  type ProviderCall,
   serve,
   signedByMeta,
 } from './fakes.ts';
@@ -151,5 +152,60 @@ describe('a Facebook page in several channels', () => {
         channelIds: [reception.id],
       }),
     ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+});
+
+/** Meta with two pages for the login, Shop with its Instagram account and Cafe; meta-relay takes every call. */
+const twoPages = (call: ProviderCall) => {
+  if (call.url.hostname === 'relay.example') return new Response(null);
+
+  if (!call.url.pathname.endsWith('/me/accounts')) return graphApi(call);
+
+  return {
+    data: [
+      {
+        id: 'page-1',
+        name: 'Shop',
+        access_token: 'page-token-1',
+        instagram_business_account: { id: 'ig-1', username: 'shop.mn' },
+      },
+      { id: 'page-2', name: 'Cafe', access_token: 'page-token-2' },
+    ],
+  };
+};
+
+describe('connecting Facebook from a channel', () => {
+  it('adds only the pages its admin picks, once each', async () => {
+    fakeProviders(twoPages);
+
+    const owner = clientAs('org-pick-pages');
+    const channel = await owner.channels.create({ name: 'Shop support' });
+
+    expect((await owner.integrations.meta.pages({ connectionId: 'fb-conn' })).data).toEqual([
+      { id: 'page-1', name: 'Shop', instagram: 'shop.mn' },
+      { id: 'page-2', name: 'Cafe', instagram: null },
+    ]);
+
+    // From a channel, the pages that join it are picked.
+    await expect(
+      owner.integrations.meta.connect({ connectionId: 'fb-conn', channelId: channel.id }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+
+    const picked = { connectionId: 'fb-conn', channelId: channel.id, pageIds: ['page-1'] };
+    const { accounts } = await owner.integrations.meta.connect(picked);
+
+    expect(accounts.map((account) => account.externalId).toSorted()).toEqual(['ig-1', 'page-1']);
+
+    // Picking the same page again adds nothing.
+    await owner.integrations.meta.connect(picked);
+
+    const inChannel = (await owner.integrations.list({})).filter(
+      (integration) => integration.channelId === channel.id,
+    );
+
+    expect(inChannel.map((integration) => integration.kind).toSorted()).toEqual([
+      'facebook',
+      'instagram',
+    ]);
   });
 });

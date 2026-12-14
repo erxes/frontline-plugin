@@ -143,7 +143,8 @@ const withFiles = async (row: AccountRow, integrationId: string, message: Inboun
  * failure throws after the messages before it are kept, so the provider or the job delivers the
  * rest again; a message delivered twice adds nothing. A message Postgres refuses, or whose author
  * core refuses, would fail every time, so it is logged and skipped. An account no channel uses keeps nothing.
- * A new message `forAgent` goes to the integration's core agent once it committed.
+ * A new message `forAgent` goes to the integration's core agent once it committed; history
+ * (`sentAt`) is kept as it happened and goes to no one.
  */
 export const deliverInbound = async <T extends InboundMessage>(
   row: AccountRow,
@@ -192,6 +193,7 @@ export const deliverInbound = async <T extends InboundMessage>(
           providerData: message.providerData,
           event: message.event ?? RECEIVED[row.provider]?.type,
           fromTeam: message.fromTeam,
+          sentAt: message.sentAt,
         });
 
         await saved?.(tx, message);
@@ -215,8 +217,9 @@ export const deliverInbound = async <T extends InboundMessage>(
         return null;
       });
 
-      // Once it committed, and only the first time it arrives.
-      if (kept && message.forAgent) await submitToAgent(row.orgId, kept, customerId);
+      // Once it committed, and only the first time it arrives; history waits on no answer.
+      if (kept && message.forAgent && !message.sentAt)
+        await submitToAgent(row.orgId, kept, customerId);
     });
   } finally {
     if (changed.length > 0)

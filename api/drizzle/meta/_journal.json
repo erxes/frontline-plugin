@@ -407,6 +407,13 @@
       "when": 1796973580349,
       "tag": "0059_meta_private_replies",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1797229977877,
+      "tag": "0060_one_account_per_channel",
+      "breakpoints": true
     }
   ]
 }

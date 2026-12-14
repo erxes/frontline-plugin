@@ -69,7 +69,12 @@ export const integrations = table(
     // What a conversation's foreign key names, so a conversation's channel is always its integration's.
     unique('frontline_integrations_org_channel_id_key').on(t.orgId, t.channelId, t.id),
     index('frontline_integrations_org_channel_idx').on(t.orgId, t.channelId),
-    index('frontline_integrations_org_account_idx').on(t.orgId, t.accountId),
+    // An account joins a channel once; it also finds an account's integrations.
+    uniqueIndex('frontline_integrations_org_account_channel_key').on(
+      t.orgId,
+      t.accountId,
+      t.channelId,
+    ),
   ],
 );
 

@@ -1,5 +1,15 @@
+import { sql } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vite-plus/test';
-import { conversationWith, fakeProviders, graphApi, runQueued, serve } from './fakes.ts';
+import { MESSAGE_RECEIVED_EVENT } from '#/core.ts';
+import { withOrg } from '#/db/client.ts';
+import {
+  conversationWith,
+  fakeProviders,
+  graphApi,
+  type ProviderCall,
+  runQueued,
+  serve,
+} from './fakes.ts';
 import { messagingWith, said } from './metaMessaging.ts';
 import { asked } from './standIns.ts';
 
@@ -162,5 +172,106 @@ describe("the page's own messages", () => {
         size: 4,
       },
     ]);
+  });
+});
+
+/** A moment `days` ago, as Meta writes one. */
+const metaTime = (days: number) =>
+  new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString().replace(/\.\d+Z$/, '+0000');
+
+const ASKED = metaTime(3);
+const ANSWERED = metaTime(2);
+
+const chat = (id: string, at: string, from: string, to: string, message: string) => ({
+  id,
+  created_time: at,
+  from: { id: from },
+  to: { data: [{ id: to }] },
+  message,
+});
+
+/** Meta's Messenger history of page-1: one chat, whose last two messages its webhook missed. */
+const withHistory = (call: ProviderCall) => {
+  const path = call.url.pathname.replace('/v23.0/', '');
+
+  if (path === 'page-1/conversations')
+    return {
+      data:
+        call.url.searchParams.get('platform') === 'messenger'
+          ? [{ id: 't_1', updated_time: ANSWERED }]
+          : [],
+    };
+
+  // Newest first, as Meta lists them.
+  if (path === 't_1/messages')
+    return {
+      data: [
+        chat('m_answered', ANSWERED, 'page-1', 'psid-1', 'Yes, until 6'),
+        chat('m_asked', ASKED, 'psid-1', 'page-1', 'Are you open today?'),
+        chat('m_long_ago', metaTime(20), 'psid-1', 'page-1', 'Hello?'),
+      ],
+    };
+
+  return graphApi(call);
+};
+
+describe('a repaired page', () => {
+  it('loads the last two weeks of chats its webhook missed, as they happened, and starts nothing', async () => {
+    fakeProviders(withHistory);
+
+    const orgId = 'org-fb-history';
+    const { owner, account } = await connectMeta(orgId, 'facebook');
+
+    await runQueued();
+
+    const received = () =>
+      withOrg(orgId, (tx) =>
+        tx.execute(
+          sql`select count(*)::int as n from core_events where type = ${MESSAGE_RECEIVED_EVENT.type}`,
+        ),
+      );
+
+    const before = (await received()).rows;
+
+    // A second repair loads the same history again, and adds nothing.
+    await owner.integrations.accounts.repair({ id: account.id });
+    await runQueued();
+    await owner.integrations.accounts.repair({ id: account.id });
+    await runQueued();
+
+    const conversationId = await conversationWith(orgId, 'psid-1');
+    const { messages } = await owner.conversations.messages.list({ conversationId });
+
+    // Newest first; the one older than two weeks stays out.
+    expect(
+      messages.map(({ content, externalId, createdAt, customerId }) => ({
+        content,
+        externalId,
+        at: new Date(createdAt).toISOString(),
+        fromCustomer: customerId !== null,
+      })),
+    ).toEqual([
+      {
+        content: 'Yes, until 6',
+        externalId: 'm_answered',
+        at: new Date(ANSWERED).toISOString(),
+        fromCustomer: false,
+      },
+      {
+        content: 'Are you open today?',
+        externalId: 'm_asked',
+        at: new Date(ASKED).toISOString(),
+        fromCustomer: true,
+      },
+    ]);
+
+    const conversation = await owner.conversations.get({ id: conversationId });
+
+    expect(conversation).toMatchObject({ content: 'Yes, until 6', customerRespondedLast: false });
+    expect(new Date(conversation.lastMessageAt).toISOString()).toBe(
+      new Date(ANSWERED).toISOString(),
+    );
+    // No automation hears of a message from days ago.
+    expect((await received()).rows).toEqual(before);
   });
 });

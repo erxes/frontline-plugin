@@ -62,8 +62,11 @@ interface Connected {
 /** Each provider's call with the form's fields; Facebook's opens its first page. */
 const CONNECT: Record<FormProvider, (form: FormData, into: Into) => Promise<Connected>> = {
   meta: async (form: FormData, into: Into) => {
+    const pageIds = form.getAll('pageIds').map((value) => textOf(value));
+
     const { accounts, refused } = await orpc.integrations.meta.connect.call({
       connectionId: textOf(form.get('connectionId')),
+      ...(pageIds.length > 0 && { pageIds }),
       ...into,
     });
 
