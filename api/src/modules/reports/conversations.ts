@@ -16,7 +16,7 @@ import { PERMISSIONS } from '#/permissions.ts';
 import type { Tx } from '#/db/client.ts';
 import { conversations, conversationTags, integrations, messages } from '#/db/inbox.ts';
 import { tags } from '#/db/tags.ts';
-import { compileFilter } from '@erxes/plugin-sdk/filter';
+import { compileFilter } from '../filter.ts';
 import { reads } from '#/orpc.ts';
 import { overdueReply } from '../inbox/replyClock.ts';
 import { visibleIntegrations } from '../inbox/shownIn.ts';

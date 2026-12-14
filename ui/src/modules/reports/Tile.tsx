@@ -1,7 +1,6 @@
 import type { UseQueryResult } from '@tanstack/react-query';
 import {
   addPluginStyles,
-  localTimeZone,
   Skeleton,
   storedFamily,
   Table,
@@ -10,13 +9,13 @@ import {
   useFormat,
 } from 'erxes-ui';
 import { useAtom } from 'jotai';
-import { type ReactNode, useMemo, useSyncExternalStore } from 'react';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { z } from 'zod';
 import { PLUGIN } from '~/plugin.ts';
 import { RetryButton } from '~/shared/List.tsx';
-import { minuteEnd, rangeOf } from './period.ts';
+import { useReportRange } from './period.ts';
 import css from './styles.css?inline';
 import { type PickState, TilePick } from './TilePick.tsx';
 
@@ -30,13 +29,6 @@ type Period = (typeof PERIODS)[number];
 const isPeriod = (value: string | undefined): value is Period =>
   PERIODS.some((period) => period === value);
 
-/** Wakes React every 10 s; `minuteEnd` only changes once a minute, so tiles move then. */
-export const everyFewSeconds = (tick: () => void) => {
-  const timer = setInterval(tick, 10_000);
-
-  return () => clearInterval(timer);
-};
-
 /** Each tile's period, by its widget name, kept in this browser. */
 const tilePeriod = storedFamily({
   key: `${PLUGIN}:tile-period`,
@@ -45,20 +37,14 @@ const tilePeriod = storedFamily({
 });
 
 /**
- * The last 30, 7 or 90 calendar days, today's to the end of the current minute, in the browser's
+ * The last 30, 7 or 90 calendar days, today's to the end of the current minute, in the office's
  * time zone, so a dashboard left open keeps counting and a list of the same days shows the same
  * tickets; the tile named `tile` keeps its pick. Tiles on the same period share one request.
  */
 export const usePeriod = (tile: string) => {
   const [days, setDays] = useAtom(tilePeriod(tile));
-  const to = useSyncExternalStore(everyFewSeconds, minuteEnd);
 
-  const range = useMemo(
-    () => ({ ...rangeOf(days, to), timeZone: localTimeZone() ?? 'UTC' }),
-    [to, days],
-  );
-
-  return { days, setDays, range };
+  return { days, setDays, range: useReportRange(days) };
 };
 
 type PeriodState = ReturnType<typeof usePeriod>;

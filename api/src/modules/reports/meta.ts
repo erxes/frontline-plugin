@@ -2,7 +2,7 @@ import { and, count, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { PERMISSIONS } from '#/permissions.ts';
 import { conversations, integrations, messages } from '#/db/inbox.ts';
-import { compileFilter } from '@erxes/plugin-sdk/filter';
+import { compileFilter } from '../filter.ts';
 import { reads } from '#/orpc.ts';
 import { visibleIntegrations } from '../inbox/shownIn.ts';
 import { conversationFilter } from '../inbox/conversations.ts';

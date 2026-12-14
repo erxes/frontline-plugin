@@ -71,6 +71,18 @@ describe('conversation report', () => {
       ]);
     });
 
+    const filter = JSON.stringify({
+      match: 'all',
+      rules: [
+        { path: 'subject.status', op: 'in', value: ['resolved', 'open'] },
+        { path: 'subject.createdAt', op: 'gte', value: '2026-03-01T09:00:00+08:00' },
+        { path: 'subject.createdAt', op: 'lt', value: secondStart.toISOString() },
+      ],
+    });
+
+    const exact = await teammate.conversations.list({ channelId: inOurs.channelId, filter });
+    expect(exact.conversations.map((row) => row.id)).toEqual([first]);
+    expect((await teammate.reports.conversations({ ...PERIOD, filter })).started).toBe(1);
     expect(await teammate.reports.conversations(PERIOD)).toEqual({
       started: 2,
       resolved: 1,
@@ -165,6 +177,18 @@ describe('ticket report', () => {
       await move([old.id], { createdAt: at('2026-02-01T02:00:00Z') });
     });
 
+    const filter = JSON.stringify({
+      match: 'all',
+      rules: [
+        { path: 'subject.resolvedAt', op: 'gte', value: '2026-03-01T13:00:00+08:00' },
+        { path: 'subject.resolvedAt', op: 'lt', value: '2026-03-01T05:01:00Z' },
+      ],
+    });
+
+    expect((await teammate.tickets.list({ filter })).tickets.map((row) => row.id)).toEqual([
+      outage.id,
+    ]);
+    expect((await teammate.reports.tickets({ ...PERIOD, filter })).resolved).toBe(1);
     const report = await teammate.reports.tickets(PERIOD);
 
     expect(report.statuses.toSorted((a, b) => a.statusId.localeCompare(b.statusId))).toEqual(

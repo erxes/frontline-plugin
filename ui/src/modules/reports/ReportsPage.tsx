@@ -3,9 +3,9 @@ import { rectSortingStrategy, SortableContext, useSortable } from '@dnd-kit/sort
 import { CSS } from '@dnd-kit/utilities';
 import { IconChartBar, IconRefresh } from '@tabler/icons-react';
 import { useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, cn, localTimeZone, PageContainer, ScrollArea, storedFamily } from 'erxes-ui';
+import { Button, cn, PageContainer, ScrollArea, storedFamily } from 'erxes-ui';
 import { useAtom, useAtomValue } from 'jotai';
-import { type ReactNode, useSyncExternalStore } from 'react';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { orpc } from '~/orpc.ts';
@@ -18,14 +18,14 @@ import { ConversationStats } from './ConversationTiles.tsx';
 import { conversationLinks } from './conversationLinks.ts';
 import { type SavedChart, useLayout, useSavedCharts } from './look.ts';
 import { MetaStats } from './MetaTiles.tsx';
-import { minuteEnd, type Period, rangeOf, type Section } from './period.ts';
+import { type Period, useReportRange, type Section } from './period.ts';
 import { PeriodPick, type PeriodLook } from './PeriodPick.tsx';
 import { live } from './queries.ts';
 import { RECORDS_KEY } from './records.ts';
 import { type Placement, ReportCard } from './ReportCard.tsx';
 import { useTicketLinks } from './ticketLinks.ts';
 import { TicketStats } from './TicketTiles.tsx';
-import { everyFewSeconds, Tile } from './Tile.tsx';
+import { Tile } from './Tile.tsx';
 
 export const REPORTS_PATH = `/${PLUGIN}/reports`;
 
@@ -121,10 +121,9 @@ const KpiPeriodPick = ({ section }: { section: Section }) => {
  * and the input of its reports.
  */
 const useKpiInput = (period: PeriodLook) => {
-  const now = useSyncExternalStore(everyFewSeconds, minuteEnd);
-  const range = rangeOf(period.period, now, period);
+  const range = useReportRange(period.period, period);
 
-  return { range, input: live({ ...range, timeZone: localTimeZone() ?? 'UTC' }) };
+  return { range, input: live(range) };
 };
 
 type KpiProps = { period: PeriodLook };

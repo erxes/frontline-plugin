@@ -2,7 +2,6 @@ import {
   listFilterQuery,
   type TConditionGroup,
   type TConditionRule,
-  toIsoDay,
   useListFilterParams,
 } from 'erxes-ui';
 import { createLoader, createSerializer, parseAsString } from 'nuqs';
@@ -67,10 +66,10 @@ const inChannel = (filter: string | undefined, channelId: string | null) => {
   return `{"match":"all","rules":[${rule}${filter ? `,${filter}` : ''}]}`;
 };
 
-/** The rules that keep a date field `path` within the days from `from` to `to`, both included. */
+/** The rules that keep a date field `path` in the report's half-open interval. */
 export const between = (path: string, { from, to }: { from: Date; to: Date }): TConditionRule[] => [
-  { path, op: 'gte', value: toIsoDay(from) },
-  { path, op: 'lte', value: toIsoDay(to) },
+  { path, op: 'gte', value: from.toISOString() },
+  { path, op: 'lt', value: to.toISOString() },
 ];
 
 /** A list narrowed to the channel `id`. */
