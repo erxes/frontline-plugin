@@ -7,6 +7,8 @@ import {
   RecordList,
   ScrollArea,
   Skeleton,
+  useCurrentRecord,
+  useOpenRecord,
   usePageHotkey,
 } from 'erxes-ui';
 import {
@@ -20,6 +22,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { type CustomContainerComponentProps, Virtualizer, type VirtualizerHandle } from 'virtua';
 import { useMinute } from '~/shared/hooks.ts';
+import { CONVERSATION_TYPE } from '~/plugin.ts';
 import { LoadPage } from '~/shared/List.tsx';
 import type { Paging } from '~/shared/paging.ts';
 import { usePrefetch } from '~/shared/prefetch.ts';
@@ -94,19 +97,26 @@ export const RowSkeletons = () => (
  * Moves through the list: J or K anywhere on the page, or the arrow keys inside the list, open
  * the next or previous conversation and keep its row in view and focused.
  */
-const useListKeys = (conversations: Conversation[], reveal: (index: number) => void) => {
+export const useListKeys = (conversations: Conversation[]) => {
+  const rows = useRef<VirtualizerHandle>(null);
   const [openId] = useOpenConversation();
   const select = useSelectConversation();
+  const record = useCurrentRecord();
+  const { open } = useOpenRecord();
 
   const move = (step: 1 | -1) => {
     const index = conversations.findIndex((conversation) => conversation.id === openId);
     const nextIndex = index === -1 ? 0 : index + step;
     const next = conversations[nextIndex];
 
-    if (!next) return;
+    if (!next || (record && record.contentType !== CONVERSATION_TYPE)) return;
 
     select(next);
-    reveal(nextIndex);
+
+    if (record) open({ contentType: CONVERSATION_TYPE, contentId: next.id });
+
+    if (!rows.current) return;
+    rows.current.scrollToIndex(nextIndex);
     // The row renders once the window has scrolled to it.
     requestAnimationFrame(() =>
       document.querySelector<HTMLElement>(`[${ROW}="${CSS.escape(next.id)}"]`)?.focus(),
@@ -116,12 +126,14 @@ const useListKeys = (conversations: Conversation[], reveal: (index: number) => v
   usePageHotkey('j', () => move(1));
   usePageHotkey('k', () => move(-1));
 
-  return (event: KeyboardEvent) => {
+  const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
 
     event.preventDefault();
     move(event.key === 'ArrowDown' ? 1 : -1);
   };
+
+  return { rows, onKeyDown };
 };
 
 /** How far down the list scrolls before it offers the way back up. */
@@ -204,19 +216,21 @@ const RowList = ({ style, children, ref }: CustomContainerComponentProps) => {
  */
 export const ConversationList = ({
   conversations,
+  navigation,
   customers,
   paging,
   refresh,
   rewind,
 }: {
   conversations: Conversation[];
+  navigation: ReturnType<typeof useListKeys>;
   customers: ReadonlyMap<string, CustomerContact>;
   paging: Paging;
   refresh: () => void;
   rewind: () => unknown;
 }) => {
   const viewport = useRef<HTMLDivElement>(null);
-  const rows = useRef<VirtualizerHandle>(null);
+  const { rows, onKeyDown } = navigation;
   const [openId] = useOpenConversation();
 
   const handlers: RowHandlers = {
@@ -225,7 +239,7 @@ export const ConversationList = ({
     selection: RecordList.useSelection(),
     select: useSelectConversation(),
     prefetch: usePrefetch(prefetchConversation),
-    onKeyDown: useListKeys(conversations, (index) => rows.current?.scrollToIndex(index)),
+    onKeyDown,
   };
 
   return (

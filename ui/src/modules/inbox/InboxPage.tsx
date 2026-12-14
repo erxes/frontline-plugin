@@ -30,7 +30,7 @@ import { BulkBar } from './BulkBar.tsx';
 import { sendingTo, useMarkRead, useSendMessage } from './changes.ts';
 import { Composer } from './Composer.tsx';
 import { ConversationHeader, useListShown } from './ConversationHeader.tsx';
-import { ConversationList, RowSkeletons } from './ConversationList.tsx';
+import { ConversationList, RowSkeletons, useListKeys } from './ConversationList.tsx';
 import { useInboxFields } from './InboxFilter.tsx';
 import { MessageThread, ThreadSkeleton } from './MessageThread.tsx';
 import {
@@ -271,6 +271,8 @@ const InboxBody = ({ onConnect }: { onConnect?: () => void }) => {
   const list = useConversations();
   const rewind = useRewindConversations();
   const { rows: conversations } = list;
+  // J and K still move the thread and its context while the panel takes the list's space.
+  const navigation = useListKeys(conversations);
   // A conversation the filters no longer match stays open beside the empty list.
   const empty = conversations.length === 0;
   // Another filter is another list, so what was picked in the last one goes.
@@ -289,6 +291,7 @@ const InboxBody = ({ onConnect }: { onConnect?: () => void }) => {
           <RecordList.Provider key={filter} listId={LIST}>
             <ConversationList
               conversations={conversations}
+              navigation={navigation}
               customers={list.customers}
               paging={list}
               refresh={() => void list.refetch()}
