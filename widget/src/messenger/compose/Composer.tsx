@@ -1,9 +1,9 @@
 import { useRef, useState } from 'preact/hooks';
-import type { Uploaded } from '../shared/http.ts';
-import type { Identity } from './api.ts';
-import { SendIcon } from '../shared/icons.tsx';
-import { useText } from '../shared/text.ts';
-import { AttachButton, FileChips, useUploads } from '../shared/uploads.tsx';
+import type { Uploaded } from '../../shared/http.ts';
+import type { Identity } from '../api.ts';
+import { SendIcon } from '../../shared/icons.tsx';
+import { useText } from '../../shared/text.ts';
+import { AttachButton, FileChips, useUploads } from '../../shared/uploads.tsx';
 
 /** How often the team hears that the visitor is still typing. */
 const TYPING_EVERY_MS = 3000;

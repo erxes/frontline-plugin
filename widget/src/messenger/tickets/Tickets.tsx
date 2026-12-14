@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { MessengerApi, Settings, Ticket, TicketForms } from '../api.ts';
-import { Identify } from '../Composer.tsx';
+import { Identify } from '../compose/Composer.tsx';
 import { timeOf } from '../hours.ts';
 import { Bar, Files, Loading } from '../Thread.tsx';
 import { useText } from '../../shared/text.ts';

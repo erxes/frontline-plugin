@@ -1,14 +1,12 @@
 import { botText, webLink } from '@frontline/api/messenger/view';
-import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import type { Uploaded } from '../shared/http.ts';
 import type { Attachment, Message, MessengerApi, Settings } from './api.ts';
-import { Composer, Identify } from './Composer.tsx';
 import { statusOf, timeOf } from './hours.ts';
 import { BackIcon, FileIcon } from '../shared/icons.tsx';
 import { useText } from '../shared/text.ts';
 import type { MessengerState } from './useMessenger.ts';
-import { useLazy } from './lazy.ts';
+import { useComposer, useLazy } from './lazy.ts';
 import { useNewestInView, useThread } from './useThread.ts';
 
 const loadSurvey = async () => (await import('./survey/SurveyCard.tsx')).SurveyCard;
@@ -25,9 +23,9 @@ const linked = (content: string) =>
   ));
 
 /** A message from the team, the bot or the messenger itself, on the left. */
-export const TeamNote = ({ children }: { children: ComponentChildren }) => (
+export const TeamNote = ({ children }: { children: string }) => (
   <div class="fl-message">
-    <div class="fl-bubble">{typeof children === 'string' ? linked(children) : children}</div>
+    <div class="fl-bubble">{linked(children)}</div>
   </div>
 );
 
@@ -328,7 +326,11 @@ const Footer = ({
 }) => {
   const { t } = useText();
 
-  if (settings?.requireAuth && !session?.identified) return <Identify onSubmit={connect} />;
+  const form = useComposer();
+
+  if (!form) return <Loading />;
+
+  if (settings?.requireAuth && !session?.identified) return <form.Identify onSubmit={connect} />;
 
   if (resolved && settings?.forceLogoutWhenResolve)
     return (
@@ -347,7 +349,7 @@ const Footer = ({
     );
 
   return (
-    <Composer
+    <form.Composer
       onSend={onSend}
       onUpload={(file) => api.upload(token, file)}
       onTyping={() => {
