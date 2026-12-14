@@ -1,8 +1,9 @@
 import { TZDateMini } from '@date-fns/tz';
 import { DatePicker, Input, Select } from 'erxes-ui';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Look } from './look.ts';
-import { type Period, usePeriodNames, useReportZone } from './period.ts';
+import { minuteEnd, type Period, rangeOf, usePeriodNames, useReportZone } from './period.ts';
 
 export type PeriodLook = Pick<Look, 'period' | 'from' | 'to'>;
 
@@ -22,10 +23,12 @@ type Selection = {
 const CustomRange = ({ look, change }: Selection) => {
   const { t } = useTranslation('frontline');
   const zone = useReportZone();
+  const [start, setStart] = useState<Date>();
   const from = look.from && new TZDateMini(look.from, zone);
   const to = look.to && new TZDateMini(look.to, zone);
 
   const lastDay = to && new TZDateMini(to.getTime() - 1, zone);
+  const range = from && lastDay ? { from: calendarDay(from), to: calendarDay(lastDay) } : undefined;
 
   const atTime = (date: Date, time: string) => {
     const [hour = 0, minute = 0] = time.split(':').map(Number);
@@ -41,23 +44,37 @@ const CustomRange = ({ look, change }: Selection) => {
         mode="range"
         variant="outline"
         aria-label={t('custom-period', 'Custom')}
-        value={from && lastDay ? { from: calendarDay(from), to: calendarDay(lastDay) } : undefined}
+        defaultMonth={range?.to}
+        clearable={!!start}
+        popoverContentProps={{
+          finalFocus: () => {
+            setStart(undefined);
+
+            return true;
+          },
+        }}
+        value={start ? { from: start } : range}
         onChange={(dates) => {
-          if (dates && !(dates instanceof Date) && !Array.isArray(dates) && dates.from && dates.to)
+          if (dates instanceof Date || Array.isArray(dates)) return;
+          setStart(dates?.to ? undefined : dates?.from);
+
+          if (dates?.from && dates.to)
             // Whole days, until a time narrows them.
             change({ from: atTime(dates.from, '00:00'), to: atTime(dates.to, '24:00') });
         }}
       />
-      {from && to && lastDay && (
+      {!start && from && to && lastDay && (
         <>
           <Input
             type="time"
+            className="w-auto"
             aria-label={t('period-from-time', 'From time')}
             value={timeOf(from)}
             onChange={({ target }) => target.value && change({ from: atTime(from, target.value) })}
           />
           <Input
             type="time"
+            className="w-auto"
             aria-label={t('period-to-time', 'To time')}
             value={timeOf(to)}
             onChange={({ target }) =>
@@ -73,32 +90,30 @@ const CustomRange = ({ look, change }: Selection) => {
   );
 };
 
-/**
- * A card's or the page header's period: one of `periods`, every period unless it names some, or
- * a custom range of days picked on a calendar, narrowed by a time.
- */
+/** Page and card periods share the same presets and custom bounds. */
 export const PeriodPick = ({
   look,
   change,
-  periods: offered,
   compact = true,
 }: Selection & {
-  periods?: readonly Period[];
   /** The card's small trigger; the header's is full height. */
   compact?: boolean;
 }) => {
   const { t } = useTranslation('frontline');
   const names = usePeriodNames();
-  const periods = offered ?? Object.keys(names).filter((key): key is Period => key in names);
+  const zone = useReportZone();
+  const periods = Object.keys(names).filter((key): key is Period => key in names);
 
   return (
-    <span className="flex items-center gap-1">
+    <span className="flex min-w-0 flex-wrap items-center gap-1">
       <Select
         value={look.period}
         onValueChange={(value) => {
           const period = periods.find((key) => key === value);
 
-          if (period) change({ period });
+          if (period === 'custom' && look.period !== 'custom')
+            change({ period, ...rangeOf(look.period, minuteEnd(), zone) });
+          else if (period) change({ period });
         }}
       >
         <Select.Trigger

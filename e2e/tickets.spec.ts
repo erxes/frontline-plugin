@@ -7,10 +7,12 @@ import {
   expectAccessible,
   expectPage,
   filterBy,
+  Id,
   INBOX,
   openChannelPipelines,
   openMessenger,
   pick,
+  pluginApi,
   recordPanel,
   test,
   unique,
@@ -230,15 +232,6 @@ test('a member changes tickets in one go, sees them on the board and deletes the
   await display(page, 'List');
 });
 
-/** Adds a settings row by its page's Add button and Name field. */
-const addSetting = async (page: Page, path: string, button: string, name: string) => {
-  await page.goto(`/frontline/settings/${path}`);
-  await page.getByRole('button', { name: button }).first().click();
-  await page.getByRole('dialog').getByLabel('Name', { exact: true }).fill(name);
-  await page.getByRole('dialog').getByRole('button', { name: 'Create' }).click();
-  await expect(page.getByRole('row', { name: new RegExp(name) })).toBeVisible();
-};
-
 test('a member labels a ticket with tags, a department and a property, and filters by them', async ({
   page,
   api,
@@ -247,47 +240,52 @@ test('a member labels a ticket with tags, a department and a property, and filte
   const department = `Care ${unique()}`;
   const property = `Plan ${unique()}`;
   const name = `Invoice ${unique()}`;
+  const other = `Refund ${unique()}`;
   const panel = recordPanel(page);
 
-  await addSetting(page, 'tags', 'Add tag', tag);
+  const rpc = await pluginApi(api, page.request);
+  await rpc('tags/create', { type: 'ticket', name: tag }, Id);
   // Departments are core's; frontline copies the new one when core tells it.
   await api.units.create({ kind: 'department', name: department });
   // Ticket fields are core's Data Extensions fields on `frontline.ticket`.
   const code = `plan${unique()}`;
 
-  const group = await api.dataFieldGroups.create({
-    recordType: 'frontline.ticket',
-    label: property,
-    code,
-  });
+  const field = { recordType: 'frontline.ticket', label: property };
+  const group = await api.dataFieldGroups.create({ ...field, code });
 
   await api.dataFields.create({
-    recordType: 'frontline.ticket',
+    ...field,
     key: code,
     groupId: group.id,
-    label: property,
     type: 'select',
-    options: [
-      { value: 'gold', label: 'Gold' },
-      { value: 'silver', label: 'Silver' },
-    ],
+    options: ['Gold', 'Silver'].map((label) => ({ value: label.toLowerCase(), label })),
   });
 
-  const channel = await openChannelPipelines(page);
-  const pipeline = await createPipeline(page);
-
-  await openPipeline(page, pipeline);
-  const ofPipeline = page.url();
+  const channel = `Support ${unique()}`;
+  const pipeline = `Returns ${unique()}`;
+  const { id: channelId } = await rpc('channels/create', { name: channel }, Id);
+  const { id } = await rpc('pipelines/create', { channelId, name: pipeline }, Id);
+  await rpc('tickets/create', { pipelineId: id, name: other }, Id);
+  await page.goto(`${TICKETS}?pipeline=${id}`);
 
   await page.getByRole('button', { name: 'Create ticket' }).first().click();
   await pick(page, panel.getByRole('combobox', { name: 'Pipeline' }), `${channel} › ${pipeline}`);
   await panel.getByLabel('Name').fill(name);
-  await pick(page, panel.getByLabel(property, { exact: true }), 'Gold');
+  const plan = panel.getByLabel(property, { exact: true });
+  await plan.click();
+  const search = page.getByPlaceholder(property);
+  await search.fill('Silver');
+  await expect(page.getByRole('option', { name: 'Silver', exact: true })).toBeVisible();
+  await search.press('Enter');
+  await expect(search).toBeHidden();
+  await expect(plan).toContainText('Silver');
+  await pick(page, plan, 'Gold');
   await panel.getByRole('button', { name: 'Create ticket' }).click();
   await expect(panel.getByRole('button', { name: `Name ${name}` })).toBeVisible();
 
   await panel.getByRole('button', { name: 'Tags' }).click();
   await page.getByRole('option', { name: tag }).click();
+  await expect(page.getByRole('option', { name: tag })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(panel.getByRole('button', { name: 'Tags' })).toContainText(tag);
   await panel.getByRole('button', { name: 'Department' }).click();
@@ -298,14 +296,19 @@ test('a member labels a ticket with tags, a department and a property, and filte
   await expectAccessible(page, panel.getByText('Contacts'));
 
   // The filter bar narrows the list by the ticket's tag; its card shows the tag and the value.
-  await page.goto(ofPipeline);
+  await panel.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(panel).toBeHidden();
+  await expect(ticket(page, other)).toBeVisible();
   await filterBy(page, 'Tags', tag);
+  await expect(ticket(page, other)).toBeHidden();
   await expect(ticket(page, name)).toBeVisible();
   await display(page, 'Board');
   await expect(page.getByText(`${property}: Gold`)).toBeVisible();
   await display(page, 'List');
   await page.getByRole('button', { name: 'Remove Tags filter' }).click();
+  await expect(ticket(page, other)).toBeVisible();
   await filterBy(page, 'Department', department);
+  await expect(ticket(page, other)).toBeHidden();
   await expect(ticket(page, name)).toBeVisible();
   await page.getByRole('button', { name: 'Remove Department filter' }).click();
   await filterBy(page, property, 'Silver');

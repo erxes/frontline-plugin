@@ -36,6 +36,7 @@ export const ConversationStats = ({
       <Stat
         label={t('conversations-resolved', 'Resolved')}
         value={format.number(report.resolved)}
+        tone="text-success-text"
         to={links.resolved()}
       />
       <Stat
@@ -58,10 +59,16 @@ export const ConversationStats = ({
       <Stat
         label={t('replies-on-time', 'Replies on time')}
         value={shareOf(report.replies.onTime, report.replies.withTarget)}
+        share={report.replies.withTarget ? report.replies.onTime / report.replies.withTarget : null}
+        hint={t('replies-with-target', '{{met}} of {{total}} met the channel target', {
+          met: format.number(report.replies.onTime),
+          total: format.number(report.replies.withTarget),
+        })}
       />
       <Stat
         label={t('replies-overdue-now', 'Overdue now')}
         value={format.number(report.overdue)}
+        tone="text-destructive-text"
         to={links.overdue()}
       />
     </Stats>

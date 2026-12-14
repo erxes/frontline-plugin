@@ -5,7 +5,7 @@ import { CALL_SERVICE_CARDS } from './callServiceCards.ts';
 import { CONVERSATION_CARDS, META_CARDS } from './conversationCards.ts';
 import { TICKET_CARDS } from './ticketCards.ts';
 
-export type { CardBody, CardInput, CardSpec, Records } from './cardKit.ts';
+export type { CardBody, CardSpec, Records } from './cardKit.ts';
 
 /** Each report page's cards, in the order a member first sees them. */
 export const CARDS: Record<Section, CardSpec[]> = {

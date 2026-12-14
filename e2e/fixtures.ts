@@ -326,8 +326,11 @@ export const INBOX = '/frontline/inbox';
 
 /** Opens `select` and picks `option` in it. */
 export const pick = async (page: Page, select: Locator, option: string) => {
+  const choice = page.getByRole('option', { name: option, exact: true });
+
   await select.click();
-  await page.getByRole('option', { name: option, exact: true }).click();
+  await choice.click();
+  await expect(choice).toBeHidden();
 };
 
 /** Narrows the list with the filter bar: `field` is one of `option`. */

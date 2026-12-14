@@ -1,4 +1,4 @@
-import { IconFolder, IconLock, IconPlus, IconWorld } from '@tabler/icons-react';
+import { IconLock, IconPlus, IconWorld } from '@tabler/icons-react';
 import { Button, IconTip, Select, Skeleton, useOpenRecord } from 'erxes-ui';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -80,7 +80,6 @@ export const CategoryPicker = ({
           value={pick.categoryId}
           onChange={onChange}
           label={t('kb-category', 'Category')}
-          icon={<IconFolder />}
         />
       </div>
       {can.categories && (

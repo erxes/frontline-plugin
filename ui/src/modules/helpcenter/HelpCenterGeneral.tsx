@@ -13,6 +13,7 @@ import {
   HELP_CENTERS_PATH,
   useDeleteHelpCenters,
   useHelpCenterChange,
+  useSiteLanguage,
   useTopicOptions,
 } from './queries.ts';
 
@@ -39,6 +40,7 @@ const valuesOf = (center: HelpCenter): GeneralValues => ({
 /** What the help center is called and the language its site prints its own words in. */
 const AboutCard = () => {
   const { t } = useTranslation('frontline');
+  const language = useSiteLanguage();
 
   return (
     <SettingsCard
@@ -62,7 +64,13 @@ const AboutCard = () => {
         name="languageCode"
         label={t('language', 'Language')}
       >
-        {(field) => <LanguageSelect value={field.value} onChange={field.onChange} />}
+        {(field) => (
+          <LanguageSelect
+            value={field.value}
+            onChange={field.onChange}
+            noneLabel={language(null)}
+          />
+        )}
       </SettingField>
       <SettingField<GeneralValues, 'description'>
         name="description"
