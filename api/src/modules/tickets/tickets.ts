@@ -176,7 +176,7 @@ export const insertTicket = async (
 
   if (!created) throw new ORPCError('INTERNAL_SERVER_ERROR');
 
-  await refreshSla(tx, eq(tickets.id, created.id));
+  await refreshSla(tx, eq(tickets.id, created.id), 'create');
   await publish(
     tx,
     actor,

@@ -6,7 +6,7 @@ import { type SlaState, type TicketRow, useSlaNames } from './queries.ts';
 
 const badges = {
   cancelled: 'muted',
-  paused: 'muted',
+  archived: 'muted',
   due: 'muted',
   overdue: 'destructive',
   met: 'success',

@@ -7,7 +7,7 @@ import { serve } from '#/test/http.ts';
 import { coreTicketFields } from '#/test/coreUnits.ts';
 import { clientAs } from '#/test/member.ts';
 import { asked } from '../../integrations/__tests__/standIns.ts';
-import { checkSla } from '../sla.ts';
+import { runJob } from '../../integrations/__tests__/fakes.ts';
 import { tokenOf } from '../../messenger/session.ts';
 import { subscribe } from '../../messenger/stream.ts';
 
@@ -85,20 +85,39 @@ it('keeps one warning and breach per clock across retries, cancellation and tran
   const stage = (type: number) => statuses.find((row) => row.type === type)?.id ?? '';
   const ticket = await owner.tickets.create({ pipelineId: pipeline.id, name: 'Lost parcel' });
   const { id } = ticket;
-  expect(asked.jobs).toContainEqual(
-    expect.objectContaining({
-      orgId,
-      payload: { ticketId: id },
-      runAt: new Date(ticket.createdAt.getTime() + 120000),
-    }),
-  );
+  const job = { orgId, name: 'tickets.sla', payload: { ticketId: id } };
+  const runAt = new Date(ticket.createdAt.getTime() + 120000);
+  expect(asked.jobs).toContainEqual(expect.objectContaining({ ...job, runAt }));
   await withOrg(orgId, (tx) =>
     tx.execute(
-      sql`update frontline_tickets set first_response_due_at=now(), resolution_due_at=now() where id=${id}`,
+      sql`update frontline_tickets set first_response_due_at=now()+interval '30 seconds', resolution_due_at=now() where id=${id}`,
     ),
   );
-  const results = await Promise.all([checkSla(orgId, id), checkSla(orgId, id)]);
-  expect(results.map((row) => row.notified).toSorted((a, b) => a - b)).toEqual([0, 4]);
+  await Promise.all([runJob(job), runJob(job)]);
+  const warned = await owner.tickets.get({ id });
+  expect(warned.firstResponseWarnedAt).toBeInstanceOf(Date);
+  expect(warned.resolutionWarnedAt).toBeNull();
+  const rules = [{ priority: 0 as const, firstResponseMinutes: 5, resolutionMinutes: 7 }];
+  await owner.pipelines.update({ id: pipeline.id, slaPolicy: { ...policy, rules } });
+  expect((await owner.tickets.get({ id })).firstResponseWarnedAt).toBeNull();
+  await withOrg(orgId, (tx) =>
+    tx.execute(
+      sql`update frontline_tickets set first_response_due_at=now(), sla_started_at=null where id=${id}`,
+    ),
+  );
+  await runJob(job);
+
+  const events = await withOrg(orgId, (tx) =>
+    tx.execute(
+      sql`select type from core_events where entity_id=${id} and type like '%.sla_%' order by seq`,
+    ),
+  );
+
+  expect(events.rows).toEqual([
+    { type: 'frontline.ticket.sla_warning' },
+    { type: 'frontline.ticket.sla_breached' },
+    { type: 'frontline.ticket.sla_breached' },
+  ]);
   const changed = await owner.tickets.update({ id, priority: 1 });
   expect(changed.resolutionBreachedAt).toBeInstanceOf(Date);
   expect(changed.firstResponseSla).toBe('overdue');
@@ -125,18 +144,20 @@ it('keeps one warning and breach per clock across retries, cancellation and tran
     firstResponseSla: null,
   });
 
-  const another = await owner.tickets.create({
-    pipelineId: pipeline.id,
-    name: 'Cancel before deadline',
-  });
-
-  await owner.tickets.update({ id: another.id, statusId: stage(6) });
+  const draft = { pipelineId: pipeline.id, name: 'Archive before deadline' };
+  const another = await owner.tickets.create({ ...draft, statusId: stage(3) });
+  expect(another.firstResponseSla).toBe('met');
+  const archived = await owner.tickets.update({ id: another.id, state: 'archived' });
+  expect(archived.resolutionSla).toBe('archived');
   await withOrg(orgId, (tx) =>
-    tx.execute(
-      sql`update frontline_tickets set first_response_due_at=now(), resolution_due_at=now() where id=${another.id}`,
-    ),
+    tx.execute(sql`update frontline_tickets set resolution_due_at=now() where id=${another.id}`),
   );
-  await expect(checkSla(orgId)).resolves.toEqual({ notified: 0 });
+  const sweep = { ...job, payload: {} };
+  await runJob(sweep);
+  expect((await owner.tickets.get({ id: another.id })).resolutionBreachedAt).toBeNull();
+  await owner.tickets.update({ id: another.id, state: 'active', statusId: stage(6) });
+  await runJob(sweep);
+  expect((await owner.tickets.get({ id: another.id })).resolutionBreachedAt).toBeNull();
 });
 
 describe("a messenger visitor's tickets", () => {

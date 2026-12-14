@@ -28,14 +28,14 @@ const { orgId, ...ticketColumns } = getTableColumns(tickets);
  * Where a ticket stands on one SLA clock: `due` before its time, `overdue` after it, `met` or
  * `missed` once the clock stopped. Null when its pipeline keeps no such clock.
  */
-export const SLA_STATES = ['due', 'overdue', 'met', 'missed', 'cancelled', 'paused'] as const;
+export const SLA_STATES = ['due', 'overdue', 'met', 'missed', 'cancelled', 'archived'] as const;
 
 const slaState = (due: Column, done: Column) =>
   sql<(typeof SLA_STATES)[number] | null>`case
     when ${due} is null then null
     when ${done} is not null then case when ${done} <= ${due} then 'met' else 'missed' end
     when exists (select 1 from ${pipelineStatuses} where ${pipelineStatuses.id} = ${tickets.statusId} and ${pipelineStatuses.type} = ${STATUS_TYPES.cancelled}) then 'cancelled'
-    when ${tickets.state} = 'archived' then 'paused'
+    when ${tickets.state} = 'archived' then 'archived'
     when now() >= ${due} then 'overdue'
     else 'due'
   end`;

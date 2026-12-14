@@ -24,7 +24,8 @@ const minutesOf = (key: keyof ReplyPolicy) =>
 const STAGES = {
   warning: {
     reached: sql`${channels.replyPolicy} ->> 'warnBeforeMinutes' is not null
-      and now() >= ${conversations.replyDueAt} - ${minutesOf('warnBeforeMinutes')}`,
+      and now() >= ${conversations.replyDueAt} - ${minutesOf('warnBeforeMinutes')}
+      and now() < ${conversations.replyDueAt}`,
     stamp: conversations.replyWarnedAt,
     set: { replyWarnedAt: sql`now()` },
     event: CONVERSATION_EVENTS.replyDueSoon,

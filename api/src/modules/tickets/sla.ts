@@ -92,15 +92,25 @@ const reset = (stamp: Column, fresh: SQL) => sql`case when not ${fresh} then ${s
 export const refreshSla = async (
   tx: Tx,
   where: SQL,
-  previous: { id: string; stage: number; pipelineId: string }[] = [],
+  before: { id: string; stage: number; pipelineId: string }[] | 'create' = [],
   target?: string,
 ) => {
+  const previous = before === 'create' ? [] : before;
+
   const transfers = previous
     .filter((row) => target && row.pipelineId !== target)
     .map((row) => row.id);
 
   const closed = previous.filter((row) => row.stage >= STATUS_TYPES.resolved).map((row) => row.id);
-  const wasNew = previous.filter((row) => row.stage === STATUS_TYPES.new).map((row) => row.id);
+
+  const wasNew =
+    before === 'create'
+      ? sql`true`
+      : inArray(
+          tickets.id,
+          previous.filter((row) => row.stage === STATUS_TYPES.new).map((row) => row.id),
+        );
+
   const transfer = inArray(tickets.id, transfers);
   const restart = sql`(${transfer} or (${inArray(tickets.id, closed)} and ${ticketStage} < ${STATUS_TYPES.resolved}))`;
   const start = sql`case when ${restart} then now() else coalesce(${tickets.slaStartedAt}, ${tickets.createdAt}) end`;
@@ -115,19 +125,25 @@ export const refreshSla = async (
       where (${pipelines.slaPolicy} ->> 'enabled')::boolean and (rule ->> 'priority')::int = ${tickets.priority}
     ) end`;
 
+  const first = due(CLOCKS[0], response, 'firstResponseMinutes');
+  const resolution = due(CLOCKS[1], restart, 'resolutionMinutes');
+
+  const warned = (clock: Clock, fresh: SQL, deadline: SQL) =>
+    reset(clock.warning.stamp, sql`(${fresh} or ${clock.due} is distinct from ${deadline})`);
+
   await tx
     .update(tickets)
     .set({
       slaStartedAt: start,
-      firstResponseDueAt: due(CLOCKS[0], response, 'firstResponseMinutes'),
-      resolutionDueAt: due(CLOCKS[1], restart, 'resolutionMinutes'),
-      firstResponseWarnedAt: reset(tickets.firstResponseWarnedAt, response),
+      firstResponseDueAt: first,
+      resolutionDueAt: resolution,
+      firstResponseWarnedAt: warned(CLOCKS[0], response, first),
       firstResponseBreachedAt: reset(tickets.firstResponseBreachedAt, response),
-      resolutionWarnedAt: reset(tickets.resolutionWarnedAt, restart),
+      resolutionWarnedAt: warned(CLOCKS[1], restart, resolution),
       resolutionBreachedAt: reset(tickets.resolutionBreachedAt, restart),
       firstRespondedAt: sql`case
       when ${ticketStage} in (4,5) then coalesce(${reset(tickets.firstRespondedAt, response)},now())
-      when ${inArray(tickets.id, wasNew)} and ${ticketStage} in (2,3) then coalesce(${tickets.firstRespondedAt}, now())
+      when ${wasNew} and ${ticketStage} in (2,3) then coalesce(${tickets.firstRespondedAt}, now())
       else ${reset(tickets.firstRespondedAt, response)} end`,
       resolvedAt: sql`case when ${ticketStage} in (4,5) then coalesce(${reset(tickets.resolvedAt, restart)},now()) end`,
     })
@@ -152,7 +168,7 @@ const reach = (tx: Tx, clock: Clock, stage: Stage, ticketId?: string) => {
   const reached =
     stage === 'warning'
       ? sql`${pipelines.slaPolicy} ->> 'warnBeforeMinutes' is not null
-          and now() >= ${clock.due} - ${warnBefore} and (now() < ${clock.due} or ${tickets.slaStartedAt} is not null)`
+          and now() >= ${clock.due} - ${warnBefore} and now() < ${clock.due}`
       : sql`now() >= ${clock.due}`;
 
   return tx

@@ -430,7 +430,7 @@ export const useSlaNames = (): Record<SlaState, string> => {
 
   return {
     cancelled: t('cancelled', 'Cancelled'),
-    paused: t('paused', 'Paused'),
+    archived: t('archived', 'Archived'),
     due: t('sla-due', 'Due'),
     overdue: t('sla-overdue', 'Overdue'),
     met: t('sla-met', 'Met'),
