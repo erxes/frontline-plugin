@@ -16,6 +16,7 @@ export const CallBack = ({ callback }: { callback: Call }) => {
   const navigate = useNavigate();
   const live = useLivePhone();
   const onLine = live?.lines.some((line) => line.accountId === callback.accountId) ?? false;
+  const label = t('call-back-number', 'Call back {{number}}', { number: callback.customerPhone });
 
   const reason = !onLine
     ? t('line-missing', 'No extension on this line')
@@ -33,9 +34,7 @@ export const CallBack = ({ callback }: { callback: Call }) => {
       size="sm"
       disabled={Boolean(reason)}
       title={reason || undefined}
-      aria-label={t('call-back-number', 'Call back {{number}}', {
-        number: callback.customerPhone,
-      })}
+      aria-label={reason ? `${reason}. ${label}` : label}
       onClick={() => {
         dialOn({ accountId: callback.accountId, number: callback.customerPhone });
         void navigate(PHONE_PATH);

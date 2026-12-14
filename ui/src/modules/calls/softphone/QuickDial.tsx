@@ -42,7 +42,7 @@ const Recent = () => {
     <div key={call.id} className="flex flex-col items-start gap-1 border-b py-2 text-xs">
       <CallName call={call} />
       <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
-        <CallStatus call={call} />
+        <CallStatus {...call} />
         {call.number} · {format.dateTime(call.startedAt)} {durationText(call.durationSec)}
       </div>
       <div className="flex flex-wrap gap-1">
