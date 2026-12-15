@@ -1,9 +1,10 @@
 import type { PluginJobDelivery } from '@erxes/core-contract';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, lt } from 'drizzle-orm';
 import pLimit from 'p-limit';
 import { z } from 'zod';
 import { withOrg } from '#/db/client.ts';
 import { connectedAccount, integrationAccounts } from '#/db/integrations.ts';
+import { metaReferrals } from '#/db/meta.ts';
 import { logger } from '#/logger.ts';
 import { checkAccount, failedSync } from './accounts.ts';
 import { reportIntegrations } from './catalog.ts';
@@ -82,6 +83,9 @@ export const loadHistory = async (job: PluginJobDelivery) => {
  * where each integration stands.
  */
 export const checkAccounts = async (job: PluginJobDelivery) => {
+  await withOrg(job.orgId, (tx) =>
+    tx.delete(metaReferrals).where(lt(metaReferrals.openedAt, new Date(Date.now() - 86_400_000))),
+  );
   const rows = await accountsOf(job.orgId);
 
   await eachAccount(rows, checkAccount);

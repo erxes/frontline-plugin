@@ -39,6 +39,8 @@ export interface InboundMessage {
    * has one: not a tap on a button, a quick reply, a file alone or a comment on a post.
    */
   forAgent?: boolean;
+  /** Claim context once with a new message. Only an active agent needs to load its text. */
+  agentContext?: (tx: Tx, integrationId: string) => Promise<(() => Promise<string>) | undefined>;
   /**
    * The team's own message to the customer, written outside erxes (such as Meta Business Suite):
    * kept as already sent, ending the customer's wait, and not heard as the customer's.
@@ -72,6 +74,8 @@ export interface InboundReaction {
 
 /** What one account's webhook events carry. */
 interface Inbound {
+  /** Runs after every entry in the delivery passed signature verification. */
+  beforeMessages?: () => Promise<void>;
   messages: InboundMessage[];
   reactions: InboundReaction[];
 }

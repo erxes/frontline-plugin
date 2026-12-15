@@ -97,6 +97,7 @@ export const webhookRoutes = () => {
     }
 
     // A failure storing it this time is a 500, so the provider sends it again.
+    await Promise.all(accounts.map(async ({ inbound }) => inbound.beforeMessages?.()));
     await Promise.all(
       accounts.map(async ({ row, inbound }) => {
         await deliverInbound(row, inbound.messages);

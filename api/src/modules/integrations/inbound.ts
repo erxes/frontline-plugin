@@ -209,7 +209,12 @@ export const deliverInbound = async <T extends InboundMessage>(
         changed.push(received.changed);
         await message.kept?.(tx, received.message);
 
-        return received.message;
+        const context =
+          message.forAgent && !message.sentAt
+            ? await message.agentContext?.(tx, integrationId)
+            : undefined;
+
+        return { message: received.message, context };
       }).catch(async (error: unknown) => {
         if (!refusedData(error)) throw error;
 
@@ -225,7 +230,7 @@ export const deliverInbound = async <T extends InboundMessage>(
 
       // Once it committed, and only the first time it arrives; history waits on no answer.
       if (kept && message.forAgent && !message.sentAt)
-        await submitToAgent(row.orgId, kept, customerId);
+        await submitToAgent(row.orgId, kept.message, customerId, kept.context);
     });
   } finally {
     if (changed.length > 0)
