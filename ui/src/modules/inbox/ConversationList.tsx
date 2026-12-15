@@ -110,9 +110,8 @@ export const RowSkeletons = () => (
  * Moves through the list: J or K anywhere on the page, or the arrow keys inside the list, open
  * the next or previous conversation and keep its row in view and focused.
  */
-export const useListKeys = (conversations: Conversation[]) => {
+export const useListKeys = (conversations: Conversation[], openId: string) => {
   const rows = useRef<VirtualizerHandle>(null);
-  const [openId] = useOpenConversation();
   const select = useSelectConversation();
   const record = useCurrentRecord();
   const { open } = useOpenRecord();
@@ -146,7 +145,7 @@ export const useListKeys = (conversations: Conversation[]) => {
     move(event.key === 'ArrowDown' ? 1 : -1);
   };
 
-  return { rows, onKeyDown };
+  return { rows, onKeyDown, openId };
 };
 
 /** How far down the list scrolls before it offers the way back up. */
@@ -226,8 +225,7 @@ export const ConversationList = ({
   rewind: () => unknown;
 }) => {
   const viewport = useRef<HTMLDivElement>(null);
-  const { rows, onKeyDown } = navigation;
-  const [openId] = useOpenConversation();
+  const { rows, onKeyDown, openId } = navigation;
 
   const [far, setFar] = useState(false);
   const { remember, restoring } = useInboxScroll(rows, paging);

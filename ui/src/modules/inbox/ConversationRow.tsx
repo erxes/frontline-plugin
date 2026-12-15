@@ -101,7 +101,7 @@ const RowSource = ({
   return (
     <span
       className={cn(
-        '-ml-12 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground @max-[15rem]:flex-wrap @max-[15rem]:pr-0',
+        'mt-1 -ml-12 flex min-w-0 items-center gap-2 text-xs text-muted-foreground @max-[15rem]:flex-wrap @max-[15rem]:pr-0',
         others === 0 ? 'pr-8' : others === 1 ? 'pr-11' : 'pr-16',
       )}
     >
@@ -165,7 +165,7 @@ const Preview = ({ conversation }: { conversation: Conversation }) => {
   const { callDirection, callStatus, missedCallCount } = conversation;
 
   return (
-    <span className="flex min-w-0 items-center gap-2">
+    <span className="flex min-h-5 min-w-0 items-center gap-2">
       {callDirection && callStatus ? (
         <CallPreview direction={callDirection} status={callStatus} />
       ) : (
