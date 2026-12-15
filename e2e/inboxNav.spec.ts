@@ -193,16 +193,6 @@ test('Channels lists the member’s own inbox first; quiet channels fold, a filt
   await team.getByRole('button', { name: 'Show fewer channels' }).click();
   await expect(link(last)).toBeHidden();
 
-  // The filter searches every channel, folded or not.
-  const filter = team.getByRole('searchbox', { name: 'Filter channels' });
-
-  await filter.fill(last);
-  await expect(link(last)).toBeVisible();
-  await expect(link(busy)).toBeHidden();
-  await filter.fill(`nothing ${unique()}`);
-  await expect(team.getByText('No channel matches')).toBeVisible();
-  await filter.fill('');
-
   // A folded group stays folded after a reload.
   await member.getByRole('button', { name: 'Channels', exact: true }).click();
   await expect(team).toBeHidden();
@@ -269,21 +259,25 @@ test('a restricted member can follow a shared link and switch teams before count
   await first.press('Enter');
   await expect(page).toHaveURL(new RegExp(`/channels/${sales.id}/inbox$`));
   await expect(first).toHaveAttribute('aria-current', 'page');
-  await expect(second).toHaveAttribute('href', /kind/);
+  // A channel's name opens its whole inbox, never the integration or queue last picked in it.
+  const supportInbox = new RegExp(`/channels/${support.id}/inbox$`);
+
+  await expect(second).toHaveAttribute('href', supportInbox);
   gate.resolve();
   await second.press('Enter');
-  await expect(page).toHaveURL(/kind/);
-  await expect(thread).toContainText(message);
+  await expect(page).toHaveURL(supportInbox);
+  await expect(second).toHaveAttribute('aria-current', 'page');
+  await expect(messenger).not.toHaveAttribute('aria-current', 'page');
   await page
     .getByRole('list', { name: 'Channel queue' })
     .getByRole('link', { name: 'Participated' })
     .press('Enter');
   await expect(page).toHaveURL(new RegExp(`/channels/${support.id}/inbox.*participantIds`));
-  await expect(second).toHaveAttribute('href', /participantIds/);
-  await second.press('Enter');
-  await expect(page).toHaveURL(/participantIds/);
+  await expect(second).not.toHaveAttribute('aria-current', 'page');
+  await expect(second).toHaveAttribute('href', supportInbox);
+  // The inbox address takes the member back to the last channel, unfiltered.
   await page.goto(INBOX);
-  await expect(page).toHaveURL(new RegExp(`/channels/${support.id}/inbox.*participantIds`));
+  await expect(page).toHaveURL(supportInbox);
 });
 
 test('a member without the inbox permission gets neither the Inbox link nor its groups', async ({

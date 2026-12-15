@@ -51,11 +51,11 @@ const owned = alias(channels, 'frontline_owned_channels');
 /**
  * The rows `member` sees, by `channelId`, the channel the query joined their `membership` of:
  * their channels', or every channel's for one who manages them all, but no one else's personal
- * inbox, as `ownsOrShared` says.
+ * inbox, as `ownsOrShared` says. With `ownOnly`, only their channels', whatever their role.
  */
-export const seenBy = (member: PluginMember, channelId: Column) =>
+export const seenBy = (member: PluginMember, channelId: Column, { ownOnly = false } = {}) =>
   and(
-    managesAll(member) ? undefined : isNotNull(channelMembers.userId),
+    managesAll(member) && !ownOnly ? undefined : isNotNull(channelMembers.userId),
     notExists(
       new QueryBuilder()
         .select({ id: owned.id })

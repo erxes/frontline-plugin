@@ -5,8 +5,16 @@ import {
   IconPlus,
   IconUser,
 } from '@tabler/icons-react';
-import { Button, Collapsible, IconComponent, Sidebar, storedFamily } from 'erxes-ui';
+import {
+  Button,
+  Collapsible,
+  IconComponent,
+  Sidebar,
+  storedFamily,
+  useListFilterParams,
+} from 'erxes-ui';
 import { useAtom } from 'jotai';
+import { useQueryState } from 'nuqs';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
@@ -16,26 +24,15 @@ import { choicesQuery } from '~/shared/reference.ts';
 import { PLUGIN } from '~/plugin.ts';
 import { useCan } from '~/shared/permissions.ts';
 import { channelOfPath, channelPath } from '~/shared/channelScope.ts';
-import { channelTicketsPath } from '~/shared/listPath.ts';
+import { channelTicketsPath, PIPELINE_PARAM } from '~/shared/listPath.ts';
 import { type InboxChannel as Channel, useInboxAccess } from '~/shared/inboxes.ts';
 import { inboxKindsOf, KindIcon, useKindNames } from '~/shared/kinds.tsx';
 import { ChannelActions, ChannelsMenu } from './ChannelMenus.tsx';
-import {
-  Count,
-  kindRule,
-  NavGroup,
-  useFilterLink,
-  useIsFilteredBy,
-  usePrefetchInbox,
-} from './navLinks.tsx';
-import { useInboxDestination } from './inboxLocation.ts';
+import { Count, kindRules, NavGroup, useFilterLink, usePrefetchInbox } from './navLinks.tsx';
 import type { Counts } from './queries.ts';
 
 /** Up to this many team channels all show; past it, the quiet ones fold behind one row. */
 const SHOWN = 8;
-
-/** More team channels than this get a filter box above them. */
-const FILTER_FROM = SHOWN;
 
 type ChannelBadge = Counts['channels'][number];
 
@@ -49,9 +46,6 @@ const channelOpen = storedFamily({
   initial: null,
 });
 
-/** The channel the open page is inside, from the address. */
-const useOpenChannelId = () => channelOfPath(useLocation().pathname);
-
 /**
  * One kind of integration in a channel, such as Messenger or Phone, with what waits unread in it:
  * its link filters the channel's inbox to that kind, or clears the filter when it is on, as the old
@@ -59,7 +53,7 @@ const useOpenChannelId = () => channelOfPath(useLocation().pathname);
  */
 const KindLink = ({ inbox, kind, unread }: { inbox: string; kind: string; unread?: number }) => {
   const names = useKindNames();
-  const { active, to } = useFilterLink(inbox, kindRule(kind));
+  const { active, to } = useFilterLink(inbox, ...kindRules(kind));
   const prefetch = usePrefetchInbox();
 
   return (
@@ -100,21 +94,25 @@ const ChannelName = ({ name }: { name: string }) => {
   );
 };
 
-/** The name opens the team's last view. The chevron reveals sources without changing teams. */
+/**
+ * The name opens the channel's whole inbox, every integration in it. The chevron reveals the rows
+ * that narrow it, without leaving the page. The name lights up on that unfiltered inbox, and on
+ * any page of the channel while its rows are folded away.
+ */
 export const ChannelItem = ({ channel, badge }: { channel: Channel; badge?: ChannelBadge }) => {
   const { t } = useTranslation('frontline');
   const [toggled, setToggled] = useAtom(channelOpen(`${useInboxAccess()}:${channel.id}`));
-  const inside = useOpenChannelId() === channel.id;
+  const { pathname } = useLocation();
+  const inside = channelOfPath(pathname) === channel.id;
   const open = toggled ?? inside;
   const prefetch = usePrefetchInbox();
-  const inbox = channelPath(channel.id, 'inbox');
-  const to = useInboxDestination(channel.id);
+  const to = channelPath(channel.id, 'inbox');
+  const { filter, search } = useListFilterParams();
   const works = useCan()('channelView');
 
   const pipelines = useChannelPipelines(channel.id, works);
   const kinds = channel.kinds.flatMap(inboxKindsOf);
-  const filteredBy = useIsFilteredBy();
-  const active = inside && (!open || !kinds.some((kind) => filteredBy(kindRule(kind))));
+  const active = inside && (!open || (pathname === to && !filter && !search));
   const name = channel.personal ? t('my-inbox', 'My inbox') : channel.name;
 
   return (
@@ -167,7 +165,7 @@ export const ChannelItem = ({ channel, badge }: { channel: Channel; badge?: Chan
           {kinds.map((kind) => (
             <KindLink
               key={kind}
-              inbox={inbox}
+              inbox={to}
               kind={kind}
               unread={badge?.kinds.find((row) => row.kind === kind)?.unread}
             />
@@ -181,6 +179,8 @@ export const ChannelItem = ({ channel, badge }: { channel: Channel; badge?: Chan
 
 const useChannelPipelines = (id: string, enabled: boolean) => {
   const { data } = useQuery({ ...choicesQuery, enabled });
+  const here = useLocation().pathname === channelPath(id, 'tickets');
+  const [shown] = useQueryState(PIPELINE_PARAM);
 
   if (!enabled || !data) return [];
 
@@ -189,6 +189,7 @@ const useChannelPipelines = (id: string, enabled: boolean) => {
     .map((pipeline) => (
       <Sidebar.SubItem key={pipeline.id}>
         <Sidebar.SubButton
+          isActive={here && shown === pipeline.id}
           className="@max-[11rem]:h-auto @max-[11rem]:flex-wrap"
           render={<Link to={channelTicketsPath(id, pipeline.id)} title={pipeline.name} />}
         >
@@ -226,19 +227,10 @@ export const Channels = ({
 }) => {
   const { t } = useTranslation('frontline');
   const [expanded, setExpanded] = useState(false);
-  const [search, setSearch] = useState('');
-  const openId = useOpenChannelId();
+  const openId = channelOfPath(useLocation().pathname);
   const works = useCan()('channelView');
-
-  const query = search.trim().toLowerCase();
   const folded = visibleTeams(channels, badges, openId);
-
-  const shown = query
-    ? channels.filter((channel) => channel.name.toLowerCase().includes(query))
-    : expanded
-      ? channels
-      : folded;
-
+  const shown = expanded ? channels : folded;
   const hidden = channels.length - folded.length;
 
   const hiddenQuiet = channels.every(
@@ -251,50 +243,29 @@ export const Channels = ({
       label={t('channels', 'Channels')}
       action={works && <ChannelsMenu hasPersonal={hasPersonal} />}
     >
-      {channels.length > FILTER_FROM && (
-        <Sidebar.MenuItem>
-          <Sidebar.Input
-            type="search"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder={t('filter-channels', 'Filter channels')}
-            aria-label={t('filter-channels', 'Filter channels')}
-          />
-        </Sidebar.MenuItem>
-      )}
       {shown.map((channel) => (
         <ChannelItem key={channel.id} channel={channel} badge={badges.get(channel.id)} />
       ))}
-      {query && shown.length === 0 && (
+      {hidden > 0 && (
         <Sidebar.MenuItem>
-          <span className="block px-2 py-1 text-xs text-muted-foreground">
-            {t('no-channels-match', 'No channel matches')}
-          </span>
-        </Sidebar.MenuItem>
-      )}
-      {!query && hidden > 0 && (
-        <Sidebar.MenuItem>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="w-full justify-start"
-            onClick={() => setExpanded((value) => !value)}
-          >
+          <Sidebar.MenuButton onClick={() => setExpanded((value) => !value)}>
             {expanded ? <IconMinus /> : <IconPlus />}
-            {expanded
-              ? t('show-fewer-channels', 'Show fewer channels')
-              : hiddenQuiet
-                ? t('quiet-channels', {
-                    defaultValue_one: '{{count}} quiet channel',
-                    defaultValue_other: '{{count}} quiet channels',
-                    count: hidden,
-                  })
-                : t('more-channels', {
-                    defaultValue_one: '{{count}} more channel',
-                    defaultValue_other: '{{count}} more channels',
-                    count: hidden,
-                  })}
-          </Button>
+            <span>
+              {expanded
+                ? t('show-fewer-channels', 'Show fewer channels')
+                : hiddenQuiet
+                  ? t('quiet-channels', {
+                      defaultValue_one: '{{count}} quiet channel',
+                      defaultValue_other: '{{count}} quiet channels',
+                      count: hidden,
+                    })
+                  : t('more-channels', {
+                      defaultValue_one: '{{count}} more channel',
+                      defaultValue_other: '{{count}} more channels',
+                      count: hidden,
+                    })}
+            </span>
+          </Sidebar.MenuButton>
         </Sidebar.MenuItem>
       )}
     </NavGroup>
