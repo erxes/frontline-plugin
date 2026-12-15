@@ -81,11 +81,15 @@ const MoreCell = ({ channel }: { channel: Channel }) => {
   );
 };
 
-/** Each channel's unread conversations, by id: those the member works in. */
+/**
+ * Each channel's unread conversations, by id, in the channels the member belongs to; `null` for a
+ * channel outside their inbox, which a member who manages every channel sees here.
+ */
 const useUnread = () => {
   const counts = useInboxCounts().data;
+  const unread = new Map(counts?.channels.map((channel) => [channel.id, channel.unread]));
 
-  return new Map(counts?.channels.map((channel) => [channel.id, channel.unread]));
+  return (id: string) => (counts ? (unread.get(id) ?? null) : undefined);
 };
 
 const useColumns = (): RecordTableColumnDef<Channel>[] => {
@@ -104,9 +108,15 @@ const useColumns = (): RecordTableColumnDef<Channel>[] => {
       <NameCell channel={channel} />
     )),
     // The inbox narrowed to the channel, where its unread conversations wait.
-    column('unread', t('unread', 'Unread'), IconInbox, 90, (channel) => (
-      <CountCell to={channelPath(channel.id, 'inbox')} count={unread.get(channel.id)} />
-    )),
+    column('unread', t('unread', 'Unread'), IconInbox, 90, (channel) => {
+      const count = unread(channel.id);
+
+      return count === null ? (
+        <RecordTableInlineCell />
+      ) : (
+        <CountCell to={channelPath(channel.id, 'inbox')} count={count} />
+      );
+    }),
     column('integrations', t('integrations', 'Integrations'), IconPlugConnected, 220, (channel) => (
       <IntegrationBadges channelId={channel.id} />
     )),

@@ -11,18 +11,16 @@ import {
   conversations,
   conversationTags,
   integrations,
-  messages,
 } from '#/db/inbox.ts';
 import { reads, readsWithCore, writes } from '#/orpc.ts';
-import type { FilterFields } from '@erxes/plugin-sdk/filter';
 import { compileFilter, FilterInput, filtersBy, likeText } from '../filter.ts';
+import { conversationFilter } from './conversationFilter.ts';
 import { TagChange, assertTags } from '../tags/tags.ts';
 import { notifyMembers } from '../notify.ts';
 import { firstPageCount, orderOf, PageInput, PageOutput } from '../paging.ts';
 import { assignConversations } from './assign.ts';
-import { ANSWERED, waiting, overdueReply } from './replyClock.ts';
-import { conversationKind } from './kinds.ts';
-import { holdConnection, visibleIntegrations } from './shownIn.ts';
+import { ANSWERED } from './replyClock.ts';
+import { holdConnection, INBOX_SCOPE, visibleIntegrations } from './shownIn.ts';
 import {
   Conversation,
   conversationById,
@@ -31,60 +29,15 @@ import {
   conversationsFor,
   Ids,
   publishConversationEvents,
-  readSql,
   replaceConversationTags,
   signalConversations,
   signalMembers,
-  tagIdsOf,
 } from './shared.ts';
-
-/**
- * What the inbox's filter bar narrows conversations by (`ui/src/modules/inbox/InboxFilter.tsx`),
- * and a report card's filter. The query joins their integration.
- */
-export const conversationFilter = (member: PluginMember): FilterFields => ({
-  // Every channel it shows in: a page in several channels shows its conversations in each.
-  'subject.channelId': {
-    type: 'select',
-    array: true,
-    expr: sql`${visibleIntegrations(member).channelIds}`,
-  },
-  'subject.integrationId': { type: 'select', expr: conversations.integrationId },
-  'subject.kind': { type: 'select', expr: conversationKind },
-  'subject.customerId': { type: 'select', expr: conversations.customerId },
-  'subject.status': { type: 'select', expr: conversations.status },
-  'subject.assigneeId': { type: 'member', expr: conversations.assigneeId },
-  'subject.participantIds': { type: 'member', array: true, expr: conversations.participantIds },
-  'subject.mentionedUserIds': { type: 'member', array: true, expr: conversations.mentionedUserIds },
-  'subject.tagIds': { type: 'tags', expr: tagIdsOf },
-  'subject.isRead': { type: 'boolean', expr: readSql(member) },
-  'subject.customerRespondedLast': { type: 'boolean', expr: waiting },
-  // The customer waits past the channel's reply target.
-  'subject.replyOverdue': {
-    type: 'boolean',
-    expr: overdueReply,
-  },
-  'subject.waitingSince': { type: 'date', expr: conversations.waitingSince },
-  // The old inbox's automation states: "Automation responded" is a message from neither the
-  // customer nor a member, which only the bot writes; "Handed off to operator" is a person's.
-  'subject.botReplied': {
-    type: 'boolean',
-    expr: sql<boolean>`exists (select 1 from ${messages} where ${messages.conversationId} = ${conversations.id}
-      and ${messages.customerId} is null and ${messages.userId} is null and not ${messages.internal})`,
-  },
-  'subject.handedOff': {
-    type: 'boolean',
-    expr: eq(conversations.operator, 'person'),
-  },
-  'subject.createdAt': { type: 'date', expr: conversations.createdAt },
-  'subject.lastMessageAt': { type: 'date', expr: conversations.lastMessageAt },
-  'subject.resolvedAt': { type: 'date', expr: conversations.resolvedAt },
-});
 
 const ListInput = z.object({
   ...FilterInput,
   ...PageInput,
-  /** One channel's inbox; without it, the main inbox across every channel. */
+  /** One channel's inbox; without it, the main inbox across every channel the caller is in. */
   channelId: z.string().min(1).optional(),
 });
 
@@ -121,7 +74,10 @@ const customersMatching = async (member: PluginMember, input: ListInput) => {
     tx
       .selectDistinct({ id: conversations.customerId })
       .from(conversations)
-      .innerJoin(visibleIntegrations(member), eq(integrations.id, conversations.integrationId))
+      .innerJoin(
+        visibleIntegrations(member, INBOX_SCOPE),
+        eq(integrations.id, conversations.integrationId),
+      )
       .where(shown(member, input)),
   );
 
@@ -150,8 +106,8 @@ const inboxOf = (member: PluginMember, input: ListInput) => {
 };
 
 /**
- * The conversations of the caller's channels, or every channel's for a member who manages them
- * all, in one channel's inbox or the main one, latest message first, `limit` at a time, narrowed by the filter bar, and how many match.
+ * The conversations of the channels the caller belongs to, in one channel's inbox or the main
+ * one, latest message first, `limit` at a time, narrowed by the filter bar, and how many match.
  * `search` matches the last message or the customer's name, email or phone; resolved ones show
  * only when the filter asks for a status.
  */
@@ -181,7 +137,7 @@ const list = readsWithCore(PERMISSIONS.inboxView, ListInput, inboxOf)
 
     const order = orderOf(conversations, conversations.lastMessageAt);
 
-    const rows = await conversationRows(tx, member)
+    const rows = await conversationRows(tx, member, INBOX_SCOPE)
       .where(and(matches, order.after(input.cursor)))
       .orderBy(...order.orderBy)
       .limit(input.limit + 1);
@@ -190,7 +146,10 @@ const list = readsWithCore(PERMISSIONS.inboxView, ListInput, inboxOf)
       tx
         .select({ value: count() })
         .from(conversations)
-        .innerJoin(visibleIntegrations(member), eq(integrations.id, conversations.integrationId))
+        .innerJoin(
+          visibleIntegrations(member, INBOX_SCOPE),
+          eq(integrations.id, conversations.integrationId),
+        )
         .where(matches),
     );
 

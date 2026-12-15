@@ -5,7 +5,7 @@ import { conversations, integrations, messages } from '#/db/inbox.ts';
 import { compileFilter } from '../filter.ts';
 import { reads } from '#/orpc.ts';
 import { visibleIntegrations } from '../inbox/shownIn.ts';
-import { conversationFilter } from '../inbox/conversations.ts';
+import { conversationFilter } from '../inbox/conversationFilter.ts';
 import { COMMENT_THREAD } from '../integrations/threads.ts';
 import { Count, countWhere, dayOf, everyDay, ReportInput, TOP, within } from './shared.ts';
 

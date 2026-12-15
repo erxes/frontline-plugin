@@ -7,11 +7,14 @@ import { reads } from '#/orpc.ts';
 import { membership, seenBy } from '../channels/access.ts';
 import { countWhere } from '../reports/shared.ts';
 import { waiting, overdueReply } from './replyClock.ts';
-import { visibleIntegrations } from './shownIn.ts';
+import { INBOX_SCOPE, visibleIntegrations } from './shownIn.ts';
 import { readSql } from './shared.ts';
 import { conversationKind, kindsOf } from './kinds.ts';
 
-/** Unread by queue, channel and kind. Waiting and overdue count read conversations too. */
+/**
+ * Unread by queue, channel and kind, in the channels the caller belongs to. Waiting and overdue
+ * count read conversations too.
+ */
 const counts = reads(PERMISSIONS.inboxView)
   .route({
     summary:
@@ -43,7 +46,7 @@ const counts = reads(PERMISSIONS.inboxView)
     }),
   )
   .handler(async ({ input, context: { tx, member } }) => {
-    const visible = visibleIntegrations(member);
+    const visible = visibleIntegrations(member, INBOX_SCOPE);
     const unread = sql`not ${readSql(member)}`;
 
     const groups = await tx
@@ -81,7 +84,7 @@ const counts = reads(PERMISSIONS.inboxView)
       .from(channels)
       .leftJoin(channelMembers, membership(member, channels.id))
       .leftJoin(integrations, eq(integrations.channelId, channels.id))
-      .where(seenBy(member, channels.id))
+      .where(seenBy(member, channels.id, INBOX_SCOPE))
       .groupBy(channels.id)
       .orderBy(sql`${channels.ownerId} is null`, asc(channels.name));
 

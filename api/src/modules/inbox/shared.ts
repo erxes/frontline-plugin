@@ -107,10 +107,10 @@ export const Conversation = createSelectSchema(conversations)
     missedCallCount: z.number().nullable(),
   });
 
-/** Conversations as the caller sees them. */
-export const conversationRows = (tx: Tx, member: PluginMember) => {
+/** Conversations as the caller sees them; with `ownOnly`, only their own channels', as the inbox lists them. */
+export const conversationRows = (tx: Tx, member: PluginMember, scope?: { ownOnly: boolean }) => {
   const { readBy, ...columns } = conversationColumns;
-  const visible = visibleIntegrations(member);
+  const visible = visibleIntegrations(member, scope);
 
   return tx
     .select({

@@ -4,11 +4,15 @@ import { PERMISSIONS } from '#/permissions.ts';
 import { conversations, integrations } from '#/db/inbox.ts';
 import { channels, channelMembers } from '#/db/schema.ts';
 import { reads } from '#/orpc.ts';
-import { visibleIntegrations } from '../inbox/shownIn.ts';
+import { INBOX_SCOPE, visibleIntegrations } from '../inbox/shownIn.ts';
 import { membership, seenBy } from './access.ts';
 import { Channel, memberIds } from './channels.ts';
 
-/** Inbox navigation reads no conversations unless resolving a link to a shared thread. */
+/**
+ * The channels the caller belongs to, whatever their role, and their personal inbox. Resolving a
+ * link, it names the channels of a conversation they may open, which for one who manages every
+ * channel can be a channel they are not in.
+ */
 export const inboxes = reads(PERMISSIONS.inboxView)
   .route({
     summary: 'List the inboxes you can open, personal first, optionally for one conversation',
@@ -41,10 +45,10 @@ export const inboxes = reads(PERMISSIONS.inboxView)
       .from(channels)
       .leftJoin(channelMembers, membership(member, channels.id))
       .where(
-        and(
-          seenBy(member, channels.id),
-          input.conversationId
-            ? exists(
+        input.conversationId
+          ? and(
+              seenBy(member, channels.id),
+              exists(
                 tx
                   .select({ id: conversations.id })
                   .from(conversations)
@@ -55,9 +59,9 @@ export const inboxes = reads(PERMISSIONS.inboxView)
                       sql`${channels.id} = any(${visible.channelIds})`,
                     ),
                   ),
-              )
-            : undefined,
-        ),
+              ),
+            )
+          : seenBy(member, channels.id, INBOX_SCOPE),
       )
       .orderBy(sql`${channels.ownerId} is null`, asc(channels.name), asc(channels.id));
   });
