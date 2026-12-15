@@ -79,7 +79,14 @@ const Bubble = ({
             <br />
           </strong>
         )}
-        {message.fromVisitor ? message.content : linked(message.content)}
+        {message.fromVisitor ? (
+          message.content
+        ) : message.html ? (
+          // The API cleaned it (`api/src/modules/inbox/html.ts`): formatting and links only.
+          <div class="fl-rich" dangerouslySetInnerHTML={{ __html: message.html }} />
+        ) : (
+          linked(message.content)
+        )}
         {message.attachments.length > 0 && <Files files={message.attachments} urlOf={urlOf} />}
       </div>
       {Blocks && <Blocks blocks={message.blocks} />}

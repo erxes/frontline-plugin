@@ -68,6 +68,14 @@ const blocks = [
 const visitorReads = async (token: string, id: string) =>
   Page.parse((await messenger.get(`/conversations/${id}/messages`, token)).body).items.toReversed();
 
+/** The HTML the visitor's messenger draws of each message, oldest first. */
+const visitorHtml = async (token: string, id: string) =>
+  z
+    .object({ items: z.array(z.object({ html: z.string().nullable() })) })
+    .parse((await messenger.get(`/conversations/${id}/messages`, token)).body)
+    .items.map(({ html }) => html)
+    .toReversed();
+
 /** The identity set-up, with its messenger answered by an agent. */
 const withAgent = async (orgId: string) => {
   const set = await setUp(orgId);
@@ -145,25 +153,34 @@ describe("a messenger's agent", () => {
     // A newer core may show a kind this build can't draw; it is left out.
     const shown = [...blocks, { kind: 'booking', bookingId: 'b-1' }];
 
-    expect((await agentFinished('org-id-agent-b', 'ev-b', id, 'We do.', shown)).status).toBe(204);
+    // Core's agents answer in markdown.
+    const answer = 'We **do**, see [rates](https://shop.example.com/rates).';
+
+    expect((await agentFinished('org-id-agent-b', 'ev-b', id, answer, shown)).status).toBe(204);
     // Core may deliver an event again.
-    await agentFinished('org-id-agent-b', 'ev-b', id, 'We do.', shown);
+    await agentFinished('org-id-agent-b', 'ev-b', id, answer, shown);
+
+    // The visitor and the team read it formatted, its link opening in a new tab.
+    const html =
+      '<p>We <strong>do</strong>, see <a href="https://shop.example.com/rates" target="_blank" rel="noreferrer">rates</a>.</p>';
 
     expect(await visitorReads(token, id)).toEqual([
       { content: 'Do you ship daily?', fromAgent: false, fromVisitor: true, blocks: [] },
-      { content: 'We do.', fromAgent: true, fromVisitor: false, blocks },
+      { content: answer, fromAgent: true, fromVisitor: false, blocks },
     ]);
+    expect(await visitorHtml(token, id)).toEqual([null, html]);
     expect(
       (await teammate.conversations.messages.list({ conversationId: id })).messages.map(
         (message) => message.blocks,
       ),
     ).toEqual([blocks, []]);
     expect(
-      (await teammate.conversations.messages.list({ conversationId: id })).messages[0]?.fromAgent,
-    ).toBe(true);
+      (await teammate.conversations.messages.list({ conversationId: id })).messages[0],
+    ).toMatchObject({ fromAgent: true, html });
+    // The list's preview reads it as plain text.
     expect(await teammate.conversations.get({ id })).toMatchObject({
       operator: 'bot',
-      content: 'We do.',
+      content: 'We do, see rates: https://shop.example.com/rates.',
       customerRespondedLast: false,
     });
     expect(await teammate.conversations.counts({})).toMatchObject({

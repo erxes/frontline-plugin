@@ -82,8 +82,8 @@ const PlainText = ({ content, className }: { content: string; className: string 
 };
 
 /**
- * What the message says: a member's rich text as the API sanitized it (`api/src/modules/inbox/html.ts`),
- * else its plain text. The first of a run points at its author with one square corner; the rest
+ * What the message says: a member's rich text or a core agent's answer as the API sanitized it
+ * (`api/src/modules/inbox/html.ts`), else its plain text. The first of a run points at its author with one square corner; the rest
  * of the run are rounded all round. A long link or word wraps inside the bubble instead of
  * stretching it, and an email's images and tables keep to its width.
  */
@@ -112,7 +112,8 @@ export const MessageBody = ({
         message.internal && 'border border-dashed border-warning bg-warning/20',
       );
 
-  if (bot && !message.internal)
+  // A core agent's answer comes as HTML from its markdown; other bot text only links its URLs.
+  if (bot && !message.internal && !message.html)
     return (
       <div className={cn(className, 'whitespace-pre-wrap')}>
         <BotText content={message.content} />
@@ -125,7 +126,7 @@ export const MessageBody = ({
     <div
       className={cn(
         className,
-        'flex flex-col gap-1 [&_a]:underline [&_blockquote]:border-l-2 [&_blockquote]:pl-2 [&_img]:h-auto [&_img]:max-w-full [&_ol]:list-decimal [&_ol]:pl-5 [&_pre]:whitespace-pre-wrap [&_table]:block [&_table]:max-w-full [&_table]:overflow-x-auto [&_ul]:list-disc [&_ul]:pl-5 [&_[data-inline-content-type=mention]]:font-semibold',
+        'flex flex-col gap-1 [&_a]:underline [&_blockquote]:border-l-2 [&_blockquote]:pl-2 [&_img]:h-auto [&_img]:max-w-full [&_ol]:list-decimal [&_ol]:pl-5 [&_pre]:whitespace-pre-wrap [&_table]:block [&_table]:max-w-full [&_table]:overflow-x-auto [&_td]:border [&_td]:px-2 [&_th]:border [&_th]:px-2 [&_th]:text-left [&_ul]:list-disc [&_ul]:pl-5 [&_[data-inline-content-type=mention]]:font-semibold',
       )}
     >
       {parse(message.html)}

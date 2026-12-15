@@ -22,7 +22,7 @@ import {
 } from '../integrations/providers/metaPrivateReplyResult.ts';
 import { notifyMembers } from '../notify.ts';
 import { orderOf, PageInput } from '../paging.ts';
-import { Content, Html, writtenText } from './html.ts';
+import { Content, Html, withAgentHtml, writtenText } from './html.ts';
 import { takeOver } from './assign.ts';
 import { messageColumns, postMessage, queueSend } from './post.ts';
 import { Reaction, reactionsOf } from './reactions.ts';
@@ -114,7 +114,7 @@ const list = reads(PERMISSIONS.inboxView)
 
     const { items, nextCursor } = await order.page(tx, rows, input.limit);
 
-    return { messages: items, nextCursor };
+    return { messages: items.map(withAgentHtml), nextCursor };
   });
 
 /**
@@ -331,7 +331,7 @@ const pin = writes(PERMISSIONS.inboxView)
 
     await signalMembers(tx, member.orgId, [updated.conversationId]);
 
-    return updated;
+    return withAgentHtml(updated);
   });
 
 /**
@@ -362,7 +362,7 @@ const retry = writes(PERMISSIONS.inboxView)
 
     await signalConversations(tx, member.orgId, conversation ? [conversation] : []);
 
-    return updated;
+    return withAgentHtml(updated);
   });
 
 export const messageProcedures = { list, create, update, pin, retry };

@@ -65,6 +65,8 @@
     "lru-cache": "^11.5.3",
     "mailparser": "^3.14.3",
     "mdast-util-from-markdown": "^2.1.0",
+    "micromark": "^4.0.3",
+    "micromark-extension-gfm": "^3.0.0",
     "nodemailer": "^10.5.0",
     "p-limit": "^7.3.3",
     "pg": "^8.23.1",

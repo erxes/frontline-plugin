@@ -11,6 +11,7 @@ import { fail } from '../fail.ts';
 import { underKeyLimit } from '../limits.ts';
 import { orderOf, PageInput } from '../paging.ts';
 import { type Incoming, receive } from '../inbox/receive.ts';
+import { withAgentHtml } from '../inbox/html.ts';
 import { fromAgent } from '../inbox/post.ts';
 import { handToPerson } from '../inbox/operator.ts';
 import { typingTopic } from '../inbox/shared.ts';
@@ -24,6 +25,8 @@ const visitorMessage = {
   id: messages.id,
   conversationId: messages.conversationId,
   content: messages.content,
+  /** The team's rich text, or a core agent's answer as HTML (`withAgentHtml`); null for plain text. */
+  html: messages.html,
   attachments: messages.attachments,
   /** What a core agent showed below its answer. */
   blocks: messages.blocks,
@@ -175,7 +178,9 @@ const messagesOf = async (
     .orderBy(...newestFirst.orderBy)
     .limit(limit + 1);
 
-  return newestFirst.page(tx, rows, limit);
+  const page = await newestFirst.page(tx, rows, limit);
+
+  return { ...page, items: page.items.map(withAgentHtml) };
 };
 
 /** A page of messages as the visitor sees them. */
@@ -239,6 +244,7 @@ const deliver = async (
     id: message.id,
     conversationId: message.conversationId,
     content: message.content,
+    html: null,
     attachments: message.attachments,
     blocks: message.blocks,
     surveyId: message.surveyId,
