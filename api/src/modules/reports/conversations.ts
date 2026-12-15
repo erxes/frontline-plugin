@@ -20,7 +20,7 @@ import { compileFilter } from '../filter.ts';
 import { reads } from '#/orpc.ts';
 import { overdueReply } from '../inbox/replyClock.ts';
 import { visibleIntegrations } from '../inbox/shownIn.ts';
-import { conversationFilter } from '../inbox/conversations.ts';
+import { conversationFilter } from '../inbox/conversationFilter.ts';
 import { conversationKind } from '../inbox/kinds.ts';
 import {
   averageSeconds,

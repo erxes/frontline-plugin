@@ -32,12 +32,19 @@ const groupOpen = storedFamily({
 /** The inbox filtered by `rules`, as the filter bar keeps it in the address. */
 const filterOf = (...rules: TConditionRule[]): TConditionGroup => ({ match: 'all', rules });
 
-/** The rule that narrows the inbox to one kind of integration, such as `messenger`. */
-export const kindRule = (kind: string): TConditionRule => ({
-  path: 'subject.kind',
-  op: 'in',
-  value: [kind],
-});
+/**
+ * The rules that narrow the inbox to one kind of integration, such as `messenger`. A form's
+ * conversations are its submissions, and the ones copied from before arrive resolved, so the
+ * Form link lists every status; other kinds hide resolved ones, as the inbox does.
+ */
+export const kindRules = (kind: string) => {
+  const rules: TConditionRule[] = [{ path: 'subject.kind', op: 'in', value: [kind] }];
+
+  if (kind === 'form')
+    rules.push({ path: 'subject.status', op: 'in', value: ['new', 'open', 'resolved'] });
+
+  return rules;
+};
 
 /** Unknown badges reserve space without announcing an invented count. */
 export const Count = ({

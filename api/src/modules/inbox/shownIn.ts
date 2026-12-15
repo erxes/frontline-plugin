@@ -52,8 +52,18 @@ export const carries = (by: Integrations, integrationId: string | typeof home.id
     ),
   );
 
-/** One row per home integration. Shared accounts count once, with only the channels the caller sees. */
-export const visibleIntegrations = (member: PluginMember) => {
+/**
+ * The inbox lists only the channels a member belongs to, and their personal inbox, whatever their
+ * role, as the old inbox did. One who manages every channel still sees them all in settings and
+ * reports, and opens any conversation by its link.
+ */
+export const INBOX_SCOPE = { ownOnly: true };
+
+/**
+ * One row per home integration. Shared accounts count once, with only the channels the caller
+ * sees: every channel for one who manages them all, unless `ownOnly` asks for their own.
+ */
+export const visibleIntegrations = (member: PluginMember, { ownOnly = false } = {}) => {
   const through = new QueryBuilder()
     .select({
       id: home.id,
@@ -68,12 +78,13 @@ export const visibleIntegrations = (member: PluginMember) => {
     .innerJoin(shownChannels, eq(shownChannels.id, shown.channelId))
     .$dynamic();
 
-  const theirs = managesAll(member)
-    ? through
-    : through.innerJoin(
-        shownMembers,
-        and(eq(shownMembers.channelId, shown.channelId), eq(shownMembers.userId, member.userId)),
-      );
+  const theirs =
+    managesAll(member) && !ownOnly
+      ? through
+      : through.innerJoin(
+          shownMembers,
+          and(eq(shownMembers.channelId, shown.channelId), eq(shownMembers.userId, member.userId)),
+        );
 
   return theirs
     .where(or(isNull(shownChannels.ownerId), eq(shownChannels.ownerId, member.userId)))
