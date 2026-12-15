@@ -11,7 +11,7 @@ import {
   IconUsers,
 } from '@tabler/icons-react';
 import { useMutation } from '@tanstack/react-query';
-import { DropdownMenu, Sidebar, useOpenRecord } from 'erxes-ui';
+import { Button, DropdownMenu, Sidebar, useOpenRecord, usePermissionCheck } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { CHANNELS_PATH } from '@/channels/useChannels.ts';
@@ -20,12 +20,14 @@ import { CHANNEL_TYPE } from '~/plugin.ts';
 import { channelSettingsPath } from '~/shared/channelScope.ts';
 import { useChange } from '~/shared/hooks.ts';
 import { useCan } from '~/shared/permissions.ts';
+import { MemberAvatars } from '~/shared/Person.tsx';
 import type { InboxChannel } from '~/shared/inboxes.ts';
 
 /** A channel's menu in the sidebar: its settings, and each of their sections straight away. */
 export const ChannelActions = ({ channel }: { channel: InboxChannel }) => {
   const { t } = useTranslation('frontline');
   const navigate = useNavigate();
+  const canViewMembers = usePermissionCheck().hasActionPermission('team.view');
 
   const sections = [
     { section: undefined, label: t('channel-settings', 'Channel settings'), icon: IconSettings },
@@ -40,8 +42,10 @@ export const ChannelActions = ({ channel }: { channel: InboxChannel }) => {
     <DropdownMenu>
       <DropdownMenu.Trigger
         render={
-          <Sidebar.MenuAction
-            showOnHover
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-5 shrink-0 group-focus-within/channel:opacity-100 group-hover/channel:opacity-100 data-popup-open:opacity-100 md:opacity-0"
             aria-label={t('channel-actions-of', '{{name}} actions', { name: channel.name })}
           />
         }
@@ -49,15 +53,20 @@ export const ChannelActions = ({ channel }: { channel: InboxChannel }) => {
         <IconDots />
       </DropdownMenu.Trigger>
       <DropdownMenu.Content side="right" align="start" className="w-56">
-        {sections.map(({ section, label, icon: Icon }) => (
-          <DropdownMenu.Item
-            key={label}
-            onClick={() => void navigate(channelSettingsPath(channel.id, section))}
-          >
-            <Icon />
-            {label}
-          </DropdownMenu.Item>
-        ))}
+        {sections
+          .filter(({ section }) => section !== 'members' || canViewMembers)
+          .map(({ section, label, icon: Icon }) => (
+            <DropdownMenu.Item
+              key={label}
+              onClick={() => void navigate(channelSettingsPath(channel.id, section))}
+            >
+              <Icon />
+              {label}
+              {section === 'members' && !channel.personal && channel.memberIds.length > 0 && (
+                <MemberAvatars ids={channel.memberIds} compact />
+              )}
+            </DropdownMenu.Item>
+          ))}
       </DropdownMenu.Content>
     </DropdownMenu>
   );

@@ -1,20 +1,12 @@
 import {
-  IconCaretRightFilled,
-  IconCircles,
+  IconChevronRight,
   IconGitBranch,
   IconMinus,
   IconPlus,
   IconTicket,
   IconUser,
 } from '@tabler/icons-react';
-import {
-  Button,
-  Collapsible,
-  IconComponent,
-  Sidebar,
-  storedFamily,
-  usePermissionCheck,
-} from 'erxes-ui';
+import { Button, Collapsible, IconComponent, Sidebar, storedFamily } from 'erxes-ui';
 import { useAtom } from 'jotai';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -26,7 +18,6 @@ import { useCan } from '~/shared/permissions.ts';
 import { channelOfPath, channelPath } from '~/shared/channelScope.ts';
 import { channelTicketsPath, PIPELINE_PARAM } from '~/shared/listPath.ts';
 import { type InboxChannel as Channel, useInboxAccess } from '~/shared/inboxes.ts';
-import { MemberAvatars } from '~/shared/Person.tsx';
 import { inboxKindsOf, KindIcon, useKindNames } from '~/shared/kinds.tsx';
 import { ChannelActions, ChannelsMenu } from './ChannelMenus.tsx';
 import {
@@ -103,16 +94,12 @@ export const ChannelItem = ({ channel, badge }: { channel: Channel; badge?: Chan
   const to = useInboxDestination(channel.id);
   const works = useCan()('channelView');
 
-  const faces =
-    usePermissionCheck().hasActionPermission('team.view') &&
-    !channel.personal &&
-    channel.memberIds.length > 0;
-
   const kinds = channel.kinds.flatMap(inboxKindsOf);
   const filteredBy = useIsFilteredBy();
   const active = inside && (!open || !kinds.some((kind) => filteredBy(kindRule(kind))));
   const name = channel.personal ? t('my-inbox', 'My inbox') : channel.name;
-  const Icon = channel.personal ? IconUser : IconCircles;
+  // Keep a short team or region suffix visible when channels share a long prefix.
+  const suffix = name.match(/ \S{1,5}$/u)?.[0];
 
   return (
     <Collapsible
@@ -133,25 +120,32 @@ export const ChannelItem = ({ channel, badge }: { channel: Channel; badge?: Chan
               />
             }
           >
-            <IconCaretRightFilled className="size-3 text-muted-foreground transition-transform group-data-open/channel:rotate-90" />
+            <IconChevronRight className="size-3.5 text-muted-foreground transition-transform group-data-open/channel:rotate-90" />
           </Collapsible.Trigger>
         )}
         <Sidebar.MenuButton
-          size="multiline"
-          className="group/team flex-1 items-center"
+          className="flex-1"
           isActive={active}
-          tooltip={name}
+          tooltip={{
+            children: name,
+            className: 'max-w-xs wrap-anywhere',
+            sideOffset: works ? 28 : 8,
+          }}
           tooltipVisibility="always"
           render={<Link to={to} aria-current={active ? 'page' : undefined} {...prefetch(to)} />}
         >
-          {channel.icon ? <IconComponent name={channel.icon} /> : !faces && <Icon />}
-          <span className="min-w-0 flex-1">
-            <span className="line-clamp-2 wrap-anywhere group-focus-visible/team:line-clamp-none">
-              {name}
+          <div className="flex min-w-0 flex-1 items-center gap-1">
+            {channel.icon ? (
+              <IconComponent name={channel.icon} className="size-3.5 shrink-0" />
+            ) : (
+              channel.personal && <IconUser className="size-3.5 shrink-0" />
+            )}
+            <span className="flex min-w-0 flex-1 truncate">
+              <span className="truncate">{suffix ? name.slice(0, -suffix.length) : name}</span>
+              {suffix && <span className="shrink-0 whitespace-pre">{suffix}</span>}
             </span>
-          </span>
-          {faces && <MemberAvatars ids={channel.memberIds} compact />}
-          <Count count={badge?.unread} />
+            <Count count={badge?.unread} compact />
+          </div>
         </Sidebar.MenuButton>
         {works && <ChannelActions channel={channel} />}
       </div>
