@@ -60,6 +60,14 @@ test('the sidebar’s queues and channels filter the inbox and count what waits 
   await expect(conversations.getByRole('listitem')).toHaveCount(2);
   await expect(channelInbox).toHaveAttribute('data-active', 'true');
 
+  // Previewing the newest thread leaves both messages unread until the member engages.
+  const pane = member.getByRole('region', { name: 'Conversation', exact: true });
+  await expect(pane).toContainText('Where is my parcel');
+  await expect(conversations.locator('[aria-current="true"]')).toContainText('Where is my parcel');
+  await expect(channelInbox.getByLabel('2 unread')).toBeVisible();
+  await member.keyboard.press('Escape');
+  await expect(pane).toBeHidden();
+
   // The work queues come first, above the channels, as the old sidebar had them.
   const [queuesBox, channelsBox] = await Promise.all([
     queues.boundingBox(),
@@ -118,9 +126,7 @@ test('the sidebar’s queues and channels filter the inbox and count what waits 
 
   // A link straight to a conversation reads it too, and the channel has nothing left unread.
   await member.goto(`${INBOX}?conversationId=${parcelId}`);
-  await expect(member.getByRole('region', { name: 'Conversation' })).toContainText(
-    'Where is my parcel',
-  );
+  await expect(pane).toContainText('Where is my parcel');
   await expect(channelInbox.getByLabel(/unread/)).toBeHidden();
 });
 
