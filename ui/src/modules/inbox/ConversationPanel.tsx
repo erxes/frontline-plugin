@@ -29,6 +29,7 @@ import { useConversationCustomer } from './ConversationIdentity.tsx';
 import { VisitorPresence } from './ConversationPresence.tsx';
 import { LinkedTickets } from './ConversationTickets.tsx';
 import { useStatusNames } from './InboxFilter.tsx';
+import { TakenContact } from './TakenContact.tsx';
 import { type Conversation, useConversation, useConversationSignal } from './queries.ts';
 import { useSetStatus } from './changes.ts';
 
@@ -67,6 +68,7 @@ const Customer = ({ conversation }: { conversation: Conversation }) => {
           {customer.primaryPhone}
         </InfoRow>
       )}
+      <TakenContact conversation={conversation} lead={customer} />
     </PanelSection>
   );
 };
