@@ -102,8 +102,14 @@ test('calls from a phone line show in the call history as they happen, and open 
   await expect(page.getByText(`Incoming call from ${answered}`).first()).toBeVisible();
   await expect(page.getByRole('button', { name: /^Edit tags/ })).toContainText(tag);
 
-  // The conversation's header opens its call again, with the call's times and recording.
-  await page.getByRole('button', { name: 'Open the call' }).click();
+  // The call shows above the thread: how it ended, its recording and Call back, and it opens the
+  // call's own panel with its times.
+  const callCard = page.getByRole('region', { name: 'Call', exact: true });
+
+  await expect(callCard).toContainText('Answered');
+  await expect(callCard).toContainText('No recording');
+  await expect(callCard.getByRole('button', { name: /Call back/ })).toBeVisible();
+  await callCard.getByRole('button', { name: 'Open the call' }).click();
   await expect(recordPanel(page)).toContainText('Answered');
   await expect(recordPanel(page)).toContainText('No recording');
 
@@ -159,6 +165,73 @@ test('the queues dashboard lists the queues of the PBXs the member answers', asy
 /** The softphone's ask for the member's SIP lines, which core's floating widget makes on load. */
 const linesAsked = (page: Page) =>
   page.waitForResponse((response) => response.url().includes('/rpc/calls/phone/lines'));
+
+test('keypad, contacts and callbacks confirm the number on the right line', async ({ page }) => {
+  const lines = ['Main', 'Sales', 'Away'].map((name, i) => ({
+    accountId: name,
+    name,
+    extension: String(4001 + i),
+    password: 'test',
+    webSocketUrl: `wss://${name.toLowerCase()}.invalid/ws`,
+  }));
+
+  const calls = ['Sales', 'Away'].map((accountId, i) => ({
+    id: accountId,
+    accountId,
+    customerId: accountId,
+    customerPhone: `+976 (88) 12-000${i}`,
+    direction: 'incoming',
+    status: 'missed',
+    durationSec: null,
+    startedAt: new Date().toISOString(),
+  }));
+
+  const data = [{ id: 'ann', firstName: 'Ann', primaryPhone: '9912 0002' }];
+  await page.route('**/rpc/calls/phone/lines', (route) => route.fulfill({ json: { json: lines } }));
+  await page.route('**/rpc/calls/phone/iceServers', (route) =>
+    route.fulfill({ json: { json: [] } }),
+  );
+  await page.route('**/rpc/calls/list', (route) => route.fulfill({ json: { json: { calls } } }));
+  await page.route('**/core/v1/customers?*', (route) => route.fulfill({ json: { data } }));
+  // Only registration is answered. No socket connects to a phone exchange.
+  const invites: string[] = [];
+  await page.routeWebSocket('wss://*.invalid/ws', (socket) => {
+    socket.onMessage((message) => {
+      if (typeof message !== 'string') return;
+
+      if (message.startsWith('INVITE ')) invites.push(message);
+
+      if (!message.startsWith('REGISTER ')) return;
+      const status = socket.url().includes('away.') ? '403 Forbidden' : '200 OK';
+      socket.send(message.replace(/^REGISTER [^\r]+/, 'SIP/2.0 ' + status));
+    });
+  });
+
+  await page.goto(PHONE);
+  const input = page.getByRole('textbox', { name: 'Phone number' });
+  const review = page.getByRole('alertdialog');
+  const cancel = review.getByRole('button', { name: 'Cancel' });
+  await input.fill('9911-2233');
+  await expect(page.getByRole('button', { name: 'Call', exact: true })).toBeEnabled();
+  await input.press('Enter');
+  await expect(review).toContainText('Call 99112233 from Main, ext. 4001?');
+  await cancel.click();
+  await page.getByRole('tab', { name: 'Contacts' }).click();
+  await page.getByRole('button', { name: /Ann.*9912/ }).click();
+  await expect(review).toContainText('Call 99120002 from Main, ext. 4001?');
+  await cancel.click();
+  await page.getByRole('tab', { name: 'Recent calls' }).click();
+  await page.getByRole('button', { name: /Call back.*0000/ }).click();
+  await expect(review).toContainText('Call +97688120000 from Sales, ext. 4002?');
+  await cancel.click();
+  await page.getByRole('tab', { name: 'Recent calls' }).click();
+  await page.getByRole('button', { name: /Call back.*0001/ }).click();
+  await expect(page.getByText('Offline', { exact: true }).first()).toBeVisible();
+  await page.getByRole('tab', { name: 'Recent calls' }).click();
+  await expect(page.getByRole('button', { name: /Offline.*Call back.*0001/ })).toBeDisabled();
+  await expect(review).toHaveCount(0);
+  expect(invites).toEqual([]);
+});
 
 test('the softphone asks for the SIP lines of the member on every page, and shows none without one', async ({
   page,

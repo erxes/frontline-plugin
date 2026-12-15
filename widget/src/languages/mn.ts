@@ -4,6 +4,7 @@
  * a visitor can meet are here too, which `messageOf` looks up.
  */
 export const MN = {
+  'AI agent': 'AI агент',
   '1 article': '1 нийтлэл',
   '{count} articles': '{count} нийтлэл',
   '{from}–{to} the next day': '{from}–маргааш нь {to}',

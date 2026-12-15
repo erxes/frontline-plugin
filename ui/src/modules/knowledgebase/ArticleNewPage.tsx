@@ -1,5 +1,6 @@
 import { useMutation } from '@tanstack/react-query';
-import { Button, Editor, Input, PageContainer, ScrollArea, Skeleton, toast } from 'erxes-ui';
+import { Button, Editor, PageContainer, ScrollArea, Skeleton, toast } from 'erxes-ui';
+import { ArticleHeading } from './ArticleHeading.tsx';
 import { type KeyboardEvent, type SubmitEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -128,15 +129,10 @@ const ArticleForm = ({ topicId }: { topicId: string }) => {
     <form onSubmit={form.submit} {...drop.handlers} className="flex min-h-0 flex-1 flex-col">
       <ScrollArea className="min-h-0 flex-1">
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-6 py-8">
-          <Input
-            variant="flush"
-            text="title"
+          <ArticleHeading
             required
             pattern=".*\S.*"
-            maxLength={200}
-            aria-label={t('title', 'Title')}
             title={t('kb-enter-article-title', 'Enter article title')}
-            placeholder={t('title', 'Title')}
             value={draft.title}
             onChange={(event) => edit({ title: event.target.value })}
             onKeyDown={toBody}

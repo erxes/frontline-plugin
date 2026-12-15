@@ -9,6 +9,10 @@ vi.mock('#/core.ts', async (importOriginal) =>
   (await import('#/test/coreUnits.ts')).unitsStandIn(await importOriginal()),
 );
 
+vi.mock('@erxes/plugin-sdk', async (importOriginal) =>
+  (await import('#/modules/integrations/__tests__/standIns.ts')).sdkStandIn(await importOriginal()),
+);
+
 const agent = [PERMISSIONS.channelView];
 
 /** An organisation's owner, a channel with `teammate` in it, and a pipeline with its statuses by stage. */
@@ -236,6 +240,22 @@ describe('tickets', () => {
       teammate.tickets.bulkUpdate({ ids: [a.id], statusId: targetStatuses[0]?.id ?? '' }),
     ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 
+    const blocked = targetStatuses.find((row) => row.type === 3)?.id ?? '';
+    const transfer = { ids: [a.id, b.id], pipelineId: target.id };
+    await owner.pipelines.statuses.update({ id: blocked, canMoveMemberIds: ['other'] });
+    await expect(teammate.tickets.bulkUpdate(transfer)).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    });
+    expect((await owner.tickets.get({ id: a.id })).pipelineId).toBe(pipeline.id);
+    await owner.pipelines.statuses.update({
+      id: blocked,
+      canMoveMemberIds: [],
+      visibilityType: 'private',
+    });
+    await expect(teammate.tickets.bulkUpdate(transfer)).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    });
+    await owner.pipelines.statuses.update({ id: blocked, visibilityType: 'public' });
     const moved = await teammate.tickets.bulkUpdate({ ids: [a.id, b.id], pipelineId: target.id });
     const typeOf = (id: string) => targetStatuses.find((status) => status.id === id)?.type;
 

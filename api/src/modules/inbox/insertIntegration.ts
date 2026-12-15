@@ -5,7 +5,7 @@ import { and, asc, eq, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Tx } from '#/db/client.ts';
 import { integrations } from '#/db/inbox.ts';
-import { integrationAccounts } from '#/db/integrations.ts';
+import { connectedAccount, integrationAccounts } from '#/db/integrations.ts';
 import { publicKeys } from '#/db/public.ts';
 import { channels } from '#/db/schema.ts';
 import { Title } from '../fields.ts';
@@ -94,11 +94,14 @@ export const accountIn = async (
   tx: Tx,
   { accountId, kind, channelId }: { accountId: string; kind: string; channelId: string },
 ) => {
-  await tx
-    .select({ id: integrationAccounts.id })
+  const [account] = await tx
+    .select({ provider: integrationAccounts.provider })
     .from(integrationAccounts)
-    .where(eq(integrationAccounts.id, accountId))
+    .where(and(connectedAccount, eq(integrationAccounts.id, accountId)))
     .for('update');
+
+  if (account?.provider !== kind)
+    throw new ORPCError('NOT_FOUND', { message: 'No such integration account' });
 
   const [serving] = await tx
     .select({ id: integrations.id, name: channels.name })

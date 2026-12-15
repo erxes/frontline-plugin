@@ -61,9 +61,7 @@ test('call, ticket and conversation tiles on the home dashboard count the period
 
   // Core keeps the layout, so the tiles are still there after a reload.
   await page.reload();
-  await expect(
-    tileOf(page, 'Top numbers').getByRole('row').filter({ hasText: caller }),
-  ).toBeVisible();
+  await expect(row).toBeVisible();
   await expect(tileOf(page, 'Ticket summary')).toBeVisible();
 
   // The sidebar's Reports group unfolds to the overview: its headline numbers, then a card per report.
@@ -105,16 +103,57 @@ test('call, ticket and conversation tiles on the home dashboard count the period
   await expect(page.getByRole('region', { name: 'Summary' })).toContainText('Direct conversations');
 });
 
+test('a custom overview period uses both calendar clicks', async ({ page }) => {
+  await page.goto('/frontline/reports');
+  const summary = page.getByRole('region', { name: 'Summary' });
+  const period = summary.getByRole('combobox', { name: 'Period' });
+  await pick(page, period, 'Custom');
+  const dates = summary.getByRole('button', { name: /Custom/ });
+  await dates.click();
+  const calendar = page.getByRole('grid');
+  await calendar.getByText('10', { exact: true }).click();
+  await calendar.getByText('13', { exact: true }).click();
+  await expect(summary.getByLabel('From time')).toHaveValue('00:00');
+  await expect(summary.getByLabel('To time')).toHaveValue('00:00');
+  await dates.click();
+  await calendar.getByText('12', { exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(dates).toHaveText(/10.*13/);
+  await pick(page, period, 'Last year');
+  await pick(page, period, 'Custom');
+  await expect(dates).toHaveText(/Jan 1, .*Dec 31,/);
+});
+
+test('a failed overview chart retries only its own period', async ({ page }) => {
+  await page.goto('/frontline/reports');
+  const summary = page.getByRole('region', { name: 'Summary' });
+  const chart = tileOf(page, 'Conversations started');
+  await expect(summary).toContainText('Unresolved now');
+  const periods: string[] = [];
+  await page.route('**/rpc/reports/conversations', async (route) => {
+    const body = z
+      .object({ json: z.object({ from: z.string() }) })
+      .parse(route.request().postDataJSON());
+
+    periods.push(body.json.from);
+
+    if (periods.length === 1) await route.fulfill({ status: 500, body: 'Report timed out' });
+    else await route.continue();
+  });
+  await pick(page, chart.getByRole('combobox', { name: 'Period' }), 'Last 7 days');
+  await expect(chart.getByRole('alert')).toBeVisible();
+  await expect(summary).toContainText('Unresolved now');
+  await chart.getByRole('button', { name: 'Try again' }).click();
+  await expect(chart.getByRole('alert')).toBeHidden();
+  expect(periods).toEqual([periods[0], periods[0]]);
+});
+
 test('a ticket tile number opens the tickets it counts', async ({ page, api, request }) => {
   const rpc = await pluginApi(api, request);
-  const channel = await rpc('channels/create', { name: `Counted ${unique()}` }, Id);
+  const { id: channelId } = await rpc('channels/create', { name: `Counted ${unique()}` }, Id);
   const pipeline = `Counted ${unique()}`;
 
-  const { id: pipelineId } = await rpc(
-    'pipelines/create',
-    { channelId: channel.id, name: pipeline },
-    Id,
-  );
+  const { id: pipelineId } = await rpc('pipelines/create', { channelId, name: pipeline }, Id);
 
   const { statuses } = await rpc(
     'pipelines/choices',
@@ -272,9 +311,21 @@ test('a ticket report card changes its chart, downloads, lists its tickets and s
   await expectPage(page, 'Ticket');
   await expect(page.getByRole('region', { name: 'Summary' })).toContainText('Overdue now');
 
-  // The list card names the period's tickets, and its first cell opens one in the side panel.
-  const list = page.getByRole('region', { name: 'Tickets', exact: true });
+  const pagePeriod = page
+    .getByRole('region', { name: 'Summary' })
+    .getByRole('combobox', { name: 'Period' });
 
+  const list = page.getByRole('region', { name: 'Tickets', exact: true });
+  const listPeriod = list.getByRole('combobox', { name: 'Period' });
+  await pick(page, pagePeriod, 'Last 7 days');
+  await expect(listPeriod).toHaveText('Last 7 days');
+  await pick(page, listPeriod, 'Today');
+  await pick(page, pagePeriod, 'Last 90 days');
+  await expect(listPeriod).toHaveText('Today');
+  await list.getByRole('button', { name: 'Use page period' }).press('Enter');
+  await expect(listPeriod).toHaveText('Last 90 days');
+
+  // The list card names the period's tickets, and its first cell opens one in the side panel.
   await list.getByRole('button', { name, exact: true }).click();
   await expect(page).toHaveURL(new RegExp(ticket.id));
   await page.keyboard.press('Escape');
@@ -303,6 +354,9 @@ test('a ticket report card changes its chart, downloads, lists its tickets and s
   await page.reload();
   await expect(cards).toHaveCount(before + 1);
   await expect(cards.last().getByRole('table')).toBeVisible();
+  await pick(page, pagePeriod, 'Today');
+  await expect(card.getByRole('combobox', { name: 'Period' })).toHaveText('Today');
+  await expect(cards.last().getByRole('combobox', { name: 'Period' })).toHaveText('Last 90 days');
 
   await cards.last().getByRole('button', { name: 'Tickets by priority actions' }).click();
   await page.getByRole('option', { name: 'Remove chart' }).click();

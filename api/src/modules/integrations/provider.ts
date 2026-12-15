@@ -39,6 +39,8 @@ export interface InboundMessage {
    * has one: not a tap on a button, a quick reply, a file alone or a comment on a post.
    */
   forAgent?: boolean;
+  /** Claim context once with a new message. Only an active agent needs to load its text. */
+  agentContext?: (tx: Tx, integrationId: string) => Promise<(() => Promise<string>) | undefined>;
   /**
    * The team's own message to the customer, written outside erxes (such as Meta Business Suite):
    * kept as already sent, ending the customer's wait, and not heard as the customer's.
@@ -72,6 +74,8 @@ export interface InboundReaction {
 
 /** What one account's webhook events carry. */
 interface Inbound {
+  /** Runs after every entry in the delivery passed signature verification. */
+  beforeMessages?: () => Promise<void>;
   messages: InboundMessage[];
   reactions: InboundReaction[];
 }
@@ -146,8 +150,8 @@ interface ProviderSpec<Config, Secret> {
     everyMs: number;
     show: (account: OpenAccount<Config, Secret>, threadId: string) => Promise<unknown>;
   };
-  /** Stops the provider sending events for an account that is being removed. */
-  disconnect?: (account: OpenAccount<Config, Secret>) => Promise<void>;
+  /** Relay routes can be removed by id even after the account's credentials are gone. */
+  disconnect?: (tx: Tx, row: AccountRow) => Promise<void>;
   /**
    * Points the provider's events at frontline again, as connecting did, for an account whose
    * webhook stopped. `webhookKey` is the key its deliveries name it by.
@@ -179,6 +183,7 @@ export interface Person {
  */
 export const defineProvider = <Config, Secret>(spec: ProviderSpec<Config, Secret>) => ({
   name: spec.name,
+  disconnect: spec.disconnect,
   open: (row: AccountRow) => {
     const { react, typing, repair, history, pictureOf } = spec;
 
@@ -196,9 +201,6 @@ export const defineProvider = <Config, Secret>(spec: ProviderSpec<Config, Secret
       typing: typing && {
         everyMs: typing.everyMs,
         show: (threadId: string) => typing.show(account, threadId),
-      },
-      disconnect: async () => {
-        await spec.disconnect?.(account);
       },
       repair: async (webhookKey: string | null) => {
         await repair?.(account, webhookKey);

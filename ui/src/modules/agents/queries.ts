@@ -2,7 +2,7 @@ import { orpc as core } from '@erxes/core-contract/client';
 import type { InferClientInputs, InferClientOutputs } from '@orpc/client';
 import type { Client } from '@frontline/api';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { toast } from 'erxes-ui';
+import { toast, useConfirm } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { orpc } from '~/orpc.ts';
 import { PLUGIN } from '~/plugin.ts';
@@ -68,8 +68,9 @@ type SetAgent = InferClientInputs<Client>['integrations']['setAgent'];
 export const useSetAgent = () => {
   const { t } = useTranslation('frontline');
   const change = useAgentChange();
+  const { confirm } = useConfirm();
 
-  const { mutateAsync, mutate, isPending } = useMutation(
+  const { mutateAsync, isPending } = useMutation(
     orpc.integrations.setAgent.mutationOptions({
       ...change,
       onSuccess: () => {
@@ -79,18 +80,43 @@ export const useSetAgent = () => {
     }),
   );
 
-  return {
-    isPending,
-    set: (input: SetAgent) => mutate(input),
-    setAsync: (input: SetAgent) => mutateAsync(input),
+  const setAsync = async (input: SetAgent) => {
+    if (input.agentId) {
+      const agent = await orpc.integrations.reviewAgent
+        .call({ id: input.id, agentId: input.agentId })
+        .catch(change.onError);
+
+      if (!agent || !('sources' in agent)) return;
+      const { sources, reviewed } = agent;
+
+      if (agent.web) sources.push(t('agent-web-source', 'Web search'));
+      await confirm({
+        message: t(
+          'agent-confirm-sources',
+          'Let {{name}} answer customers? Sources include directly attached private articles. Review the list first. {{sources}}',
+          {
+            name: agent.name,
+            sources: sources.join(', ') || t('agent-no-sources', 'No sources attached'),
+          },
+        ),
+        options: { okLabel: t('agent-enable', 'Enable answers') },
+      });
+
+      return mutateAsync({ ...input, reviewed });
+    }
+
+    return mutateAsync(input);
   };
+
+  return { isPending, set: (input: SetAgent) => void setAsync(input).catch(() => null) };
 };
 
 /** The member's integrations an agent can answer: the active ones with someone at the other end. */
 export const useAnswerable = () =>
   useQuery({
     ...integrationsQuery,
-    select: (rows) => rows.filter((row) => row.isActive && !takesNotesOnly(row.kind)),
+    select: (rows) =>
+      rows.filter((row) => row.isActive && row.isConnected && !takesNotesOnly(row.kind)),
   });
 
 /** Asks for "delete" to be typed, then deletes the agent. */

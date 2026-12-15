@@ -204,7 +204,12 @@ const triggerCommentIn = async (
     .from(messages)
     .where(and(eq(messages.id, messageId), eq(messages.conversationId, conversation.id)));
 
-  return found?.id ?? null;
+  if (!found)
+    throw new ORPCError('UNPROCESSABLE_CONTENT', {
+      message: 'No such comment in this conversation',
+    });
+
+  return found.id;
 };
 
 /** The provider a send step's `type` replies through, or undefined for another action. */

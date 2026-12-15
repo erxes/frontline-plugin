@@ -14,6 +14,7 @@ import { useParams } from 'react-router-dom';
 import { ListError } from '~/shared/List.tsx';
 import { ReadOnly } from '~/shared/Panel.tsx';
 import { Media, Publishing } from './ArticleOptions.tsx';
+import { ArticleHeading } from './ArticleHeading.tsx';
 import { ArticleMenu, History, useEditArticle } from './ArticlePanel.tsx';
 import { CategorySelect } from './CategoryTree.tsx';
 import { KbHeader } from './KbHeader.tsx';
@@ -26,13 +27,11 @@ import { type ArticleDetail, useArticle, useKbAccess } from './useKnowledgeBase.
 const HeadText = ({
   value,
   label,
-  required,
   title,
   onSave,
 }: {
   value: string;
   label: string;
-  required?: boolean;
   /** The article's name, in the type a record's name takes. */
   title?: boolean;
   onSave: (text: string) => void;
@@ -42,7 +41,7 @@ const HeadText = ({
   const save = (event: FocusEvent<HTMLInputElement>) => {
     const next = event.currentTarget.value.trim();
 
-    if (required && !next) {
+    if (title && !next) {
       setText(value);
 
       return;
@@ -51,16 +50,16 @@ const HeadText = ({
     if (next !== value) onSave(next);
   };
 
-  return (
-    <Input
-      variant="flush"
-      aria-label={label}
-      placeholder={label}
-      value={text}
-      onChange={(event) => setText(event.target.value)}
-      onBlur={save}
-      text={title ? 'title' : 'default'}
-    />
+  const field = {
+    value: text,
+    onBlur: save,
+    onChange: (event: React.ChangeEvent<HTMLInputElement>) => setText(event.target.value),
+  };
+
+  return title ? (
+    <ArticleHeading {...field} />
+  ) : (
+    <Input variant="flush" aria-label={label} placeholder={label} {...field} />
   );
 };
 
@@ -75,7 +74,6 @@ const Body = ({ article, editable }: { article: ArticleDetail; editable: boolean
         <HeadText
           value={article.title}
           label={t('title', 'Title')}
-          required
           title
           onSave={(title) => edit({ title })}
         />

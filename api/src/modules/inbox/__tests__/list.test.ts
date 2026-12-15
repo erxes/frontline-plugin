@@ -125,6 +125,7 @@ describe('inbox list', () => {
       unread: 2,
       assignedToMe: 0,
       mentioned: 0,
+      participated: 0,
       unassigned: 2,
       awaitingResponse: 2,
       overdue: 0,
@@ -173,6 +174,14 @@ describe('inbox list', () => {
 
     // Answering reads it, so it leaves every count.
     await teammate.conversations.messages.create({ conversationId: first, content: 'On it' });
+
+    expect(
+      (
+        await teammate.conversations.list({
+          filter: rule('participantIds', 'in', ['me']),
+        })
+      ).conversations.map((row) => row.id),
+    ).toEqual([first]);
 
     expect(await teammate.conversations.counts({})).toMatchObject({
       unread: 1,
@@ -229,10 +238,9 @@ describe('inbox list', () => {
       { code: 'FORBIDDEN' },
     );
 
-    expect(await teammate.conversations.setTags({ ids, tagIds: [billing.id] })).toMatchObject([
-      { tagIds: [billing.id] },
-      { tagIds: [billing.id] },
-    ]);
+    expect(
+      await teammate.conversations.changeTags({ ids, action: 'add', tagId: billing.id }),
+    ).toMatchObject([{ tagIds: [billing.id] }, { tagIds: [billing.id] }]);
     expect(
       (await teammate.conversations.list({ filter: rule('tagIds', 'in', [billing.id]) }))
         .totalCount,
@@ -240,7 +248,11 @@ describe('inbox list', () => {
 
     // One conversation the member can't see fails the whole change.
     await expect(
-      teammate.conversations.setTags({ ids: [id, 'unseen'], tagIds: [] }),
+      teammate.conversations.changeTags({
+        ids: [id, 'unseen'],
+        action: 'remove',
+        tagId: billing.id,
+      }),
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
     expect(await teammate.conversations.get({ id })).toMatchObject({ tagIds: [billing.id] });
 

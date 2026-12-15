@@ -1,7 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query';
 import {
   Badge,
-  cn,
   Collapsible,
   listFilterQuery,
   Sidebar,
@@ -18,7 +17,8 @@ import { Link, useLocation } from 'react-router-dom';
 import { z } from 'zod';
 import { inboxPage } from '~/pages.ts';
 import { PLUGIN } from '~/plugin.ts';
-import { INBOX_PATH, listPath } from '~/shared/listPath.ts';
+import { useInboxAccess } from '~/shared/inboxes.ts';
+import { listPath } from '~/shared/listPath.ts';
 import { usePrefetch } from '~/shared/prefetch.ts';
 import { prefetchInbox } from './queries.ts';
 
@@ -53,31 +53,45 @@ export const useIsFilteredBy = () => {
   return (...rules: TConditionRule[]) => open === JSON.stringify(filterOf(...rules));
 };
 
-/**
- * A count at the row's end, unread unless `label` names what it counts; `beforeAction` leaves room
- * for the row's action button.
- */
+/** Unknown badges reserve space without announcing an invented count. */
 export const Count = ({
   count,
   label,
-  beforeAction,
+  compact,
 }: {
-  count: number;
+  count: number | undefined;
   label?: string;
-  beforeAction?: boolean;
+  compact?: boolean;
 }) => {
   const { t } = useTranslation('frontline');
   const format = useFormat();
 
-  if (!count) return null;
+  if (count === 0) return null;
+
+  if (count === undefined)
+    return (
+      <span
+        aria-hidden
+        className="ml-auto w-5 shrink-0 text-center text-muted-foreground"
+        title={t('count-unavailable', 'Count unavailable')}
+      >
+        …
+      </span>
+    );
+
+  const title = label ?? t('unread-count', '{{count}} unread', { count });
+  const value = count > 999 ? '999+' : format.number(count);
+
+  if (compact)
+    return (
+      <span className="shrink-0 text-xs tabular-nums" aria-label={title} title={title}>
+        {value}
+      </span>
+    );
 
   return (
-    <Badge
-      variant="secondary"
-      className={cn('ml-auto', beforeAction && 'mr-5')}
-      aria-label={label ?? t('unread-count', '{{count}} unread', { count })}
-    >
-      {format.number(count)}
+    <Badge variant="secondary" className="ml-auto shrink-0" aria-label={title} title={title}>
+      {value}
     </Badge>
   );
 };
@@ -101,38 +115,37 @@ export const useFilterLink = (path: string, ...rules: TConditionRule[]) => {
   return { active, to: active ? path : listPath(path, ...rules) };
 };
 
-/**
- * One queue or channel: a link that sets the inbox's filter to its rule, or clears it when that
- * filter is on already, with its unread count, an `action` button at its end, and under it
- * whatever `children` it opens.
- */
+/** A queue filters the inbox the member may open. */
 export const FilterLink = ({
   name,
   icon,
   rule,
   count,
-  action,
-  children,
+  label,
+  path,
 }: {
   name: string;
   icon: ReactNode;
   rule: TConditionRule;
-  count: number;
-  action?: ReactNode;
-  children?: ReactNode;
+  count: number | undefined;
+  label?: string;
+  path: string;
 }) => {
-  const { active, to } = useFilterLink(INBOX_PATH, rule);
+  const { active, to } = useFilterLink(path, rule);
   const prefetch = usePrefetchInbox();
 
   return (
     <Sidebar.MenuItem>
-      <Sidebar.MenuButton isActive={active} render={<Link to={to} {...prefetch(to)} />}>
+      <Sidebar.MenuButton
+        isActive={active}
+        tooltip={name}
+        tooltipVisibility="always"
+        render={<Link to={to} aria-current={active ? 'page' : undefined} {...prefetch(to)} />}
+      >
         {icon}
         <span className="min-w-0 flex-1 truncate">{name}</span>
-        <Count count={count} beforeAction={Boolean(action)} />
+        <Count count={count} label={label} />
       </Sidebar.MenuButton>
-      {action}
-      {children}
     </Sidebar.MenuItem>
   );
 };
@@ -152,7 +165,7 @@ export const NavGroup = ({
   action?: ReactNode;
   children: ReactNode;
 }) => {
-  const [open, setOpen] = useAtom(groupOpen(id));
+  const [open, setOpen] = useAtom(groupOpen(`${useInboxAccess()}:${id}`));
 
   return (
     <Collapsible open={open} onOpenChange={setOpen} render={<Sidebar.Group variant="compact" />}>

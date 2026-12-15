@@ -1,19 +1,22 @@
 import { IconCalendarPlus, IconMessage, IconSend, IconTrash, IconUser } from '@tabler/icons-react';
 import {
   Button,
+  Export,
   ListFilter,
   RecordTable,
   type RecordTableColumnDef,
   RecordTableInlineCell,
   type TListFilterField,
   useFormat,
+  useListFilterParams,
   useOpenRecord,
   ViewBar,
 } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { FORM_SUBMISSION_TYPE } from '~/plugin.ts';
 import { ListEmpty, ListError } from '~/shared/List.tsx';
-import { ContactChip } from '~/shared/Person.tsx';
+import { usePageCustomers } from '~/shared/customers.ts';
+import { ContactChip, PageCustomers } from '~/shared/Person.tsx';
 import { DeleteButton, RowActions, SelectionBar, TextCell } from '~/shared/Records.tsx';
 import { column as columnOf, PagedRows } from '~/shared/Table.tsx';
 import { useAnswerText } from './answers.ts';
@@ -33,9 +36,10 @@ const SentAt = ({ submission }: { submission: Submission }) => {
     <Button
       variant="ghost"
       className="min-w-0 justify-start"
+      title={format.dateTime(submission.createdAt)}
       onClick={() => open({ contentType: FORM_SUBMISSION_TYPE, contentId: submission.id })}
     >
-      <span className="truncate">{format.dateTime(submission.createdAt)}</span>
+      <span className="truncate">{format.relative(submission.createdAt)}</span>
     </Button>
   );
 };
@@ -70,7 +74,9 @@ const MoreCell = ({ submission, manage }: { submission: Submission; manage: bool
   );
 };
 
-/** A column for when it came, who sent it, then one per field of the form. */
+/** The customer chip already shows the name, so show the other answers first. */
+const nameField = (field: FormField) => Number(field.type.endsWith('Name'));
+
 const useColumns = (fields: FormField[], manage: boolean): RecordTableColumnDef<Submission>[] => {
   const { t } = useTranslation('frontline');
   const answerText = useAnswerText();
@@ -83,21 +89,27 @@ const useColumns = (fields: FormField[], manage: boolean): RecordTableColumnDef<
       size: 33,
     },
     ...(manage ? [RecordTable.checkboxColumnOf<Submission>()] : []),
-    column('createdAt', t('submitted-at', 'Sent at'), IconCalendarPlus, 180, (submission) => (
+    column('createdAt', t('submitted-at', 'Sent at'), IconCalendarPlus, 140, (submission) => (
       <RecordTableInlineCell>
         <SentAt submission={submission} />
       </RecordTableInlineCell>
     )),
-    column('customer', t('customer', 'Customer'), IconUser, 200, (submission) => (
+    column('customer', t('customer', 'Customer'), IconUser, 144, (submission) => (
       <RecordTableInlineCell>
         {submission.customerId && <ContactChip contentId={submission.customerId} />}
       </RecordTableInlineCell>
     )),
-    ...fields.map((field) =>
-      column(field.id, field.label ?? '', IconMessage, 200, (submission) => (
-        <TextCell value={answerText(submission.answers[field.id])} />
-      )),
-    ),
+    ...fields
+      .toSorted((a, b) => nameField(a) - nameField(b))
+      .map((field) =>
+        column(
+          field.id,
+          field.label ?? '',
+          IconMessage,
+          nameField(field) ? 120 : field.type === 'core:customer:email' ? 200 : 160,
+          (submission) => <TextCell value={answerText(submission.answers[field.id])} />,
+        ),
+      ),
   ];
 };
 
@@ -128,6 +140,7 @@ const useFields = (fields: FormField[]): TListFilterField[] => {
 export const FormSubmissions = ({ form, fields }: { form: Form; fields: FormField[] }) => {
   const { t } = useTranslation('frontline');
   const manage = form.canManage;
+  const { filter, search } = useListFilterParams();
   const { deleteSubmissions, isPending: deleting } = useDeleteSubmissions();
 
   const list = useSubmissions(form.id);
@@ -135,10 +148,23 @@ export const FormSubmissions = ({ form, fields }: { form: Form; fields: FormFiel
 
   const columns = useColumns(fields, manage);
 
+  const customers = usePageCustomers(
+    list.data?.pages.map((page) => page.submissions.map((row) => row.customerId)),
+  );
+
   return (
-    <>
+    <PageCustomers value={customers}>
       <ViewBar allLabel={t('all-submissions', 'All submissions')}>
-        <ListFilter id={LIST} fields={useFields(fields)} totalCount={totalCount} />
+        <ListFilter id={LIST} fields={useFields(fields)} totalCount={totalCount}>
+          <Export
+            recordType="frontline:form_submission"
+            getFilters={() => ({
+              formId: form.id,
+              ...(filter && { filter }),
+              ...(search && { search }),
+            })}
+          />
+        </ListFilter>
       </ViewBar>
       {error ? (
         <ListError error={error} />
@@ -153,7 +179,8 @@ export const FormSubmissions = ({ form, fields }: { form: Form; fields: FormFiel
         />
       ) : (
         <RecordTable.Provider
-          tableId="frontline_form_submissions"
+          key={JSON.stringify([form.id, filter, search])}
+          tableId={`frontline_form_submissions_${form.id}`}
           columns={columns}
           data={submissions}
           stickyColumns={['more', 'checkbox', 'createdAt']}
@@ -172,6 +199,6 @@ export const FormSubmissions = ({ form, fields }: { form: Form; fields: FormFiel
           )}
         </RecordTable.Provider>
       )}
-    </>
+    </PageCustomers>
   );
 };

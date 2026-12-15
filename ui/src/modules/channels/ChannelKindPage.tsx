@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 import { useCanConnect, useOutsideAccounts } from '@/integrations/ConnectMenu.tsx';
 import { integrationPage } from '@/integrations/keys.ts';
 import { useKindHints, useKindTitles } from '@/integrations/kindText.ts';
+import { useCan } from '~/shared/permissions.ts';
 import { INTEGRATION_TYPE } from '~/plugin.ts';
 import { KindIcon } from '~/shared/kinds.tsx';
 import { ChannelIntegrationList } from './ChannelIntegrations.tsx';
@@ -53,7 +54,7 @@ const AddAccount = ({ channel, kind }: { channel: Channel; kind: string }) => {
           </ul>
         </Card>
       )}
-      {free.length === 0 && (
+      {free.length === 0 && canConnect && (
         <p className="text-sm text-muted-foreground">
           {t(
             'no-free-accounts',
@@ -89,6 +90,7 @@ export const ChannelKindPage = ({ channel, kind }: { channel: Channel; kind: str
   const titles = useKindTitles();
   const hints = useKindHints();
   const title = titles[kind] ?? kind;
+  const canRead = useCan()('integrationView');
 
   return (
     <>
@@ -106,7 +108,7 @@ export const ChannelKindPage = ({ channel, kind }: { channel: Channel; kind: str
           <ChannelIntegrationList channelId={channel.id} kind={kind} />
         </Card>
       </Form.Section>
-      {channel.canManage && (
+      {channel.canManage && (kind === 'messenger' || canRead) && (
         <Form.Section title={t('add-kind', 'Add {{kind}}', { kind: title })}>
           {kind === 'messenger' ? (
             <Button

@@ -11,7 +11,15 @@ import {
   IconTable,
 } from '@tabler/icons-react';
 import { memberQueries } from '@erxes/core-contract/client';
-import { Badge, Button, ConditionsEditor, Popover, Select, type TConditionGroup } from 'erxes-ui';
+import {
+  Badge,
+  Button,
+  ConditionsEditor,
+  Popover,
+  Select,
+  Textarea,
+  type TConditionGroup,
+} from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { useCallFields } from '@/calls/CallFields.tsx';
 import { useInboxFields } from '@/inbox/InboxFilter.tsx';
@@ -21,10 +29,43 @@ import { useTicketReportFields } from '@/tickets/TicketFilter.tsx';
 import { ticketTags } from '@/tickets/TicketLinks.tsx';
 import { useTicketFields } from '@/tickets/TicketProperties.tsx';
 import { ActionsMenu } from '~/shared/Records.tsx';
-import type { Records } from './cards.ts';
+import type { CardSpec, Records } from './cards.ts';
 import type { TableFile } from './figures.tsx';
-import type { Look } from './look.ts';
+import { type Look, type SavedChart, useUpdateChart } from './look.ts';
 import type { Visual } from './period.ts';
+
+/** A saved chart can be renamed in place. Enter saves and Escape restores its name. */
+export const CardTitle = ({ spec, chart }: { spec: CardSpec; chart?: SavedChart }) => {
+  const { t } = useTranslation('frontline');
+  const update = useUpdateChart();
+
+  if (!chart) return <h3 className="text-sm font-semibold wrap-anywhere">{t(...spec.title)}</h3>;
+
+  return (
+    <Textarea
+      key={chart.name}
+      aria-label={t('chart-name', 'Chart name')}
+      variant="flat"
+      rows={1}
+      maxLength={200}
+      className="min-h-7 field-sizing-content"
+      defaultValue={chart.name}
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing || !['Escape', 'Enter'].includes(event.key)) return;
+        event.preventDefault();
+
+        if (event.key === 'Escape') event.currentTarget.value = chart.name;
+        event.currentTarget.blur();
+      }}
+      onBlur={({ currentTarget }) => {
+        const name = currentTarget.value.trim();
+        currentTarget.value = name || chart.name;
+
+        if (name && name !== chart.name) update.mutate({ id: chart.id, name });
+      }}
+    />
+  );
+};
 
 const VISUAL_ICONS = {
   area: IconChartArea,
@@ -120,7 +161,7 @@ export const FilterButton = ({
           </Button>
         }
       />
-      <Popover.Content className="w-xl" align="end">
+      <Popover.Content className="w-xl max-w-screen" align="end">
         <FilterEditor
           records={records}
           value={look.filter}
@@ -160,6 +201,7 @@ export const VisualPick = ({
       <Select.Trigger className="h-7 w-auto" aria-label={t('chart-type', 'Chart type')}>
         <Select.Value>
           <Icon className="size-4" />
+          <span className="sr-only">{names[value]}</span>
         </Select.Value>
       </Select.Trigger>
       <Select.Content>

@@ -22,7 +22,10 @@ export const SEND_DEADLINE = sql`interval '15 minutes'`;
 /** Whether the reply waited on its send job past `SEND_DEADLINE`. */
 export const overdue = sql`(${messages.deliveryStatus} in ('queued', 'sending') and ${messages.queuedAt} < now() - ${SEND_DEADLINE})`;
 
+export const fromAgent = sql<boolean>`(${messages.providerData} ->> 'agentId') is not null`;
+
 export const messageColumns = {
+  fromAgent,
   ...columns,
   deliveryStatus: sql<
     (typeof DELIVERY_STATUSES)[number] | null

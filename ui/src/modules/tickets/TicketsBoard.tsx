@@ -1,11 +1,12 @@
-import { IconCalendarX } from '@tabler/icons-react';
+import { IconCalendarPlus } from '@tabler/icons-react';
 import { Board, type BoardMove, useFormat, useOpenRecord } from 'erxes-ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { TICKET_TYPE } from '~/plugin.ts';
 import { SlaBadge } from './SlaBadge.tsx';
-import { AssigneeCell, PriorityCell, TicketMenu } from './TicketCells.tsx';
-import { TicketTags } from './TicketLinks.tsx';
+import { PriorityCell, StatusCell, TicketMenu, TicketNumber } from './TicketCells.tsx';
+import { AssigneeRowPicker, TargetDateRowPicker } from './TicketRowCells.tsx';
+import { TicketTagCell } from './TicketLinks.tsx';
 import { TicketPropertyBadges } from './TicketProperties.tsx';
 import { usePipelineStatuses } from './TicketList.tsx';
 import {
@@ -17,13 +18,10 @@ import {
 
 type Status = ReturnType<typeof usePipelineStatuses>[number];
 
-/**
- * A ticket on the board, as the old board's card: its number and name, its target date, SLA,
- * tags and properties, and under them its priority and assignee, each changed on the card.
- * Drag it anywhere on it to another status; click it to open it.
- */
+/** Only the title starts a drag. The footer owns its mouse, touch and keyboard events. */
 const TicketCard = ({ ticket, act }: { ticket: TicketRow; act: TicketRowActions }) => {
   const format = useFormat();
+  const { t } = useTranslation('frontline');
   const { open } = useOpenRecord();
 
   return (
@@ -32,34 +30,41 @@ const TicketCard = ({ ticket, act }: { ticket: TicketRow; act: TicketRowActions 
       title={ticket.name}
       onOpen={() => open({ contentType: TICKET_TYPE, contentId: ticket.id })}
       footer={
-        <div className="flex min-w-0 items-center gap-1 text-xs">
-          <PriorityCell ticket={ticket} act={act} />
-          <span className="min-w-0 flex-1">
-            <AssigneeCell ticket={ticket} act={act} />
-          </span>
-          <TicketMenu ticket={ticket} act={act} />
+        <div
+          className="flex min-w-0 cursor-default flex-col gap-1 text-xs"
+          role="toolbar"
+          tabIndex={-1}
+          aria-label={ticket.name}
+          onMouseDown={(event) => event.stopPropagation()}
+          onTouchStart={(event) => event.stopPropagation()}
+          onKeyDown={(event) => event.stopPropagation()}
+        >
+          <TicketNumber number={ticket.number} />
+          <div className="flex min-w-0 items-center gap-1">
+            <span className="min-w-0 flex-1">
+              <StatusCell ticket={ticket} act={act} />
+            </span>
+            <PriorityCell ticket={ticket} act={act} />
+          </div>
+          <TicketTagCell ticket={ticket} act={act} />
+          <TicketPropertyBadges ticket={ticket} />
+          <div className="flex items-center gap-1">
+            <SlaBadge ticket={ticket} />
+            <span className="ml-auto" />
+            <AssigneeRowPicker ticket={ticket} act={act} />
+            <TicketMenu ticket={ticket} act={act} />
+          </div>
+          <div className="group/list-row flex items-center justify-between text-muted-foreground">
+            <span className="flex items-center gap-1">
+              <IconCalendarPlus className="size-3.5" aria-label={t('created-at', 'Created at')} />
+              {format.date(ticket.createdAt)}
+            </span>
+            <TargetDateRowPicker ticket={ticket} act={act} />
+          </div>
         </div>
       }
     >
-      <span className="line-clamp-2 text-sm font-medium">
-        {ticket.number && (
-          <span className="mr-1.5 font-normal text-muted-foreground">{ticket.number}</span>
-        )}
-        {ticket.name}
-      </span>
-      <span className="flex flex-wrap items-center gap-1.5 text-xs empty:hidden">
-        {ticket.targetDate && (
-          <span className="flex items-center gap-1 text-muted-foreground">
-            <IconCalendarX className="size-3.5" />
-            {format.date(ticket.targetDate)}
-          </span>
-        )}
-        <SlaBadge ticket={ticket} />
-        <TicketTags tagIds={ticket.tagIds} max={3} />
-      </span>
-      <span className="empty:hidden">
-        <TicketPropertyBadges ticket={ticket} />
-      </span>
+      <span className="line-clamp-2 text-sm font-medium">{ticket.name}</span>
     </Board.Card>
   );
 };
@@ -77,10 +82,15 @@ const StatusColumn = memo(function StatusColumn({ status }: { status: Status }) 
       title={status.name}
       color={status.color ?? undefined}
       count={column.totalCount ?? '·'}
-      add={{
-        label: t('add-ticket-to', 'Add a ticket to {{status}}', { status: status.name }),
-        onClick: () => openNew(TICKET_TYPE, { pipelineId: status.pipelineId, statusId: status.id }),
-      }}
+      add={
+        status.canMove
+          ? {
+              label: t('add-ticket-to', 'Add a ticket to {{status}}', { status: status.name }),
+              onClick: () =>
+                openNew(TICKET_TYPE, { pipelineId: status.pipelineId, statusId: status.id }),
+            }
+          : undefined
+      }
       loading={column.isPending}
       error={column.error?.message}
       empty={t('no-tickets-in-status', 'No tickets here')}
@@ -103,7 +113,13 @@ export const TicketsBoard = () => {
   const act = useTicketRowActions();
 
   const move = ({ id, columnId, fromColumnId }: BoardMove) => {
-    if (columnId !== fromColumnId) act.edit(id, { statusId: columnId });
+    if (
+      columnId !== fromColumnId &&
+      [columnId, fromColumnId].every((target) =>
+        statuses.some((status) => status.id === target && status.canMove),
+      )
+    )
+      act.edit(id, { statusId: columnId });
   };
 
   return (

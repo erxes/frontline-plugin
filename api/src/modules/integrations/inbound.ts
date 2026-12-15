@@ -9,8 +9,8 @@ import { customerFor } from '../inbox/customers.ts';
 import { receiveIn } from '../inbox/receive.ts';
 import { signalConversations, signalMembers } from '../inbox/shared.ts';
 import { FileRefused, storeFile } from '../files.ts';
-import { markRefused } from './accounts.ts';
-import { askPictures } from './pictures.ts';
+import { markRefused } from './health.ts';
+import { askProfiles } from './pictures.ts';
 import {
   type AccountRow,
   type InboundMessage,
@@ -19,7 +19,7 @@ import {
   type ProviderName,
 } from './provider.ts';
 import { providerOf } from './providers/index.ts';
-import { activeIntegrationOf } from './store.ts';
+import { activeIntegrationOf, stillConnected } from './store.ts';
 
 /** The event a provider's new message publishes, for the providers that have one. */
 const RECEIVED: Partial<Record<ProviderName, { type: string }>> = MESSAGE_RECEIVED;
@@ -31,16 +31,20 @@ const AUTHORS_AT_ONCE = 4;
 
 /**
  * The core customer of each author of `inbound`, by their provider id, each asked for once, with
- * their profile picture asked for once too. An author core refuses, such as a name with a NUL
+ * their profile checked in the background. An author core refuses, such as a name with a NUL
  * byte, is logged and left out.
  */
 const customersOf = async (row: AccountRow, inbound: InboundMessage[]) => {
-  const authors = [...new Map(inbound.map(({ author }) => [author.externalId, author])).values()];
+  const authors = new Map<string, InboundMessage['author']>();
+
+  for (const { author } of inbound)
+    if (author.name || !authors.has(author.externalId)) authors.set(author.externalId, author);
+
   const limit = pLimit(AUTHORS_AT_ONCE);
-  const { whoIs } = providerOf(row.provider).open(row);
+  const { whoIs, pictureOf } = providerOf(row.provider).open(row);
 
   const found = await Promise.all(
-    authors.map((author) =>
+    [...authors.values()].map((author) =>
       limit(async () => {
         const customerId = await customerFor(row.orgId, {
           source: row.provider,
@@ -68,7 +72,7 @@ const customersOf = async (row: AccountRow, inbound: InboundMessage[]) => {
     found.flatMap(([id, customerId]) => (customerId ? [[id, customerId] as const] : [])),
   );
 
-  await askPictures(row, [...customers.keys()]);
+  if (customers.size && pictureOf) await askProfiles(row, [...customers.keys()], authors);
 
   return customers;
 };
@@ -182,6 +186,8 @@ export const deliverInbound = async <T extends InboundMessage>(
       const { content, attachments } = await withFiles(row, integrationId, message);
 
       const kept = await withOrg(row.orgId, async (tx) => {
+        if (!(await stillConnected(tx, row))) return null;
+
         const received = await receiveIn(tx, row.orgId, {
           integrationId,
           customerId,
@@ -203,7 +209,12 @@ export const deliverInbound = async <T extends InboundMessage>(
         changed.push(received.changed);
         await message.kept?.(tx, received.message);
 
-        return received.message;
+        const context =
+          message.forAgent && !message.sentAt
+            ? await message.agentContext?.(tx, integrationId)
+            : undefined;
+
+        return { message: received.message, context };
       }).catch(async (error: unknown) => {
         if (!refusedData(error)) throw error;
 
@@ -219,7 +230,7 @@ export const deliverInbound = async <T extends InboundMessage>(
 
       // Once it committed, and only the first time it arrives; history waits on no answer.
       if (kept && message.forAgent && !message.sentAt)
-        await submitToAgent(row.orgId, kept, customerId);
+        await submitToAgent(row.orgId, kept.message, customerId, kept.context);
     });
   } finally {
     if (changed.length > 0)
@@ -239,6 +250,8 @@ export const deliverReactions = async (row: AccountRow, reactions: InboundReacti
   if (!integrationId) return;
 
   await withOrg(row.orgId, async (tx) => {
+    if (!(await stillConnected(tx, row))) return;
+
     // One transaction: the changes go one after another on its connection.
     const changed = await inOrder(reactions, async (reaction) => {
       const [found] = await tx

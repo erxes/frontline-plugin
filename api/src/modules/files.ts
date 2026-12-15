@@ -119,7 +119,7 @@ export const endsWith = (value: SQL, ending: string) =>
   sql`right(${value}, ${ending.length}) = ${ending}`;
 
 /** Whether the attachments in `column` name the core file `id`, at the address core gives it. */
-export const carries = (column: AnyPgColumn, id: string) =>
+export const carries = (column: AnyPgColumn | SQL, id: string) =>
   sql`exists (
     select 1 from jsonb_array_elements(${column}) file
     where ${endsWith(sql`file->>'url'`, downloadPath(id))}

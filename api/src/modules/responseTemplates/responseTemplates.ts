@@ -5,7 +5,7 @@ import { createSelectSchema } from 'drizzle-zod';
 import { z } from 'zod';
 import { PERMISSIONS } from '#/permissions.ts';
 import type { Tx } from '#/db/client.ts';
-import { channelMembers, responseTemplates } from '#/db/schema.ts';
+import { channelMembers, editorText, responseTemplates } from '#/db/schema.ts';
 import { reads, writes } from '#/orpc.ts';
 import { channelFor, heldInChannels, managesAll } from '../channels/access.ts';
 import { compileFilter, type FilterFields } from '@erxes/plugin-sdk/filter';
@@ -24,18 +24,21 @@ const Template = createSelectSchema(responseTemplates).omit({ orgId: true }).ext
   canManage: z.boolean(),
 });
 
+const content = responseTemplates.content;
+const blocks = sql`case when pg_input_is_valid(${content}, 'jsonb') then jsonb_typeof(${content}::jsonb) = 'array' else false end`;
+const legacy = sql<string>`trim(${editorText(sql`${content}`)})`;
+
 /**
  * The words a member reads in the content: the text of erxes-ui's editor blocks, so a search
  * doesn't match their JSON keys. Content that isn't blocks is its own text.
  */
 const contentText = sql<string>`case
-  when pg_input_is_valid(${responseTemplates.content}, 'jsonb')
-    and jsonb_typeof(${responseTemplates.content}::jsonb) = 'array'
+  when ${blocks}
   then coalesce((
     select string_agg(part #>> '{}', ' ')
     from jsonb_path_query(${responseTemplates.content}::jsonb, 'strict $.** ? (@.type == "text").text') part
   ), '')
-  else ${responseTemplates.content}
+  else ${legacy}
 end`;
 
 /** Templates with whether `member` may change them, from their channel's membership. */
@@ -43,6 +46,7 @@ const templateRows = (tx: Tx, member: PluginMember) =>
   tx
     .select({
       ...templateColumns,
+      content: sql<string>`case when ${blocks} then ${content} else ${legacy} end`,
       canManage: sql<boolean>`(${channelMembers.role} = 'admin') is true or ${managesAll(member)}`,
     })
     .from(responseTemplates)

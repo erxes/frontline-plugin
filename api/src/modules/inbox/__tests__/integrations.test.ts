@@ -45,6 +45,39 @@ const setUp = async (orgId: string) => {
 };
 
 describe('integrations', () => {
+  it('lists permitted inboxes and sources without requiring channel management or counts', async () => {
+    const { channel, teammate, owner, integration } = await setUp('org-in-nav');
+    const mine = await teammate.channels.personal();
+
+    expect(await teammate.channels.inboxes({})).toEqual([
+      {
+        id: mine.id,
+        name: 'Personal inbox',
+        icon: null,
+        personal: true,
+        memberIds: ['teammate'],
+        kinds: [],
+      },
+      {
+        id: channel.id,
+        name: 'Support',
+        icon: null,
+        personal: false,
+        memberIds: channel.memberIds,
+        kinds: ['messenger'],
+      },
+    ]);
+    expect((await owner.channels.inboxes({})).map((row) => row.id)).toEqual([channel.id]);
+    expect(await clientAs('org-ib-counts-other').channels.inboxes({})).toEqual([]);
+
+    const agent = clientAs('org-in-nav', [PERMISSIONS.inboxView], 'agent');
+    const other = await owner.channels.create({ name: 'Sales', memberIds: ['agent'] });
+
+    expect(await agent.channels.inboxes({})).toMatchObject([{ id: other.id, memberIds: [] }]);
+    await owner.integrations.update({ id: integration.id, isActive: false });
+    expect(await owner.channels.inboxes({})).toMatchObject([{ kinds: [] }, { kinds: [] }]);
+  });
+
   it('checks a messenger’s settings and lets only channel admins connect one', async () => {
     const { channel, teammate, owner, integration } = await setUp('org-in-a');
 

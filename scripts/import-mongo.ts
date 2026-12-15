@@ -225,7 +225,13 @@ try {
             ...fields.map(([field, name]) => {
               const column = known.get(name) ?? { array: false, json: false, text: false };
 
-              return cell(fieldOf(copy, field), column);
+              const value = fieldOf(copy, field);
+
+              // A missing span in 3.0 meant half width. New fields default to full width.
+              return cell(
+                table === 'frontline_form_fields' && name === 'column' ? (value ?? 1) : value,
+                column,
+              );
             }),
           ],
         });

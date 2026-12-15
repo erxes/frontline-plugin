@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { expect, Id, pluginApi, test, unique } from './fixtures.ts';
+import { expect, Id, pluginApi, recordPanel, test, unique } from './fixtures.ts';
 
 /** A pipeline's statuses, by name. */
 const Choices = z.object({
@@ -45,12 +45,28 @@ test('each status of the list loads its own tickets, more as it scrolls', async 
   await expect(fresh.getByRole('listitem')).toHaveCount(50);
 
   // The group's end coming into view loads its next page.
+  await fresh.getByRole('checkbox', { name: 'Select Ask 50', exact: true }).click();
   await fresh.getByRole('listitem').last().scrollIntoViewIfNeeded();
   await expect(fresh.getByRole('listitem')).toHaveCount(51);
+  await expect(page.getByText('1 selected')).toBeVisible();
+
+  // Full view unmounts the list. Back and closing the panel both keep the second page in view.
+  const oldest = fresh.getByRole('button', { name: 'Ask 0', exact: true });
+  const panel = recordPanel(page);
+
+  await oldest.click();
+  await panel.getByRole('button', { name: 'Open full view' }).click();
+  await expect(oldest).toHaveCount(0);
+  await page.goBack();
+  await expect(oldest).toBeInViewport();
+  await panel.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(panel).toBeHidden();
+  await expect(oldest).toBeInViewport();
 
   // A folded group keeps its count and shows no rows; unfolded, it shows them again.
   await fresh.getByRole('button', { name: header(51) }).click();
   await expect(fresh.getByRole('listitem')).toHaveCount(0);
+  await expect(page.getByText('1 selected')).toBeHidden();
   await fresh.getByRole('button', { name: header(51) }).click();
   await expect(fresh.getByRole('listitem')).toHaveCount(51);
 });

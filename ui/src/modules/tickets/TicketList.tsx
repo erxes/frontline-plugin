@@ -1,15 +1,15 @@
 import { IconChevronDown, IconChevronRight, IconPlus } from '@tabler/icons-react';
 import { Button, Checkbox, cn, RecordList, Skeleton, stored, useOpenRecord } from 'erxes-ui';
-import { useAtom } from 'jotai';
-import { memo, type RefObject, useRef } from 'react';
+import { useAtom, useAtomValue } from 'jotai';
+import { memo, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { StageIcon } from '@/pipelines/StageIcon.tsx';
 import { PLUGIN, TICKET_TYPE } from '~/plugin.ts';
-import { LoadPage } from '~/shared/List.tsx';
+import { LoadPage, useListScroll } from '~/shared/List.tsx';
 import { type Paging, useLoadMore } from '~/shared/paging.ts';
 import { ListSelectionBar } from '~/shared/Records.tsx';
-import { TicketMenu } from './TicketCells.tsx';
+import { TicketMenu, TicketNumber } from './TicketCells.tsx';
 import {
   AssigneeRowPicker,
   PriorityRowPicker,
@@ -41,16 +41,11 @@ const TicketLine = ({ ticket, act }: { ticket: TicketRow; act: TicketRowActions 
     <span className="hidden md:flex">
       <PriorityRowPicker ticket={ticket} act={act} />
     </span>
-    {ticket.number && (
-      <span
-        aria-hidden
-        className="hidden w-16 shrink-0 truncate text-muted-foreground tabular-nums md:block"
-      >
-        {ticket.number}
-      </span>
-    )}
     <StatusRowPicker ticket={ticket} act={act} />
-    <TicketRowName ticket={ticket} />
+    <div className="flex min-w-0 flex-1 flex-col items-start">
+      <TicketRowName ticket={ticket} />
+      <TicketNumber number={ticket.number} />
+    </div>
     <span className="hidden max-w-48 @3xl:flex">
       <TicketTags tagIds={ticket.tagIds} />
     </span>
@@ -190,6 +185,7 @@ const StatusGroup = memo(function StatusGroup({
           <Button
             variant="ghost"
             size="icon"
+            disabled={!status.canMove}
             aria-label={t('add-ticket-to', 'Add a ticket to {{status}}', { status: status.name })}
             onClick={() =>
               openNew(TICKET_TYPE, { pipelineId: status.pipelineId, statusId: status.id })
@@ -217,9 +213,11 @@ const StatusGroup = memo(function StatusGroup({
 });
 
 /** The bulk bar for the picked tickets the status groups' lists hold. */
-const TicketSelection = () => {
+const TicketSelection = ({ statuses }: { statuses: Status[] }) => {
   const selection = RecordList.useSelection();
-  const picked = usePickedTickets(selection.ids);
+  const folded = useAtomValue(foldedGroups);
+  const open = statuses.map((status) => status.id).filter((id) => !folded.includes(id));
+  const picked = usePickedTickets(open, selection.ids);
 
   useRowKeys(selection);
 
@@ -227,6 +225,7 @@ const TicketSelection = () => {
     <ListSelectionBar shown={picked.map((ticket) => ticket.id)}>
       {(selected, clear) => (
         <TicketBulkActions
+          key={JSON.stringify(selected)}
           tickets={picked.filter((ticket) => selected.includes(ticket.id))}
           clear={clear}
         />
@@ -243,16 +242,16 @@ const TicketSelection = () => {
 export const TicketList = () => {
   const statuses = usePipelineStatuses();
   const act = useTicketRowActions();
-  const root = useRef<HTMLDivElement>(null);
+  const { root, restore } = useListScroll();
 
   return (
     <>
-      <div ref={root} className="min-h-0 flex-1 overflow-y-auto">
+      <div ref={restore} className="min-h-0 flex-1 overflow-y-auto">
         {statuses.map((status) => (
           <StatusGroup key={status.id} status={status} act={act} root={root} />
         ))}
       </div>
-      <TicketSelection />
+      <TicketSelection statuses={statuses} />
     </>
   );
 };

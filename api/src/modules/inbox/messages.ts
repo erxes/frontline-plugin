@@ -16,9 +16,13 @@ import { logger } from '#/logger.ts';
 import { reads, writes } from '#/orpc.ts';
 import { holdsEveryPermission } from '../channels/access.ts';
 import { MailHeaderFields, MailRecipientsInput } from '../integrations/providers/mailData.ts';
+import {
+  privateDeliveries,
+  PrivateDelivery,
+} from '../integrations/providers/metaPrivateReplyResult.ts';
 import { notifyMembers } from '../notify.ts';
 import { orderOf, PageInput } from '../paging.ts';
-import { Content, Html, writtenText } from './html.ts';
+import { Content, Html, withAgentHtml, writtenText } from './html.ts';
 import { takeOver } from './assign.ts';
 import { messageColumns, postMessage, queueSend } from './post.ts';
 import { Reaction, reactionsOf } from './reactions.ts';
@@ -37,7 +41,7 @@ export const Message = createSelectSchema(messages, {
   blocks: () => z.array(MessageBlock),
 })
   .omit({ orgId: true, providerData: true })
-  .extend(MailHeaderFields);
+  .extend({ ...MailHeaderFields, fromAgent: z.boolean() });
 
 /** The message `id` of a conversation the caller sees, locked, or NOT_FOUND. */
 const messageFor = async (tx: Tx, member: PluginMember, id: string) => {
@@ -70,6 +74,7 @@ const list = reads(PERMISSIONS.inboxView)
     z.object({
       messages: z.array(
         Message.extend({
+          ...PrivateDelivery,
           canEdit: z.boolean(),
           reactions: z.array(Reaction),
           quotedContent: z.string().nullable(),
@@ -79,7 +84,8 @@ const list = reads(PERMISSIONS.inboxView)
     }),
   )
   .handler(async ({ input, context: { tx, member } }) => {
-    await conversationById(tx, member, input.conversationId);
+    const conversation = await conversationById(tx, member, input.conversationId);
+    const delivery = privateDeliveries(tx, conversation.integrationId);
 
     const order = orderOf(messages);
 
@@ -89,9 +95,13 @@ const list = reads(PERMISSIONS.inboxView)
         canEdit: sql<boolean>`coalesce(${messages.userId} = ${member.userId}, false)`,
         reactions: reactionsOf(member),
         quotedContent: quoted.content,
+        privateStatus: delivery.status,
+        privateRefusal: delivery.refusal,
+        privateConversationId: delivery.conversationId,
       })
       .from(messages)
       .leftJoin(quoted, eq(quoted.id, messages.replyToId))
+      .leftJoin(delivery, eq(delivery.commentId, sql`${messages.providerData} ->> 'commentId'`))
       .where(
         and(
           eq(messages.conversationId, input.conversationId),
@@ -104,7 +114,7 @@ const list = reads(PERMISSIONS.inboxView)
 
     const { items, nextCursor } = await order.page(tx, rows, input.limit);
 
-    return { messages: items, nextCursor };
+    return { messages: items.map(withAgentHtml), nextCursor };
   });
 
 /**
@@ -321,7 +331,7 @@ const pin = writes(PERMISSIONS.inboxView)
 
     await signalMembers(tx, member.orgId, [updated.conversationId]);
 
-    return updated;
+    return withAgentHtml(updated);
   });
 
 /**
@@ -352,7 +362,7 @@ const retry = writes(PERMISSIONS.inboxView)
 
     await signalConversations(tx, member.orgId, conversation ? [conversation] : []);
 
-    return updated;
+    return withAgentHtml(updated);
   });
 
 export const messageProcedures = { list, create, update, pin, retry };

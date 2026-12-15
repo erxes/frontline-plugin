@@ -167,7 +167,7 @@ describe('calls through CallPro', () => {
 
     expect(await post(path, { ...event, disp: 'RINGING' })).toBe(200);
     expect((await owner.conversations.list({})).conversations).toMatchObject([
-      { assigneeId: 'user-saraa' },
+      { assigneeId: 'user-saraa', callDirection: 'incoming', callStatus: 'ringing' },
     ]);
 
     expect(await post(path, { ...event, disp: 'ANSWERED' })).toBe(200);

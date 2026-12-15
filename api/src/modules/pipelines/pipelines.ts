@@ -1,6 +1,6 @@
 import type { PluginMember } from '@erxes/plugin-sdk';
 import { ORPCError } from '@orpc/server';
-import { and, asc, count, eq, getTableColumns, ilike, inArray, or, type SQL } from 'drizzle-orm';
+import { and, count, eq, getTableColumns, ilike, inArray, or, type SQL } from 'drizzle-orm';
 import { createInsertSchema, createSelectSchema, createUpdateSchema } from 'drizzle-zod';
 import { z } from 'zod';
 import { PERMISSIONS } from '#/permissions.ts';
@@ -14,13 +14,14 @@ import {
   heldInChannels,
   managesAll,
   membership,
-  seenBy,
 } from '../channels/access.ts';
 import { Blank, Title } from '../fields.ts';
 import { compileFilter, type FilterFields } from '@erxes/plugin-sdk/filter';
 import { FilterInput, likeText } from '../filter.ts';
 import { firstPageCount, orderOf, PageInput, PageOutput } from '../paging.ts';
-import { pipelineSeen, statusRights } from './rights.ts';
+import { refreshSla } from '../tickets/sla.ts';
+import { choices } from './choices.ts';
+import { pipelineSeen } from './rights.ts';
 
 /** Core user ids a setting lists. */
 export const UserIds = z.array(z.string()).max(1000);
@@ -260,6 +261,8 @@ const update = writes(PERMISSIONS.channelView)
       .set({ ...fields, ...(isPrivate && { publicTickets: false }) })
       .where(eq(pipelines.id, id));
 
+    if (fields.slaPolicy !== undefined) await refreshSla(tx, eq(tickets.pipelineId, id));
+
     return pipelineById(tx, member, id);
   });
 
@@ -296,71 +299,6 @@ const remove = writes(PERMISSIONS.channelView)
       .returning({ id: pipelines.id });
 
     return { ids: removed.map((row) => row.id) };
-  });
-
-const Choice = createSelectSchema(pipelines).pick({
-  id: true,
-  channelId: true,
-  name: true,
-  publicTickets: true,
-});
-
-const StatusChoice = createSelectSchema(pipelineStatuses)
-  .pick({ id: true, pipelineId: true, name: true, color: true, type: true })
-  .extend({
-    /** Whether the caller may edit, and move, tickets in it (`rights.ts`). */
-    canEdit: z.boolean(),
-    canMove: z.boolean(),
-  });
-
-/**
- * Every pipeline the caller sees in the channels they see, by name, and the statuses they see by stage and
- * order, with what they may do in each: what a ticket is filed under, for the ticket screens'
- * pickers and filters.
- */
-const choices = reads(PERMISSIONS.channelView)
-  .route({
-    summary:
-      'List every pipeline and status you see, with whether you may edit or move tickets in each status',
-  })
-  .output(z.object({ pipelines: z.array(Choice), statuses: z.array(StatusChoice) }))
-  .handler(async ({ context: { tx, member } }) => {
-    const seen = seenBy(member, pipelines.channelId);
-    const rights = statusRights(member);
-
-    const pipelineList = await tx
-      .select({
-        id: pipelines.id,
-        channelId: pipelines.channelId,
-        name: pipelines.name,
-        publicTickets: pipelines.publicTickets,
-      })
-      .from(pipelines)
-      .leftJoin(channelMembers, membership(member, pipelines.channelId))
-      .where(and(seen, pipelineSeen(member)))
-      .orderBy(asc(pipelines.name), asc(pipelines.id));
-
-    const statuses = await tx
-      .select({
-        id: pipelineStatuses.id,
-        pipelineId: pipelineStatuses.pipelineId,
-        name: pipelineStatuses.name,
-        color: pipelineStatuses.color,
-        type: pipelineStatuses.type,
-        canEdit: rights.canEdit,
-        canMove: rights.canMove,
-      })
-      .from(pipelineStatuses)
-      .innerJoin(pipelines, eq(pipelines.id, pipelineStatuses.pipelineId))
-      .leftJoin(channelMembers, membership(member, pipelines.channelId))
-      .where(and(seen, rights.canSee))
-      .orderBy(
-        asc(pipelineStatuses.type),
-        asc(pipelineStatuses.order),
-        asc(pipelineStatuses.createdAt),
-      );
-
-    return { pipelines: pipelineList, statuses };
   });
 
 export const pipelineProcedures = { list, get, create, update, remove, choices };

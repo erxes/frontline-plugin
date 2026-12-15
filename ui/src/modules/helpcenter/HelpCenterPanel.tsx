@@ -35,6 +35,7 @@ import {
   useEditHelpCenter,
   useHelpCenter,
   useTopicOptions,
+  useSiteLanguage,
 } from './queries.ts';
 import { Forms, Tickets } from './SiteOffers.tsx';
 
@@ -136,19 +137,18 @@ const Language = ({ center }: { center: HelpCenter }) => {
   const { t } = useTranslation('frontline');
   const edit = useEditHelpCenter(center.id);
   const language = useLanguageName();
+  const siteLanguage = useSiteLanguage();
 
   return (
     <PanelField icon={IconLanguage} label={t('language', 'Language')} cell={false}>
       <PickerField
         label={t('language', 'Language')}
         placeholder={t('none', 'None')}
-        display={
-          <span className="truncate">{center.languageCode && language(center.languageCode)}</span>
-        }
+        display={<span className="truncate">{siteLanguage(center.languageCode)}</span>}
         options={LANGUAGE_CODES.map((code) => ({ value: code, label: language(code) }))}
         value={center.languageCode ? [center.languageCode] : []}
         onValueChange={([languageCode]) => edit({ languageCode: languageCode ?? null })}
-        noneLabel={t('none', 'None')}
+        noneLabel={siteLanguage(null)}
       />
     </PanelField>
   );

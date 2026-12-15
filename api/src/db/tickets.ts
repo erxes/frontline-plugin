@@ -273,7 +273,8 @@ export const tickets = table(
     isPublic: boolean().notNull().default(true),
     statusChangedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     statusChangedBy: text(),
-    /** When the pipeline's SLA wants a first response and a resolution, counted from creation. */
+    /** Creation, transfer or reopen time. Imported rows fall back to creation. */
+    slaStartedAt: timestamp({ withTimezone: true }),
     firstResponseDueAt: timestamp({ withTimezone: true }),
     resolutionDueAt: timestamp({ withTimezone: true }),
     /** When the ticket first left a new status, and when it reached a resolved or closed one. */

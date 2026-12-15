@@ -2,13 +2,12 @@ import {
   listFilterQuery,
   type TConditionGroup,
   type TConditionRule,
-  toIsoDay,
   useListFilterParams,
 } from 'erxes-ui';
 import { createLoader, createSerializer, parseAsString } from 'nuqs';
 import { useDeferredValue } from 'react';
 import { PLUGIN } from '~/plugin.ts';
-import { channelPath, useChannelScope } from './channelScope.ts';
+import { channelPath } from './channelScope.ts';
 
 /** The address parameter naming the pipeline the tickets page shows. */
 export const PIPELINE_PARAM = 'pipeline';
@@ -46,11 +45,11 @@ export const listParamsOf = (to: string) => {
  * The filter bar's params, a change held back while the list it asks for loads: the old rows stay
  * on screen until the new ones are in, instead of a skeleton.
  */
-export const useListParams = () => {
+export const useListParams = (channelId: string | null = null) => {
   const { filter, search } = useListFilterParams();
 
   return {
-    filter: useDeferredValue(inChannel(filter, useChannelScope())),
+    filter: useDeferredValue(inChannel(filter, channelId)),
     search: useDeferredValue(search),
   };
 };
@@ -67,10 +66,10 @@ const inChannel = (filter: string | undefined, channelId: string | null) => {
   return `{"match":"all","rules":[${rule}${filter ? `,${filter}` : ''}]}`;
 };
 
-/** The rules that keep a date field `path` within the days from `from` to `to`, both included. */
+/** The rules that keep a date field `path` in the report's half-open interval. */
 export const between = (path: string, { from, to }: { from: Date; to: Date }): TConditionRule[] => [
-  { path, op: 'gte', value: toIsoDay(from) },
-  { path, op: 'lte', value: toIsoDay(to) },
+  { path, op: 'gte', value: from.toISOString() },
+  { path, op: 'lt', value: to.toISOString() },
 ];
 
 /** A list narrowed to the channel `id`. */

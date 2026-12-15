@@ -6,6 +6,7 @@ import {
   cn,
   Combobox,
   EntityPicker,
+  IconTip,
   type Member,
   memberName,
   Popover,
@@ -15,7 +16,7 @@ import {
 } from 'erxes-ui';
 import { type ComponentProps, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { MemberAvatar, MemberChip, MemberLine, PersonLine } from './Person.tsx';
+import { MemberChip, MemberLine, PersonAvatar, PersonLine } from './Person.tsx';
 
 // erxes-ui's `SelectMember` draws its members with grey one-letter avatars; these pickers draw
 // them as the rest of frontline does (`Person.tsx`).
@@ -156,30 +157,63 @@ export const MemberAvatarPicker = ({
   noneLabel,
   label,
   disabled,
+  participants = [],
 }: Omit<OneMember, 'placeholder'> & {
   label: (name?: string) => string;
   disabled?: boolean;
+  /** Other members who wrote in the conversation, distinct from its one assignee. */
+  participants?: string[];
 }) => {
   const [open, setOpen] = useState(false);
+  const { t } = useTranslation('frontline');
+  const members = useMembersById([value, ...participants], memberQueries);
+  const assignee = value && members.get(value);
+  const participant = participants[0] && members.get(participants[0]);
+
+  const names = participants.flatMap((id) => {
+    const member = members.get(id);
+
+    return member ? [memberName(member)] : [];
+  });
+
+  const title = [
+    value && !assignee
+      ? t('assignee', 'Assignee')
+      : label(assignee ? memberName(assignee) : undefined),
+    names.length > 0 &&
+      t('participants-names', 'Participants: {{names}}', { names: names.join(', ') }),
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <Combobox.Trigger
-        variant="ghost"
-        hideChevron
-        size="icon"
-        disabled={disabled}
-        className="w-7 shrink-0"
-      >
-        {value ? (
-          <MemberAvatar id={value} label={label} size="lg" />
-        ) : (
-          <>
+      <IconTip label={title}>
+        <Combobox.Trigger
+          variant="ghost"
+          hideChevron
+          size="icon"
+          disabled={disabled}
+          className="w-auto min-w-7 shrink-0"
+        >
+          <span className="sr-only">{title}</span>
+          {assignee ? (
+            <PersonAvatar
+              name={memberName(assignee)}
+              src={assignee.avatarUrl}
+              size={participant ? 'sm' : 'lg'}
+            />
+          ) : (
             <IconUserCircle aria-hidden className="size-4 text-muted-foreground" />
-            <span className="sr-only">{label()}</span>
-          </>
-        )}
-      </Combobox.Trigger>
+          )}
+          {participant && (
+            <span className="-ml-2 flex items-center gap-0.5 text-xs text-muted-foreground">
+              <PersonAvatar name={memberName(participant)} src={participant.avatarUrl} size="sm" />
+              {participants.length > 1 && <span>+{participants.length - 1}</span>}
+            </span>
+          )}
+        </Combobox.Trigger>
+      </IconTip>
       <Combobox.Content align="end">
         <MemberOptions
           value={value ? [value] : []}

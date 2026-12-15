@@ -7,6 +7,11 @@
 @import 'tailwindcss/utilities.css' layer(utilities) source(none);
 @source '.';
 @source not './modules/knowledgebase';
+@source not './modules/messenger';
 @source not './modules/pipelines';
 @source not './modules/calls/softphone';
 @source not './modules/reports';
+
+@utility overflow-anchor-none {
+  overflow-anchor: none;
+}

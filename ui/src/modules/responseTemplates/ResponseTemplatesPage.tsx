@@ -150,7 +150,13 @@ const useFields = (): TListFilterField[] => {
   ];
 };
 
-const TemplatesTable = ({ channel, onCreate }: { channel: Channel; onCreate: () => void }) => {
+export const TemplatesTable = ({
+  channel,
+  onCreate,
+}: {
+  channel: Channel;
+  onCreate: () => void;
+}) => {
   const { t } = useTranslation('frontline');
 
   const list = useResponseTemplates(channel.id);

@@ -7,7 +7,7 @@ import { PERMISSIONS } from '#/permissions.ts';
 import { type Tx, withOrg } from '#/db/client.ts';
 import { callOperators, calls } from '#/db/calls.ts';
 import { conversations } from '#/db/inbox.ts';
-import { integrationAccounts } from '#/db/integrations.ts';
+import { connectedAccount, integrationAccounts } from '#/db/integrations.ts';
 import { reads, readsWithCore, writesWithCore } from '#/orpc.ts';
 import { call, pbxOf } from '../integrations/providers/call/call.ts';
 import { EXTENSION } from '../integrations/providers/call/lines.ts';
@@ -31,7 +31,12 @@ const operatorLines = (tx: Tx, member: PluginMember, where: SQL) =>
     .from(callOperators)
     .innerJoin(integrationAccounts, eq(integrationAccounts.id, callOperators.accountId))
     .where(
-      and(eq(callOperators.userId, member.userId), eq(integrationAccounts.provider, 'call'), where),
+      and(
+        connectedAccount,
+        eq(callOperators.userId, member.userId),
+        eq(integrationAccounts.provider, 'call'),
+        where,
+      ),
     )
     .orderBy(integrationAccounts.name);
 

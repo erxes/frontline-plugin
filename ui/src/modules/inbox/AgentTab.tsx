@@ -226,7 +226,7 @@ const Answering = ({
   const turn = (agent: boolean) => {
     const [only, ...others] = agents;
 
-    setChoosing(agent);
+    setChoosing(agent && (!only || others.length > 0));
 
     if (!agent && agentId) pick(null);
 
@@ -279,6 +279,13 @@ export const AgentTab = ({ contentId }: TRecordSlotProps) => {
   if (error) return <Refusal error={error} />;
 
   if (!integration.data || !agents.data) return <PanelSkeleton rows={2} />;
+
+  if (!integration.data.isConnected)
+    return (
+      <p className="p-3 text-sm text-muted-foreground">
+        {t('reconnect-needed', 'Reconnect needed')}
+      </p>
+    );
 
   if (takesNotesOnly(integration.data.kind))
     return (

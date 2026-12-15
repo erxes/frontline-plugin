@@ -5,11 +5,14 @@ import { useTranslation } from 'react-i18next';
 import { type CustomContainerComponentProps, Virtualizer } from 'virtua';
 import { type Conversation, type Message, useMessages } from './queries.ts';
 import { LoadPage } from '~/shared/List.tsx';
+import { ReplyWindow } from './PrivateMessage.tsx';
 import { takesNotesOnly } from '~/shared/kinds.tsx';
-import { useCustomer } from '~/shared/Person.tsx';
+import { useConversationCustomer } from './ConversationIdentity.tsx';
 import type { Sending, useSendMessage } from './changes.ts';
 import { focusComposer } from './ComposerEditor.tsx';
-import { useQuote } from './composerDraft.ts';
+import { isCommentThread, useQuote } from './composerDraft.ts';
+import { CommentActions, CommentComposer } from './CommentComposer.tsx';
+import { CallCard } from './ConversationCall.tsx';
 import { type EmailComposeMode, EmailReplyCard } from './EmailReplyCard.tsx';
 import { Bubble, continues, type QuoteLink, quoteText } from './MessageBubble.tsx';
 import { SendingMessage } from './MessageContent.tsx';
@@ -126,7 +129,7 @@ const useQuotes = (
 ) => {
   const { t } = useTranslation('frontline');
   const quote = useQuote(conversation.id);
-  const replies = !takesNotesOnly(conversation.kind);
+  const replies = !takesNotesOnly(conversation.kind) && !isCommentThread(conversation);
   const textOf = (text: string) => text || t('a-file', 'A file');
 
   const quoteOf = (message: Message): QuoteLink | undefined => {
@@ -158,7 +161,7 @@ const useQuotes = (
   return { quoteOf, replyOf };
 };
 
-/** One virtual row for the message, with the original post attached to the thread's first row. */
+/** One virtual row per message. */
 const MessageRows = ({
   conversation,
   thread,
@@ -172,12 +175,11 @@ const MessageRows = ({
   quoteOf,
   replyOf,
   sending,
-  facebookPost,
   email,
 }: {
   conversation: Conversation;
   thread: ReturnType<typeof useMessages>;
-  customer: ReturnType<typeof useCustomer>;
+  customer: ReturnType<typeof useConversationCustomer>;
   shift: boolean;
   rows: ReturnType<typeof useReader>['rows'];
   viewport: ReturnType<typeof useReader>['viewport'];
@@ -187,7 +189,6 @@ const MessageRows = ({
   quoteOf: ReturnType<typeof useQuotes>['quoteOf'];
   replyOf: ReturnType<typeof useQuotes>['replyOf'];
   sending?: Sending;
-  facebookPost: boolean;
   email: ReturnType<typeof useEmailCompose>;
 }) => {
   const { messages } = thread;
@@ -219,14 +220,14 @@ const MessageRows = ({
               kind={conversation.kind}
               first={
                 !continues(message, messages[index - 1]) ||
-                (facebookPost && Boolean(message.externalId) && !message.internal)
+                (isCommentThread(conversation) && Boolean(message.externalId) && !message.internal)
               }
               marked={message.id === marked}
               quote={quoteOf(message)}
               onReply={replyOf(message)}
               onEmailAction={email.actionOf(message)}
               emailComposer={email.cardOf(message)}
-              facebookPost={facebookPost}
+              commentActions={isCommentThread(conversation) && <CommentActions message={message} />}
             />
             {index === messages.length - 1 && <div aria-hidden className="h-6" />}
           </Fragment>
@@ -278,7 +279,7 @@ export const MessageThread = ({ conversation, send, sending }: ThreadProps) => {
   const { t } = useTranslation('frontline');
   const thread = useMessages(conversation.id);
   const { messages } = thread;
-  const customer = useCustomer(conversation.customerId);
+  const customer = useConversationCustomer(conversation);
   const email = useEmailCompose(conversation, send);
   const shift = usePrepended(messages);
   const jumps = useJump(thread);
@@ -295,20 +296,17 @@ export const MessageThread = ({ conversation, send, sending }: ThreadProps) => {
 
   return (
     <>
+      <ReplyWindow conversation={conversation} messages={messages} />
       <PinnedBar conversationId={conversation.id} onJump={(message) => void jump(message)} />
-      <ScrollArea.Root className="relative min-h-0 flex-1">
+      {conversation.callStatus !== null && <CallCard conversation={conversation} />}
+      {/* Keep the pinned post outside the virtual list so it cannot cover comment actions. */}
+      {facebookPost && (
+        <Suspense fallback={<Skeleton radius="xl" className="mx-4 my-2 h-28" aria-hidden />}>
+          <FacebookPostPreview key={conversation.id} conversation={conversation} />
+        </Suspense>
+      )}
+      <ScrollArea.Root className={cn('relative flex-1', facebookPost ? 'min-h-52' : 'min-h-0')}>
         <ScrollArea.Viewport ref={viewport}>
-          {facebookPost && (
-            <Suspense
-              fallback={
-                <div className="sticky top-0 z-20 bg-background px-4 pt-2 pb-2">
-                  <Skeleton radius="xl" className="mx-auto h-28 w-full max-w-4xl" aria-hidden />
-                </div>
-              }
-            >
-              <FacebookPostPreview key={conversation.id} conversation={conversation} />
-            </Suspense>
-          )}
           {messages.length === 0 && !sending ? (
             <Empty className="mt-16">
               <Empty.Header>
@@ -334,7 +332,6 @@ export const MessageThread = ({ conversation, send, sending }: ThreadProps) => {
               quoteOf={quoteOf}
               replyOf={replyOf}
               sending={sending}
-              facebookPost={facebookPost}
               email={email}
             />
           )}
@@ -343,6 +340,9 @@ export const MessageThread = ({ conversation, send, sending }: ThreadProps) => {
         <ScrollArea.Bar />
         <LatestButton shown={!atEnd && messages.length > 0} unseen={unseen} onClick={toEnd} />
       </ScrollArea.Root>
+      {isCommentThread(conversation) && (
+        <CommentComposer conversation={conversation} send={send} messages={messages} />
+      )}
     </>
   );
 };

@@ -3,6 +3,7 @@ import { useMutation } from '@tanstack/react-query';
 import { Button, cn, Form, IconTip, InputGroup, Spinner } from 'erxes-ui';
 import { type SubmitEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { BotText } from '@/inbox/MessageContent.tsx';
 import { orpc } from '~/orpc.ts';
 
 type Turn = { id: string; from: 'customer' | 'agent' | 'error'; text: string; handedOff?: string };
@@ -26,7 +27,7 @@ const TurnView = ({ turn }: { turn: Turn }) => {
           turn.from === 'error' && 'bg-destructive/10 text-destructive-text',
         )}
       >
-        {turn.text}
+        {turn.from === 'agent' ? <BotText content={turn.text} /> : turn.text}
       </p>
       {turn.handedOff && (
         <span className="flex items-center gap-1 text-xs text-muted-foreground">
@@ -160,6 +161,14 @@ export const TryCard = ({
         aria-live="polite"
         className="flex h-96 flex-col gap-3 overflow-y-auto"
       >
+        {!turns.length && (
+          <li className="text-sm text-muted-foreground">
+            {t(
+              'agent-trial-empty',
+              'Ask a sample question to check this agent’s sources. Only you see this trial.',
+            )}
+          </li>
+        )}
         {turns.map((turn) => (
           <TurnView key={turn.id} turn={turn} />
         ))}

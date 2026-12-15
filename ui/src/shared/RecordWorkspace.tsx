@@ -82,7 +82,7 @@ export const WorkspaceHead = ({
       {mark}
     </span>
     <span className="flex min-w-0 flex-col gap-1">
-      <span className="truncate text-sm font-semibold">{title}</span>
+      <span className="text-sm font-semibold wrap-anywhere">{title}</span>
       {subtitle && <span className="line-clamp-2 text-xs text-muted-foreground">{subtitle}</span>}
       {badges && <span className="flex flex-wrap items-center gap-1">{badges}</span>}
     </span>
@@ -91,12 +91,14 @@ export const WorkspaceHead = ({
 
 /** The column of a record's sections: on a phone it sits above the open one. */
 export const WorkspaceNav = ({
+  className,
   label,
   head,
   sections,
   children,
   foot,
 }: {
+  className?: string;
   label: string;
   head: ReactNode;
   sections: WorkspaceSection[];
@@ -106,7 +108,10 @@ export const WorkspaceNav = ({
 }) => (
   <aside
     aria-label={label}
-    className="flex max-h-56 shrink-0 flex-col border-b md:max-h-none md:w-72 md:border-r md:border-b-0"
+    className={cn(
+      'flex max-h-56 shrink-0 flex-col border-b md:max-h-none md:w-72 md:border-r md:border-b-0',
+      className,
+    )}
   >
     <ScrollArea className="min-h-0 flex-1">
       <nav aria-label={label} className="flex flex-col gap-5 p-3">
@@ -133,7 +138,7 @@ export const WorkspaceNav = ({
  * How wide the open section's column is: settings read best narrow, a builder needs room, and a
  * list (`flush`) fills it with its own bar and scrolling.
  */
-const WIDTHS = { settings: 'max-w-3xl', wide: 'max-w-6xl' } as const;
+const WIDTHS = { settings: 'max-w-3xl', wide: 'max-w-6xl', full: '@container' } as const;
 
 type Width = keyof typeof WIDTHS | 'flush';
 

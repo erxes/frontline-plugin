@@ -38,6 +38,8 @@ const Connect = VisitorData.extend({
 
 export type { Identity } from './identity.ts';
 
+export type { VisitorData } from './visitors.ts';
+
 export type {
   VisitorConversation,
   VisitorMessage,

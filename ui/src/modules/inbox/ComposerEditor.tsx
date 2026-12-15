@@ -8,7 +8,9 @@ import { useMentionItems, useSlashItems } from './slashItems.tsx';
 /** Puts the cursor in the editor inside `root`, on the next frame, once a new one has mounted. */
 export const focusEditorIn = (root: string) =>
   requestAnimationFrame(() =>
-    document.querySelector<HTMLElement>(`${root} [contenteditable="true"]`)?.focus(),
+    document
+      .querySelector<HTMLElement>(`${root} [contenteditable="true"], ${root} textarea`)
+      ?.focus(),
   );
 
 /** Puts the cursor in the composer's editor. */

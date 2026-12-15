@@ -1,9 +1,10 @@
-import { and, asc, eq, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, ne, not, or, sql } from 'drizzle-orm';
 import type { Tx } from '#/db/client.ts';
 import { conversations, integrations, memberAvailability } from '#/db/inbox.ts';
 import { channelMembers, channels, ReplyPolicy } from '#/db/schema.ts';
 import { inOrder } from '../integrations/provider.ts';
 import { assignConversations } from './assign.ts';
+import { integrationConnected } from './shownIn.ts';
 import { enqueueJob } from '@erxes/plugin-sdk';
 import { JOBS } from '#/core.ts';
 
@@ -103,7 +104,11 @@ export const autoAssign = async (tx: Tx, orgId: string, ids?: string[]) => {
         isNotNull(conversations.waitingSince),
         ne(conversations.status, 'resolved'),
         sql`(${channels.replyPolicy} ->> 'autoAssign')::boolean`,
-        or(eq(conversations.operator, 'person'), isNull(integrations.agentId)),
+        or(
+          eq(conversations.operator, 'person'),
+          isNull(integrations.agentId),
+          not(integrationConnected),
+        ),
       ),
     )
     .orderBy(asc(conversations.waitingSince))
@@ -135,6 +140,29 @@ export const afterCustomerMessage = async (
   conversation: { id: string; channelId: string; kind: string },
   { started, policy, messageId }: { started: boolean; policy: ReplyPolicy; messageId: string },
 ) => {
+  if (started && (policy.firstReplyMinutes || policy.nextReplyMinutes)) {
+    const [row] = await tx
+      .select({ due: conversations.replyDueAt })
+      .from(conversations)
+      .where(eq(conversations.id, conversation.id));
+
+    if (row?.due) {
+      const times = [row.due];
+
+      if (policy.warnBeforeMinutes)
+        times.unshift(new Date(row.due.getTime() - policy.warnBeforeMinutes * 60_000));
+      await inOrder(times, (runAt) =>
+        enqueueJob(tx, {
+          orgId,
+          name: JOBS.replies.name,
+          runAt,
+          payload: { conversationId: conversation.id },
+          dedupeKey: `reply:${conversation.id}:${runAt.getTime()}`,
+        }),
+      );
+    }
+  }
+
   if (started && policy.awayMessage && conversation.kind !== 'messenger') {
     const [someone] = await membersOf(tx, conversation.channelId).limit(1);
 

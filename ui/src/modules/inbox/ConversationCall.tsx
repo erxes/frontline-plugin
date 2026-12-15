@@ -1,10 +1,11 @@
-import { IconChevronRight, IconMicrophone, IconPhone } from '@tabler/icons-react';
+import { IconChevronRight, IconPhone } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
-import { Button, IconTip, PanelSection, useOpenRecord } from 'erxes-ui';
+import { Button, PanelSection, useFormat, useOpenRecord } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
-import { CALL_ICONS, CallStatus } from '@/calls/CallFields.tsx';
+import { CALL_ICONS, CallPreview } from '@/calls/CallFields.tsx';
 import { RecordingPlayer } from '@/calls/RecordingPlayer.tsx';
 import { SharedCustomers } from '@/calls/SharedCustomers.tsx';
+import { CallBack } from '@/calls/softphone/DialPad.tsx';
 import { durationText, useCallsSignal } from '@/calls/queries.ts';
 import { orpc } from '~/orpc.ts';
 import { CALL_TYPE } from '~/plugin.ts';
@@ -17,19 +18,20 @@ const useConversationCall = (conversation: Conversation) => {
 
   return useQuery({
     ...orpc.calls.get.queryOptions({ input: { conversationId: conversation.id } }),
-    enabled: conversation.kind === 'call' || conversation.kind === 'callpro',
+    enabled: conversation.callStatus !== null,
     retry: false,
   }).data;
 };
 
 /**
- * A call conversation's call in its header: how long it lasted, and whether it has a recording.
- * It opens the call in core's side panel, beside the conversation, with its times, operator,
- * recording and Fetch recording, as the old inbox showed them under the call. A member who may
- * not see calls gets nothing.
+ * A call conversation's call above its thread, as the old inbox showed it under the call: which
+ * way it went and how it ended, when and for how long, the recording of a call talked on, and
+ * Call back on the line it came in on. Open the call shows the rest in core's side panel. A member
+ * who may not see calls gets nothing.
  */
-export const ConversationCall = ({ conversation }: { conversation: Conversation }) => {
+export const CallCard = ({ conversation }: { conversation: Conversation }) => {
   const { t } = useTranslation('frontline');
+  const format = useFormat();
   const { open } = useOpenRecord();
   const call = useConversationCall(conversation);
 
@@ -38,21 +40,32 @@ export const ConversationCall = ({ conversation }: { conversation: Conversation 
   const duration = durationText(call.durationSec);
 
   return (
-    <IconTip label={t('open-call', 'Open the call')}>
-      <Button
-        variant="secondary"
-        size="xs"
-        className="shrink-0"
-        aria-label={t('open-call', 'Open the call')}
-        onClick={() => open({ contentType: CALL_TYPE, contentId: call.id })}
-      >
-        <IconPhone />
-        {duration && <span className="tabular-nums">{duration}</span>}
-        {call.recording && (
-          <IconMicrophone aria-label={t('recording', 'Recording')} className="text-success" />
-        )}
-      </Button>
-    </IconTip>
+    <section
+      aria-label={t('call', 'Call')}
+      className="mx-4 mt-3 flex shrink-0 flex-col gap-2 rounded-lg border bg-card p-3"
+    >
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <span className="flex min-w-40 flex-1 items-center gap-3">
+          <CallPreview direction={call.direction} status={call.status} />
+          <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+            {format.dateTime(call.startedAt)}
+            {duration && ` · ${duration}`}
+          </span>
+        </span>
+        <span className="flex shrink-0 items-center gap-1">
+          <CallBack callback={call} />
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => open({ contentType: CALL_TYPE, contentId: call.id })}
+          >
+            {t('open-call', 'Open the call')}
+            <IconChevronRight />
+          </Button>
+        </span>
+      </div>
+      {call.status === 'answered' && <RecordingPlayer call={call} />}
+    </section>
   );
 };
 
@@ -62,6 +75,7 @@ export const ConversationCall = ({ conversation }: { conversation: Conversation 
  */
 export const ConversationCallSection = ({ conversation }: { conversation: Conversation }) => {
   const { t } = useTranslation('frontline');
+  const format = useFormat();
   const { open } = useOpenRecord();
   const call = useConversationCall(conversation);
 
@@ -71,7 +85,10 @@ export const ConversationCallSection = ({ conversation }: { conversation: Conver
     <>
       <PanelSection title={t('call', 'Call')} icon={IconPhone}>
         <InfoRow icon={CALL_ICONS.status} label={t('status', 'Status')}>
-          <CallStatus status={call.status} />
+          <CallPreview direction={call.direction} status={call.status} />
+        </InfoRow>
+        <InfoRow icon={CALL_ICONS.startedAt} label={t('started-at', 'Started at')}>
+          {format.dateTime(call.startedAt)}
         </InfoRow>
         {call.durationSec !== null && (
           <InfoRow icon={CALL_ICONS.durationSec} label={t('duration', 'Duration')}>

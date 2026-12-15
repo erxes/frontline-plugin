@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vite-plus/test';
 import { z } from 'zod';
 import { SEND_ATTEMPTS } from '#/core.ts';
 import { asked } from './standIns.ts';
+import { fakePbx, PBX } from '../../calls/__tests__/pbx.ts';
 import { answeredBy } from '#/test/agents.ts';
 import {
   channelFor,
@@ -13,6 +14,7 @@ import {
   runQueued,
   serve,
   signedByMeta,
+  telegramApi,
 } from './fakes.ts';
 import { messagingWith, said } from './metaMessaging.ts';
 
@@ -180,8 +182,12 @@ describe('a page’s agent', () => {
     ).toEqual([]);
 
     // An agent answers any chat or mailbox, but no phone line.
-    const telegram = await channelFor('org-fb-agent-a', 'telegram', 'account-tg');
-    const phone = await channelFor('org-fb-agent-a', 'call', 'account-call');
+    fakeProviders(telegramApi);
+    const bot = await owner.integrations.telegram.connect({ token: '777:good-token-abc' });
+    const telegram = await channelFor('org-fb-agent-a', 'telegram', bot.id);
+    fakePbx();
+    const pbx = await owner.integrations.call.connect(PBX);
+    const phone = await channelFor('org-fb-agent-a', 'call', pbx.id);
 
     const agentId = await answeredBy(owner, telegram.id);
 
@@ -211,6 +217,7 @@ describe('a page’s agent', () => {
       '### Felt boots',
       '**Yes**, in _two_ sizes:',
       '- 39\n- 40',
+      '| Size | Price |\n|---|---|\n| 39 | 90,000₮ |\n| 40 | 95,000₮ |',
       '1. Pick a size\n2. Pay at [our shop](https://shop.example.com/pay)',
       'Use `BOOTS10` at [https://shop.example.com](https://shop.example.com).',
     ].join('\n\n');
@@ -231,6 +238,7 @@ describe('a page’s agent', () => {
           'Felt boots',
           'Yes, in two sizes:',
           '• 39\n• 40',
+          'Size · Price\n39 · 90,000₮\n40 · 95,000₮',
           '1. Pick a size\n2. Pay at our shop: https://shop.example.com/pay',
           'Use BOOTS10 at https://shop.example.com.',
         ].join('\n\n'),

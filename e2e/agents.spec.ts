@@ -17,11 +17,7 @@ const AGENTS = '/frontline/agents';
 
 const Integrations = z.array(z.object({ id: z.string(), publicKey: z.string() }));
 
-test('an agent is made from a starter, given knowledge, put on a messenger and deleted', async ({
-  page,
-  api,
-  request,
-}) => {
+test('review sources before enabling a new agent', async ({ page, api, request }) => {
   const rpc = await pluginApi(api, request);
   const topic = `Help ${unique()}`;
   const name = `Seller ${unique()}`;
@@ -89,12 +85,24 @@ test('an agent is made from a starter, given knowledge, put on a messenger and d
   // The messenger's AI agent tab has people answer first until the agent is picked there.
   await page.goto(`/frontline/inbox?panel=/detail/frontline:integration/${messenger?.id}&tab=bot`);
   await panel.getByRole('tab', { name: 'AI agent' }).click();
-  await panel.getByRole('button', { name: 'AI agent', exact: true }).click();
-
   const agent = panel.getByRole('combobox', { name: /^Agent/ });
+  const review = page.getByRole('alertdialog');
 
-  await agent.click();
-  await page.getByRole('option', { name, exact: true }).click();
+  for (const action of ['Cancel', 'Enable answers']) {
+    if (!(await agent.isVisible()))
+      await panel.getByRole('button', { name: 'AI agent', exact: true }).click();
+    await expect(agent.or(review)).toBeVisible();
+
+    if (await agent.isVisible()) {
+      await agent.click();
+      await page.getByRole('option', { name, exact: true }).click();
+    }
+
+    await expect(review).toContainText(topic);
+    await expect(panel.getByRole('combobox', { name: 'Answers again after' })).toBeHidden();
+    await review.getByRole('button', { name: action }).click();
+  }
+
   await expect(agent).toHaveText(name);
   await expect(panel.getByRole('combobox', { name: 'Answers again after' })).toBeVisible();
   await panel.getByRole('link', { name: `Open ${name}` }).click();

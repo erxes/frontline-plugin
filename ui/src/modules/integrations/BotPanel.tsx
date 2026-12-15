@@ -21,7 +21,8 @@ import {
   type TRecordSlotProps,
 } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
-import { InfoRow } from '~/shared/Panel.tsx';
+import { useCan } from '~/shared/permissions.ts';
+import { InfoRow, ReadOnly } from '~/shared/Panel.tsx';
 import { orpc } from '~/orpc.ts';
 import { ActionsMenu } from '~/shared/Records.tsx';
 import { useIntegrationChange } from '@/inbox/queries.ts';
@@ -48,7 +49,7 @@ export const BotActions = ({ contentId }: TRecordSlotProps) => {
 
   const remove = useRemoveBot();
 
-  if (!bot.data) return null;
+  if (!useCan()('integrationManage') || !bot.data) return null;
 
   const { data } = bot;
 
@@ -209,6 +210,8 @@ const BotFields = ({ bot }: { bot: Bot }) => {
 export const BotDetail = ({ contentId }: TRecordSlotProps) => {
   const bot = useBot(contentId);
 
+  const canManage = useCan()('integrationManage');
+
   if (bot.isPending) return <Spinner area="lg" />;
 
   if (bot.isError) {
@@ -220,10 +223,10 @@ export const BotDetail = ({ contentId }: TRecordSlotProps) => {
   }
 
   return (
-    <div key={bot.data.id}>
+    <ReadOnly key={bot.data.id} when={!canManage}>
       <BotFields bot={bot.data} />
       <MenuSection bot={bot.data} />
       <IceBreakersSection bot={bot.data} />
-    </div>
+    </ReadOnly>
   );
 };

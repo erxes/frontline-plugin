@@ -148,6 +148,12 @@ export const SEND_ACTIONS = {
 
 export const META_ACTIONS = {
   facebook: {
+    commentToDm: {
+      type: 'frontline.facebook.comment_to_dm',
+      label: 'Send details privately on a Facebook comment',
+      description:
+        'Use with Facebook comment received. Match a phrase, send one Messenger message and hand replies to the team.',
+    },
     privateReply: {
       type: 'frontline.facebook.private_reply',
       label: 'Send a private reply on Facebook',
@@ -160,6 +166,12 @@ export const META_ACTIONS = {
     },
   },
   instagram: {
+    commentToDm: {
+      type: 'frontline.instagram.comment_to_dm',
+      label: 'Send details privately on an Instagram comment',
+      description:
+        'Use with Instagram comment received. Match a phrase, send one direct message and hand replies to the team.',
+    },
     privateReply: {
       type: 'frontline.instagram.private_reply',
       label: 'Send a private reply on Instagram',
@@ -296,7 +308,7 @@ export const JOBS = {
     name: 'integrations.meta-files',
     retry: { attempts: 5, delay: 60, maxDelay: 1800 },
   },
-  /** Copies a provider's profile picture of a new customer to core, as their avatar. */
+  /** Fills a linked customer's missing name and avatar from their provider. */
   customerPicture: {
     name: 'integrations.customer-picture',
     retry: { attempts: 5, delay: 60, maxDelay: 1800 },
