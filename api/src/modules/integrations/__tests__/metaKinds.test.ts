@@ -24,6 +24,24 @@ vi.mock('@erxes/plugin-sdk', async (importOriginal) =>
 const { connectMeta, deliver } = serve();
 const messaging = messagingWith(deliver);
 
+it('opens an Instagram thread when a shared reel has a caption longer than an upload name', async () => {
+  fakeProviders(graphApi);
+  const orgId = 'org-ig-reel';
+  const { owner } = await connectMeta(orgId, 'instagram');
+  const title = 'Сургалтын мэдээлэл '.repeat(40);
+  const url = 'https://www.instagram.com/reel/example/';
+
+  await messaging('instagram', 'ig-1', [
+    said('igsid-1', 'ig-1', 'm_reel', {
+      attachments: [{ type: 'ig_reel', payload: { title, url } }],
+    }),
+  ]);
+  const conversationId = await conversationWith(orgId, 'igsid-1');
+  const { messages } = await owner.conversations.messages.list({ conversationId });
+
+  expect(messages[0]?.attachments).toEqual([{ name: title, type: 'ig_reel', url }]);
+});
+
 describe('Meta ad referrals', () => {
   it('uses a Get Started ad id only as context for the next text, without inventing post details', async () => {
     const calls = fakeProviders(graphApi);
