@@ -276,11 +276,14 @@ const InboxBody = ({ onConnect }: { onConnect?: () => void }) => {
   const params = useListParams();
 
   const [preview, setPreview] = useState(() =>
-    channel && !selected ? conversations[0]?.id : null,
+    channel && shown && !selected && !params.search && !params.filter ? conversations[0]?.id : null,
   );
 
-  const openId = selected || (shown && !params.search && !params.filter && preview) || '';
+  if (preview && (params.filter || params.search)) setPreview(null);
+
+  const openId = selected || (shown && preview) || '';
   usePageHotkey('escape', () => {
+    if (!openId) return;
     setPreview(null);
     void select(null);
   });
