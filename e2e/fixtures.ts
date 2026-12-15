@@ -263,6 +263,7 @@ type MessengerConfig = {
   welcome?: string;
   knowledgeBaseTopicId?: string;
   ticketPipelineIds?: string[];
+  requireAuth?: boolean;
 };
 
 /**

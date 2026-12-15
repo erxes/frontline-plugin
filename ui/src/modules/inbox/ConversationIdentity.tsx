@@ -110,22 +110,29 @@ export const ConversationIdentity = ({ conversation }: { conversation: Conversat
   );
 };
 
-/** Older leads used the Meta actor ID as a first name. Keep names and contact details. */
+/** The first name the API gives a visitor's lead before they say who they are. */
+export const LEAD_NAME = 'Visitor';
+
+/**
+ * The customer's name, else their email or phone, else what the visitor typed that another
+ * customer has, else "Visitor". A lead's placeholder name, and the Meta actor ID older leads
+ * took as a first name, are no names.
+ */
 export const useConversationName = (conversation?: Conversation, customer?: CustomerContact) => {
   const { t } = useTranslation('frontline');
-  const visitor = t('visitor', 'Visitor');
+  const fallback = conversation?.takenEmail ?? conversation?.takenPhone ?? t('visitor', 'Visitor');
 
-  if (!customer) return visitor;
+  if (!customer) return fallback;
 
-  if (!conversation || !['facebook', 'facebook-post', 'instagram'].includes(conversation.kind))
-    return customerTitle(customer) || visitor;
-
-  const actor = conversation.externalId?.split(':').at(-1);
   const firstName = customer.firstName?.trim();
-  const placeholder = firstName === actor || /^\d{16,}$/.test(firstName ?? '');
+  const actor = conversation?.externalId?.split(':').at(-1);
+  const meta = ['facebook', 'facebook-post', 'instagram'].includes(conversation?.kind ?? '');
+
+  const placeholder =
+    firstName === LEAD_NAME || (meta && (firstName === actor || /^\d{16,}$/.test(firstName ?? '')));
 
   return (
-    customerTitle({ ...customer, firstName: placeholder ? null : firstName || null }) || visitor
+    customerTitle({ ...customer, firstName: placeholder ? null : firstName || null }) || fallback
   );
 };
 

@@ -24,7 +24,7 @@ export const visitorOf = async (
   request: APIRequestContext,
   plugin: string,
   key: string,
-  identity?: { email: string; firstName: string },
+  identity?: { email: string; firstName?: string },
 ) => {
   const from = { 'x-forwarded-for': `10.0.${randomInt(256)}.${randomInt(1, 255)}` };
   const messenger = messengerApi(plugin);

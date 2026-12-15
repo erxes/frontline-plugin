@@ -10,11 +10,13 @@ import {
   Id,
   INBOX,
   messengerApi,
+  messengerIn,
   pick,
   pluginApi,
   recordPanel,
   test,
   unique,
+  visitorOf,
 } from './fixtures.ts';
 
 /** The column of the open messenger page's sections. */
@@ -157,6 +159,60 @@ test('an admin sets up the messenger across its sections and visitors get it', a
   expect(await connected.json()).toMatchObject({
     messenger: { greetingTitle: title, color: '#0F766E', requireAuth: true },
   });
+});
+
+test('a visitor who types a customer’s email reads as it, and a member merges them', async ({
+  api,
+  page,
+  plugin,
+  request,
+  newMember,
+}) => {
+  // The teammate answers the inbox and sees customers, but may not merge them.
+  const teammate = await newMember([
+    'frontline.inbox.view',
+    'frontline.inbox.view_all',
+    'contacts.view',
+  ]);
+
+  const rpc = await pluginApi(api, request);
+  const suffix = unique();
+  const name = `Bold ${suffix}`;
+  const email = `bold-${suffix}@e2e.test`;
+  const channel = { name: `Site ${suffix}`, memberIds: [teammate.id] };
+  const { id: channelId } = await rpc('channels/create', channel, Id);
+  const key = await messengerIn(rpc, { requireAuth: true }, channelId);
+
+  await api.customers.create({ firstName: 'Bold', lastName: suffix, primaryEmail: email });
+
+  // Unsigned, the email stays off the visitor's lead, which reads as it.
+  const visitor = await visitorOf(request, plugin, key, { email });
+  const conversationId = await visitor.write(`Is my order ready ${suffix}`);
+  const match = 'Another customer has this email';
+
+  for (const member of [page, teammate.page]) {
+    await member.goto(`${INBOX}?conversationId=${conversationId}`);
+
+    const header = member.getByRole('region', { name: 'Conversation' }).locator('header');
+
+    await expect(header.getByRole('button', { name: email })).toBeVisible();
+    await header.getByRole('button', { name: 'Conversation details' }).click();
+    await expect(recordPanel(member).getByText(match)).toBeVisible();
+    await expect(recordPanel(member).getByText(name)).toBeVisible();
+  }
+
+  await expect(recordPanel(teammate.page).getByRole('button', { name: 'Merge' })).toBeHidden();
+
+  // The owner merges the lead into the customer, and the conversation is theirs.
+  await recordPanel(page).getByRole('button', { name: 'Merge' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Merge' }).click();
+
+  const header = page.getByRole('region', { name: 'Conversation' }).locator('header');
+
+  await expect(header.getByRole('button', { name })).toBeVisible();
+  await expect(recordPanel(page).getByText(match)).toBeHidden();
+  await expect(recordPanel(page).getByText('Typed email')).toBeHidden();
+  expect(await visitor.write(`Thanks ${suffix}`, conversationId)).toBe(conversationId);
 });
 
 // A member outside the messenger's channel finds no such integration (inbox.spec.ts).

@@ -18,7 +18,7 @@ import { kbArticleReactions } from '#/db/schema.ts';
 import { surveyVotes } from '#/db/surveys.ts';
 import { ticketComments } from '#/db/ticketComments.ts';
 import { tickets } from '#/db/tickets.ts';
-import { notifyVisitors } from '../inbox/shared.ts';
+import { notifyVisitors, signalMembers } from '../inbox/shared.ts';
 
 /**
  * Core merges duplicate customers or companies into one and deletes the others. Frontline's rows
@@ -72,7 +72,10 @@ const moveUnique = async (
   );
 };
 
-/** One messenger visitor row for the kept customer: the latest visit, every session counted. */
+/**
+ * One messenger visitor row for the kept customer: the latest visit, every session counted. A
+ * contact core kept off a merged lead is the kept customer's now, so the row drops it.
+ */
 const mergeVisitors = async (tx: Tx, orgId: string, keepId: string, mergedIds: string[]) => {
   const rows = await tx
     .select()
@@ -88,6 +91,8 @@ const mergeVisitors = async (tx: Tx, orgId: string, keepId: string, mergedIds: s
     ...latest,
     orgId,
     customerId: keepId,
+    takenEmail: null,
+    takenPhone: null,
     isOnline: rows.some((row) => row.isOnline),
     sessionCount: rows.reduce((sum, row) => sum + row.sessionCount, 0),
   });
@@ -135,7 +140,12 @@ const remember = async (tx: Tx, orgId: string, kind: Kind, keepId: string, merge
 const mergeCustomers = async (tx: Tx, orgId: string, keepId: string, mergedIds: string[]) => {
   const to = { customerId: keepId };
 
-  await tx.update(conversations).set(to).where(inArray(conversations.customerId, mergedIds));
+  const moved = await tx
+    .update(conversations)
+    .set(to)
+    .where(inArray(conversations.customerId, mergedIds))
+    .returning({ id: conversations.id });
+
   await tx
     .update(conversations)
     .set({ agentCustomerId: keepId })
@@ -154,6 +164,12 @@ const mergeCustomers = async (tx: Tx, orgId: string, keepId: string, mergedIds: 
     .set({ customerId: keepId })
     .where(inArray(surveyVotes.customerId, mergedIds));
   await mergeVisitors(tx, orgId, keepId, mergedIds);
+  // The inbox screens showing them show the kept customer.
+  await signalMembers(
+    tx,
+    orgId,
+    moved.map((row) => row.id),
+  );
   // Their open messengers close their streams and open them again as the kept customer.
   await notifyVisitors(
     tx,
