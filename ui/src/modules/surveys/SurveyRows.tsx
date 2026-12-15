@@ -100,12 +100,16 @@ const ResultsLink = ({ survey }: { survey: ListedSurvey }) => {
 const SurveyRow = ({ survey }: { survey: ListedSurvey }) => {
   const { t } = useTranslation('frontline');
   const format = useFormat();
+  const question = survey.steps[0]?.question;
 
   return (
-    <div className="@container flex min-w-0 flex-1 items-center gap-2 text-xs">
-      <span className="flex min-w-0 flex-1">
-        <SurveyTitle survey={survey} question={survey.steps[0]?.question} />
-      </span>
+    <div className="@container flex min-w-0 flex-1 items-center gap-2 py-1.5 text-xs @md:gap-4">
+      <div className="flex min-w-0 flex-1 flex-col items-start">
+        <SurveyTitle survey={survey} className="h-auto max-w-full px-2 py-0.5 text-sm" />
+        {question && (
+          <span className="max-w-full truncate px-2 text-muted-foreground">{question}</span>
+        )}
+      </div>
       <span className="hidden w-1/5 max-w-52 shrink-0 text-muted-foreground @xl:flex">
         <ChannelLabel id={survey.channelId} />
       </span>
@@ -125,8 +129,10 @@ const SurveyRow = ({ survey }: { survey: ListedSurvey }) => {
           <dd className="text-sm font-medium">{format.number(survey.voterCount)}</dd>
         </div>
       </dl>
-      <ResultsLink survey={survey} />
-      <RowMenu survey={survey} />
+      <span className="flex shrink-0 items-center gap-2">
+        <ResultsLink survey={survey} />
+        <RowMenu survey={survey} />
+      </span>
     </div>
   );
 };
@@ -172,6 +178,7 @@ const MoreCell = ({ survey }: { survey: Survey }) => {
 
 const useColumns = (manage: boolean): RecordTableColumnDef<Survey>[] => {
   const { t } = useTranslation('frontline');
+  const format = useFormat();
 
   return [
     {
@@ -200,19 +207,10 @@ const useColumns = (manage: boolean): RecordTableColumnDef<Survey>[] => {
       <TextCell value={survey.steps[0]?.question ?? null} />
     )),
     column('voteCount', t('survey-votes', 'Votes'), IconUsers, 100, (survey) => (
-      <RecordTableInlineCell>
-        <Link
-          to={surveyPath(survey.id, 'results')}
-          aria-label={t('survey-results-for', 'Results for {{title}}', { title: survey.title })}
-          className={buttonVariants({ variant: 'ghost', size: 'sm' })}
-        >
-          <IconChartBar />
-          {survey.voteCount}
-        </Link>
-      </RecordTableInlineCell>
+      <RecordTableInlineCell>{format.number(survey.voteCount)}</RecordTableInlineCell>
     )),
     column('sentCount', t('survey-sent', 'Sent'), IconSend, 100, (survey) => (
-      <RecordTableInlineCell>{survey.sentCount}</RecordTableInlineCell>
+      <RecordTableInlineCell>{format.number(survey.sentCount)}</RecordTableInlineCell>
     )),
     column('createdBy', t('created-by', 'Created by'), IconUser, 200, (survey) => (
       <RecordTableInlineCell>

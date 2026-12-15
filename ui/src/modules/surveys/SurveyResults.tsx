@@ -3,17 +3,15 @@ import { useTranslation } from 'react-i18next';
 import { orpc } from '~/orpc.ts';
 import type { Survey } from './useSurveys.ts';
 
-const VoteBar = ({ label, votes, voters }: { label: string; votes: number; voters: number }) =>
-  voters > 0 ? (
-    <progress
-      aria-label={label}
-      className="h-1.5 w-full appearance-none overflow-hidden rounded-full bg-muted [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:bg-primary"
-      value={votes}
-      max={voters}
-    />
-  ) : (
-    <span aria-hidden className="block h-1.5 rounded-full bg-muted" />
-  );
+/** An option's share of the voters, with the track drawn before the first vote too. */
+const VoteBar = ({ label, votes, voters }: { label: string; votes: number; voters: number }) => (
+  <progress
+    aria-label={label}
+    className="h-2 w-full appearance-none overflow-hidden rounded-full bg-muted [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:bg-primary"
+    value={voters ? votes : 0}
+    max={voters || 1}
+  />
+);
 
 /** How many voted, and each option's share, question by question. */
 export const SurveyResults = ({ survey }: { survey: Survey }) => {
@@ -58,7 +56,7 @@ export const SurveyResults = ({ survey }: { survey: Survey }) => {
             <p className="text-xs text-muted-foreground">
               {t(
                 'survey-multiple-hint',
-                'Voters can choose more than one answer. Percentages can add up to more than 100%.',
+                'More than one answer is allowed, so shares can add up past 100%.',
               )}
             </p>
           )}
