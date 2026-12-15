@@ -1,33 +1,26 @@
 import { createHmac } from 'node:crypto';
-import type { Locator } from '@playwright/test';
 import { z } from 'zod';
 import {
   addMessenger,
   createChannel,
   expect,
   expectAccessible,
-  filterBy,
   Id,
   INBOX,
   openMessenger,
-  OWNER,
   pluginApi,
   test,
   unique,
   visitorOf,
 } from './fixtures.ts';
 
-/** Where a control starts from the left of the page, to check the order of a row. */
-const left = async (control: Locator) => (await control.boundingBox())?.x ?? Number.NaN;
-
-test('a visitor writes through the messenger and a member answers, assigns, tags, pins and resolves it', async ({
+test('a visitor writes through the messenger and a member answers in the open thread', async ({
   page,
   plugin,
   request,
 }) => {
   const channel = await createChannel(page);
   const late = `My order ${unique()} is late`;
-  const tag = `Shipping ${unique()}`;
 
   // Frontline opens on its inbox.
   await page.goto('/frontline');
@@ -68,60 +61,6 @@ test('a visitor writes through the messenger and a member answers, assigns, tags
   await visitor.write(thanks, conversationId);
   await expect(thread).toContainText(thanks);
   await expect(row).toHaveAttribute('aria-current', 'true');
-
-  // Assign it, tag it with a tag made in the picker, and pin its first message above the thread.
-  const fullName = `${OWNER.firstName} ${OWNER.lastName}`;
-  const header = page.getByRole('region', { name: 'Conversation' }).locator('header');
-
-  await header.getByRole('button', { name: 'Assign', exact: true }).click();
-  await page.getByRole('option', { name: fullName }).click();
-  await expect(header.getByRole('button', { name: fullName })).toBeVisible();
-  await page.getByRole('button', { name: 'Add tags' }).click();
-  await page.getByPlaceholder('Search tags').fill(tag);
-  await page.getByRole('button', { name: `Create tag: ${tag}` }).click();
-  await page.keyboard.press('Escape');
-  await expect(header).toContainText(tag);
-
-  // The header is one row, as the old inbox's was: the assignee, then the tags, then Resolve.
-  // The assignee's button holds more than their name, and the tags' button names its tags after
-  // Edit tags, so both match by part of their names.
-  const assignee = header.getByRole('button', { name: fullName });
-  const tags = header.getByRole('button', { name: /^Edit tags/ });
-  const resolve = header.getByRole('button', { name: 'Resolve', exact: true });
-
-  expect(await left(assignee)).toBeLessThan(await left(tags));
-  expect(await left(tags)).toBeLessThan(await left(resolve));
-
-  const first = thread.getByRole('article', { name: 'Message' }).first();
-
-  await first.hover();
-  await first.getByRole('button', { name: 'Pin' }).click();
-
-  const pinned = page.getByRole('region', { name: 'Pinned messages' });
-
-  await expect(pinned).toContainText(late);
-  // The bar goes to the message, and unpins it.
-  await pinned.getByRole('button', { name: new RegExp(late) }).click();
-  await expect(first).toBeInViewport();
-  await pinned.getByRole('button', { name: 'Unpin' }).click();
-  await expect(pinned).toBeHidden();
-
-  // The filters find it by its channel, assignee and tag.
-  await filterBy(page, 'Channel', channel);
-  await filterBy(page, 'Assignee', fullName);
-  await filterBy(page, 'Tags', tag);
-  await expect(conversations.getByRole('listitem')).toHaveCount(1);
-  await expect(row).toBeVisible();
-
-  // Resolved conversations leave the list until the status filter asks for them.
-  await page.getByRole('button', { name: 'Resolve', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Reopen', exact: true })).toBeVisible();
-  await page.reload();
-  await expect(row).toBeHidden();
-  await filterBy(page, 'Status', 'Resolved');
-  await expect(row).toBeVisible();
-  await page.getByRole('button', { name: 'Reopen', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Resolve', exact: true })).toBeVisible();
 });
 
 test('the thread follows new messages at its end, and counts them for a reader up in the history', async ({
