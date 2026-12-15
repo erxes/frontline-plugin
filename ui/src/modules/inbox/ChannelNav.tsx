@@ -3,7 +3,6 @@ import {
   IconGitBranch,
   IconMinus,
   IconPlus,
-  IconTicket,
   IconUser,
 } from '@tabler/icons-react';
 import { Button, Collapsible, IconComponent, Sidebar, storedFamily } from 'erxes-ui';
@@ -12,11 +11,12 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
 import { z } from 'zod';
-import { useChoices } from '@/tickets/queries.ts';
+import { useQuery } from '@tanstack/react-query';
+import { choicesQuery } from '~/shared/reference.ts';
 import { PLUGIN } from '~/plugin.ts';
 import { useCan } from '~/shared/permissions.ts';
 import { channelOfPath, channelPath } from '~/shared/channelScope.ts';
-import { channelTicketsPath, PIPELINE_PARAM } from '~/shared/listPath.ts';
+import { channelTicketsPath } from '~/shared/listPath.ts';
 import { type InboxChannel as Channel, useInboxAccess } from '~/shared/inboxes.ts';
 import { inboxKindsOf, KindIcon, useKindNames } from '~/shared/kinds.tsx';
 import { ChannelActions, ChannelsMenu } from './ChannelMenus.tsx';
@@ -94,6 +94,7 @@ export const ChannelItem = ({ channel, badge }: { channel: Channel; badge?: Chan
   const to = useInboxDestination(channel.id);
   const works = useCan()('channelView');
 
+  const pipelines = useChannelPipelines(channel.id, works);
   const kinds = channel.kinds.flatMap(inboxKindsOf);
   const filteredBy = useIsFilteredBy();
   const active = inside && (!open || !kinds.some((kind) => filteredBy(kindRule(kind))));
@@ -109,7 +110,7 @@ export const ChannelItem = ({ channel, badge }: { channel: Channel; badge?: Chan
       render={<Sidebar.MenuItem />}
     >
       <div className="relative flex items-center">
-        {(kinds.length > 0 || works) && (
+        {(kinds.length > 0 || pipelines.length > 0) && (
           <Collapsible.Trigger
             render={
               <Button
@@ -159,44 +160,28 @@ export const ChannelItem = ({ channel, badge }: { channel: Channel; badge?: Chan
               unread={badge?.kinds.find((row) => row.kind === kind)?.unread}
             />
           ))}
-          {works && <ChannelTickets id={channel.id} />}
+          {pipelines}
         </Sidebar.Sub>
       </Collapsible.Panel>
     </Collapsible>
   );
 };
 
-const ChannelTickets = ({ id }: { id: string }) => {
-  const { t } = useTranslation('frontline');
-  const { pathname, search } = useLocation();
-  const pipelines = useChoices().pipelines.filter((pipeline) => pipeline.channelId === id);
-  const picked = new URLSearchParams(search).get(PIPELINE_PARAM) ?? pipelines[0]?.id;
-  const tickets = channelPath(id, 'tickets');
+const useChannelPipelines = (id: string, enabled: boolean) => {
+  const { data } = useQuery({ ...choicesQuery, enabled });
 
-  return (
-    <>
-      {pipelines.length > 1 ? (
-        pipelines.map((pipeline) => (
-          <Sidebar.SubItem key={pipeline.id}>
-            <Sidebar.SubButton
-              isActive={pathname === tickets && picked === pipeline.id}
-              render={<Link to={channelTicketsPath(id, pipeline.id)} />}
-            >
-              <IconGitBranch />
-              <span className="min-w-0 truncate">{pipeline.name}</span>
-            </Sidebar.SubButton>
-          </Sidebar.SubItem>
-        ))
-      ) : (
-        <Sidebar.SubItem>
-          <Sidebar.SubButton isActive={pathname === tickets} render={<Link to={tickets} />}>
-            <IconTicket />
-            <span>{t('tickets', 'Tickets')}</span>
-          </Sidebar.SubButton>
-        </Sidebar.SubItem>
-      )}
-    </>
-  );
+  if (!enabled || !data) return [];
+
+  return data.pipelines
+    .filter((pipeline) => pipeline.channelId === id)
+    .map((pipeline) => (
+      <Sidebar.SubItem key={pipeline.id}>
+        <Sidebar.SubButton render={<Link to={channelTicketsPath(id, pipeline.id)} />}>
+          <IconGitBranch />
+          <span className="min-w-0 truncate">{pipeline.name}</span>
+        </Sidebar.SubButton>
+      </Sidebar.SubItem>
+    ));
 };
 
 /** A count in flight never marks an inbox quiet. */
