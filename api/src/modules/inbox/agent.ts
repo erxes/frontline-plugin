@@ -170,6 +170,7 @@ export const submitToAgent = async (
   orgId: string,
   message: { id: string; conversationId: string; content: string },
   customerId: string | null,
+  context?: () => Promise<string>,
 ) => {
   if (!message.content) return;
 
@@ -181,7 +182,12 @@ export const submitToAgent = async (
 
   if (!agent.forAnother) void showTyping(orgId, message.conversationId);
 
-  await submit(orgId, agent, message, customerId).catch((error: unknown) => {
+  const prefix = context && !agent.forAnother ? await context() : '';
+
+  const content =
+    prefix.length + message.content.length <= 20_000 ? prefix + message.content : message.content;
+
+  await submit(orgId, agent, { ...message, content }, customerId).catch((error: unknown) => {
     logger.error(
       {
         err: error,

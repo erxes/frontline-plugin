@@ -16,6 +16,7 @@ import { COMMENT_THREAD } from '../threads.ts';
 import { accountOf, metaKey } from '../store.ts';
 import { knownVerifyToken, metaAppIdsOf, metaSecretsOf } from './metaConnection.ts';
 import { copiesOf } from './metaFiles.ts';
+import { adContext, adOf, recordClicks } from './metaReferrals.ts';
 
 /** The conversation of one person's comments on one post: `comment:<post id>:<their id>`. */
 const commentThread = (postId: string, authorId: string) =>
@@ -32,9 +33,11 @@ const Messaging = z.object({
   sender: z.object({ id: z.string() }),
   recipient: z.object({ id: z.string() }).optional(),
   timestamp: z.number(),
+  referral: z.unknown().optional(),
   message: z
     .object({
       mid: z.string(),
+      referral: z.unknown().optional(),
       text: z.string().optional(),
       is_echo: z.boolean().optional(),
       /** On an echo: the app that sent the page's message. */
@@ -56,7 +59,13 @@ const Messaging = z.object({
     })
     .optional(),
   // A tap on a bot's button, persistent menu item, ice breaker or Get Started.
-  postback: z.object({ title: z.string(), payload: z.string().optional() }).optional(),
+  postback: z
+    .object({
+      title: z.string().optional(),
+      payload: z.string().optional(),
+      referral: z.unknown().optional(),
+    })
+    .optional(),
 });
 
 /** A new comment on a page's post (`feed`) or on an Instagram account's media (`comments`). */
@@ -128,7 +137,7 @@ const fromMessaging = (event: z.infer<typeof Messaging>, ownApps: Set<string>) =
   const author = { externalId: sender.id };
   const base = { threadId: sender.id, author };
 
-  if (postback)
+  if (postback?.title)
     return [
       {
         ...base,
@@ -313,13 +322,32 @@ export const metaWebhook: WebhookSource = {
     });
 
     const ownApps = await metaAppIdsOf(row);
+    const clicks: Parameters<typeof recordClicks>[1] = [];
+    const messages: InboundMessage[] = [];
+
+    for (const event of parsed) {
+      if ('change' in event) {
+        messages.push(...fromChange(row.provider, row.externalId, event.change));
+        continue;
+      }
+
+      const { message, postback, sender, timestamp, recipient } = event;
+
+      const ad =
+        !message?.is_echo && !message?.is_deleted && recipient?.id === row.externalId
+          ? adOf(row, message?.referral ?? postback?.referral ?? event.referral)
+          : undefined;
+
+      if (ad) clicks.push({ senderId: sender.id, timestamp, ad });
+
+      for (const item of fromMessaging(event, ownApps)) {
+        messages.push({ ...item, agentContext: adContext(row, sender.id, timestamp, ad) });
+      }
+    }
 
     return {
-      messages: parsed.flatMap((event) =>
-        'change' in event
-          ? fromChange(row.provider, row.externalId, event.change)
-          : fromMessaging(event, ownApps),
-      ),
+      beforeMessages: () => recordClicks(row, clicks),
+      messages,
       reactions: parsed.flatMap((event): InboundReaction[] =>
         'reaction' in event && event.reaction
           ? [
