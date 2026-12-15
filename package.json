@@ -14,6 +14,7 @@
     "check:rls": "bash tools/check-rls.sh",
     "dev:api": "pnpm --filter @frontline/api dev",
     "dev:ui": "pnpm --filter @frontline/ui dev",
+    "dev:stack": "UI_ENTRY_URL=http://localhost:3099/remoteEntry.js bash e2e/stack.sh up && pnpm dev:ui",
     "dev:widget": "pnpm --filter @frontline/widget dev",
     "e2e": "playwright test -c e2e/playwright.config.ts",
     "e2e:stack": "bash e2e/stack.sh",

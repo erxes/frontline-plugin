@@ -10,7 +10,9 @@ import { SHARED } from 'erxes-ui/federation';
 
 export default defineConfig({
   plugins: [
-    pluginReact(),
+    // Web's released build shares react/jsx-runtime but not jsx-dev-runtime, so dev compiles JSX
+    // as production does; web reloads on a change instead of Fast Refresh.
+    pluginReact({ swcReactOptions: { development: false }, fastRefresh: false }),
     // The React Compiler memoizes components and hooks; it runs on our source before SWC.
     pluginBabel({
       include: /[\\/]src[\\/]/,
