@@ -63,8 +63,7 @@ const rule = (path: string, op: string, value?: unknown) =>
 
 describe('inbox', () => {
   it('starts a conversation from a messenger visitor that the channel works', async () => {
-    const { owner, teammate, outsider, channel, integration, token, connected } =
-      await setUp('org-ib-a');
+    const { owner, teammate, outsider, integration, token, connected } = await setUp('org-ib-a');
 
     expect(connected.status).toBe(200);
     expect(connected.body).toMatchObject({
@@ -94,40 +93,15 @@ describe('inbox', () => {
     expect(conversations[0]).not.toHaveProperty('orgId');
     expect(conversations[0]).not.toHaveProperty('readBy');
 
-    // Someone outside the channel sees nothing; the owner is in it.
+    // Someone outside the channel sees nothing; the owner manages every channel.
     expect((await outsider.conversations.list({})).totalCount).toBe(0);
     expect((await owner.conversations.list({})).totalCount).toBe(1);
     await expect(clientAs('org-ib-other').conversations.list({})).resolves.toMatchObject({
       totalCount: 0,
     });
 
-    const id = conversations[0]?.id ?? '';
-
-    // An admin outside the channel manages it in settings and opens its conversation by a link,
-    // but their inbox, its sidebar and its badges hold only the channels they belong to.
-    const admin = clientAs('org-ib-a', undefined, 'admin-ib');
-
-    expect((await admin.conversations.list({})).totalCount).toBe(0);
-    expect((await admin.conversations.list({ channelId: channel.id })).totalCount).toBe(0);
-    expect(await admin.conversations.counts({})).toMatchObject({ unread: 0, channels: [] });
-    expect(await admin.channels.inboxes({})).toEqual([]);
-    expect((await admin.channels.list({})).channels).toEqual([
-      expect.objectContaining({ id: channel.id }),
-    ]);
-    expect(await admin.conversations.get({ id })).toMatchObject({ channelName: 'Support' });
-    expect(await admin.channels.inboxes({ conversationId: id })).toEqual([
-      expect.objectContaining({ id: channel.id }),
-    ]);
-
-    // Once in the channel, they see it in their inbox like any member.
-    await owner.channels.addMembers({ id: channel.id, userIds: ['admin-ib'] });
-    expect((await admin.conversations.list({})).totalCount).toBe(1);
-    expect(await admin.conversations.counts({})).toMatchObject({
-      unread: 1,
-      channels: [expect.objectContaining({ id: channel.id, unread: 1 })],
-    });
-
     // The same token keeps the visitor; a second message lands in the same conversation.
+    const id = conversations[0]?.id ?? '';
     const again = await post('/connect', { key: integration.publicKey, token });
 
     expect(Connected.parse(again.body)).toMatchObject({ token, conversations: [{ id }] });

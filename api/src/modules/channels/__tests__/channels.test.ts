@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vite-plus/test';
 import { PERMISSIONS } from '#/permissions.ts';
 import { withOrg } from '#/db/client.ts';
 import { clientAs } from '#/test/member.ts';
+import { at, conversation, PERIOD, setUp } from '#/test/reports.ts';
 
 const agent = [PERMISSIONS.channelView];
 
@@ -165,6 +166,41 @@ describe('channels', () => {
       role: 'admin',
       canManage: true,
     });
+  });
+
+  it("lists an admin's inbox only for their channels, while settings, reports and links reach every one", async () => {
+    const orgId = 'org-c-inbox';
+    const { owner, ours, other, inOurs } = await setUp(orgId);
+    const id = await conversation(orgId, inOurs, { createdAt: at('2026-03-02T01:00:00Z') });
+    const admin = clientAs(orgId, undefined, 'admin');
+
+    const inbox = async () => ({
+      listed: (await admin.conversations.list({})).totalCount,
+      inChannel: (await admin.conversations.list({ channelId: ours.id })).totalCount,
+      counted: (await admin.conversations.counts({})).channels.map((row) => row.id),
+      sidebar: (await admin.channels.inboxes({})).map((row) => row.id),
+    });
+
+    expect(await inbox()).toEqual({ listed: 0, inChannel: 0, counted: [], sidebar: [] });
+    expect((await admin.channels.list({})).channels.map((row) => row.name)).toEqual([
+      'Sales',
+      'Support',
+    ]);
+    expect(await admin.reports.conversations(PERIOD)).toMatchObject({ started: 1 });
+    expect(await admin.conversations.get({ id })).toMatchObject({ channelId: ours.id });
+    expect((await admin.channels.inboxes({ conversationId: id })).map((row) => row.id)).toEqual([
+      ours.id,
+    ]);
+
+    await owner.channels.addMembers({ id: other.id, userIds: ['admin'] });
+    expect(await inbox()).toEqual({
+      listed: 0,
+      inChannel: 0,
+      counted: [other.id],
+      sidebar: [other.id],
+    });
+    await owner.channels.addMembers({ id: ours.id, userIds: ['admin'] });
+    expect(await inbox()).toMatchObject({ listed: 1, inChannel: 1 });
   });
 
   it('keeps one admin in every channel', async () => {
