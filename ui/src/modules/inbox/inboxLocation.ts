@@ -1,11 +1,10 @@
-import { listFilterQuery, storedFamily } from 'erxes-ui';
-import { useAtom } from 'jotai';
-import { createLoader, createSerializer, parseAsString, useQueryStates } from 'nuqs';
-import { type RefObject, useLayoutEffect, useRef, useState } from 'react';
+import { storedFamily } from 'erxes-ui';
+import { useAtom, useSetAtom } from 'jotai';
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { VirtualizerHandle } from 'virtua';
 import { z } from 'zod';
 import { PLUGIN } from '~/plugin.ts';
-import { channelPath, useChannelScope } from '~/shared/channelScope.ts';
+import { useChannelScope } from '~/shared/channelScope.ts';
 import { type InboxChannel, useInboxAccess } from '~/shared/inboxes.ts';
 import { useListParams } from '~/shared/listPath.ts';
 import type { useConversations } from './queries.ts';
@@ -14,13 +13,6 @@ const lastChannel = storedFamily({
   key: `${PLUGIN}:last-channel`,
   schema: z.string(),
   initial: '',
-});
-
-const searches = storedFamily({
-  key: `${PLUGIN}:inbox-search`,
-  schema: z.string(),
-  initial: '',
-  session: true,
 });
 
 const positions = storedFamily({
@@ -35,50 +27,23 @@ const positions = storedFamily({
   session: true,
 });
 
-const params = { ...listFilterQuery, conversationId: parseAsString };
-const serialize = createSerializer(params);
-const parse = createLoader(params);
-
-/** Keep the filter and thread in this tab, without carrying an unrelated record panel across teams. */
+/**
+ * Remembers the channel whose inbox is open, so the Inbox link returns to it. Only the channel: its
+ * whole inbox opens again, never a filter left on from last time.
+ */
 export const useRememberInbox = (channelId: string) => {
-  const access = useInboxAccess();
-  const [, setLast] = useAtom(lastChannel(access));
-  const [, setSearch] = useAtom(searches(`${access}:${channelId}`));
-  const [values] = useQueryStates(params);
-  const search = serialize(values);
+  const setLast = useSetAtom(lastChannel(useInboxAccess()));
 
-  useLayoutEffect(() => {
-    // The next team's query can reach the outgoing inbox before it unmounts.
-    const path = channelPath(channelId, 'inbox');
-
-    if (!channelId || location.pathname !== path) return;
-    setLast(channelId);
-    setSearch(search);
-
-    // A reload can follow a queue link before its new list finishes rendering.
-    const remember = () => {
-      if (location.pathname === path) setSearch(serialize(parse(new URL(location.href))));
-    };
-
-    window.addEventListener('pagehide', remember);
-
-    return () => window.removeEventListener('pagehide', remember);
-  }, [channelId, search, setLast, setSearch]);
+  useEffect(() => {
+    if (channelId) setLast(channelId);
+  }, [channelId, setLast]);
 };
 
-export const useInboxDestination = (channelId: string) => {
-  const [search] = useAtom(searches(`${useInboxAccess()}:${channelId}`));
-
-  return channelPath(channelId, 'inbox') + search;
-};
-
-/** Only a channel still in the server's reply can take the member back to their last view. */
+/** The last channel the member opened, while the server still lists it for them. */
 export const useLastInbox = (channels: InboxChannel[] = []) => {
   const [last] = useAtom(lastChannel(useInboxAccess()));
-  const channel = channels.find(({ id }) => id === last);
-  const to = useInboxDestination(channel?.id ?? '');
 
-  return channel && { id: channel.id, to };
+  return channels.find(({ id }) => id === last)?.id;
 };
 
 /** Anchor at the first visible row. Before measurement the list can be shorter than its saved scrollTop. */

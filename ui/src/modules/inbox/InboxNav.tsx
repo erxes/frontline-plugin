@@ -129,14 +129,14 @@ export const InboxNav = () => {
   const inboxes = useInboxes();
   const last = useLastInbox(inboxes.data);
   const first = inboxes.data?.[0];
-  const team = last?.id ?? (main ? undefined : first?.id);
+  const team = last ?? (main ? undefined : first?.id);
   const counts = useInboxCounts().data;
 
   useInboxSignal();
   useArrivalSound();
 
   if (!main && !team) return null;
-  const to = last?.to ?? (team ? channelPath(team, 'inbox') : INBOX_PATH);
+  const to = team ? channelPath(team, 'inbox') : INBOX_PATH;
 
   return (
     <InboxLink

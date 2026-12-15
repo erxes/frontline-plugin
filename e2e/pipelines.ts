@@ -29,17 +29,17 @@ export const createPipeline = async (page: Page, name = `Returns ${unique()}`) =
 
 /**
  * Opens one pipeline's tickets from its link under Tickets in the sidebar. Past eight pipelines
- * the sidebar folds the rest under a filter box, which finds it.
+ * the sidebar folds the rest behind a "N more pipelines" row, which unfolds them.
  */
 export const openPipeline = async (page: Page, pipeline: string) => {
   await page.goto('/frontline/tickets');
   const sidebar = page.getByRole('complementary').first();
   const link = sidebar.getByRole('link', { name: pipeline, exact: true });
-  const filter = sidebar.getByRole('searchbox', { name: 'Filter pipelines' });
+  const more = sidebar.getByRole('button', { name: /^\d+ more pipelines?$/ });
 
-  await expect(link.or(filter).first()).toBeVisible();
+  await expect(link.or(more).first()).toBeVisible();
 
-  if (await filter.isVisible()) await filter.fill(pipeline);
+  if (!(await link.isVisible())) await more.click();
   await link.click();
   await expect(page).toHaveURL(/[?&]pipeline=/);
   await expectPage(page, pipeline);
