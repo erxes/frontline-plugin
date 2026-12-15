@@ -47,6 +47,7 @@ test('a member far down the inbox goes back to the newest conversations at once'
   await expect(page.getByText('61 records')).toBeVisible();
   await expect.poll(top).toBe(before);
 
+  await question(12).hover();
   await page.mouse.wheel(0, firstPage);
   await expect(question(0)).toBeInViewport({ ratio: 1 });
   await question(0).click({ position: { x: 90, y: 50 } });
@@ -57,10 +58,14 @@ test('a member far down the inbox goes back to the newest conversations at once'
   await expect(question(0)).toBeInViewport();
 
   // The host remounts the team's list on Back. Its search and scroll position survive.
-  await page.getByRole('link', { name: /^Team inbox/ }).click();
+  const team = page.getByRole('link', { name: /^Team inbox/ });
+  await team.click();
   await expect(page).toHaveURL(new RegExp(`${INBOX}$`));
+  await expect(team).toHaveAttribute('aria-current', 'page');
   await page.goBack();
   await expect(page).toHaveURL(new RegExp(suffix));
+  // The unfiltered list can still show Back to top while the saved thread is loading.
+  await expect(question(0)).toHaveAttribute('aria-current', 'true');
   await expect(back).toBeVisible();
   await back.click();
 
