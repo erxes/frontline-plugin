@@ -7,7 +7,7 @@ import type { Tx } from '#/db/client.ts';
 import { channelMembers } from '#/db/schema.ts';
 import { SurveyStep, surveys, surveyVotes } from '#/db/surveys.ts';
 import { reads, writes } from '#/orpc.ts';
-import { channelFor, membership, seenBy } from '../channels/access.ts';
+import { channelFor, membership, ownersSeeAll, seenBy } from '../channels/access.ts';
 import { changedEvent } from '../events.ts';
 import { Ids, Title } from '../fields.ts';
 import { compileFilter, type FilterFields } from '@erxes/plugin-sdk/filter';
@@ -88,7 +88,7 @@ const list = reads(PERMISSIONS.channelView)
   )
   .handler(async ({ input, context: { tx, member } }) => {
     const matches = and(
-      seenBy(member, surveys.channelId),
+      seenBy(member, surveys.channelId, ownersSeeAll(member)),
       input.search
         ? or(ilike(surveys.title, likeText(input.search)), ilike(questions, likeText(input.search)))
         : undefined,
