@@ -32,7 +32,12 @@ const subscriptionCheck = async (token: string) => {
 
 /** Connects `orgId`'s pages through its Facebook connection in core, and answers the accounts. */
 const connected = async (orgId: string) =>
-  (await clientAs(orgId).integrations.meta.connect({ connectionId: 'fb-conn' })).accounts;
+  (
+    await clientAs(orgId).integrations.meta.connect({
+      connectionId: 'fb-conn',
+      pageIds: ['page-1'],
+    })
+  ).accounts;
 
 /** The Graph API, and meta-relay answering `status`. */
 const withRelay =
@@ -233,7 +238,7 @@ describe('meta', () => {
     const owner = clientAs('org-meta-gone');
 
     await expect(
-      owner.integrations.meta.connect({ connectionId: 'fb-removed' }),
+      owner.integrations.meta.connect({ connectionId: 'fb-removed', pageIds: ['page-1'] }),
     ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
     expect((await owner.integrations.accounts.list({})).accounts).toEqual([]);
   });

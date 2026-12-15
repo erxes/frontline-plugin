@@ -332,7 +332,7 @@ describe('integration accounts', () => {
   it('repairs an Instagram account by subscribing the app to its page and routing it again', async () => {
     const calls = fakeProviders(graphApi);
     const owner = clientAs('org-acc-g');
-    await owner.integrations.meta.connect({ connectionId: 'fb-conn' });
+    await owner.integrations.meta.connect({ connectionId: 'fb-conn', pageIds: ['page-1'] });
 
     const { accounts } = await owner.integrations.accounts.list({ provider: 'instagram' });
 

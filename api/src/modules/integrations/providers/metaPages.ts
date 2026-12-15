@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { logger } from '#/logger.ts';
+import { ProviderRefused } from '../providerApi.ts';
 import { graph } from './metaGraph.ts';
 
 /** What frontline reads of a page: its token, and its linked Instagram account. */
@@ -44,8 +45,20 @@ export const debugToken = async (token: string, app: { appId: string; appSecret:
     await graph('debug_token', `${app.appId}|${app.appSecret}`, { query: { input_token: token } }),
   ).data;
 
-export const reasonOf = (error: unknown) =>
-  error instanceof Error ? error.message : 'Meta did not answer';
+/** Meta's codes for a permission the login lacks: 10, and 200 to 299. */
+const lacksPermission = (code: number | undefined) =>
+  code !== undefined && (code === 10 || (code >= 200 && code <= 299));
+
+/**
+ * Why a page didn't connect. A permission the login didn't give for the page reads as what to
+ * do about it, with Meta's code to look up; anything else as Meta said it.
+ */
+export const reasonOf = (error: unknown) => {
+  if (error instanceof ProviderRefused && lacksPermission(error.code))
+    return `erxes may not use this page yet: in Facebook's Settings › Business integrations, edit erxes, tick this page for every permission and connect again (Meta error ${error.code})`;
+
+  return error instanceof Error ? error.message : 'Meta did not answer';
+};
 
 /** The connection's app as core gives it; without both, Meta can't be asked about the login. */
 interface App {

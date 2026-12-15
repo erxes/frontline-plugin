@@ -66,7 +66,7 @@ const CONNECT: Record<FormProvider, (form: FormData, into: Into) => Promise<Conn
 
     const { accounts, refused } = await orpc.integrations.meta.connect.call({
       connectionId: textOf(form.get('connectionId')),
-      ...(pageIds.length > 0 && { pageIds }),
+      pageIds,
       ...into,
     });
 

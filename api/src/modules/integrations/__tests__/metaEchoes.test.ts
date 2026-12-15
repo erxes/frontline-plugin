@@ -157,7 +157,7 @@ describe("the page's own messages", () => {
 
     // Simulate a historical imported message whose CDN link was never copied, then reconnect.
     asked.jobs.length = 0;
-    await owner.integrations.meta.connect({ connectionId: 'fb-conn' });
+    await owner.integrations.meta.connect({ connectionId: 'fb-conn', pageIds: ['page-1'] });
     await runQueued();
     await runQueued();
 

@@ -144,20 +144,20 @@ const connectionPages = async (orgId: string, connectionId: string) => {
   return askMeta(pagesOf(accessToken, { appId, appSecret }));
 };
 
-/**
- * Subscribes the connection's pages, only those in `pageIds` when it names some, and the
- * Instagram account linked to each. A page Meta refuses is left out and named in `refused`; only
- * when no page connects does it fail.
- */
-const pickedPages = async (orgId: string, connectionId: string, pageIds?: string[]) => {
+/** The connection's pages in `pageIds`, and those among them Meta refused to give. */
+const pickedPages = async (orgId: string, connectionId: string, pageIds: string[]) => {
   const found = await connectionPages(orgId, connectionId);
-  const picked = pageIds && new Set(pageIds);
-  const pages = picked ? found.pages.filter((page) => picked.has(page.id)) : found.pages;
-  const refused = picked ? found.refused.filter((page) => picked.has(page.pageId)) : found.refused;
+  const picked = new Set(pageIds);
+  const pages = found.pages.filter((page) => picked.has(page.id));
+  const refused = found.refused.filter((page) => picked.has(page.pageId));
 
   return { pages, refused };
 };
 
+/**
+ * Subscribes the picked pages, and the Instagram account linked to each. A page Meta refuses is
+ * left out and named in `refused`; only when no page connects does it fail.
+ */
 const subscribePages = async (
   tx: Tx,
   orgId: string,
@@ -230,23 +230,17 @@ const pages = readsWithCore(
   }));
 
 /**
- * Connects the connection's pages (`subscribePages`): those in `pageIds`, or every one. The relay
- * routes stay locked until the webhook keys commit. Each account records the connection, whose
- * app checks its webhooks. Pages connected before are refreshed and linked to it. Started from a
- * channel, the member picks the pages, and only they join it.
+ * Connects the pages the member picked (`subscribePages`). The relay routes stay locked until the
+ * webhook keys commit. Each account records the connection, whose app checks its webhooks. Pages
+ * connected before are refreshed and linked to it. Started from a channel, they join it.
  */
 const connect = writesWithCore(
   PERMISSIONS.integrationManage,
-  z
-    .object({
-      connectionId: z.string().min(1),
-      pageIds: z.array(z.string().min(1)).min(1).max(200).optional(),
-      ...Into,
-    })
-    .refine((input) => !input.channelId || input.pageIds, {
-      message: 'Pick the pages that join the channel',
-      path: ['pageIds'],
-    }),
+  z.object({
+    connectionId: z.string().min(1),
+    pageIds: z.array(z.string().min(1)).min(1, 'Pick the pages to connect').max(200),
+    ...Into,
+  }),
   async (member, input) => {
     await checkInto(member, input.channelId);
 
@@ -255,7 +249,7 @@ const connect = writesWithCore(
 )
   .route({
     summary:
-      'Connect the Facebook pages you pick, or every page a connection may use, with their linked Instagram accounts, optionally to a channel; pages Meta refuses come back in refused',
+      'Connect the Facebook pages you pick, with their linked Instagram accounts, optionally to a channel; pages Meta refuses come back in refused',
   })
   .output(
     z.object({
@@ -283,36 +277,6 @@ const Changed = z.object({ key: z.string(), connectionId: z.string(), change: z.
 const STOPPED: Record<string, string> = {
   removed: 'was removed',
   disabled: 'was turned off',
-};
-
-/** What connects a connection's pages: a member signed in, signed in again, or turned it on. */
-const STARTED = new Set(['connected', 'active']);
-
-/**
- * Connects the pages of a connection a member signed in to, as that member, so they reach the
- * inbox without a second step. Core or Meta refusing is logged and leaves the pages for a member
- * to connect from Frontline.
- */
-const connectSignedIn = async (orgId: string, connectionId: string, userId: string) => {
-  try {
-    const picked = await pickedPages(orgId, connectionId);
-
-    const saved = await withOrg(orgId, async (tx) => {
-      const { accounts } = await subscribePages(tx, orgId, picked);
-
-      return savePages(tx, { orgId, userId }, connectionId, accounts);
-    });
-
-    reportSoon(orgId);
-
-    return saved.length;
-  } catch (error) {
-    if (!(error instanceof ORPCError)) throw error;
-
-    logger.info({ orgId, connectionId, reason: error.message }, 'Facebook pages not connected');
-
-    return 0;
-  }
 };
 
 /** Stops the connection's pages and Instagram accounts. Resolves to how many stopped. */
@@ -350,15 +314,14 @@ const stopConnection = async (orgId: string, connectionId: string, stopped: stri
 
 /**
  * Follows core's `core.integration.changed` for a Facebook connection: its app is read again on
- * next use. A member signing in, again, or turning it on connects its pages
- * (`connectSignedIn`). Once removed or turned off, its pages and Instagram accounts stop: their
- * webhook keys go, meta-relay stops routing them here, and they show broken until it is
- * connected again.
+ * next use. Signing in connects no page: a member picks them in Frontline. Once removed or turned
+ * off, its pages and Instagram accounts stop: their webhook keys go, meta-relay stops routing
+ * them here, and they show broken until it is connected again.
  */
 export const followConnection = async ({ organizationId: orgId, data }: DeliveredEvent) => {
   const changed = Changed.safeParse(data.payload);
 
-  if (!changed.success || changed.data.key !== FACEBOOK) return { connected: 0, stopped: 0 };
+  if (!changed.success || changed.data.key !== FACEBOOK) return { stopped: 0 };
 
   const { connectionId, change } = changed.data;
 
@@ -366,10 +329,5 @@ export const followConnection = async ({ organizationId: orgId, data }: Delivere
 
   const stopped = STOPPED[change];
 
-  if (stopped) return { connected: 0, stopped: await stopConnection(orgId, connectionId, stopped) };
-
-  if (STARTED.has(change) && data.actorType === 'user' && data.actorId)
-    return { connected: await connectSignedIn(orgId, connectionId, data.actorId), stopped: 0 };
-
-  return { connected: 0, stopped: 0 };
+  return { stopped: stopped ? await stopConnection(orgId, connectionId, stopped) : 0 };
 };
