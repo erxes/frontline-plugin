@@ -86,10 +86,10 @@ export const RowTitle = ({
   const stateText = useReplyStateText();
 
   return (
-    <span className="flex min-w-0 items-center gap-1.5">
+    <span className="flex min-w-0 items-center gap-1.5 @max-[15rem]:flex-wrap">
       <span
         className={cn(
-          'min-w-0 flex-1 truncate text-sm',
+          'min-w-0 flex-1 truncate text-sm @max-[15rem]:basis-full',
           unread ? 'font-semibold text-foreground' : 'font-medium text-foreground/80',
         )}
       >
@@ -107,7 +107,7 @@ export const RowTitle = ({
       {state && <ReplyStateIcon state={state} label={stateText(state, conversation, now)} />}
       <span
         className={cn(
-          'shrink-0 text-xs tabular-nums',
+          'shrink-0 text-xs tabular-nums @max-[15rem]:basis-full @max-[15rem]:whitespace-normal',
           state === 'overdue' && 'font-medium text-destructive-text',
           state && state !== 'overdue' && 'font-medium text-warning-text',
           !state && unread && 'font-medium text-primary-text',

@@ -20,7 +20,7 @@ import {
   IconPhone,
   IconPlug,
 } from '@tabler/icons-react';
-import { cn } from 'erxes-ui';
+import { type BadgeProps, badgeVariants, cn } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 
 /** What each integration kind reads as; a kind the UI doesn't know shows its name. */
@@ -47,30 +47,32 @@ export const useKindNames = (): Record<string, string> => {
  * shows where a conversation came from at a glance: a provider's own mark in its brand colour, as
  * the old inbox drew them, or the outline in a theme tint for frontline's own kinds.
  */
-type KindLook = { icon: Icon; surface?: string } & (
-  | { tint: string }
-  | {
-      mark: IconType;
-      /** A shade of the brand that clears 3:1 on white, where its own doesn't. */
-      color?: string;
-    }
-);
+type KindLook = { icon: Icon; variant: keyof typeof tints; mark?: IconType; color?: string };
 
 const KIND_ICONS: Record<string, KindLook> = {
-  messenger: { icon: IconMessageCircle, tint: 'text-primary-text', surface: 'bg-primary/10' },
-  facebook: { icon: IconBrandMessenger, mark: SiMessenger },
-  'facebook-post': { icon: IconBrandFacebook, mark: SiFacebook },
-  instagram: { icon: IconBrandInstagram, mark: SiInstagram, surface: 'bg-destructive/10' },
-  telegram: { icon: IconBrandTelegram, mark: SiTelegram, color: '#0088CC' },
-  discord: { icon: IconBrandDiscord, mark: SiDiscord, surface: 'bg-primary/10' },
-  mail: { icon: IconMail, tint: 'text-warning-text', surface: 'bg-warning/10' },
-  call: { icon: IconPhone, tint: 'text-success-text', surface: 'bg-success/10' },
-  callpro: { icon: IconPhone, tint: 'text-success-text', surface: 'bg-success/10' },
-  imported: { icon: IconHistory, tint: 'text-muted-foreground', surface: 'bg-muted' },
-  form: { icon: IconForms, tint: 'text-info-text' },
+  messenger: { icon: IconMessageCircle, variant: 'default' },
+  facebook: { icon: IconBrandMessenger, mark: SiMessenger, variant: 'info' },
+  'facebook-post': { icon: IconBrandFacebook, mark: SiFacebook, variant: 'warning' },
+  instagram: { icon: IconBrandInstagram, mark: SiInstagram, variant: 'destructive' },
+  telegram: { icon: IconBrandTelegram, mark: SiTelegram, color: '#0088CC', variant: 'info' },
+  discord: { icon: IconBrandDiscord, mark: SiDiscord, variant: 'default' },
+  mail: { icon: IconMail, variant: 'warning' },
+  call: { icon: IconPhone, variant: 'success' },
+  callpro: { icon: IconPhone, variant: 'success' },
+  imported: { icon: IconHistory, variant: 'muted' },
+  form: { icon: IconForms, variant: 'info' },
 };
 
-const UNKNOWN: KindLook = { icon: IconPlug, tint: 'text-muted-foreground', surface: 'bg-muted' };
+const UNKNOWN: KindLook = { icon: IconPlug, variant: 'muted' };
+
+const tints = {
+  default: 'bg-primary/10 text-primary-text',
+  info: 'bg-info/10 text-info-text',
+  warning: 'bg-warning/10 text-warning-text',
+  destructive: 'bg-destructive/10 text-destructive-text',
+  success: 'bg-success/10 text-success-text',
+  muted: 'bg-muted text-muted-foreground',
+} satisfies Partial<Record<NonNullable<BadgeProps['variant']>, string>>;
 
 /**
  * Whether a kind's conversations take internal notes only, as the API's adapter says
@@ -103,10 +105,10 @@ export const KindIcon = ({ kind, className }: { kind: string; className?: string
   const look = KIND_ICONS[kind] ?? UNKNOWN;
 
   // An empty title, so the mark adds no tooltip of its own over the label beside it.
-  if ('mark' in look)
+  if (look.mark)
     return <look.mark color={look.color ?? 'default'} title="" className={className} aria-hidden />;
 
-  return <look.icon className={cn(look.tint, className)} aria-hidden />;
+  return <look.icon className={cn(sourceTint(kind), 'bg-transparent', className)} aria-hidden />;
 };
 
 /** Source names in the inbox distinguish a public comment from a private chat. */
@@ -123,13 +125,23 @@ export const useSourceName = (kind: string) => {
   return names[kind] ?? kind;
 };
 
-export const SourceMark = ({ kind }: { kind: string }) => (
-  <span
-    className={cn(
-      'grid size-5 shrink-0 place-items-center rounded-md',
-      (KIND_ICONS[kind] ?? UNKNOWN).surface ?? 'bg-info/10',
-    )}
-  >
-    <KindIcon kind={kind} className="size-3.5" />
-  </span>
-);
+export const sourceTint = (kind: string) => tints[(KIND_ICONS[kind] ?? UNKNOWN).variant];
+
+export const SourceMark = ({ kind, label }: { kind: string; label?: string }) => {
+  const look = KIND_ICONS[kind] ?? UNKNOWN;
+  const Mark = look.mark ?? look.icon;
+
+  return (
+    <span
+      className={cn(
+        label
+          ? badgeVariants({ variant: look.variant })
+          : cn('grid size-5 place-items-center rounded-md', sourceTint(kind)),
+        'shrink-0',
+      )}
+    >
+      <Mark aria-hidden title="" className="size-3.5" />
+      {label}
+    </span>
+  );
+};

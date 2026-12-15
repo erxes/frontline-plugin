@@ -10,7 +10,7 @@ import { receiveIn } from '../inbox/receive.ts';
 import { signalConversations, signalMembers } from '../inbox/shared.ts';
 import { FileRefused, storeFile } from '../files.ts';
 import { markRefused } from './health.ts';
-import { askPictures } from './pictures.ts';
+import { askProfiles } from './pictures.ts';
 import {
   type AccountRow,
   type InboundMessage,
@@ -31,16 +31,20 @@ const AUTHORS_AT_ONCE = 4;
 
 /**
  * The core customer of each author of `inbound`, by their provider id, each asked for once, with
- * their profile picture asked for once too. An author core refuses, such as a name with a NUL
+ * their profile checked in the background. An author core refuses, such as a name with a NUL
  * byte, is logged and left out.
  */
 const customersOf = async (row: AccountRow, inbound: InboundMessage[]) => {
-  const authors = [...new Map(inbound.map(({ author }) => [author.externalId, author])).values()];
+  const authors = new Map<string, InboundMessage['author']>();
+
+  for (const { author } of inbound)
+    if (author.name || !authors.has(author.externalId)) authors.set(author.externalId, author);
+
   const limit = pLimit(AUTHORS_AT_ONCE);
-  const { whoIs } = providerOf(row.provider).open(row);
+  const { whoIs, pictureOf } = providerOf(row.provider).open(row);
 
   const found = await Promise.all(
-    authors.map((author) =>
+    [...authors.values()].map((author) =>
       limit(async () => {
         const customerId = await customerFor(row.orgId, {
           source: row.provider,
@@ -68,7 +72,7 @@ const customersOf = async (row: AccountRow, inbound: InboundMessage[]) => {
     found.flatMap(([id, customerId]) => (customerId ? [[id, customerId] as const] : [])),
   );
 
-  await askPictures(row, [...customers.keys()]);
+  if (customers.size && pictureOf) await askProfiles(row, [...customers.keys()], authors);
 
   return customers;
 };
