@@ -40,6 +40,7 @@ import {
   messagesOptions,
   useConversationCount,
   useConversationSignal,
+  useSplitInbox,
   useConversations,
   useRewindConversations,
   useIntegrations,
@@ -219,6 +220,9 @@ const InboxColumns = ({
   const { t } = useTranslation('frontline');
   const [width, setWidth] = useAtom(listWidth);
   const dragged = useRef(width);
+  const wide = useSplitInbox();
+
+  if (!wide && showList) return <aside className="flex min-h-0 flex-1 flex-col">{list}</aside>;
 
   return (
     <div className="flex min-h-0 flex-1">
@@ -243,7 +247,7 @@ const InboxColumns = ({
             <Resizable.Handle aria-label={t('resize-list', 'Resize the conversation list')} />
           </>
         )}
-        <Resizable.Panel id="conversation" minSize={360}>
+        <Resizable.Panel id="conversation" minSize={showList ? 360 : 0}>
           <section
             aria-label={t('conversation', 'Conversation')}
             className="flex h-full min-w-0 flex-col"
@@ -260,7 +264,13 @@ const InboxColumns = ({
 export const InboxSkeleton = () => {
   const [openId] = useOpenConversation();
 
-  return <InboxColumns showList list={<RowSkeletons />} pane={openId ? <PaneSkeleton /> : null} />;
+  return (
+    <InboxColumns
+      showList={!openId}
+      list={<RowSkeletons />}
+      pane={openId ? <PaneSkeleton /> : null}
+    />
+  );
 };
 
 /**
@@ -350,7 +360,7 @@ export const Inbox = () => {
         {mails && (
           <Button variant="outline" onClick={() => openNew(CONVERSATION_TYPE)}>
             <IconMail />
-            {t('new-mail', 'New mail')}
+            <span className="sr-only sm:not-sr-only">{t('new-mail', 'New mail')}</span>
           </Button>
         )}
       </AppHeader>

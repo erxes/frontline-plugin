@@ -33,6 +33,7 @@ import {
   prefetchConversation,
   type useConversations,
   useOpenConversation,
+  useSplitInbox,
 } from './queries.ts';
 
 /**
@@ -40,9 +41,13 @@ import {
  * messages are in, instead of a skeleton between them.
  */
 const useSelectConversation = () => {
-  const [, setOpenId] = useOpenConversation();
+  const [openId, setOpenId] = useOpenConversation();
+  const wide = useSplitInbox();
 
-  return (conversation: Conversation) => startTransition(() => void setOpenId(conversation.id));
+  return (conversation: Conversation) =>
+    startTransition(
+      () => void setOpenId(conversation.id, { history: wide || openId ? 'replace' : 'push' }),
+    );
 };
 
 /**
