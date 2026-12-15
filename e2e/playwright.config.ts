@@ -5,9 +5,10 @@ import { OWNER_STATE } from './fixtures.ts';
  * The plugin in web, in Chromium, against `e2e/stack.sh up`: core's released images
  * and this plugin's image on a fresh database. The light theme runs every spec; the
  * dark theme runs only the a11y specs, which put every screen through axe, so axe
- * checks contrast in both without running each flow twice. Playwright reads these
- * named exports as the config (the lint preset allows no default export here). CI
- * adds `--shard` and `--reporter=github,list`.
+ * checks contrast in both without running each flow twice. CI runs light on each pull
+ * request and dark on main after the merge (ci.yml), with `--shard` and
+ * `--reporter=github,list`. Playwright reads these named exports as the config (the
+ * lint preset allows no default export here).
  */
 export const testDir = '.';
 export const outputDir = 'test-results';

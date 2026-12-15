@@ -1,13 +1,15 @@
 import type { Page } from '@playwright/test';
 import {
-  addMessenger,
   confirmDelete,
   expect,
   expectAccessible,
-  moveByKeys,
+  Id,
   INBOX,
+  messengerIn,
+  moveByKeys,
   openMessenger,
   pick,
+  pluginApi,
   recordPanel,
   test,
   unique,
@@ -195,15 +197,28 @@ test('an admin archives, reactivates and deletes surveys', async ({ page }) => {
 test('a member sends a survey into a messenger conversation and the visitor votes in the widget', async ({
   page,
   plugin,
+  api,
+  request,
 }) => {
-  const channel = await openChannelPipelines(page);
+  // The survey and the messenger come from the API: other specs drive their screens.
+  const rpc = await pluginApi(api, request);
+  const { id: channelId } = await rpc('channels/create', { name: `Support ${unique()}` }, Id);
   const title = `Rate us ${unique()}`;
   const hello = `Hello ${unique()}`;
+  const options = [{ text: 'Great' }, { text: 'Fine' }, { text: 'Poor' }];
 
-  await newSurvey(page, channel, title);
-  await page.goto(INBOX);
+  await rpc(
+    'surveys/create',
+    { channelId, title, steps: [{ question: 'How did we do?', options }] },
+    Id,
+  );
 
-  await using site = await openMessenger(page.context(), plugin, await addMessenger(page, channel));
+  await using site = await openMessenger(
+    page.context(),
+    plugin,
+    await messengerIn(rpc, {}, channelId),
+  );
+
   const widget = site.panel;
 
   await widget.getByRole('button', { name: 'Send us a message' }).click();

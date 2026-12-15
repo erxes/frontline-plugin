@@ -109,5 +109,11 @@ export const useInboxScroll = (
     };
   };
 
-  return { remember, restoring };
+  /** Back to the newest rows. A restore still paging toward the saved row stops, or it would scroll back down. */
+  const forget = () => {
+    anchor.current = { id: undefined, index: 0, offset: 0, page: 0 };
+    setThrough(0);
+  };
+
+  return { remember, restoring, forget };
 };

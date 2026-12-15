@@ -58,6 +58,7 @@ test('each status of the list loads its own tickets, more as it scrolls', async 
   await panel.getByRole('button', { name: 'Open full view' }).click();
   await expect(oldest).toHaveCount(0);
   await page.goBack();
+  await expect(page).toHaveURL(/\/frontline\/tickets\?pipeline=/);
   await expect(oldest).toBeInViewport();
   await panel.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(panel).toBeHidden();

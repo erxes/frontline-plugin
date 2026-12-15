@@ -91,9 +91,11 @@ test('switching pipelines and going back clears the bulk targets', async ({
   await page.keyboard.press('x');
   await expect(checkbox(second.ticket)).toBeChecked();
   await page.goBack();
+  await expect(page).toHaveURL(`/frontline/tickets?pipeline=${first.id}`);
   await expect(checkbox(first.ticket)).not.toBeChecked();
   await expect(archive).toBeHidden();
   await page.goForward();
+  await expect(page).toHaveURL(`/frontline/tickets?pipeline=${second.id}`);
   await expect(checkbox(second.ticket)).not.toBeChecked();
   await expect(archive).toBeHidden();
 
