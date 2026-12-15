@@ -128,9 +128,10 @@ const CallBar = ({ phone, call, caller }: OverPage) => {
 };
 
 /**
- * The phone signed in on one line, for as long as the member is in erxes. It draws nothing
- * while idle: the Phone page draws it. Over other pages a call rings as a card, a call on
- * shows as a bar, and each call talked on leaves its note until the member closes it.
+ * The phone signed in on one line, for as long as the member is in erxes. Idle over another page
+ * it is a button in the corner with its quick dial; the Phone page draws the rest. A call rings
+ * as a card, a call on shows as a bar, and each call talked on leaves its note until the member
+ * closes it.
  */
 const LinePhone = ({
   line,

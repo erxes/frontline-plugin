@@ -11,7 +11,7 @@ const SipPhone = lazy(async () => ({ default: (await import('./SipPhone.tsx')).S
 /**
  * Core's `floatingWidget`, mounted once and kept across navigation: the member's softphone,
  * signed in for as long as they are in erxes, once an admin gives their extension a SIP password
- * (the PBX's operators). It shows only while a call rings or is on; the Phone page draws the rest.
+ * (the PBX's operators). Idle, it is a button in the corner; the Phone page draws the rest.
  * CallPro calls, which ring no softphone, ring here for every member of their channels. JsSIP
  * loads for no member without a line, or without `call.view`.
  */

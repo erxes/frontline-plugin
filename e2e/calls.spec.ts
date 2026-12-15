@@ -102,8 +102,14 @@ test('calls from a phone line show in the call history as they happen, and open 
   await expect(page.getByText(`Incoming call from ${answered}`).first()).toBeVisible();
   await expect(page.getByRole('button', { name: /^Edit tags/ })).toContainText(tag);
 
-  // The conversation's header opens its call again, with the call's times and recording.
-  await page.getByRole('button', { name: 'Open the call' }).click();
+  // The call shows above the thread: how it ended, its recording and Call back, and it opens the
+  // call's own panel with its times.
+  const callCard = page.getByRole('region', { name: 'Call', exact: true });
+
+  await expect(callCard).toContainText('Answered');
+  await expect(callCard).toContainText('No recording');
+  await expect(callCard.getByRole('button', { name: /Call back/ })).toBeVisible();
+  await callCard.getByRole('button', { name: 'Open the call' }).click();
   await expect(recordPanel(page)).toContainText('Answered');
   await expect(recordPanel(page)).toContainText('No recording');
 
