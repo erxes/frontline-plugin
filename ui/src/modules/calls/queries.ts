@@ -40,6 +40,9 @@ export const phoneLinesQuery = {
   staleTime: Infinity,
 };
 
+/** Whether the member has a line, so the softphone's button sits in the page's bottom-right corner. */
+export const useHasSoftphone = () => (useQuery(phoneLinesQuery).data?.length ?? 0) > 0;
+
 const HALF_HOUR_MS = 30 * 60_000;
 
 /**

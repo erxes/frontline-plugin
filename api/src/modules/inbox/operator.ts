@@ -2,6 +2,7 @@ import type { AgentBlock } from '@erxes/core-contract';
 import { eq, inArray, sql } from 'drizzle-orm';
 import type { Tx } from '#/db/client.ts';
 import { type CONVERSATION_OPERATORS, conversations, integrations, messages } from '#/db/inbox.ts';
+import { metaText } from '../integrations/providers/metaText.ts';
 import { ADAPTERS } from './adapters.ts';
 import { ANSWERED, waitEnded } from './replyClock.ts';
 import { autoAssign } from './replies.ts';
@@ -65,7 +66,8 @@ export const addBotMessage = async (
   await tx
     .update(conversations)
     .set({
-      content,
+      // The list's preview reads a core agent's markdown as plain text.
+      content: agentId ? metaText(content) : content,
       messageCount: sql`${conversations.messageCount} + 1`,
       lastMessageAt: message.createdAt,
       ...(answers && { customerRespondedLast: false, ...ANSWERED }),

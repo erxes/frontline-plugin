@@ -252,7 +252,8 @@ test('a restricted member can follow a shared link and switch teams before count
   const messenger = channels.getByRole('link', { name: 'Messenger' });
   await messenger.press('Enter');
   await expect(messenger).toHaveAttribute('aria-current', 'page');
-  await expect(thread).toContainText('Pick a conversation');
+  // With nothing open in the new channel, the list takes the pane's width.
+  await expect(thread).toBeHidden();
   await page
     .getByRole('list', { name: 'Conversations' })
     .getByRole('button', { name: /Which team/ })

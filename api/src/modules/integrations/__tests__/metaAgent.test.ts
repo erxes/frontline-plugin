@@ -217,6 +217,7 @@ describe('a page’s agent', () => {
       '### Felt boots',
       '**Yes**, in _two_ sizes:',
       '- 39\n- 40',
+      '| Size | Price |\n|---|---|\n| 39 | 90,000₮ |\n| 40 | 95,000₮ |',
       '1. Pick a size\n2. Pay at [our shop](https://shop.example.com/pay)',
       'Use `BOOTS10` at [https://shop.example.com](https://shop.example.com).',
     ].join('\n\n');
@@ -237,6 +238,7 @@ describe('a page’s agent', () => {
           'Felt boots',
           'Yes, in two sizes:',
           '• 39\n• 40',
+          'Size · Price\n39 · 90,000₮\n40 · 95,000₮',
           '1. Pick a size\n2. Pay at our shop: https://shop.example.com/pay',
           'Use BOOTS10 at https://shop.example.com.',
         ].join('\n\n'),

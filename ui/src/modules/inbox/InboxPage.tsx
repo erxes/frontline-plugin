@@ -1,9 +1,9 @@
 import { memberQueries } from '@erxes/core-contract/client';
-import { IconInbox, IconMail, IconMessages } from '@tabler/icons-react';
+import { IconInbox, IconMail } from '@tabler/icons-react';
 import { usePrefetchInfiniteQuery, useQuery } from '@tanstack/react-query';
 import {
   Button,
-  Empty,
+  cn,
   ListFilter,
   PageContainer,
   RecordList,
@@ -18,6 +18,7 @@ import { useAtom } from 'jotai';
 import { type ReactNode, useEffect, useRef, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
+import { useHasSoftphone } from '@/calls/queries.ts';
 import { useChannelScope } from '~/shared/channelScope.ts';
 import { channelsQuery } from '~/shared/reference.ts';
 import { CONVERSATION_TYPE, INTEGRATION_TYPE, PLUGIN } from '~/plugin.ts';
@@ -40,6 +41,7 @@ import {
   messagesOptions,
   useConversationCount,
   useConversationSignal,
+  useSplitInbox,
   useConversations,
   useRewindConversations,
   useIntegrations,
@@ -101,25 +103,6 @@ const useReadWhileOpen = (conversation: Conversation) => {
   }, [id, lastAt, visible, mutate]);
 };
 
-/** The pane before a conversation is picked. */
-const PickConversation = () => {
-  const { t } = useTranslation('frontline');
-
-  return (
-    <Empty className="m-auto">
-      <Empty.Header>
-        <Empty.Media>
-          <IconMessages />
-        </Empty.Media>
-        <Empty.Title>{t('pick-conversation', 'Pick a conversation')}</Empty.Title>
-        <Empty.Description>
-          {t('pick-conversation-description', 'Its messages and reply box show here.')}
-        </Empty.Description>
-      </Empty.Header>
-    </Empty>
-  );
-};
-
 /**
  * The open conversation: its header, thread and reply box, and its customer beside them. Its
  * messages load beside it, not after it. The thread waits and fails on its own, so a refused
@@ -133,6 +116,8 @@ const OpenConversation = ({ id }: { id: string }) => {
   const { data: conversation, error } = useOpenedConversation(id);
   // One send for the composer and the thread, which shows it while it goes.
   const send = useSendMessage();
+  // The softphone's button floats in the corner, so the reply box's Send stays clear of it.
+  const softphone = useHasSoftphone();
 
   useConversationSignal(id);
   useReadWhileOpen(conversation);
@@ -142,7 +127,7 @@ const OpenConversation = ({ id }: { id: string }) => {
   // Another conversation gets a new thread and composer, with nothing carried over.
   return (
     <div className="flex min-h-0 flex-1">
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className={cn('flex min-w-0 flex-1 flex-col', softphone && 'pb-10')}>
         <ConversationHeader conversation={conversation} />
         <QueryBoundary fallback={<ThreadSkeleton />}>
           <MessageThread
@@ -160,15 +145,15 @@ const OpenConversation = ({ id }: { id: string }) => {
   );
 };
 
-/** The open conversation on the right, or a hint to pick one; Escape closes it. */
-const ConversationPane = () => {
-  const [id, setId] = useOpenConversation();
+/** The open conversation on the right; Escape closes it and the list takes the width again. */
+const ConversationPane = ({ id }: { id: string }) => {
+  const [, setId] = useOpenConversation();
 
-  usePageHotkey('escape', () => void setId(null), { when: () => Boolean(id) });
+  usePageHotkey('escape', () => void setId(null));
 
   return (
     <QueryBoundary fallback={<PaneSkeleton />}>
-      {id ? <OpenConversation id={id} /> : <PickConversation />}
+      <OpenConversation id={id} />
     </QueryBoundary>
   );
 };
@@ -199,7 +184,7 @@ const LIST_MIN = 300;
 const listWidth = stored({
   key: `${PLUGIN}:inbox-list-width`,
   schema: z.number().min(LIST_MIN),
-  initial: 310,
+  initial: 360,
 });
 
 /**
@@ -219,6 +204,11 @@ const InboxColumns = ({
   const { t } = useTranslation('frontline');
   const [width, setWidth] = useAtom(listWidth);
   const dragged = useRef(width);
+  const wide = useSplitInbox();
+
+  // With nothing open, or no room for both, the list takes the whole width, as the old inbox did.
+  if (showList && (!wide || !pane))
+    return <aside className="flex min-h-0 flex-1 flex-col">{list}</aside>;
 
   return (
     <div className="flex min-h-0 flex-1">
@@ -243,7 +233,7 @@ const InboxColumns = ({
             <Resizable.Handle aria-label={t('resize-list', 'Resize the conversation list')} />
           </>
         )}
-        <Resizable.Panel id="conversation" minSize={360}>
+        <Resizable.Panel id="conversation" minSize={showList ? 360 : 0}>
           <section
             aria-label={t('conversation', 'Conversation')}
             className="flex h-full min-w-0 flex-col"
@@ -260,7 +250,13 @@ const InboxColumns = ({
 export const InboxSkeleton = () => {
   const [openId] = useOpenConversation();
 
-  return <InboxColumns showList list={<RowSkeletons />} pane={openId ? <PaneSkeleton /> : null} />;
+  return (
+    <InboxColumns
+      showList={!openId}
+      list={<RowSkeletons />}
+      pane={openId ? <PaneSkeleton /> : null}
+    />
+  );
 };
 
 /**
@@ -286,7 +282,7 @@ const InboxBody = ({ onConnect }: { onConnect?: () => void }) => {
   return (
     <InboxColumns
       showList={shown || !openId}
-      pane={<ConversationPane />}
+      pane={openId ? <ConversationPane id={openId} /> : null}
       list={
         empty ? (
           <InboxEmpty onConnect={onConnect} />
@@ -350,7 +346,7 @@ export const Inbox = () => {
         {mails && (
           <Button variant="outline" onClick={() => openNew(CONVERSATION_TYPE)}>
             <IconMail />
-            {t('new-mail', 'New mail')}
+            <span className="sr-only sm:not-sr-only">{t('new-mail', 'New mail')}</span>
           </Button>
         )}
       </AppHeader>

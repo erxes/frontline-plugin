@@ -1,5 +1,7 @@
 import type { List, Nodes } from 'mdast';
 import { fromMarkdown } from 'mdast-util-from-markdown';
+import { gfmFromMarkdown } from 'mdast-util-gfm';
+import { gfm } from 'micromark-extension-gfm';
 
 /** Blocks as plain text, a blank line apart as paragraphs read, or `between` apart. */
 const blocks = (nodes: Nodes[], between = '\n\n') => nodes.map(plain).filter(Boolean).join(between);
@@ -40,6 +42,8 @@ function plain(node: Nodes): string {
       return linked(node.alt ?? '', node.url);
     case 'list':
       return listText(node);
+    case 'table':
+      return node.children.map((row) => row.children.map(plain).join(' · ')).join('\n');
     case 'thematicBreak':
     case 'definition':
       return '';
@@ -54,6 +58,10 @@ function plain(node: Nodes): string {
 /**
  * A core agent's markdown answer as Messenger and Instagram show it, which is plain text: no
  * bold or italic markers, a list's items as lines that start with "• " or their number, a link as
- * its text and address, a heading as a line of its own, and code without its backticks.
+ * its text and address, a heading as a line of its own, a table's rows as lines with their cells
+ * between " · ", and code without its backticks.
  */
-export const metaText = (markdown: string) => plain(fromMarkdown(markdown)).trim();
+export const metaText = (markdown: string) =>
+  plain(
+    fromMarkdown(markdown, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] }),
+  ).trim();

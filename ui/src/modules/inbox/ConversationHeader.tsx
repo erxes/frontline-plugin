@@ -1,4 +1,5 @@
 import {
+  IconArrowLeft,
   IconCheck,
   IconLayoutSidebarLeftCollapse,
   IconLayoutSidebarLeftExpand,
@@ -17,10 +18,9 @@ import {
   Separator,
   stored,
   useCurrentRecord,
-  useMediaQuery,
   useOpenRecord,
 } from 'erxes-ui';
-import { atom, useAtom } from 'jotai';
+import { useAtom } from 'jotai';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
@@ -30,8 +30,12 @@ import { MemberButton } from '~/shared/MemberPicker.tsx';
 import { ConversationIdentity } from './ConversationIdentity.tsx';
 import { ConversationMenu } from './ConversationPresence.tsx';
 import { ReplyDue } from './ReplyDue.tsx';
-import { type Conversation, conversationTags } from './queries.ts';
-import { ConversationCall } from './ConversationCall.tsx';
+import {
+  type Conversation,
+  conversationTags,
+  useOpenConversation,
+  useSplitInbox,
+} from './queries.ts';
 import { ConversationTickets } from './ConversationTickets.tsx';
 import { TagDot, usePickedTags } from './TagDot.tsx';
 import { useAssign, useSetStatus, useSetTags } from './changes.ts';
@@ -111,9 +115,6 @@ const listShown = stored({
   initial: true,
 });
 
-/** The same on a narrow screen, for this visit only: hidden until the member asks for it. */
-const narrowListShown = atom(false);
-
 /**
  * Whether the conversation list shows beside the open conversation, and the switch for it. On a
  * screen too narrow for both at a working width (a tablet, a laptop's split window) the
@@ -123,25 +124,26 @@ const narrowListShown = atom(false);
  * closes the panel.
  */
 export const useListShown = () => {
-  const wide = useMediaQuery('(min-width: 1024px)');
-  const remembered = useAtom(listShown);
-  const narrow = useAtom(narrowListShown);
-  const [shown, setShown] = wide ? remembered : narrow;
+  const wide = useSplitInbox();
+  const [, setOpenId] = useOpenConversation();
+  const [shown, setShown] = useAtom(listShown);
   const record = useCurrentRecord();
   const { dismiss } = useOpenRecord();
 
   const show = (next: boolean) => {
     if (next && record) dismiss(record);
-    setShown(next);
+
+    if (wide) setShown(next);
+    else void setOpenId(null);
   };
 
-  return [shown && !record, show] as const;
+  return [wide && shown && !record, show, wide] as const;
 };
 
 /** Hides the conversation list to give the open one the width, or shows it again. */
 const ListToggle = () => {
   const { t } = useTranslation('frontline');
-  const [shown, setShown] = useListShown();
+  const [shown, setShown, wide] = useListShown();
 
   const label = shown
     ? t('hide-conversations', 'Hide conversations')
@@ -152,13 +154,19 @@ const ListToggle = () => {
       <Button
         variant="ghost"
         tone="muted"
-        size={shown ? 'icon' : 'sm'}
+        size={shown || !wide ? 'icon' : 'sm'}
         aria-label={label}
-        aria-expanded={shown}
+        aria-expanded={wide ? shown : undefined}
         onClick={() => setShown(!shown)}
       >
-        {shown ? <IconLayoutSidebarLeftCollapse /> : <IconLayoutSidebarLeftExpand />}
-        {!shown && (
+        {!wide ? (
+          <IconArrowLeft />
+        ) : shown ? (
+          <IconLayoutSidebarLeftCollapse />
+        ) : (
+          <IconLayoutSidebarLeftExpand />
+        )}
+        {wide && !shown && (
           <span className="hidden @2xl:inline">{t('conversations', 'Conversations')}</span>
         )}
       </Button>
@@ -230,12 +238,11 @@ export const ConversationHeader = ({ conversation }: { conversation: Conversatio
   return (
     <header className="@container flex min-h-14 shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1">
       <ListToggle />
-      <span className="min-w-0 flex-1 basis-32">
+      <span className="min-w-0 flex-1 basis-32 @max-lg:basis-2/3">
         <ConversationIdentity conversation={conversation} />
       </span>
       <ReplyDue conversation={conversation} />
       <span className="flex min-w-0 max-w-full items-center gap-1.5">
-        <ConversationCall conversation={conversation} />
         <MemberButton
           value={conversation.assigneeId}
           onValueChange={(assigneeId) => assign.mutate({ ids: [conversation.id], assigneeId })}

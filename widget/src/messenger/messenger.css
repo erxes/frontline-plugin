@@ -410,6 +410,39 @@
   line-height: 1.5;
 }
 
+.fl-rich {
+  white-space: normal;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fl-rich :where(p, ul, ol, pre, blockquote, h1, h2, h3) {
+  margin: 0;
+}
+
+.fl-rich :where(ul, ol) {
+  padding-left: 20px;
+}
+
+.fl-rich :where(h1, h2, h3) {
+  font-size: inherit;
+  font-weight: 600;
+}
+
+.fl-rich table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+
+.fl-rich :where(th, td) {
+  border: 1px solid var(--fl-edge);
+  padding: 2px 8px;
+  text-align: left;
+}
+
 .fl-mine .fl-bubble {
   background: linear-gradient(180deg, rgb(255 255 255 / 0.14), transparent), var(--fl-color);
   color: var(--fl-text);

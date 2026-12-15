@@ -251,7 +251,7 @@ test('a conversation keeps its unsent reply and note apart, through a reload, un
 
   // Another page and a reload later, the note tab comes back with its text, the reply with its own.
   await page.goto(INBOX);
-  await expect(page.getByText('Pick a conversation')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Conversation' })).toBeHidden();
   await page.goto(open);
   await page.reload();
   await expect(note).toContainText('Half a thought');

@@ -13,7 +13,7 @@ import {
   useSuspenseQuery,
 } from '@tanstack/react-query';
 import type { Client } from '@frontline/api';
-import { useHostSession, useLiveSignal } from 'erxes-ui';
+import { useHostSession, useLiveSignal, useMediaQuery } from 'erxes-ui';
 import { parseAsString, useQueryState } from 'nuqs';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { orpc } from '~/orpc.ts';
@@ -51,6 +51,9 @@ export type MessagePages = InfiniteData<Outputs['conversations']['messages']['li
 /** The open conversation, in the address as the old inbox kept it. */
 export const useOpenConversation = () =>
   useQueryState('conversationId', parseAsString.withDefault(''));
+
+/** Leave room for the sidebar, the conversation list and the reply box. */
+export const useSplitInbox = () => useMediaQuery('(min-width: 1024px)');
 
 /** How long the inbox gathers changes before it refetches once. */
 const REFRESH_MS = 1000;

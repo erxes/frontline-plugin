@@ -12,6 +12,7 @@ import type { Sending, useSendMessage } from './changes.ts';
 import { focusComposer } from './ComposerEditor.tsx';
 import { isCommentThread, useQuote } from './composerDraft.ts';
 import { CommentActions, CommentComposer } from './CommentComposer.tsx';
+import { CallCard } from './ConversationCall.tsx';
 import { type EmailComposeMode, EmailReplyCard } from './EmailReplyCard.tsx';
 import { Bubble, continues, type QuoteLink, quoteText } from './MessageBubble.tsx';
 import { SendingMessage } from './MessageContent.tsx';
@@ -297,6 +298,7 @@ export const MessageThread = ({ conversation, send, sending }: ThreadProps) => {
     <>
       <ReplyWindow conversation={conversation} messages={messages} />
       <PinnedBar conversationId={conversation.id} onJump={(message) => void jump(message)} />
+      {conversation.callStatus !== null && <CallCard conversation={conversation} />}
       {/* Keep the pinned post outside the virtual list so it cannot cover comment actions. */}
       {facebookPost && (
         <Suspense fallback={<Skeleton radius="xl" className="mx-4 my-2 h-28" aria-hidden />}>
