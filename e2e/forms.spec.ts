@@ -7,12 +7,12 @@ import {
   filterBy,
   Id,
   moveByKeys,
-  openChannelPipelines,
   pluginApi,
   recordPanel,
   test,
   unique,
 } from './fixtures.ts';
+import { openChannelPipelines } from './pipelines.ts';
 import { answer, FORMS, formApiOf, sendAsVisitor } from './formVisitor.ts';
 
 /** Picks the list's display in its Display menu. */

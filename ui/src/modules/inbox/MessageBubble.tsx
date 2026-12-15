@@ -2,12 +2,9 @@ import {
   IconAlertTriangle,
   IconArrowBackUp,
   IconClock,
-  IconEyeOff,
   IconLock,
   IconRefresh,
   IconRobot,
-  IconThumbUp,
-  IconTrash,
 } from '@tabler/icons-react';
 import { Badge, Button, cn, Editor, editorText, toIsoDay, useFormat } from 'erxes-ui';
 import { type ReactNode, type SubmitEvent, useState } from 'react';
@@ -167,31 +164,6 @@ const Carried = ({ message }: { message: Message }) => (
   </>
 );
 
-/** Meta does not expose these comment actions through the current plugin API. */
-const FacebookCommentActions = () => {
-  const { t } = useTranslation('frontline');
-
-  return (
-    <fieldset
-      aria-label={t('facebook-comment-actions', 'Facebook comment actions')}
-      className="flex items-center gap-1 border-0 p-0"
-    >
-      <Button type="button" variant="ghost" size="default" disabled>
-        <IconThumbUp aria-hidden />
-        {t('like', 'Like')}
-      </Button>
-      <Button type="button" variant="ghost" size="default" disabled>
-        <IconEyeOff aria-hidden />
-        {t('hide', 'Hide')}
-      </Button>
-      <Button type="button" variant="ghost" size="default" disabled>
-        <IconTrash aria-hidden />
-        {t('delete', 'Delete')}
-      </Button>
-    </fieldset>
-  );
-};
-
 /** The sender and delivery time above the first message in a run. */
 const MessageHeading = ({
   message,
@@ -336,7 +308,6 @@ export const Bubble = ({
           />
         ) : null}
         {comment && commentActions}
-        {comment && kind === 'facebook-post' && <FacebookCommentActions />}
         {!fromCustomer && !message.internal && <Delivery message={message} />}
         <Carried message={message} />
         {isMail && onEmailAction ? (

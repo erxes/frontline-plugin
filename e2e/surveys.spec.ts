@@ -2,18 +2,17 @@ import type { Page } from '@playwright/test';
 import {
   addMessenger,
   confirmDelete,
-  createPipeline,
   expect,
   expectAccessible,
   moveByKeys,
   INBOX,
-  openChannelPipelines,
   openMessenger,
   pick,
   recordPanel,
   test,
   unique,
 } from './fixtures.ts';
+import { createPipeline, openChannelPipelines } from './pipelines.ts';
 
 const SURVEYS = '/frontline/surveys';
 
