@@ -19,6 +19,7 @@ import {
 
 type ConversationStatus = (typeof CONVERSATION_STATUSES)[number];
 
+import { visitors } from '#/db/messenger.ts';
 import { channelMembers, channels } from '#/db/schema.ts';
 import { publishEvents } from '../events.ts';
 import { assertTags } from '../tags/tags.ts';
@@ -105,6 +106,12 @@ export const Conversation = createSelectSchema(conversations)
     callDirection: z.enum(CALL_DIRECTIONS).nullable(),
     callStatus: z.enum(CALL_STATUSES).nullable(),
     missedCallCount: z.number().nullable(),
+    /**
+     * The email or phone its messenger visitor typed that another customer already has, which
+     * core kept off their lead; null otherwise.
+     */
+    takenEmail: z.string().nullable(),
+    takenPhone: z.string().nullable(),
   });
 
 /** Conversations as the caller sees them; with `ownOnly`, only their own channels', as the inbox lists them. */
@@ -125,10 +132,13 @@ export const conversationRows = (tx: Tx, member: PluginMember, scope?: { ownOnly
       callDirection: calls.direction,
       callStatus: calls.status,
       missedCallCount: missedCalls,
+      takenEmail: visitors.takenEmail,
+      takenPhone: visitors.takenPhone,
     })
     .from(conversations)
     .innerJoin(visible, eq(visible.id, conversations.integrationId))
     .innerJoin(channels, eq(channels.id, conversations.channelId))
+    .leftJoin(visitors, eq(visitors.customerId, conversations.customerId))
     .leftJoin(
       calls,
       member.can(PERMISSIONS.callView) ? eq(calls.conversationId, conversations.id) : sql`false`,

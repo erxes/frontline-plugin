@@ -66,6 +66,13 @@ export const visitors = table(
     browser: jsonb().$type<BrowserInfo>().notNull().default({}),
     /** The address the latest visit came from. */
     remoteAddress: text(),
+    /**
+     * The email the visitor typed that another customer already has. Core keeps it off the
+     * visitor's lead, so the inbox shows it from here and offers to merge the two.
+     */
+    takenEmail: text(),
+    /** The phone the visitor typed that another customer already has, as `takenEmail`. */
+    takenPhone: text(),
   },
   (t) => [
     primaryKey({ name: 'frontline_visitors_pkey', columns: [t.orgId, t.customerId] }),

@@ -136,13 +136,18 @@ const connect = async (req: Request, res: Response) => {
 
     const anonymous = async () => kept ?? (await newVisitor(found));
 
+    const filled =
+      !signed && input.identity ? await fillIn(await anonymous(), input.identity) : null;
+
     const visitor = signed
       ? await verify(kept, found, signed)
-      : input.identity
-        ? await fillIn(await anonymous(), input.identity)
-        : await anonymous();
+      : (filled?.visitor ?? (await anonymous()));
 
-    await recordVisit(visitor, { browser: input.browser, remoteAddress: req.ip }, true);
+    await recordVisit(
+      visitor,
+      { browser: input.browser, remoteAddress: req.ip, ...filled?.taken },
+      true,
+    );
     await saveVisitorData(visitor, input);
 
     const reply: Connected = {

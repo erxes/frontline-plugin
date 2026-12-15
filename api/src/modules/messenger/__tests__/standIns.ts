@@ -2,8 +2,8 @@ import type * as Sdk from '@erxes/plugin-sdk';
 import { ORPCError } from '@orpc/server';
 import type * as CoreModule from '#/core.ts';
 
-// Tests never reach core. Ann is a customer already, on the silver plan; another email or phone
-// finds a new lead. Changes to customers, messages to core's agents and the conversations an agent
+// Tests never reach core. Ann is a customer already, on the silver plan, and no one else may
+// have her email; another email or phone finds a new lead. Changes to customers, messages to core's agents and the conversations an agent
 // restarted are kept for the test to read. An agent's runs are the messages it got, each answered
 // and its one API call refused. `vi.mock` loads this module before the app, so it imports nothing
 // of the app's.
@@ -81,7 +81,15 @@ export const coreStandIn = (actual: typeof CoreModule) => ({
           id,
           values: id === 'customer-ann' ? { plan: 'silver' } : {},
         }),
+        // Ann's email is hers: core refuses it on any other customer, as its unique index does.
         update: async (change: (typeof core.updates)[number]) => {
+          if (change.primaryEmail === 'ann@example.com' && change.id !== 'customer-ann')
+            throw new ORPCError('TAKEN', {
+              status: 409,
+              message: 'A customer with this email already exists',
+              data: { field: 'primaryEmail' },
+            });
+
           core.updates.push(change);
 
           return { id: change.id };

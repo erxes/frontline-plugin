@@ -48,30 +48,73 @@ export const verify = async (from: Visitor | null, found: Messenger, customerId:
   return { ...found, customerId, identified: true, verified: true };
 };
 
+type Contact = {
+  primaryEmail?: string;
+  primaryPhone?: string;
+  firstName?: string;
+  lastName?: string;
+};
+
+/** What the visitor typed that core refused because another customer has it, by visitor column. */
+type Taken = { takenEmail?: string; takenPhone?: string };
+
+/** Core's answer when another customer has the primary email or phone. */
+const TakenField = z.object({
+  code: z.literal('TAKEN'),
+  data: z.object({ field: z.enum(['primaryEmail', 'primaryPhone']) }),
+});
+
+/**
+ * Saves `contact` on the lead. A field another customer has is left off and kept in `taken`,
+ * and the rest saves. Any other refusal is logged.
+ */
+const saveContact = async (visitor: Visitor, contact: Contact, taken: Taken): Promise<Taken> => {
+  if (Object.values(contact).every((value) => value === undefined)) return taken;
+
+  try {
+    await core.forOrg(visitor.orgId).customers.update({ id: visitor.customerId, ...contact });
+
+    return taken;
+  } catch (error) {
+    const field = TakenField.safeParse(error).data?.data.field;
+    const value = field && contact[field];
+
+    if (!field || !value) {
+      logger.warn(
+        { err: error, orgId: visitor.orgId, integrationId: visitor.integrationId },
+        "the visitor's contact was not saved",
+      );
+
+      return taken;
+    }
+
+    const { [field]: _, ...rest } = contact;
+
+    return saveContact(visitor, rest, {
+      ...taken,
+      ...(field === 'primaryEmail' ? { takenEmail: value } : { takenPhone: value }),
+    });
+  }
+};
+
 /**
  * Saves the contact an anonymous visitor typed on the lead the messenger made for them. An
- * unsigned email or phone never finds another customer. Core refusing it, as when another
- * customer has it, is logged and the visit goes on.
+ * unsigned email or phone never finds another customer: one another customer has stays off the
+ * lead and comes back as `taken`, for the visitor's row, where the inbox shows it.
  */
-export const fillIn = async (visitor: Visitor, identity: Identity) => {
-  await core
-    .forOrg(visitor.orgId)
-    .customers.update({
-      id: visitor.customerId,
+export const fillIn = async (visitor: Visitor, identity: Identity) => ({
+  visitor: { ...visitor, identified: true },
+  taken: await saveContact(
+    visitor,
+    {
       primaryEmail: identity.email,
       primaryPhone: identity.phone,
       firstName: identity.firstName,
       lastName: identity.lastName,
-    })
-    .catch((error: unknown) =>
-      logger.warn(
-        { err: error, orgId: visitor.orgId, integrationId: visitor.integrationId },
-        "the visitor's contact was not saved",
-      ),
-    );
-
-  return { ...visitor, identified: true };
-};
+    },
+    {},
+  ),
+});
 
 /** What the website tells about the visitor beside who they are. */
 export const VisitorData = z.object({
@@ -165,11 +208,12 @@ const signalVisitor = (tx: Tx, { orgId, customerId }: Visitor) =>
     sql`select core_live_signal(${orgId}, ${PLUGIN}, ${`visitor.${customerId.toLowerCase()}`})`,
   );
 
-type Seen = { browser?: BrowserInfo; remoteAddress?: string };
+type Seen = { browser?: BrowserInfo; remoteAddress?: string } & Taken;
 
 /**
  * Keeps what the messenger knows of the visitor: which messenger they use, when they were last
- * seen, the page and browser they said, and with `visit` one more session.
+ * seen, the page and browser they said, a contact core kept off their lead, and with `visit` one
+ * more session.
  */
 export const recordVisit = (visitor: Visitor, seen: Seen, visit: boolean) =>
   withOrg(visitor.orgId, async (tx) => {
