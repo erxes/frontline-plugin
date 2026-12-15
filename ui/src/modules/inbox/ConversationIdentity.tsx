@@ -85,16 +85,16 @@ export const ConversationIdentity = ({ conversation }: { conversation: Conversat
   );
 
   return (
-    <span className="flex min-w-0 items-center gap-2.5">
+    <span className="flex min-w-0 items-center gap-3">
       <OnlineAvatar conversation={conversation} name={customer.name} src={customer.avatarUrl} />
-      <span className="flex min-w-0 flex-col">
+      <span className="flex min-w-0 flex-col gap-1">
         <span className="flex min-w-0 items-center gap-1.5">
           {name}
           <ConversationState conversation={conversation} />
         </span>
         <span
           title={source.full}
-          className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground"
+          className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground"
         >
           <SourceMark kind={conversation.kind} label={source.label} />
           <span className="truncate">{source.context}</span>

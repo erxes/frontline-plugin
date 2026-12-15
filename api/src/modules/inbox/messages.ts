@@ -37,7 +37,8 @@ import {
 } from './shared.ts';
 
 export const Message = createSelectSchema(messages, {
-  attachments: () => z.array(StoredFile),
+  // Meta puts the whole reel or post caption in the name. Only uploads have a filename limit.
+  attachments: () => z.array(StoredFile.extend({ name: z.string() })),
   blocks: () => z.array(MessageBlock),
 })
   .omit({ orgId: true, providerData: true })

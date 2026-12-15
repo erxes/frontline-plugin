@@ -15,7 +15,7 @@ import {
   ViewBar,
 } from 'erxes-ui';
 import { useAtom } from 'jotai';
-import { type ReactNode, useEffect, useRef, useSyncExternalStore } from 'react';
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { useHasSoftphone } from '@/calls/queries.ts';
@@ -84,11 +84,11 @@ const onVisibility = (change: () => void) => {
  * it stays unread until the member comes back. Each message is read once while the conversation
  * stays open, so a refused read doesn't retry in a loop; closing it and opening it again does.
  */
-const useReadWhileOpen = (conversation: Conversation) => {
+const useReadWhileOpen = (conversation: Conversation, selected: boolean) => {
   const { mutate } = useMarkRead();
   const visible = useSyncExternalStore(onVisibility, () => document.visibilityState === 'visible');
   const read = useRef('');
-  const id = conversation.isRead ? '' : conversation.id;
+  const id = selected && !conversation.isRead ? conversation.id : '';
   const lastAt = conversation.lastMessageAt.getTime();
 
   useEffect(() => {
@@ -120,13 +120,18 @@ const OpenConversation = ({ id }: { id: string }) => {
   const softphone = useHasSoftphone();
 
   useConversationSignal(id);
-  useReadWhileOpen(conversation);
+  const [selected, select] = useOpenConversation();
+  useReadWhileOpen(conversation, selected === id);
+
+  const activate = () => {
+    if (!selected) void select(id);
+  };
 
   if (error) return <ListError error={error} />;
 
   // Another conversation gets a new thread and composer, with nothing carried over.
   return (
-    <div className="flex min-h-0 flex-1">
+    <div className="flex min-h-0 flex-1" onPointerDownCapture={activate} onFocusCapture={activate}>
       <div className={cn('flex min-w-0 flex-1 flex-col', softphone && 'pb-10')}>
         <ConversationHeader conversation={conversation} />
         <QueryBoundary fallback={<ThreadSkeleton />}>
@@ -147,10 +152,6 @@ const OpenConversation = ({ id }: { id: string }) => {
 
 /** The open conversation on the right; Escape closes it and the list takes the width again. */
 const ConversationPane = ({ id }: { id: string }) => {
-  const [, setId] = useOpenConversation();
-
-  usePageHotkey('escape', () => void setId(null));
-
   return (
     <QueryBoundary fallback={<PaneSkeleton />}>
       <OpenConversation id={id} />
@@ -264,18 +265,34 @@ export const InboxSkeleton = () => {
  * until the first page is in, and a new filter keeps the old rows up until the new ones are.
  */
 const InboxBody = ({ onConnect }: { onConnect?: () => void }) => {
-  const [openId] = useOpenConversation();
+  const [selected, select] = useOpenConversation();
   // The header's toggle hides the list beside an open conversation only.
   const [shown] = useListShown();
   const list = useConversations();
   const rewind = useRewindConversations();
   const { rows: conversations } = list;
+  // Pin the first row on channel entry. A live reorder must never change the reply recipient.
+  const channel = useChannelScope();
+  const params = useListParams();
+
+  const [preview, setPreview] = useState(() =>
+    channel && shown && !selected && !params.search && !params.filter ? conversations[0]?.id : null,
+  );
+
+  if (preview && (params.filter || params.search)) setPreview(null);
+
+  const openId = selected || (shown && preview) || '';
+  usePageHotkey('escape', () => {
+    if (!openId) return;
+    setPreview(null);
+    void select(null);
+  });
   // J and K still move the thread and its context while the panel takes the list's space.
-  const navigation = useListKeys(conversations);
+  const navigation = useListKeys(conversations, openId);
   // A conversation the filters no longer match stays open beside the empty list.
   const empty = conversations.length === 0;
   // Another filter is another list, so what was picked in the last one goes.
-  const filter = JSON.stringify(useListParams());
+  const filter = JSON.stringify(params);
 
   if (empty && !openId) return <InboxEmpty onConnect={onConnect} />;
 
@@ -361,7 +378,7 @@ export const Inbox = () => {
       </ViewBar>
       {/* A later page that fails keeps the rows already shown, and its button to try again. */}
       <QueryBoundary fallback={<InboxSkeleton />}>
-        <InboxBody onConnect={canConnect ? connect : undefined} />
+        <InboxBody key={channelId} onConnect={canConnect ? connect : undefined} />
       </QueryBoundary>
     </PageContainer>
   );
