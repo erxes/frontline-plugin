@@ -169,26 +169,26 @@ export const AppLinks = ({ children }: { children: ReactNode }) => {
   const inbox = /\/inbox\/?$/.test(pathname);
   const { t } = useTranslation('frontline');
   const can = useCan();
+  const tickets = can('channelView') && <TicketsNav />;
 
   return (
     <>
-      {can('inboxView') &&
-        (inbox ? (
-          <InboxGroups />
-        ) : (
-          <Sidebar.Group variant="flush">
-            <Sidebar.GroupContent>
-              <Sidebar.Menu>
-                <InboxNav />
-              </Sidebar.Menu>
-            </Sidebar.GroupContent>
-          </Sidebar.Group>
-        ))}
+      {inbox && can('inboxView') ? (
+        <InboxGroups>{tickets}</InboxGroups>
+      ) : (
+        <Sidebar.Group variant="flush">
+          <Sidebar.GroupContent>
+            <Sidebar.Menu>
+              {can('inboxView') && <InboxNav />}
+              {tickets}
+            </Sidebar.Menu>
+          </Sidebar.GroupContent>
+        </Sidebar.Group>
+      )}
       <Sidebar.Group variant="compact">
         <Sidebar.GroupLabel>{t('tools', 'Tools')}</Sidebar.GroupLabel>
         <Sidebar.GroupContent>
           <Sidebar.Menu aria-label={t('tools', 'Tools')}>
-            {can('channelView') && <TicketsNav />}
             {children}
             <ReportsGroup />
             <CallCounts>{(counts) => <CallsGroup counts={counts} />}</CallCounts>
