@@ -20,7 +20,7 @@ const ChannelInboxRedirect = () => {
 
   if (error && !data) return <ListError error={error} />;
 
-  const id = last?.id ?? data?.[0]?.id;
+  const id = last ?? data?.[0]?.id;
 
   if (!id)
     return conversationId ? (
@@ -29,7 +29,7 @@ const ChannelInboxRedirect = () => {
       <Inbox />
     );
 
-  return <Navigate to={search || !last ? channelPath(id, 'inbox') + search : last.to} replace />;
+  return <Navigate to={channelPath(id, 'inbox') + search} replace />;
 };
 
 const SelectedInbox = ({ id }: { id: string }) => {

@@ -39,20 +39,6 @@ export const kindRule = (kind: string): TConditionRule => ({
   value: [kind],
 });
 
-/** The inbox filter in the address, to compare a link's rule with. */
-const useOpenFilter = () => {
-  const [{ advanced }] = useQueryStates(listFilterQuery);
-
-  return JSON.stringify(advanced);
-};
-
-/** Whether the inbox filter in the address is exactly `rules`. */
-export const useIsFilteredBy = () => {
-  const open = useOpenFilter();
-
-  return (...rules: TConditionRule[]) => open === JSON.stringify(filterOf(...rules));
-};
-
 /** Unknown badges reserve space without announcing an invented count. */
 export const Count = ({
   count,
@@ -109,8 +95,10 @@ export const usePrefetchInbox = () => usePrefetch(loadInbox);
  */
 export const useFilterLink = (path: string, ...rules: TConditionRule[]) => {
   const { pathname } = useLocation();
-  const filteredBy = useIsFilteredBy();
-  const active = pathname === path && filteredBy(...rules);
+  const [{ advanced }] = useQueryStates(listFilterQuery);
+
+  const active =
+    pathname === path && JSON.stringify(advanced) === JSON.stringify(filterOf(...rules));
 
   return { active, to: active ? path : listPath(path, ...rules) };
 };
