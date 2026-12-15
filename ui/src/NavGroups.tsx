@@ -18,10 +18,8 @@ import { Link, useLocation } from 'react-router-dom';
 import { PLUGIN } from '~/plugin.ts';
 import { type Permission, useCan } from '~/shared/permissions.ts';
 import { CallCounts, type CallCountBadges } from '@/calls/CallCounts.tsx';
-import { InboxNav } from '@/inbox/InboxNav.tsx';
+import { InboxGroups, InboxNav } from '@/inbox/InboxNav.tsx';
 import { TicketsNav } from '@/tickets/TicketsNav.tsx';
-
-export { InboxGroups } from '@/inbox/InboxNav.tsx';
 
 const CALLS = `/${PLUGIN}/calls`;
 const REPORTS = `/${PLUGIN}/reports`;
@@ -166,25 +164,31 @@ const ReportsGroup = () => {
   );
 };
 
-/** The same app links fill the Inbox switcher and the sidebar on other pages. */
-export const AppLinks = ({ switcher, children }: { switcher: boolean; children: ReactNode }) => {
+export const AppLinks = ({ children }: { children: ReactNode }) => {
+  const { pathname } = useLocation();
+  const inbox = /\/inbox\/?$/.test(pathname);
   const { t } = useTranslation('frontline');
   const can = useCan();
 
   return (
     <>
-      <Sidebar.Group variant="flush">
-        <Sidebar.GroupContent>
-          <Sidebar.Menu>
-            {!switcher && can('inboxView') && <InboxNav />}
-            {can('channelView') && <TicketsNav />}
-          </Sidebar.Menu>
-        </Sidebar.GroupContent>
-      </Sidebar.Group>
+      {can('inboxView') &&
+        (inbox ? (
+          <InboxGroups />
+        ) : (
+          <Sidebar.Group variant="flush">
+            <Sidebar.GroupContent>
+              <Sidebar.Menu>
+                <InboxNav />
+              </Sidebar.Menu>
+            </Sidebar.GroupContent>
+          </Sidebar.Group>
+        ))}
       <Sidebar.Group variant="compact">
         <Sidebar.GroupLabel>{t('tools', 'Tools')}</Sidebar.GroupLabel>
         <Sidebar.GroupContent>
           <Sidebar.Menu aria-label={t('tools', 'Tools')}>
+            {can('channelView') && <TicketsNav />}
             {children}
             <ReportsGroup />
             <CallCounts>{(counts) => <CallsGroup counts={counts} />}</CallCounts>

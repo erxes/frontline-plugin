@@ -122,7 +122,7 @@ const InboxLink = ({
   );
 };
 
-/** The app switcher takes a member back to the last team they could open. */
+/** The Inbox link takes a member back to the last team they could open. */
 export const InboxNav = () => {
   const { t } = useTranslation('frontline');
   const main = useCan()('inboxAll');

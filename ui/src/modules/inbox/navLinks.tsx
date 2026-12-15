@@ -54,7 +54,15 @@ export const useIsFilteredBy = () => {
 };
 
 /** Unknown badges reserve space without announcing an invented count. */
-export const Count = ({ count, label }: { count: number | undefined; label?: string }) => {
+export const Count = ({
+  count,
+  label,
+  compact,
+}: {
+  count: number | undefined;
+  label?: string;
+  compact?: boolean;
+}) => {
   const { t } = useTranslation('frontline');
   const format = useFormat();
 
@@ -72,10 +80,18 @@ export const Count = ({ count, label }: { count: number | undefined; label?: str
     );
 
   const title = label ?? t('unread-count', '{{count}} unread', { count });
+  const value = count > 999 ? '999+' : format.number(count);
+
+  if (compact)
+    return (
+      <span className="shrink-0 text-xs tabular-nums" aria-label={title} title={title}>
+        {value}
+      </span>
+    );
 
   return (
     <Badge variant="secondary" className="ml-auto shrink-0" aria-label={title} title={title}>
-      {count > 999 ? '999+' : format.number(count)}
+      {value}
     </Badge>
   );
 };
