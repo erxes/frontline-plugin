@@ -87,7 +87,7 @@ describe("the organisation's Facebook connection", () => {
     const calls = fakeProviders(withRelay);
     const owner = clientAs('org-conn-own');
 
-    await owner.integrations.meta.connect({ connectionId: 'fb-own' });
+    await owner.integrations.meta.connect({ connectionId: 'fb-own', pageIds: ['page-1'] });
 
     // The relay forwards only the install's app, and the page had no fields of the own app.
     expect(relayed(calls)).toEqual([]);
@@ -131,7 +131,7 @@ describe("the organisation's Facebook connection", () => {
         .filter(([org, key]) => org === orgId && key === 'meta')
         .map(([, , state]) => state);
 
-    await owner.integrations.meta.connect({ connectionId: 'fb-conn' });
+    await owner.integrations.meta.connect({ connectionId: 'fb-conn', pageIds: ['page-1'] });
     await runJob(check);
 
     expect(metaReports().at(-1)).toBe('connected');
@@ -148,7 +148,7 @@ describe("the organisation's Facebook connection", () => {
     expect(metaReports().at(-1)).toBe('attention');
 
     // Connecting it again through core's connection settles it.
-    await owner.integrations.meta.connect({ connectionId: 'fb-conn' });
+    await owner.integrations.meta.connect({ connectionId: 'fb-conn', pageIds: ['page-1'] });
     await runJob(check);
 
     expect(metaReports().at(-1)).toBe('connected');
@@ -158,7 +158,7 @@ describe("the organisation's Facebook connection", () => {
     const calls = fakeProviders(withRelay);
     const owner = clientAs('org-conn-gone');
 
-    await owner.integrations.meta.connect({ connectionId: 'fb-conn' });
+    await owner.integrations.meta.connect({ connectionId: 'fb-conn', pageIds: ['page-1'] });
 
     const { accounts } = await owner.integrations.accounts.list({ provider: 'facebook' });
     const page = accounts[0]?.id ?? '';
@@ -197,7 +197,7 @@ describe("the organisation's Facebook connection", () => {
       error: "Its Facebook connection went: connect it again through erxes's Facebook connection",
     });
 
-    await owner.integrations.meta.connect({ connectionId: 'fb-conn' });
+    await owner.integrations.meta.connect({ connectionId: 'fb-conn', pageIds: ['page-1'] });
 
     expect((await owner.integrations.accounts.list({})).accounts).toMatchObject([
       { status: 'healthy', connectionId: 'fb-conn' },
@@ -207,41 +207,29 @@ describe("the organisation's Facebook connection", () => {
     expect((await owner.conversations.list({})).totalCount).toBe(1);
   });
 
-  it('connects the pages of a connection a member signed in to, with no step in Frontline', async () => {
-    fakeProviders(withRelay);
-
-    const owner = clientAs('org-conn-signed-in');
+  it('connects no page when a member signs in to a connection: the member picks them in Frontline', async () => {
+    const calls = fakeProviders(withRelay);
 
     expect(await changed('org-conn-signed-in', 'fb-conn', 'connected')).toBe(204);
-    expect((await owner.integrations.accounts.list({})).accounts).toMatchObject([
-      { provider: 'facebook', externalId: 'page-1', status: 'healthy', connectionId: 'fb-conn' },
-      { provider: 'instagram', externalId: 'ig-1', status: 'healthy', connectionId: 'fb-conn' },
-    ]);
-
-    const raw = fixture('meta-delivery.json');
-    const { accounts } = await owner.integrations.accounts.list({ provider: 'facebook' });
-
-    await channelFor('org-conn-signed-in', 'facebook', accounts[0]?.id ?? '');
-    expect(await deliver('/meta', raw, signedByMeta(raw))).toBe(200);
-    expect((await owner.conversations.list({})).totalCount).toBe(1);
-  });
-
-  it('leaves the pages of a connection core refuses for a member to connect', async () => {
-    fakeProviders(withRelay);
-
-    expect(await changed('org-conn-refused', 'fb-missing', 'connected')).toBe(204);
-    expect((await clientAs('org-conn-refused').integrations.accounts.list({})).accounts).toEqual(
+    expect(await changed('org-conn-signed-in', 'fb-conn', 'active')).toBe(204);
+    expect((await clientAs('org-conn-signed-in').integrations.accounts.list({})).accounts).toEqual(
       [],
     );
+    expect(calls.filter((call) => call.method === 'POST')).toEqual([]);
   });
 });
 
 /** A path of the Graph API, without its version. */
 const graphPath = (call: ProviderCall) => call.url.pathname.replace('/v23.0/', '');
 
+/** What a member reads for a page whose permissions the login didn't give. */
+const notGiven = (code: number) =>
+  `erxes may not use this page yet: in Facebook's Settings › Business integrations, edit erxes, tick this page for every permission and connect again (Meta error ${code})`;
+
 /**
- * Meta for someone who reaches page-2 and page-3 through a Business portfolio: `me/accounts`
- * lists only page-1, the login granted all three, and Meta won't subscribe page-3.
+ * Meta for someone who reaches page-2, page-3 and page-4 through a Business portfolio:
+ * `me/accounts` lists only page-1, the login granted all four, Meta won't subscribe page-3, and
+ * won't read page-4, whose permissions the login didn't give.
  */
 const portfolio = (call: ProviderCall) => {
   const path = graphPath(call);
@@ -250,11 +238,22 @@ const portfolio = (call: ProviderCall) => {
     return {
       data: {
         granular_scopes: [
-          { scope: 'pages_show_list', target_ids: ['page-1', 'page-2', 'page-3'] },
+          { scope: 'pages_show_list', target_ids: ['page-1', 'page-2', 'page-3', 'page-4'] },
           { scope: 'pages_messaging', target_ids: ['page-1', 'page-2', 'page-3'] },
         ],
       },
     };
+
+  if (path === 'page-4')
+    return Response.json(
+      {
+        error: {
+          message: "This endpoint requires the 'pages_read_engagement' permission",
+          code: 10,
+        },
+      },
+      { status: 400 },
+    );
 
   if (path === 'page-2' || path === 'page-3')
     return {
@@ -265,7 +264,7 @@ const portfolio = (call: ProviderCall) => {
 
   if (path === 'page-3/subscribed_apps' && call.method === 'POST')
     return Response.json(
-      { error: { message: 'Requires pages_manage_metadata permission' } },
+      { error: { message: 'Requires pages_manage_metadata permission', code: 200 } },
       { status: 400 },
     );
 
@@ -276,11 +275,12 @@ const portfolio = (call: ProviderCall) => {
 };
 
 describe('the pages a Facebook connection connects', () => {
-  it('connects the pages the login granted that Meta leaves out of its list, and names the one it refuses', async () => {
+  it('connects the pages the login granted that Meta leaves out of its list, and says what to do about the ones it refuses', async () => {
     const calls = fakeProviders(portfolio);
 
     const { accounts, refused } = await clientAs('org-pages-portfolio').integrations.meta.connect({
       connectionId: 'fb-conn',
+      pageIds: ['page-1', 'page-2', 'page-3', 'page-4'],
     });
 
     expect(accounts.map((account) => account.externalId).toSorted()).toEqual([
@@ -289,11 +289,8 @@ describe('the pages a Facebook connection connects', () => {
       'page-2',
     ]);
     expect(refused).toEqual([
-      {
-        pageId: 'page-3',
-        name: 'Closed shop',
-        reason: 'Meta refused: Requires pages_manage_metadata permission',
-      },
+      { pageId: 'page-4', name: null, reason: notGiven(10) },
+      { pageId: 'page-3', name: 'Closed shop', reason: notGiven(200) },
     ]);
 
     // Meta is asked which pages the login granted with the connection's own app.
@@ -320,7 +317,10 @@ describe('the pages a Facebook connection connects', () => {
     );
 
     await expect(
-      clientAs('org-pages-refused').integrations.meta.connect({ connectionId: 'fb-conn' }),
+      clientAs('org-pages-refused').integrations.meta.connect({
+        connectionId: 'fb-conn',
+        pageIds: ['page-1'],
+      }),
     ).rejects.toMatchObject({
       code: 'BAD_REQUEST',
       message: 'page-1: Meta refused: Unsupported get request',
@@ -337,7 +337,10 @@ describe('the pages a Facebook connection connects', () => {
     );
 
     await expect(
-      clientAs('org-pages-none').integrations.meta.connect({ connectionId: 'fb-conn' }),
+      clientAs('org-pages-none').integrations.meta.connect({
+        connectionId: 'fb-conn',
+        pageIds: ['page-1'],
+      }),
     ).rejects.toMatchObject({
       code: 'BAD_REQUEST',
       message:

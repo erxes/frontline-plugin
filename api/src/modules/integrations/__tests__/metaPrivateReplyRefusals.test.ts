@@ -145,7 +145,10 @@ describe('a private reply that is not sent', () => {
 
     refusing = false;
 
-    const { accounts } = await owner.integrations.meta.connect({ connectionId: 'fb-conn' });
+    const { accounts } = await owner.integrations.meta.connect({
+      connectionId: 'fb-conn',
+      pageIds: ['page-1'],
+    });
 
     expect(accounts).toContainEqual(expect.objectContaining({ id: account.id, status: 'healthy' }));
     expect(await reply('Here', 'key-2')).toMatchObject({ sent: true, metaMessageId: 'm_late' });

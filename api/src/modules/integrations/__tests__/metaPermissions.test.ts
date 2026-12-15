@@ -49,7 +49,12 @@ const connected = async (
   });
 
   const owner = clientAs(orgId);
-  const { accounts } = await owner.integrations.meta.connect({ connectionId: 'fb-conn' });
+
+  const { accounts } = await owner.integrations.meta.connect({
+    connectionId: 'fb-conn',
+    pageIds: ['page-1'],
+  });
+
   const accountId = accounts.find((account) => account.provider === provider)?.id ?? '';
 
   return {

@@ -155,9 +155,8 @@ const desktopApi: express.RequestHandler = async (req, res) => {
 
 // Core delivers the manifest's `subscriptions` here, signed over the raw body; anything but
 // 2xx retries. A change to a branch or department refreshes the organisation's copy; a merge
-// of customers or companies moves frontline's rows to the kept one; a Facebook connection signed
-// in to connects its pages, and removed or turned off stops them; an agent's answer goes into its
-// conversation.
+// of customers or companies moves frontline's rows to the kept one; a Facebook connection removed
+// or turned off stops its pages; an agent's answer goes into its conversation.
 const coreEvents: express.RequestHandler = async (req, res) => {
   const body: unknown = req.body;
 

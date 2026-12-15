@@ -152,7 +152,12 @@ export const serve = () => {
      */
     connectMeta: async (orgId: string, provider: MetaProvider, connectionId = 'fb-conn') => {
       const owner = clientAs(orgId);
-      const { accounts } = await owner.integrations.meta.connect({ connectionId });
+
+      const { accounts } = await owner.integrations.meta.connect({
+        connectionId,
+        pageIds: ['page-1'],
+      });
+
       const account = accounts.find((connected) => connected.provider === provider);
 
       if (!account) throw new Error(`no ${provider} account`);
