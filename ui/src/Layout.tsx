@@ -2,11 +2,9 @@ import {
   IconBook,
   IconChecklist,
   IconChevronLeft,
-  IconSelector,
   IconCircles,
   IconForms,
   IconHelpCircle,
-  IconInbox,
   IconRobot,
   IconSettings,
   IconSitemap,
@@ -16,15 +14,13 @@ import {
 import {
   AppLayout,
   AppLayoutFooterLink,
-  Button,
   NavigationMenuLinkItem,
-  Popover,
   Sidebar,
   Skeleton,
 } from 'erxes-ui';
 import { lazy, type ReactNode, Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, Outlet, useLocation } from 'react-router-dom';
+import { Link, Outlet } from 'react-router-dom';
 import { withText } from '~/i18n/withText.ts';
 import { NavSkeleton } from '~/shared/NavSkeleton.tsx';
 import { type Permission, useCan } from '~/shared/permissions.ts';
@@ -34,7 +30,6 @@ const ROOT = `/${PLUGIN}`;
 const SETTINGS = `${ROOT}/settings`;
 
 // The inbox and app sidebar load together with their API client.
-const InboxGroups = lazy(async () => ({ default: (await import('~/NavGroups.tsx')).InboxGroups }));
 const AppLinks = lazy(async () => ({ default: (await import('~/NavGroups.tsx')).AppLinks }));
 
 /** The open page, with a placeholder while a lazy one loads. */
@@ -91,34 +86,6 @@ const SETTINGS_PAGES: NavLink[] = [
   [`/settings/data-model/fields/${TICKET_FIELDS}`, 'ticket-fields', 'Ticket fields', IconForms],
 ];
 
-const FrontlineSidebar = ({ switcher = false }: { switcher?: boolean }) => (
-  <Suspense fallback={<NavSkeleton />}>
-    <AppLinks switcher={switcher}>
-      <Links items={MODULES} />
-    </AppLinks>
-  </Suspense>
-);
-
-const InboxSwitcher = () => {
-  const { t } = useTranslation('frontline');
-
-  return (
-    <Popover>
-      <Popover.Trigger
-        render={<Button variant="ghost" size="sm" className="w-full justify-start" />}
-      >
-        <IconInbox />
-        {t('inbox', 'Inbox')}
-        <span className="sr-only">{t('switch-workspace', 'Switch workspace')}</span>
-        <IconSelector className="ml-auto text-muted-foreground" />
-      </Popover.Trigger>
-      <Popover.Content align="start" className="max-h-96 w-64 overflow-y-auto">
-        <FrontlineSidebar switcher />
-      </Popover.Content>
-    </Popover>
-  );
-};
-
 /** Settings, pinned at the foot of the app sidebar. */
 const SettingsLink = () => {
   const { t } = useTranslation('frontline');
@@ -136,21 +103,10 @@ const SettingsLink = () => {
 export const FrontlineLayout = () => {
   const { t } = useTranslation('frontline');
 
-  const { pathname } = useLocation();
-  const inbox = useCan()('inboxView') && /\/inbox\/?$/.test(pathname);
-
   return (
     <AppLayout
       id={PLUGIN}
-      title={
-        inbox ? (
-          <WithText>
-            <InboxSwitcher />
-          </WithText>
-        ) : (
-          t('frontline', 'Frontline')
-        )
-      }
+      title={t('frontline', 'Frontline')}
       footer={
         <WithText>
           <SettingsLink />
@@ -158,13 +114,11 @@ export const FrontlineLayout = () => {
       }
       sidebar={
         <WithText>
-          {inbox ? (
-            <Suspense fallback={<NavSkeleton />}>
-              <InboxGroups />
-            </Suspense>
-          ) : (
-            <FrontlineSidebar />
-          )}
+          <Suspense fallback={<NavSkeleton />}>
+            <AppLinks>
+              <Links items={MODULES} />
+            </AppLinks>
+          </Suspense>
         </WithText>
       }
     >

@@ -32,7 +32,6 @@ test('review sources before enabling a new agent', async ({ page, api, request }
   );
 
   await page.goto('/frontline/inbox');
-  await page.getByRole('button', { name: 'Switch workspace' }).click();
   await page.getByRole('link', { name: 'AI agents', exact: true }).click();
   await page.getByRole('button', { name: 'Create agent' }).click();
 
