@@ -36,11 +36,16 @@ const display = async (page: Page, name: 'List' | 'Board' | 'Table') => {
   await page.keyboard.press('Escape');
 };
 
-test('a member files, changes and filters tickets in the list', async ({ page }) => {
-  const channel = await openChannelPipelines(page);
+test('a member files, changes and filters tickets in the list', async ({ page, api, request }) => {
+  // The channel and pipelines come from the API: pipelines.spec drives their screens.
+  const rpc = await pluginApi(api, request);
+  const channel = `Support ${unique()}`;
+  const { id: channelId } = await rpc('channels/create', { name: channel }, Id);
+  const pipeline = `Returns ${unique()}`;
+
   // The sidebar lists pipelines once there are two, and a shard starts on a fresh database.
-  await createPipeline(page);
-  const pipeline = await createPipeline(page);
+  for (const name of [`Returns ${unique()}`, pipeline])
+    await rpc('pipelines/create', { channelId, name }, Id);
   const panel = recordPanel(page);
   const refund = `Refund ${unique()}`;
   const login = `Login ${unique()}`;
@@ -83,11 +88,13 @@ test('a member files, changes and filters tickets in the list', async ({ page })
   await panel.getByLabel('Name').fill(login);
   await panel.getByRole('button', { name: 'Create ticket' }).click();
   await expect(page.getByRole('region', { name: 'New' })).toContainText(login);
+  // Core's panel shows the sent draft until the new ticket opens; a draft started before that is
+  // swapped out under the pointer.
+  await expect(panel.getByRole('button', { name: `Name ${login}` })).toBeVisible();
 
   // Cancel asks before it throws a draft away.
   const draftName = panel.getByRole('textbox', { name: 'Name' });
   await page.getByRole('button', { name: 'Add a ticket to New' }).click();
-  await draftName.click();
   await draftName.fill('Dropped');
   await expect(draftName).toHaveValue('Dropped');
   await panel.getByRole('button', { name: 'Cancel' }).click();

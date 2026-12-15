@@ -146,13 +146,25 @@ const sessionOf = async (api: ReturnType<typeof coreClient>) => {
   return { token, apiUrl };
 };
 
+/**
+ * Readies a browser context for a test: counts its requests for `expectAccessible`, and answers
+ * Google Fonts with nothing. Web's lazy stylesheet `@import`s Inter from there and its page loads
+ * once that stylesheet does, so a slow answer from Google left the page blank until the timeout.
+ */
+const prepare = async (context: BrowserContext) => {
+  trackRequests(context);
+  await context.route(/^https:\/\/fonts\.(googleapis|gstatic)\.com\//, (route) =>
+    route.fulfill({ contentType: 'text/css', body: '' }),
+  );
+};
+
 export const test = base.extend<{
   api: ReturnType<typeof coreClient>;
   newMember: NewMember;
   plugin: string;
 }>({
   context: async ({ context }, use) => {
-    trackRequests(context);
+    await prepare(context);
     await use(context);
   },
   api: async ({ page, baseURL }, use) => {
@@ -175,7 +187,7 @@ export const test = base.extend<{
 
       const context = await browser.newContext({ baseURL, colorScheme });
 
-      trackRequests(context);
+      await prepare(context);
       contexts.push(context);
 
       const page = await context.newPage();

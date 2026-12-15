@@ -1,6 +1,7 @@
 import {
   expect,
   expectAccessible,
+  expectPage,
   filterBy,
   Id,
   pluginApi,
@@ -47,6 +48,8 @@ test('Back restores the row in both forms views, and another filter clears the s
     await oldest.click();
     await expect(page.getByRole('navigation', { name: 'Form' }).getByText(name)).toBeVisible();
     await page.goBack();
+    // The form's page links its own name too: read the row once the list is back.
+    await expectPage(page, 'Forms');
     await expect(oldest).toBeInViewport();
     await page.getByRole('button', { name: 'Remove Channel filter' }).click();
   }

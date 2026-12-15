@@ -160,10 +160,12 @@ const BackToTop = ({
   rows,
   paging,
   rewind,
+  forget,
 }: {
   rows: RefObject<VirtualizerHandle | null>;
   paging: Paging;
   rewind: () => unknown;
+  forget: () => void;
 }) => {
   const { t } = useTranslation('frontline');
 
@@ -173,6 +175,7 @@ const BackToTop = ({
     <Button
       size="sm"
       onClick={() => {
+        forget();
         rows.current?.scrollTo(0);
 
         if (paging.hasPreviousPage) void rewind();
@@ -228,7 +231,7 @@ export const ConversationList = ({
   const { rows, onKeyDown, openId } = navigation;
 
   const [far, setFar] = useState(false);
-  const { remember, restoring } = useInboxScroll(rows, paging);
+  const { remember, restoring, forget } = useInboxScroll(rows, paging);
 
   const deadlines = conversations.flatMap(({ replyDueAt, waitingSince, status }) =>
     replyDueAt && waitingSince && status !== 'resolved' ? [replyDueAt.getTime()] : [],
@@ -250,7 +253,7 @@ export const ConversationList = ({
     <div className="flex h-full flex-col">
       <Toolbar conversations={conversations} refresh={refresh}>
         {(far || paging.hasPreviousPage) && (
-          <BackToTop rows={rows} paging={paging} rewind={rewind} />
+          <BackToTop rows={rows} paging={paging} rewind={rewind} forget={forget} />
         )}
       </Toolbar>
       <ScrollArea.Root className="relative min-h-0 flex-1">

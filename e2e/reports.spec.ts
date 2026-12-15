@@ -193,6 +193,7 @@ test('a ticket tile number opens the tickets it counts', async ({ page, api, req
 
   // Created leads to both.
   await page.goBack();
+  await expect(page).toHaveURL('/');
   await tileOf(page, 'Ticket summary').getByRole('link', { name: 'Created: 2' }).click();
   await expect(ticket(open)).toBeVisible();
   await expect(ticket(resolved)).toBeVisible();
@@ -214,7 +215,9 @@ test('a conversation tile number opens the conversations it counts in the inbox'
 
   await addTiles(page, ['Conversation summary', 'Conversations by source']);
 
+  // Each starts on the home dashboard, so a Back still on its way never reads the inbox.
   const opens = async (tile: string, link: RegExp) => {
+    await expect(page).toHaveURL('/');
     await tileOf(page, tile).getByRole('link', { name: link }).click();
     await expect(page).toHaveURL(/\/frontline\/inbox/);
   };
