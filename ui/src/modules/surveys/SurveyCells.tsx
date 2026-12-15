@@ -36,12 +36,19 @@ export const StatusBadge = ({ status }: { status: SurveyStatus }) => (
 );
 
 /** The title opens the survey's own page. */
-export const SurveyTitle = ({ survey }: { survey: Pick<Survey, 'id' | 'title'> }) => (
+export const SurveyTitle = ({ survey, question }: { survey: Survey; question?: string }) => (
   <Link
     to={surveyPath(survey.id)}
-    className={buttonVariants({ variant: 'ghost', className: 'min-w-0 justify-start' })}
+    aria-label={survey.title}
+    title={question ? `${survey.title}\n${question}` : survey.title}
+    className={buttonVariants({ variant: 'ghost', className: 'min-w-0 justify-start h-auto' })}
   >
-    <span className="truncate">{survey.title}</span>
+    <span className="min-w-0">
+      <span className="block truncate">{survey.title}</span>
+      {question && (
+        <span className="block truncate text-xs font-normal text-muted-foreground">{question}</span>
+      )}
+    </span>
   </Link>
 );
 
