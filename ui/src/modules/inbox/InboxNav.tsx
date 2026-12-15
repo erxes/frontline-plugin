@@ -8,7 +8,7 @@ import {
   IconUsers,
 } from '@tabler/icons-react';
 import { Sidebar, type TConditionRule, useListFilterParams } from 'erxes-ui';
-import type { ComponentType } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
 import { channelOfPath, channelPath } from '~/shared/channelScope.ts';
@@ -148,7 +148,7 @@ export const InboxNav = () => {
 };
 
 /** Always build links from permitted inboxes. Badges can arrive later or fail independently. */
-export const InboxGroups = () => {
+export const InboxGroups = ({ children }: { children: ReactNode }) => {
   const { t } = useTranslation('frontline');
   const { pathname } = useLocation();
   const { filter, search } = useListFilterParams();
@@ -176,6 +176,7 @@ export const InboxGroups = () => {
               count={counts?.unread}
             />
           )}
+          {children}
           {personal && <ChannelItem channel={personal} badge={badges.get(personal.id)} />}
         </Sidebar.Menu>
       </Sidebar.Group>
