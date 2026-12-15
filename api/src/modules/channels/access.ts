@@ -64,6 +64,15 @@ export const seenBy = (member: PluginMember, channelId: Column, { ownOnly = fals
     ),
   );
 
+/**
+ * The forms and surveys lists show every channel's only to the organisation's owners and admins,
+ * as the old plugin did. Anyone else sees their own channels', channel managers too, and opens
+ * any other by its link.
+ */
+export const ownersSeeAll = (member: PluginMember) => ({
+  ownOnly: !holdsEveryPermission(member.role),
+});
+
 /** Whether `member` may change the channel whose `membership` row the query joined. */
 export const canChangeSql = (member: PluginMember) =>
   sql<boolean>`(${channelMembers.role} = 'admin') is true or ${managesAll(member)}`;
