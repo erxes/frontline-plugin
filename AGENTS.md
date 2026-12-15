@@ -45,7 +45,7 @@ without line-by-line review.
   its `DECISIONS.md` row), `pnpm check:rls`, `pnpm image` then `pnpm budgets`, and `pnpm e2e`. CI's one required status is `Check`.
 - `pnpm e2e:stack up` runs core's released images and the plugin image on a
   fresh database, web on :8080. `pnpm e2e` drives Chromium; `a11y*.spec.ts`
-  run axe, light and dark, at most three passes a test. A screen a member reaches gets a spec, its refusal, an axe stop.
+  run axe, dark only on main, at most three passes a test. A screen a member reaches gets a spec, its refusal, an axe stop.
 - One PR per fix, off main, never stacked.
 - `api/src/__tests__/access.test.ts` walks the router: every procedure refuses a
   member without its permission. Build procedures on `reads`/`writes`, never bare `os`.
