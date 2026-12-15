@@ -211,6 +211,7 @@ test('a visitor who types a customer’s email reads as it, and a member merges 
 
   await expect(header.getByRole('button', { name })).toBeVisible();
   await expect(recordPanel(page).getByText(match)).toBeHidden();
+  await expect(recordPanel(page).getByText('Typed email')).toBeHidden();
   expect(await visitor.write(`Thanks ${suffix}`, conversationId)).toBe(conversationId);
 });
 

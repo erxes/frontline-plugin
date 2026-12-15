@@ -9,33 +9,41 @@ import { ContactChip, useCustomer } from '~/shared/Person.tsx';
 import { LEAD_NAME } from './ConversationIdentity.tsx';
 import { type Conversation, refreshInbox } from './queries.ts';
 
-type Lead = { id: string; firstName: string | null };
+type Contact = {
+  id: string;
+  primaryEmail: string | null;
+  emails: string[];
+  primaryPhone: string | null;
+  phones: string[];
+};
+
+type Lead = Contact & { firstName: string | null };
 
 const digits = (phone: string | null) => phone?.replaceAll(/\D/g, '') ?? '';
+
+/** Whether `customer` has the email, else the phone, the visitor typed. */
+const holds = (customer: Contact, { takenEmail, takenPhone }: Conversation) =>
+  takenEmail
+    ? [customer.primaryEmail, ...customer.emails].some(
+        (email) => email?.toLowerCase() === takenEmail.toLowerCase(),
+      )
+    : [customer.primaryPhone, ...customer.phones].some(
+        (phone) => digits(phone) === digits(takenPhone),
+      );
 
 /**
  * The other customer who has the email or phone the visitor typed, found through core's search
  * with the member's own access: none when they may not list customers.
  */
-const useMatch = ({ takenEmail, takenPhone }: Conversation, lead: Lead) =>
+const useMatch = (conversation: Conversation, lead: Lead) =>
   useQuery({
     ...core.customers.list.queryOptions({
-      input: { search: takenEmail ?? takenPhone ?? '', limit: 20 },
+      input: { search: conversation.takenEmail ?? conversation.takenPhone ?? '', limit: 20 },
     }),
-    enabled: Boolean(takenEmail ?? takenPhone),
+    enabled: Boolean(conversation.takenEmail ?? conversation.takenPhone),
     retry: false,
     select: ({ data }) =>
-      data.find(
-        (customer) =>
-          customer.id !== lead.id &&
-          (takenEmail
-            ? [customer.primaryEmail, ...customer.emails].some(
-                (email) => email?.toLowerCase() === takenEmail.toLowerCase(),
-              )
-            : [customer.primaryPhone, ...customer.phones].some(
-                (phone) => digits(phone) === digits(takenPhone),
-              )),
-      ),
+      data.find((customer) => customer.id !== lead.id && holds(customer, conversation)),
   }).data;
 
 /**
@@ -140,6 +148,9 @@ export const TakenContact = ({
 }) => {
   const { t } = useTranslation('frontline');
   const { takenEmail, takenPhone } = conversation;
+
+  // Merged, the lead reads as the customer who has it, before core's merge event clears it here.
+  if (lead && holds(lead, conversation)) return null;
 
   return (
     <>
