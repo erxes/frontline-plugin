@@ -116,13 +116,13 @@ const SurveyRow = ({ survey }: { survey: ListedSurvey }) => {
         <RowDate date={survey.updatedAt} />
       </span>
       <dl className="hidden shrink-0 gap-4 text-center tabular-nums @2xs:flex">
-        <div className="hidden min-w-14 @md:block">
+        <div className="hidden min-w-14 flex-col-reverse @md:flex">
           <dt className="text-muted-foreground">{t('survey-sent', 'Sent')}</dt>
-          <dd className="font-medium">{format.number(survey.sentCount)}</dd>
+          <dd className="text-sm font-medium">{format.number(survey.sentCount)}</dd>
         </div>
-        <div className="min-w-14">
+        <div className="flex min-w-14 flex-col-reverse">
           <dt className="text-muted-foreground">{t('survey-voters', 'Voters')}</dt>
-          <dd className="font-medium">{format.number(survey.voterCount)}</dd>
+          <dd className="text-sm font-medium">{format.number(survey.voterCount)}</dd>
         </div>
       </dl>
       <ResultsLink survey={survey} />

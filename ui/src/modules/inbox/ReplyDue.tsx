@@ -59,7 +59,10 @@ const useReplyStateText = () => {
 const ReplyStateIcon = ({ state, label }: { state: ReplyState; label: string }) => (
   <span
     title={label}
-    className={cn('flex shrink-0', state === 'overdue' ? 'text-destructive' : 'text-warning-text')}
+    className={cn(
+      'flex shrink-0 self-center',
+      state === 'overdue' ? 'text-destructive' : 'text-warning-text',
+    )}
   >
     {state === 'overdue' ? (
       <IconAlarm aria-hidden className="size-3.5" />
@@ -86,7 +89,7 @@ export const RowTitle = ({
   const stateText = useReplyStateText();
 
   return (
-    <span className="flex min-w-0 items-center gap-1.5 @max-[15rem]:flex-wrap">
+    <span className="flex min-w-0 items-baseline gap-1.5 @max-[15rem]:flex-wrap">
       <span
         className={cn(
           'min-w-0 flex-1 truncate text-sm @max-[15rem]:basis-full',
@@ -97,7 +100,7 @@ export const RowTitle = ({
       </span>
       {conversation.status === 'resolved' && (
         <IconCircleCheck
-          className="size-4 shrink-0 text-success-text"
+          className="size-4 shrink-0 self-center text-success-text"
           aria-label={t('resolved', 'Resolved')}
         />
       )}

@@ -41,7 +41,7 @@ const Pick = ({
   const { t } = useTranslation('frontline');
 
   return (
-    <span className="relative mt-2.5 grid size-9 shrink-0 place-items-center">
+    <span className="relative mt-3.5 grid size-9 shrink-0 place-items-center">
       <span
         className={
           picking ? 'opacity-0' : 'group-hover:opacity-0 group-has-focus-visible:opacity-0'

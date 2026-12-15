@@ -11,7 +11,9 @@ const VoteBar = ({ label, votes, voters }: { label: string; votes: number; voter
       value={votes}
       max={voters}
     />
-  ) : null;
+  ) : (
+    <span aria-hidden className="block h-1.5 rounded-full bg-muted" />
+  );
 
 /** How many voted, and each option's share, question by question. */
 export const SurveyResults = ({ survey }: { survey: Survey }) => {
