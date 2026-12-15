@@ -18,19 +18,14 @@ import { useQuery } from '@tanstack/react-query';
 import { Button, PanelSection, Skeleton, type TRecordSlotProps, useFormat } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { conversationPath } from '~/plugin.ts';
-import {
-  ContactChip,
-  MemberChip,
-  MemberAvatar,
-  PersonLine,
-  useCustomer,
-} from '~/shared/Person.tsx';
+import { ContactChip, MemberChip, MemberAvatar, PersonLine } from '~/shared/Person.tsx';
 import { channelsQuery } from '~/shared/reference.ts';
 import { useCan } from '~/shared/permissions.ts';
 import { InfoRow, PageLink, PanelSkeleton } from '~/shared/Panel.tsx';
 import { ActionsMenu } from '~/shared/Records.tsx';
 import { SourceMark, kindIconOf, useSourceName } from '~/shared/kinds.tsx';
 import { ConversationCallSection } from './ConversationCall.tsx';
+import { useConversationCustomer } from './ConversationIdentity.tsx';
 import { VisitorPresence } from './ConversationPresence.tsx';
 import { LinkedTickets } from './ConversationTickets.tsx';
 import { useStatusNames } from './InboxFilter.tsx';
@@ -79,7 +74,7 @@ const Customer = ({ conversation }: { conversation: Conversation }) => {
 /** The panel header's title: the customer the conversation is with, and its provider. */
 export const ConversationTitle = ({ contentId }: TRecordSlotProps) => {
   const conversation = useConversation(contentId);
-  const { name } = useCustomer(conversation.data?.customerId);
+  const { name } = useConversationCustomer(conversation.data);
 
   if (conversation.isPending) return <Skeleton className="h-4 w-32" />;
 

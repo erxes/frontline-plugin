@@ -7,7 +7,7 @@ import { type Conversation, type Message, useMessages } from './queries.ts';
 import { LoadPage } from '~/shared/List.tsx';
 import { ReplyWindow } from './PrivateMessage.tsx';
 import { takesNotesOnly } from '~/shared/kinds.tsx';
-import { useCustomer } from '~/shared/Person.tsx';
+import { useConversationCustomer } from './ConversationIdentity.tsx';
 import type { Sending, useSendMessage } from './changes.ts';
 import { focusComposer } from './ComposerEditor.tsx';
 import { isCommentThread, useQuote } from './composerDraft.ts';
@@ -178,7 +178,7 @@ const MessageRows = ({
 }: {
   conversation: Conversation;
   thread: ReturnType<typeof useMessages>;
-  customer: ReturnType<typeof useCustomer>;
+  customer: ReturnType<typeof useConversationCustomer>;
   shift: boolean;
   rows: ReturnType<typeof useReader>['rows'];
   viewport: ReturnType<typeof useReader>['viewport'];
@@ -278,7 +278,7 @@ export const MessageThread = ({ conversation, send, sending }: ThreadProps) => {
   const { t } = useTranslation('frontline');
   const thread = useMessages(conversation.id);
   const { messages } = thread;
-  const customer = useCustomer(conversation.customerId);
+  const customer = useConversationCustomer(conversation);
   const email = useEmailCompose(conversation, send);
   const shift = usePrepended(messages);
   const jumps = useJump(thread);

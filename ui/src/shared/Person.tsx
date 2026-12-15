@@ -1,5 +1,5 @@
 import { contactQueries, memberQueries } from '@erxes/core-contract/client';
-import { IconArrowUpRight } from '@tabler/icons-react';
+import { IconArrowUpRight, IconUser } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import {
   Avatar,
@@ -44,9 +44,9 @@ const initialsOf = (name: string) =>
   name
     .replace(/(?:\s*\[[^\]]*\])+\s*$/u, '')
     .split(/\s+/)
+    .map((word) => word.match(/\p{L}\p{M}*/u)?.[0])
     .filter(Boolean)
     .slice(0, 2)
-    .map((word) => word.charAt(0))
     .join('');
 
 /** Old exports sometimes kept the full read-file address instead of the storage key. */
@@ -64,18 +64,20 @@ export const PersonAvatar = ({
   size = 'xl',
   ring,
   className,
+  fallbackClassName,
 }: {
   name: string;
   src?: string | null;
   size?: AvatarProps['size'];
   ring?: AvatarProps['ring'];
   className?: string;
+  fallbackClassName?: string;
 }) => (
   <Avatar ring={ring} size={size} className={cn('flex-none', className)}>
     {src && <Avatar.Image src={avatarSource(src)} alt="" />}
     <Avatar.Fallback>
-      <span className={cn('grid size-full place-items-center', tintOf(name))}>
-        {initialsOf(name)}
+      <span className={cn('grid size-full place-items-center', fallbackClassName ?? tintOf(name))}>
+        {initialsOf(name) || <IconUser aria-hidden className="size-2/3" />}
       </span>
     </Avatar.Fallback>
   </Avatar>
@@ -203,7 +205,7 @@ const useCustomerFace = (id: string | null | undefined) => {
   const customer = page ? page.get(id ?? '') : query.data;
 
   return {
-    data: customer && { title: customerTitle(customer), avatarUrl: customer.avatarUrl },
+    data: customer && { title: customerTitle(customer), avatarUrl: customer.avatarUrl, customer },
     isPending: !page && query.isPending,
   };
 };
@@ -217,6 +219,7 @@ export const useCustomer = (customerId: string | null | undefined) => {
   const { data, isPending } = useCustomerFace(customerId);
 
   return {
+    customer: data?.customer,
     name: data?.title || t('visitor', 'Visitor'),
     avatarUrl: data?.avatarUrl,
     isPending: Boolean(customerId) && isPending,

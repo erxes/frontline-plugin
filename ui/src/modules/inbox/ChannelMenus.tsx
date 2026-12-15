@@ -45,7 +45,7 @@ export const ChannelActions = ({ channel }: { channel: InboxChannel }) => {
           <Button
             variant="ghost"
             size="icon"
-            className="size-5 shrink-0 group-focus-within/channel:opacity-100 group-hover/channel:opacity-100 data-popup-open:opacity-100 pointer-fine:opacity-0"
+            className="size-5 shrink-0 group-focus-within/channel:opacity-100 group-hover/channel:opacity-100 data-popup-open:opacity-100 pointer-fine:opacity-0 @max-[11rem]:size-3"
             aria-label={t('channel-actions-of', '{{name}} actions', { name: channel.name })}
           />
         }

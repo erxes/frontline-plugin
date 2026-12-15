@@ -308,7 +308,7 @@ export const JOBS = {
     name: 'integrations.meta-files',
     retry: { attempts: 5, delay: 60, maxDelay: 1800 },
   },
-  /** Copies a provider's profile picture of a new customer to core, as their avatar. */
+  /** Fills a linked customer's missing name and avatar from their provider. */
   customerPicture: {
     name: 'integrations.customer-picture',
     retry: { attempts: 5, delay: 60, maxDelay: 1800 },

@@ -231,10 +231,13 @@ export const ConversationList = ({
     replyDueAt && waitingSince && status !== 'resolved' ? [replyDueAt.getTime()] : [],
   );
 
+  const selection = RecordList.useSelection();
+
   const handlers: RowHandlers = {
     openId,
     now: useMinute(deadlines),
-    selection: RecordList.useSelection(),
+    selection,
+    picking: conversations.some(({ id }) => selection.has(id)),
     select: useSelectConversation(),
     prefetch: usePrefetch(prefetchConversation),
     onKeyDown,

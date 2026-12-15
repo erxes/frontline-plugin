@@ -1,24 +1,16 @@
 import { botText } from '@frontline/api/messenger/view';
-import {
-  Checkbox,
-  cn,
-  type CustomerContact,
-  customerTitle,
-  type RecordList,
-  Tooltip,
-  useFormat,
-} from 'erxes-ui';
+import { Checkbox, cn, type CustomerContact, type RecordList, Tooltip, useFormat } from 'erxes-ui';
 import { IconBrandFacebook } from '@tabler/icons-react';
 import type { KeyboardEvent, ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CallPreview } from '@/calls/CallFields.tsx';
 import { MemberAvatarPicker } from '~/shared/MemberPicker.tsx';
 import { PersonAvatar, useMember } from '~/shared/Person.tsx';
-import { SourceMark } from '~/shared/kinds.tsx';
+import { sourceTint, SourceMark } from '~/shared/kinds.tsx';
 import type { usePrefetch } from '~/shared/prefetch.ts';
 import { useFacebookPost } from './facebookPost.ts';
 import { useAssign } from './changes.ts';
-import { useSourceLabel } from './ConversationIdentity.tsx';
+import { useConversationName, useSource } from './ConversationIdentity.tsx';
 import type { Conversation } from './queries.ts';
 import { isIdle, RowTitle } from './ReplyDue.tsx';
 import { RowTags } from './TagDot.tsx';
@@ -31,12 +23,14 @@ export const ROW = 'data-conversation-id';
  * checkbox for the bar's bulk actions.
  */
 const Pick = ({
+  kind,
   name,
   avatarUrl,
   picked,
   picking,
   onToggle,
 }: {
+  kind: string;
   name: string;
   avatarUrl?: string | null;
   picked: boolean;
@@ -47,13 +41,19 @@ const Pick = ({
   const { t } = useTranslation('frontline');
 
   return (
-    <span className="relative mt-2.5 grid size-8 shrink-0 place-items-center">
+    <span className="relative mt-2.5 grid size-9 shrink-0 place-items-center">
       <span
         className={
           picking ? 'opacity-0' : 'group-hover:opacity-0 group-has-focus-visible:opacity-0'
         }
       >
-        <PersonAvatar name={name} src={avatarUrl} />
+        <PersonAvatar
+          name={name}
+          src={avatarUrl}
+          size="lg"
+          className="size-9"
+          fallbackClassName={sourceTint(kind)}
+        />
       </span>
       <Checkbox
         aria-label={t('select-name', 'Select {{name}}', { name })}
@@ -92,7 +92,7 @@ const RowSource = ({
   others,
 }: {
   conversation: Conversation;
-  source: string;
+  source: ReturnType<typeof useSource>;
   others: number;
 }) => {
   const { t } = useTranslation('frontline');
@@ -101,12 +101,12 @@ const RowSource = ({
   return (
     <span
       className={cn(
-        'flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground',
+        '-ml-12 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground @max-[15rem]:flex-wrap @max-[15rem]:pr-0',
         others === 0 ? 'pr-8' : others === 1 ? 'pr-11' : 'pr-16',
       )}
     >
-      <SourceMark kind={conversation.kind} />
-      <span className="min-w-0 flex-1 truncate">{source}</span>
+      <SourceMark kind={conversation.kind} label={source.short} />
+      <span className="min-w-0 flex-1 truncate @max-[15rem]:basis-full">{source.account}</span>
       <RowTags tagIds={conversation.tagIds} />
       {name && (
         <span className="sr-only">{t('assigned-to', 'Assigned to {{name}}', { name })}</span>
@@ -198,6 +198,7 @@ export type RowHandlers = {
   /** The time to the minute, so a row knows how long its customer has waited. */
   now: number;
   selection: ReturnType<typeof RecordList.useSelection>;
+  picking: boolean;
   select: (conversation: Conversation) => void;
   prefetch: ReturnType<typeof usePrefetch<Conversation>>;
   onKeyDown: (event: KeyboardEvent) => void;
@@ -245,18 +246,18 @@ const RowTip = ({
 export const ConversationRow = ({
   conversation,
   customer,
-  handlers: { openId, now, selection, select, prefetch, onKeyDown },
+  handlers: { openId, now, selection, picking, select, prefetch, onKeyDown },
 }: {
   conversation: Conversation;
   customer: CustomerContact | undefined;
   handlers: RowHandlers;
 }) => {
   const { t } = useTranslation('frontline');
-  const name = (customer && customerTitle(customer)) || t('visitor', 'Visitor');
+  const name = useConversationName(conversation, customer);
   const open = openId === conversation.id;
   const picked = selection.has(conversation.id);
   const assign = useAssign();
-  const source = useSourceLabel(conversation);
+  const source = useSource(conversation);
   const others = conversation.participantIds.filter((id) => id !== conversation.assigneeId);
 
   return (
@@ -264,7 +265,7 @@ export const ConversationRow = ({
     // card with the primary edge, and the keys' focus rings the whole row.
     <div
       className={cn(
-        'group relative mx-2 my-px flex items-start gap-3 rounded-lg px-2.5 transition-colors hover:bg-accent/60',
+        'group @container relative mx-2 my-px flex items-start gap-3 rounded-lg px-2.5 transition-colors hover:bg-accent/60',
         'has-focus-visible:ring-2 has-focus-visible:ring-ring',
         open && 'bg-accent hover:bg-accent',
         picked && 'bg-primary/10 hover:bg-primary/10',
@@ -273,15 +274,16 @@ export const ConversationRow = ({
       )}
     >
       <Pick
+        kind={conversation.kind}
         name={name}
         avatarUrl={customer?.avatarUrl}
         picked={picked}
-        picking={selection.ids.length > 0}
+        picking={picking}
         onToggle={() => selection.toggle(conversation.id)}
       />
       <RowTip
         name={name}
-        source={source}
+        source={source.full}
         idleSince={isIdle(conversation, now) ? conversation.lastMessageAt : undefined}
       >
         <button
@@ -291,7 +293,7 @@ export const ConversationRow = ({
           onClick={() => select(conversation)}
           {...prefetch(conversation)}
           onKeyDown={onKeyDown}
-          className="flex min-w-0 flex-1 flex-col gap-1 py-2.5 text-left outline-none"
+          className="flex min-w-0 flex-1 flex-col gap-1 py-2.5 text-left outline-none @max-[15rem]:pb-9"
         >
           <RowTitle conversation={conversation} name={name} now={now} />
           <Preview conversation={conversation} />

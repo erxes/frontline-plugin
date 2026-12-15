@@ -66,6 +66,7 @@ const KindLink = ({ inbox, kind, unread }: { inbox: string; kind: string; unread
     <Sidebar.SubItem>
       <Sidebar.SubButton
         isActive={active}
+        className="@max-[11rem]:h-auto @max-[11rem]:flex-wrap"
         render={
           <Link
             to={to}
@@ -76,10 +77,26 @@ const KindLink = ({ inbox, kind, unread }: { inbox: string; kind: string; unread
         }
       >
         <KindIcon kind={kind} />
-        <span className="min-w-0 flex-1 truncate">{names[kind] ?? kind}</span>
+        <div className="min-w-0 flex-1 truncate @max-[11rem]:order-first @max-[11rem]:basis-full @max-[11rem]:wrap-anywhere @max-[11rem]:whitespace-normal">
+          {names[kind] ?? kind}
+        </div>
         <Count count={unread} />
       </Sidebar.SubButton>
     </Sidebar.SubItem>
+  );
+};
+
+/** Keep a short team or region suffix visible when channels share a long prefix. */
+const ChannelName = ({ name }: { name: string }) => {
+  const suffix = name.match(/ \S{1,5}$/u)?.[0];
+
+  return (
+    <span className="flex min-w-0 flex-1 @max-[11rem]:block @max-[11rem]:wrap-anywhere">
+      <span className="truncate @max-[11rem]:whitespace-normal">
+        {suffix ? name.slice(0, -suffix.length) : name}
+      </span>
+      {suffix && <span className="shrink-0 whitespace-pre-wrap">{suffix}</span>}
+    </span>
   );
 };
 
@@ -99,12 +116,10 @@ export const ChannelItem = ({ channel, badge }: { channel: Channel; badge?: Chan
   const filteredBy = useIsFilteredBy();
   const active = inside && (!open || !kinds.some((kind) => filteredBy(kindRule(kind))));
   const name = channel.personal ? t('my-inbox', 'My inbox') : channel.name;
-  // Keep a short team or region suffix visible when channels share a long prefix.
-  const suffix = name.match(/ \S{1,5}$/u)?.[0];
 
   return (
     <Collapsible
-      className="group/channel"
+      className="group/channel @container"
       open={open}
       onOpenChange={setToggled}
       render={<Sidebar.MenuItem />}
@@ -116,7 +131,7 @@ export const ChannelItem = ({ channel, badge }: { channel: Channel; badge?: Chan
               <Button
                 variant="ghost"
                 size="icon"
-                className="size-5 shrink-0"
+                className="size-5 shrink-0 @max-[11rem]:size-3"
                 aria-label={t('channel-kinds', '{{name}} integrations', { name })}
               />
             }
@@ -125,7 +140,7 @@ export const ChannelItem = ({ channel, badge }: { channel: Channel; badge?: Chan
           </Collapsible.Trigger>
         )}
         <Sidebar.MenuButton
-          className="flex-1"
+          className="flex-1 @max-[11rem]:h-auto"
           isActive={active}
           tooltip={{
             children: name,
@@ -135,23 +150,20 @@ export const ChannelItem = ({ channel, badge }: { channel: Channel; badge?: Chan
           tooltipVisibility="always"
           render={<Link to={to} aria-current={active ? 'page' : undefined} {...prefetch(to)} />}
         >
-          <div className="flex min-w-0 flex-1 items-center gap-1">
+          <div className="flex min-w-0 flex-1 items-center gap-1 @max-[11rem]:flex-col @max-[11rem]:items-start @max-[11rem]:[&>svg]:hidden">
             {channel.icon ? (
               <IconComponent name={channel.icon} className="size-3.5 shrink-0" />
             ) : (
               channel.personal && <IconUser className="size-3.5 shrink-0" />
             )}
-            <span className="flex min-w-0 flex-1 truncate">
-              <span className="truncate">{suffix ? name.slice(0, -suffix.length) : name}</span>
-              {suffix && <span className="shrink-0 whitespace-pre">{suffix}</span>}
-            </span>
+            <ChannelName name={name} />
             <Count count={badge?.unread} compact />
           </div>
         </Sidebar.MenuButton>
         {works && <ChannelActions channel={channel} />}
       </div>
       <Collapsible.Panel>
-        <Sidebar.Sub>
+        <Sidebar.Sub className="@max-[11rem]:ml-0">
           {kinds.map((kind) => (
             <KindLink
               key={kind}
@@ -176,9 +188,14 @@ const useChannelPipelines = (id: string, enabled: boolean) => {
     .filter((pipeline) => pipeline.channelId === id)
     .map((pipeline) => (
       <Sidebar.SubItem key={pipeline.id}>
-        <Sidebar.SubButton render={<Link to={channelTicketsPath(id, pipeline.id)} />}>
+        <Sidebar.SubButton
+          className="@max-[11rem]:h-auto @max-[11rem]:flex-wrap"
+          render={<Link to={channelTicketsPath(id, pipeline.id)} title={pipeline.name} />}
+        >
           <IconGitBranch />
-          <span className="min-w-0 truncate">{pipeline.name}</span>
+          <div className="min-w-0 truncate @max-[11rem]:wrap-anywhere @max-[11rem]:whitespace-normal">
+            {pipeline.name}
+          </div>
         </Sidebar.SubButton>
       </Sidebar.SubItem>
     ));
