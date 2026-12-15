@@ -1,4 +1,4 @@
-import { IconAlarm, IconClockExclamation, IconCircleCheck, IconMoon } from '@tabler/icons-react';
+import { IconAlarm, IconClockExclamation, IconCircleCheck } from '@tabler/icons-react';
 import { Badge, cn, RelativeDateDisplay } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { useMinute } from '~/shared/hooks.ts';
@@ -100,9 +100,6 @@ export const RowTitle = ({
           className="size-4 shrink-0 text-success-text"
           aria-label={t('resolved', 'Resolved')}
         />
-      )}
-      {isIdle(conversation, now) && (
-        <IconMoon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
       )}
       {state && <ReplyStateIcon state={state} label={stateText(state, conversation, now)} />}
       <span

@@ -2,14 +2,11 @@ import type { Page } from '@playwright/test';
 import {
   addMessenger,
   confirmDelete,
-  createPipeline,
   expect,
   expectAccessible,
-  expectPage,
   filterBy,
   Id,
   INBOX,
-  openChannelPipelines,
   openMessenger,
   pick,
   pluginApi,
@@ -17,6 +14,7 @@ import {
   test,
   unique,
 } from './fixtures.ts';
+import { createPipeline, openChannelPipelines, openPipeline } from './pipelines.ts';
 
 const TICKETS = '/frontline/tickets';
 
@@ -30,15 +28,6 @@ test.describe.configure({ mode: 'default' });
 /** A ticket's name in the list, which opens it; its number comes first. */
 const ticket = (page: Page, name: string) =>
   page.getByRole('button', { name: new RegExp(`^\\S*\\s?${name}$`) });
-
-/** Opens one pipeline's tickets from its link under Tickets in the sidebar. */
-const openPipeline = async (page: Page, pipeline: string) => {
-  await page.goto(TICKETS);
-  const sidebar = page.getByRole('complementary').first();
-  await sidebar.getByRole('link', { name: pipeline, exact: true }).click();
-  await expect(page).toHaveURL(/[?&]pipeline=/);
-  await expectPage(page, pipeline);
-};
 
 /** Picks the list's display in its Display menu. */
 const display = async (page: Page, name: 'List' | 'Board' | 'Table') => {

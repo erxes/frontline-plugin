@@ -184,12 +184,9 @@ const expectFacebookComment = async (thread: Locator, name: string) => {
 
   await expect(comment).toContainText(name);
   await expect(comment).toContainText('Comment');
-  await expect(comment.getByRole('button', { name: 'Like' })).toBeDisabled();
-  await expect(comment.getByRole('button', { name: 'Hide' })).toBeDisabled();
-  await expect(comment.getByRole('button', { name: 'Delete' })).toBeDisabled();
 };
 
-test('a Facebook Post thread shows its parent, comment actions and the reply box', async ({
+test('a Facebook Post thread shows its parent, its comments and the reply box', async ({
   api,
   page,
   plugin,

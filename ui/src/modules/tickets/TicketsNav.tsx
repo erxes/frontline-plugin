@@ -1,7 +1,14 @@
-import { IconChevronRight, IconGitBranch, IconTicket } from '@tabler/icons-react';
+import {
+  IconChevronRight,
+  IconGitBranch,
+  IconMinus,
+  IconPlus,
+  IconTicket,
+} from '@tabler/icons-react';
 import type { QueryClient } from '@tanstack/react-query';
-import { cn, Sidebar, stored } from 'erxes-ui';
+import { Button, cn, Sidebar, stored } from 'erxes-ui';
 import { useAtom } from 'jotai';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
 import { z } from 'zod';
@@ -64,21 +71,89 @@ export const TicketsNav = () => {
       )}
       {open && (
         <Sidebar.Sub>
-          {pipelines.map((pipeline) => (
-            <Sidebar.SubItem key={pipeline.id}>
-              <Sidebar.SubButton
-                isActive={here && shown?.id === pipeline.id}
-                render={
-                  <Link to={ticketsPath(pipeline.id)} {...prefetch(ticketsPath(pipeline.id))} />
-                }
-              >
-                <IconGitBranch />
-                <span className="min-w-0 truncate">{pipeline.name}</span>
-              </Sidebar.SubButton>
-            </Sidebar.SubItem>
-          ))}
+          <Pipelines here={here} shownId={shown?.id} />
         </Sidebar.Sub>
       )}
     </Sidebar.MenuItem>
+  );
+};
+
+/** Up to this many pipelines all show; past it, the rest fold behind one row under a filter box. */
+const SHOWN = 8;
+
+/**
+ * The pipelines under Tickets, those whose tickets changed last first. A long list shows its first
+ * few and the open one, with a filter box above and a row that shows the rest.
+ */
+const Pipelines = ({ here, shownId }: { here: boolean; shownId?: string }) => {
+  const { t } = useTranslation('frontline');
+  const { pipelines } = useChoices();
+  const prefetch = usePrefetch(loadTickets);
+  const [expanded, setExpanded] = useState(false);
+  const [search, setSearch] = useState('');
+  const query = search.trim().toLowerCase();
+  const long = pipelines.length > SHOWN;
+
+  const folded = pipelines.filter((pipeline, index) => index < SHOWN || pipeline.id === shownId);
+
+  const listed = query
+    ? pipelines.filter((pipeline) => pipeline.name.toLowerCase().includes(query))
+    : expanded || !long
+      ? pipelines
+      : folded;
+
+  const hidden = pipelines.length - folded.length;
+
+  return (
+    <>
+      {long && (
+        <Sidebar.SubItem>
+          <Sidebar.Input
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder={t('filter-pipelines', 'Filter pipelines')}
+            aria-label={t('filter-pipelines', 'Filter pipelines')}
+          />
+        </Sidebar.SubItem>
+      )}
+      {listed.map((pipeline) => (
+        <Sidebar.SubItem key={pipeline.id}>
+          <Sidebar.SubButton
+            isActive={here && shownId === pipeline.id}
+            render={<Link to={ticketsPath(pipeline.id)} {...prefetch(ticketsPath(pipeline.id))} />}
+          >
+            <IconGitBranch />
+            <span className="min-w-0 truncate">{pipeline.name}</span>
+          </Sidebar.SubButton>
+        </Sidebar.SubItem>
+      ))}
+      {query && listed.length === 0 && (
+        <Sidebar.SubItem>
+          <span className="block px-2 py-1 text-xs text-muted-foreground">
+            {t('no-pipelines-match', 'No pipeline matches')}
+          </span>
+        </Sidebar.SubItem>
+      )}
+      {!query && long && hidden > 0 && (
+        <Sidebar.SubItem>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="w-full justify-start"
+            onClick={() => setExpanded(!expanded)}
+          >
+            {expanded ? <IconMinus /> : <IconPlus />}
+            {expanded
+              ? t('show-fewer-pipelines', 'Show fewer pipelines')
+              : t('more-pipelines', {
+                  defaultValue_one: '{{count}} more pipeline',
+                  defaultValue_other: '{{count}} more pipelines',
+                  count: hidden,
+                })}
+          </Button>
+        </Sidebar.SubItem>
+      )}
+    </>
   );
 };

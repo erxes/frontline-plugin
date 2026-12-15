@@ -3,17 +3,16 @@ import { z } from 'zod';
 import {
   confirmDelete,
   type coreClient,
-  createPipeline,
   expect,
   Id,
   moveByKeys,
-  openChannelPipelines,
   pluginApi,
   recordPanel,
   recordPath,
   test,
   unique,
 } from './fixtures.ts';
+import { createPipeline, openChannelPipelines } from './pipelines.ts';
 
 /**
  * Opens a panel field's in-place editor, types `value` and saves it with Enter. The editor is the
