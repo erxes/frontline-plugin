@@ -81,8 +81,13 @@ const UNITS_TO_CORE = 'UPDATE frontline_unit_sync SET adopted_at = NULL';
 /** Every submission with a customer is a conversation, its answers shown (migration 0053). */
 const FORM_CONVERSATIONS = 'SELECT frontline_form_conversations()';
 
+/** The old builder's rich text as the plain text forms keep (migration 0067). */
+const FORMS_PLAIN_TEXT = 'SELECT frontline_forms_plain_text()';
+
 /** What rows copied into a table leave stale, and the statement that brings it up to date. */
 const AFTER_COPY: Record<string, string> = {
+  frontline_forms: FORMS_PLAIN_TEXT,
+  frontline_form_fields: FORMS_PLAIN_TEXT,
   frontline_form_submissions: FORM_CONVERSATIONS,
   frontline_form_answers: FORM_CONVERSATIONS,
   frontline_teams: UNITS_TO_CORE,

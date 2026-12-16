@@ -143,6 +143,8 @@
 
 .fl-field small {
   color: var(--fl-muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .fl-field input:not([type='checkbox'], [type='radio'], [type='file']),
