@@ -215,6 +215,44 @@ test('a visitor who types a customer’s email reads as it, and a member merges 
   expect(await visitor.write(`Thanks ${suffix}`, conversationId)).toBe(conversationId);
 });
 
+test('a website’s values that are no field show as tracked data beside the conversation', async ({
+  page,
+  plugin,
+  request,
+  api,
+}) => {
+  const rpc = await pluginApi(api, request);
+  const suffix = unique();
+  const key = await messengerIn(rpc, {});
+
+  const visitor = await visitorOf(request, plugin, key, undefined, {
+    'Plan name': `Gold ${suffix}`,
+    'Last order': '2026-12-01',
+  });
+
+  const conversationId = await visitor.write(`Where is my parcel ${suffix}`);
+
+  await page.goto(`${INBOX}?conversationId=${conversationId}`);
+  await page
+    .getByRole('region', { name: 'Conversation' })
+    .locator('header')
+    .getByRole('button', { name: 'Conversation details' })
+    .click();
+
+  const panel = recordPanel(page);
+
+  await expect(panel.getByText('Tracked data')).toBeVisible();
+  await expect(panel.getByText('Plan name')).toBeVisible();
+  await expect(panel.getByText(`Gold ${suffix}`)).toBeVisible();
+  await expect(panel.getByText('Dec 1, 2026')).toBeVisible();
+
+  // The customer's own panel has them in its Tracked data tab.
+  await panel.getByRole('button', { name: 'Visitor' }).click();
+  await panel.getByRole('button', { name: /More/ }).click();
+  await page.getByRole('menuitem', { name: 'Tracked data' }).click();
+  await expect(panel.getByRole('tabpanel').getByText(`Gold ${suffix}`)).toBeVisible();
+});
+
 // A member outside the messenger's channel finds no such integration (inbox.spec.ts).
 test('a channel member reads a messenger’s page but changes nothing', async ({
   page,

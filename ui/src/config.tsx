@@ -9,6 +9,7 @@ import {
   IconSend,
   IconGitBranch,
   IconHelpCircle,
+  IconListDetails,
   IconMessageCircle,
   IconMessageReply,
   IconMessageShare,
@@ -60,6 +61,7 @@ const kb = withText(() => import('@/knowledgebase/slots.ts'));
 const forms = withText(() => import('@/forms/slots.ts'));
 const integration = withText(() => import('@/inbox/slots.ts'));
 const conversationRelations = withText(() => import('@/inbox/ConversationRelations.tsx'));
+const trackedValues = withText(() => import('@/inbox/TrackedValues.tsx'));
 
 /**
  * What web reads from `./config`: the app tab, the page module under `/frontline/*`, and the
@@ -266,6 +268,13 @@ export const CONFIG: IUIConfig = {
       component: lazy(async () => ({
         default: (await conversationRelations()).ConversationRelations,
       })),
+    },
+    {
+      name: 'tracked-data',
+      title: 'Tracked data',
+      icon: IconListDetails,
+      hosts: ['core:customer', 'core:company'],
+      component: lazy(async () => ({ default: (await trackedValues()).TrackedValuesTab })),
     },
   ],
   dashboardWidgets: DASHBOARD_WIDGETS,

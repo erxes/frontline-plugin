@@ -17,16 +17,8 @@ import { ticketRoutes } from './tickets.ts';
 import { asVisitor, messengerIntegration, threadRoutes, visitorConversations } from './threads.ts';
 import { Identity, signedCustomer } from './identity.ts';
 import { visitorView } from './view.ts';
-import {
-  fillIn,
-  newVisitor,
-  recordVisit,
-  saveVisitorData,
-  setOnline,
-  supportersOf,
-  verify,
-  VisitorData,
-} from './visitors.ts';
+import { fillIn, newVisitor, recordVisit, setOnline, supportersOf, verify } from './visitors.ts';
+import { saveVisitorData, VisitorData } from './visitorData.ts';
 
 const Connect = VisitorData.extend({
   key: z.string().min(1).max(200),
@@ -38,7 +30,7 @@ const Connect = VisitorData.extend({
 
 export type { Identity } from './identity.ts';
 
-export type { VisitorData } from './visitors.ts';
+export type { VisitorData } from './visitorData.ts';
 
 export type {
   VisitorConversation,

@@ -1,83 +1,13 @@
 import { describe, expect, it, vi } from 'vite-plus/test';
 import { z } from 'zod';
-import type * as CoreModule from '#/core.ts';
 import { PERMISSIONS } from '#/permissions.ts';
 import { serve } from '#/test/http.ts';
 import { clientAs } from '#/test/member.ts';
+import { created } from './listStandIns.ts';
 
-type Values = Record<string, unknown>;
-
-// Tests never reach core: each visitor becomes a customer of this stand-in, a search finds the
-// customers a test sets, `ada@e2e.test` is a customer already, Acme is a company already, a
-// field check applies the patch, and notifications go nowhere. Changes to customers and new
-// companies are kept for the test to read.
-const created = vi.hoisted(() => ({
-  customers: 0,
-  searches: new Map<string, string[]>(),
-  updates: [] as { id: string; primaryEmail?: string; values?: Values }[],
-  companies: [] as { primaryName: string; values?: Values }[],
-  links: [] as { id: string; companyId: string }[],
-}));
-
-vi.mock('#/core.ts', async (importOriginal) => {
-  const actual = await importOriginal<typeof CoreModule>();
-
-  return {
-    ...actual,
-    core: {
-      ...actual.core,
-      forOrg: () => ({
-        customers: {
-          create: async () => {
-            created.customers += 1;
-
-            return { id: `customer-${created.customers}` };
-          },
-          // Core's matches, `limit` at a time, among `ids` when they're given.
-          list: async ({ search, ids, limit }: { search: string; ids?: string; limit: number }) => {
-            const all = created.searches.get(search) ?? [];
-            const hits = ids ? all.filter((id) => ids.split(',').includes(id)) : all;
-
-            return {
-              data: hits.slice(0, limit).map((id) => ({ id })),
-              pageInfo: { hasNextPage: hits.length > limit },
-            };
-          },
-          findOrCreate: async ({ primaryEmail }: { primaryEmail?: string }) =>
-            primaryEmail === 'ada@e2e.test'
-              ? { customer: { id: 'customer-ada' }, created: false }
-              : { customer: { id: `lead-${primaryEmail}` }, created: true },
-          update: async (input: { id: string; primaryEmail?: string; values?: Values }) => {
-            created.updates.push(input);
-
-            return { id: input.id };
-          },
-          linkCompany: async (input: { id: string; companyId: string }) => {
-            created.links.push(input);
-
-            return { ok: true };
-          },
-        },
-        companies: {
-          list: async () => ({ data: [{ id: 'company-acme', primaryName: 'Acme' }] }),
-          create: async (input: { primaryName: string; values?: Values }) => {
-            created.companies.push(input);
-
-            return { id: `company-${input.primaryName}`, primaryName: input.primaryName };
-          },
-        },
-        dataValues: {
-          check: async ({ current, patch }: { current: Values; patch: Values }) => ({
-            values: Object.fromEntries(
-              Object.entries({ ...current, ...patch }).filter(([, value]) => value !== null),
-            ),
-          }),
-        },
-        notifications: { create: async () => ({ ok: true }) },
-      }),
-    },
-  };
-});
+vi.mock('#/core.ts', async (importOriginal) =>
+  (await import('./listStandIns.ts')).coreStandIn(await importOriginal()),
+);
 
 const { post } = serve('/api/public/messenger');
 

@@ -30,6 +30,7 @@ import { VisitorPresence } from './ConversationPresence.tsx';
 import { LinkedTickets } from './ConversationTickets.tsx';
 import { useStatusNames } from './InboxFilter.tsx';
 import { TakenContact } from './TakenContact.tsx';
+import { TrackedValuesSection } from './TrackedValues.tsx';
 import { type Conversation, useConversation, useConversationSignal } from './queries.ts';
 import { useSetStatus } from './changes.ts';
 
@@ -182,6 +183,7 @@ export const ConversationDetail = ({ contentId }: TRecordSlotProps) => {
   return (
     <>
       <Customer conversation={conversation} />
+      <TrackedValuesSection customerId={conversation.customerId} />
       <PanelSection title={t('conversation', 'Conversation')} icon={IconMessage}>
         <Team conversation={conversation} />
         <InfoRow icon={IconCircleDot} label={t('status', 'Status')}>
