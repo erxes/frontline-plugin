@@ -10,6 +10,7 @@ import {
   IconRobot,
   IconTrash,
   IconUser,
+  IconUserPlus,
 } from '@tabler/icons-react';
 import {
   Badge,
@@ -23,6 +24,7 @@ import {
   RecordTable,
   type RecordTableColumnDef,
   RecordTableInlineCell,
+  useMediaQuery,
 } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
@@ -115,6 +117,7 @@ const useColumns = (manage: boolean): RecordTableColumnDef<ListedAgent>[] => {
 const EmployeePicker = ({ agents }: { agents: ListedAgent[] }) => {
   const { t } = useTranslation('frontline');
   const navigate = useNavigate();
+  const wide = useMediaQuery('(min-width: 640px)');
   const [open, setOpen] = useState(false);
   const employees = useQuery(core.agents.list.queryOptions({ enabled: open }));
   const link = useMutation(orpc.agents.link.mutationOptions(useAgentChange()));
@@ -125,8 +128,13 @@ const EmployeePicker = ({ agents }: { agents: ListedAgent[] }) => {
     <Popover open={open} onOpenChange={setOpen}>
       <Popover.Trigger
         render={
-          <Button variant="outline" disabled={link.isPending}>
-            {label}
+          <Button
+            variant="outline"
+            size={wide ? 'default' : 'icon'}
+            aria-label={label}
+            disabled={link.isPending}
+          >
+            {wide ? label : <IconUserPlus />}
           </Button>
         }
       />
