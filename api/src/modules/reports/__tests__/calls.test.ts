@@ -1,3 +1,4 @@
+import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vite-plus/test';
 import { calls } from '#/db/calls.ts';
 import { withOrg } from '#/db/client.ts';
@@ -112,10 +113,10 @@ describe('call report', () => {
         { day: '2026-03-03', incoming: 0, outgoing: 0, answered: 0, missed: 0 },
       ],
       hours: [
-        { weekday: 1, hour: 10, total: 2, answered: 0 },
-        { weekday: 1, hour: 11, total: 1, answered: 1 },
-        { weekday: 7, hour: 10, total: 2, answered: 1 },
-        { weekday: 7, hour: 11, total: 1, answered: 1 },
+        { weekday: 1, hour: 10, menu: 0, lostInQueue: 2, total: 2, answered: 0 },
+        { weekday: 1, hour: 11, menu: 0, lostInQueue: 0, total: 1, answered: 1 },
+        { weekday: 7, hour: 10, menu: 1, lostInQueue: 0, total: 2, answered: 1 },
+        { weekday: 7, hour: 11, menu: 0, lostInQueue: 0, total: 1, answered: 1 },
       ],
       agents: [
         {
@@ -169,6 +170,26 @@ describe('call report', () => {
     });
 
     await expect(owner.reports.calls(PERIOD)).resolves.toMatchObject({ total: 7 });
+
+    await withOrg(orgId, async (tx) => {
+      await tx
+        .update(calls)
+        .set({ queuedAt: at('2026-03-02T02:00:20Z') })
+        .where(eq(calls.callKey, 'k7'));
+      await tx
+        .update(calls)
+        .set({ queuedAt: at('2026-03-01T03:00:20Z') })
+        .where(eq(calls.callKey, 'k2'));
+      await tx.update(calls).set({ status: 'missed' }).where(eq(calls.callKey, 'k4'));
+    });
+    const after = await teammate.reports.calls(PERIOD);
+    expect(after).toMatchObject({
+      calledBack: 0,
+      reached: 0,
+      waitSeconds: 10,
+      service: { breached: 2 },
+    });
+    expect(after.breaches.find((row) => row.customerPhone === '77000000')?.waitSeconds).toBe(10);
 
     // A call older than the period still counts once it falls in a longer one.
     await expect(

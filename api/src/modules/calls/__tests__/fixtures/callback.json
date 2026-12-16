@@ -1,0 +1,16 @@
+[
+  {
+    "AcctId": "1",
+    "uniqueid": "out",
+    "src": "1002",
+    "dst": "0097699112233",
+    "lastapp": "Dial",
+    "userfield": "Outbound",
+    "action_type": "DIAL",
+    "disposition": "NO ANSWER",
+    "start": "2026-11-27 09:43:12",
+    "answer": "2026-11-27 09:43:26",
+    "end": "2026-11-27 09:43:26",
+    "billsec": "0"
+  }
+]

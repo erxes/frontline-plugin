@@ -1,11 +1,9 @@
 import { and, desc, eq, exists, gte, inArray, lte, type SQL, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
-import { calls } from '#/db/calls.ts';
+import { calls, callLegs, UNREACHED as UNANSWERED } from '#/db/calls.ts';
 import type { Tx } from '#/db/client.ts';
 import { averageSeconds, Count, countWhere, dayOf, everyDay, type Range } from './shared.ts';
-
-const UNANSWERED = ['missed', 'busy', 'failed', 'voicemail'] as const;
 
 /** A missed call counts as called back by an outgoing call to its number within this many hours. */
 const CALLBACK_HOURS = 24;
@@ -73,20 +71,19 @@ const windowEnd = sql`${missedAt} + make_interval(hours => ${CALLBACK_HOURS})`;
 const isCallback = and(
   eq(callback.accountId, calls.accountId),
   eq(callback.customerPhone, calls.customerPhone),
+  eq(callback.status, 'answered'),
   eq(callback.direction, 'outgoing'),
   gte(callback.startedAt, missedAt),
   lte(callback.startedAt, windowEnd),
 );
 
 /**
- * Of the missed calls `theirs` picks, those an outgoing call reached back within `CALLBACK_HOURS`
- * of their end, those it got an answer from, and the average time to the first.
+ * Count missed calls with an answered callback and average the time to the first answer.
  */
 const callbacks = async (tx: Tx, theirs: SQL) => {
   const attempts = tx
     .select({
       first: sql<Date | null>`min(${callback.startedAt})`.as('first'),
-      reached: sql<boolean | null>`bool_or(${callback.status} = 'answered')`.as('reached'),
     })
     .from(callback)
     .where(isCallback)
@@ -95,7 +92,6 @@ const callbacks = async (tx: Tx, theirs: SQL) => {
   const [row] = await tx
     .select({
       calledBack: sql<number>`count(${attempts.first})`.mapWith(Number),
-      reached: countWhere(sql`${attempts.reached}`),
       callbackSeconds: averageSeconds(sql`extract(epoch from ${attempts.first} - ${missedAt})`),
     })
     .from(calls)
@@ -104,13 +100,20 @@ const callbacks = async (tx: Tx, theirs: SQL) => {
 
   return {
     calledBack: row?.calledBack ?? 0,
-    reached: row?.reached ?? 0,
+    reached: row?.calledBack ?? 0,
     callbackSeconds: row?.callbackSeconds ?? null,
     callbackHours: CALLBACK_HOURS,
   };
 };
 
-const waitSeconds = sql<number>`extract(epoch from ${missedAt} - ${calls.startedAt})::int`;
+// An IVR-only CDR never rang an operator. Lines without CDRs start ringing immediately.
+const waitSeconds = sql<number>`case
+  when ${calls.queuedAt} is null and exists (
+    select 1 from ${callLegs} where ${callLegs.callId} = ${calls.id}
+  ) then 0
+  else greatest(0, extract(epoch from ${missedAt} - coalesce(${calls.queuedAt}, ${calls.startedAt}))::int)
+end`;
+
 const short = sql`${waitSeconds} < ${SHORT_HANGUP_SECONDS}`;
 
 type Tally = z.infer<typeof Served>;
