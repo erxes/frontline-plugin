@@ -35,13 +35,20 @@ export const firstPageCount = async (
 /** What a cursor holds: the last row's date as Postgres prints it, to the microsecond, and its id. */
 const Cursor = z.tuple([z.string(), z.string()]);
 
-const decode = (cursor: string) => {
+/** A cursor carrying the last row's sort values. */
+export const encodeCursor = (values: unknown[]) =>
+  Buffer.from(JSON.stringify(values)).toString('base64url');
+
+/** The sort values a cursor carries, read through `Values`; a 400 for any other text. */
+export const decodeCursor = <T>(Values: z.ZodType<T>, cursor: string) => {
   try {
-    return Cursor.parse(JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')));
+    return Values.parse(JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')));
   } catch {
     throw new ORPCError('BAD_REQUEST', { message: 'Pass a nextCursor a list returned' });
   }
 };
+
+const decode = (cursor: string) => decodeCursor(Cursor, cursor);
 
 /**
  * A list's order by `column`, ties broken by id, newest first unless `ascending`: the rows after
@@ -80,7 +87,7 @@ export const orderOf = (table: Dated, column: AnyPgColumn = table.createdAt, asc
 
       return {
         items,
-        nextCursor: Buffer.from(JSON.stringify([row.value, last.id])).toString('base64url'),
+        nextCursor: encodeCursor([row.value, last.id]),
       };
     },
   };

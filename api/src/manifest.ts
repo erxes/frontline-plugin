@@ -102,6 +102,8 @@ export const manifest = {
     'activities:write',
     // Customer agents run on core's agent engine (`modules/agents`).
     'agents:run',
+    // A phone line can text the callers nobody reached (`modules/calls/missedTexts.ts`).
+    'sms:write',
   ],
   // Core shows these words in the member's language.
   agents: [

@@ -303,6 +303,10 @@ export const JOBS = {
   staleCalls: { name: 'calls.stale', cron: '*/5 * * * *' },
   /** Copies a call's recording from the PBX to core's storage. */
   recording: { name: 'calls.recording', retry: { attempts: 5, delay: 60, maxDelay: 1800 } },
+  /** Pauses operators whose softphone went offline or whom queue calls rang out on twice. */
+  operatorWatch: { name: 'calls.operator-watch', cron: '* * * * *' },
+  /** Texts unreached callers on lines with a missed-call text (`modules/calls/missedTexts.ts`). */
+  missedTexts: { name: 'calls.missed-texts', cron: '* * * * *' },
   /** Loads what a repaired account's webhook missed, as the provider keeps it. */
   history: { name: 'integrations.history', retry: { attempts: 5, delay: 60, maxDelay: 1800 } },
   /** Copies a Facebook or Instagram message's files from Meta's CDN to core's storage. */

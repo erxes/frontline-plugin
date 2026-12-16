@@ -48,6 +48,56 @@ test('a channel and its members', async ({ page }) => {
   await expectAccessible(page, page.getByRole('combobox', { name: 'Role: Admin' }));
 });
 
+test('queue history and the reason for an automatic pause', async ({ page }) => {
+  const agent = {
+    id: 'operator',
+    extension: '4001',
+    accountId: 'desk',
+    status: 'paused',
+    cause: 'offline',
+  };
+
+  const board = {
+    name: 'Reception',
+    accountName: 'Main line',
+    queue: '6500',
+    totalCalls: 21,
+    answeredCalls: 17,
+    abandonedCalls: 4,
+    transferredCalls: 1,
+    avgWait: 12,
+    avgTalk: 90,
+    slaRate: 81,
+    live: {
+      agents: [{ ...agent, name: 'Alex', answered: 8, abandoned: 2, talkSeconds: 640 }],
+      waiting: [],
+      talking: [],
+    },
+    history: [
+      { ...agent, createdAt: '2026-11-15T04:30:00Z' },
+      {
+        ...agent,
+        id: 'previous',
+        createdAt: '2026-11-15T04:10:00Z',
+        cause: 'member',
+        reason: 'Lunch',
+      },
+    ],
+  };
+
+  await page.route('**/rpc/calls/queues/get', (route) => route.fulfill({ json: { json: board } }));
+  await page.route('**/rpc/calls/agents/mine', (route) =>
+    route.fulfill({ json: { json: [agent] } }),
+  );
+  await page.goto('/frontline/calls/queues/desk');
+  const row = page.getByRole('row').filter({ hasText: 'Alex' });
+  await row.getByText(/Phone offline for two minutes/).click();
+  await expectAccessible(page, row.getByText(/Lunch/));
+  await page.goto('/frontline/calls/phone');
+  await expectAccessible(page, page.getByRole('button', { name: 'Resume calls (4001)' }));
+  await expect(page.getByText('Phone offline for two minutes')).toBeVisible();
+});
+
 test('channel account health opens for account viewers only', async ({
   page,
   api,
@@ -73,6 +123,7 @@ test('channel account health opens for account viewers only', async ({
   await expectAccessible(page, health);
   await health.click();
   await expectAccessible(page, recordPanel(page).getByText('Checked at'));
+  await expect(recordPanel(page).getByText('Missed call SMS')).toBeVisible();
 
   await viewer.page.goto(path);
   await expect(viewer.page.getByRole('button', { name: new RegExp(phone) })).toBeVisible();

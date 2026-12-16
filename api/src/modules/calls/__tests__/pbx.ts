@@ -130,6 +130,14 @@ export const PBX = {
   timeZone: 'Asia/Ulaanbaatar',
 };
 
+/** `date` on the test PBX's wall clock, as its CDRs and events write times. */
+export const pbxClock = (date: Date) =>
+  new Intl.DateTimeFormat('sv-SE', {
+    timeZone: PBX.timeZone,
+    dateStyle: 'short',
+    timeStyle: 'medium',
+  }).format(date);
+
 /** The test's API server, and PBXes connected to it. */
 export const pbxServer = () => {
   const { deliver } = serve();

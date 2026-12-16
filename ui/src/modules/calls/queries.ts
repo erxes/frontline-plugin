@@ -24,6 +24,8 @@ export type Queue = Outputs['queues']['list'][number];
 
 export type QueueLive = NonNullable<Outputs['queues']['get']['live']>;
 
+export type OperatorHistory = Outputs['queues']['get']['history'];
+
 /** The pages under `/frontline/calls`. */
 export const CALLS_PATH = `/${PLUGIN}/calls`;
 
@@ -204,6 +206,7 @@ const NO_AGENTS: never[] = [];
 
 /** The member's extensions, and pausing or resuming them in their PBX's queues. */
 export const useAgents = () => {
+  useCallsSignal();
   const mine = useQuery(orpc.calls.agents.mine.queryOptions({ input: {} }));
 
   const setStatus = useMutation(

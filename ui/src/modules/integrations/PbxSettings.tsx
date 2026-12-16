@@ -29,6 +29,7 @@ import type { Account } from './useIntegrations.ts';
  */
 const PbxConfig = z.object({
   host: z.string(),
+  missedText: z.string().default(''),
   phone: z.string(),
   srcTrunk: z.string().default(''),
   dstTrunk: z.string().default(''),
@@ -144,6 +145,13 @@ const SystemSection = ({ pbx }: { pbx: Pbx & { config: PbxConfig } }) => {
       <PanelField icon={IconClock} label={t('time-zone', 'Time zone')} cell={false}>
         <ZonePicker value={config.timeZone} onValueChange={(timeZone) => change({ timeZone })} />
       </PanelField>
+      <SettingRow
+        pbx={pbx}
+        name="missedText"
+        label={t('missed-sms', 'Missed call SMS')}
+        icon={IconPhone}
+        placeholder={t('sms-blank', 'Once per day. Leave blank to turn off.')}
+      />
       <PanelField icon={IconListNumbers} label={t('queues', 'Queues')}>
         <TextField
           scope="frontline-pbx.queues"

@@ -2,7 +2,13 @@ import { and, type Column, eq, getTableColumns, inArray, ne, notInArray, sql } f
 import { z } from 'zod';
 import { PLUGIN } from '#/config.ts';
 import type { Tx } from '#/db/client.ts';
-import { callOperators, callQueues, type OPERATOR_STATUSES, type QueueLive } from '#/db/calls.ts';
+import {
+  callOperatorEvents,
+  callOperators,
+  callQueues,
+  type OPERATOR_STATUSES,
+  type QueueLive,
+} from '#/db/calls.ts';
 import { sealSecret } from '../../secrets.ts';
 
 // Before migration 0063, a queue without a statistics report held seven default zeroes.
@@ -164,34 +170,58 @@ export const pausedAtOf = (pausetime: string | null | undefined) =>
 const statusOf = (agent: z.infer<typeof QueueLive>['agents'][number]) =>
   AGENT_STATUS[agent.status.toLowerCase().replaceAll(/\s/g, '')];
 
+type OperatorChange = Omit<typeof callOperatorEvents.$inferInsert, 'id' | 'orgId' | 'createdAt'>;
+
+/** Adds operators' status changes to their history, which the queue board shows. */
+export const logOperatorStatus = async (tx: Tx, orgId: string, changes: OperatorChange[]) => {
+  if (changes.length > 0)
+    await tx.insert(callOperatorEvents).values(changes.map((change) => ({ orgId, ...change })));
+};
+
 /**
  * Sets each operator of the account to what the PBX's live board says of its extension, so a
- * pause made on a desk phone or in the PBX shows in frontline too.
+ * pause made on a desk phone or in the PBX shows in frontline too, and logs each change. A paused
+ * operator stays paused while the board calls them unavailable: the PBX keeps the pause for when
+ * their phone is back.
  */
 export const followAgents = async (
   tx: Tx,
-  accountId: string,
+  account: { id: string; orgId: string },
   agents: z.infer<typeof QueueLive>['agents'],
 ) => {
   const byStatus = [...Map.groupBy(agents, statusOf)].filter(
     (entry): entry is [OperatorStatus, typeof agents] => entry[0] !== undefined,
   );
 
-  await Promise.all(
+  const changed = await Promise.all(
     byStatus.map(([status, those]) =>
       tx
         .update(callOperators)
         .set({ status })
         .where(
           and(
-            eq(callOperators.accountId, accountId),
+            eq(callOperators.accountId, account.id),
             inArray(
               callOperators.extension,
               those.map((agent) => agent.extension),
             ),
-            ne(callOperators.status, status),
+            status === 'unavailable'
+              ? eq(callOperators.status, 'available')
+              : ne(callOperators.status, status),
           ),
-        ),
+        )
+        .returning({
+          accountId: callOperators.accountId,
+          userId: callOperators.userId,
+          extension: callOperators.extension,
+          status: callOperators.status,
+        }),
     ),
+  );
+
+  await logOperatorStatus(
+    tx,
+    account.orgId,
+    changed.flat().map((operator) => ({ ...operator, cause: 'pbx' as const })),
   );
 };

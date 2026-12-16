@@ -1,10 +1,13 @@
 import { IconPhone } from '@tabler/icons-react';
-import { useQuery } from '@tanstack/react-query';
-import { Empty, PageContainer, ScrollArea, Skeleton } from 'erxes-ui';
+import { useQuery, useMutation } from '@tanstack/react-query';
+import { Empty, PageContainer, ScrollArea, Skeleton, Button } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { ListError } from '~/shared/List.tsx';
 import { CallsHeader } from './CallsHeader.tsx';
 import { phoneLinesQuery } from './queries.ts';
+import { orpc } from '~/orpc.ts';
+import { useChange } from '~/shared/hooks.ts';
+import type { Phone } from './softphone/useSip.ts';
 import { AgentStatus } from './QueuesPage.tsx';
 import { useLivePhone } from './softphone/live.ts';
 import { PhonePanel } from './softphone/PhonePanel.tsx';
@@ -15,6 +18,47 @@ import { PhonePanel } from './softphone/PhonePanel.tsx';
  * when the call's note and tools run past the window. The header pauses and resumes the member's
  * queue calls.
  */
+const Outcome = ({ phone }: { phone: Phone }) => {
+  const { t } = useTranslation('frontline');
+
+  const save = useMutation(
+    orpc.calls.callbacks.setOutcome.mutationOptions(useChange(orpc.calls.callbacks.key())),
+  );
+
+  const pending = phone.outcome;
+
+  if (!pending) return null;
+
+  const choices = [
+    ['reached', t('callback-reached', 'Reached')],
+    ['booked', t('callback-booked', 'Booked')],
+    ['no_answer', t('callback-unanswered', 'No answer')],
+    ['wrong_number', t('callback-wrong', 'Wrong number')],
+  ] as const;
+
+  return (
+    <section className="mx-auto mt-4 max-w-xl rounded-lg border p-4">
+      <h2 className="mb-2 font-medium">
+        {t('callback-result', 'How did the call to {{number}} go?', { number: pending.number })}
+      </h2>
+      <div className="flex flex-wrap gap-2">
+        {choices.map(([outcome, label]) => (
+          <Button
+            key={outcome}
+            variant="secondary"
+            disabled={save.isPending}
+            onClick={() =>
+              save.mutate({ id: pending.id, outcome }, { onSuccess: phone.clearOutcome })
+            }
+          >
+            {label}
+          </Button>
+        ))}
+      </div>
+    </section>
+  );
+};
+
 export const PhonePage = () => {
   const { t } = useTranslation('frontline');
   const lines = useQuery(phoneLinesQuery);
@@ -29,6 +73,7 @@ export const PhonePage = () => {
         <ListError error={lines.error} />
       ) : live ? (
         <ScrollArea>
+          <Outcome phone={live.phone} />
           <PhonePanel live={live} />
         </ScrollArea>
       ) : lines.isPending || lines.data.length > 0 ? (

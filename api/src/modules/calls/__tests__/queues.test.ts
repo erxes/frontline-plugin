@@ -1,7 +1,9 @@
-import { describe, expect, it, vi } from 'vite-plus/test';
+import { describe, expect, it, onTestFinished, vi } from 'vite-plus/test';
+import { JOBS } from '#/core.ts';
 import { PERMISSIONS } from '#/permissions.ts';
 import { clientAs } from '#/test/member.ts';
-import { fakePbx, fixture, pbxServer } from './pbx.ts';
+import { runJob } from '../../integrations/__tests__/fakes.ts';
+import { fakePbx, fixture, pbxClock, pbxServer } from './pbx.ts';
 
 vi.mock('#/core.ts', async (importOriginal) =>
   (await import('../../integrations/__tests__/standIns.ts')).coreStandIn(await importOriginal()),
@@ -115,5 +117,113 @@ describe('call queues', () => {
         status: 'paused',
       }),
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+
+  it('logs each status change with its reason, and keeps a pause while the phone is away', async () => {
+    fakePbx();
+    const orgId = 'org-call-history';
+    const { post } = await connectPbx(orgId);
+    expect(await post('queue-live', fixture('queue-live.json'))).toBe(200);
+
+    const saraa = clientAs(orgId, [PERMISSIONS.callView], 'user-saraa');
+    const [mine] = await saraa.calls.agents.mine({});
+    const accountId = mine?.accountId ?? '';
+
+    expect(mine).toMatchObject({ status: 'available', cause: 'pbx', reason: null });
+    expect(mine?.since).toBeInstanceOf(Date);
+
+    await saraa.calls.agents.setStatus({ accountId, status: 'paused', reason: 'Lunch' });
+    expect(await saraa.calls.agents.mine({})).toMatchObject([
+      { status: 'paused', cause: 'member', reason: 'Lunch' },
+    ]);
+
+    // Her phone signs off: the board calls her unavailable, and the PBX keeps her pause.
+    const away = fixture('queue-live.json').replace('"InUse"', '"Unavailable"');
+    expect(await post('queue-live', away)).toBe(200);
+    expect(await saraa.calls.agents.mine({})).toMatchObject([
+      { status: 'paused', reason: 'Lunch' },
+    ]);
+
+    await saraa.calls.agents.setStatus({ accountId, status: 'available', reason: 'ignored' });
+
+    const [queue] = await saraa.calls.queues.list({});
+    const { history } = await saraa.calls.queues.get({ id: queue?.id ?? '' });
+
+    expect(
+      history
+        .filter((change) => change.extension === '1002')
+        .map(({ status, cause, reason, userId }) => [status, cause, reason, userId]),
+    ).toEqual([
+      ['available', 'member', null, 'user-saraa'],
+      ['paused', 'member', 'Lunch', 'user-saraa'],
+      ['available', 'pbx', null, 'user-saraa'],
+    ]);
+  });
+
+  it('pauses an operator whose softphone went quiet, or whom two queue calls rang out on', async () => {
+    const actions = fakePbx();
+    const orgId = 'org-call-watch';
+    const { post } = await connectPbx(orgId);
+    expect(await post('queue-live', fixture('queue-live.json'))).toBe(200);
+
+    const bold = clientAs(orgId, [PERMISSIONS.callView], 'user-bold');
+    const saraa = clientAs(orgId, [PERMISSIONS.callView], 'user-saraa');
+    const accountId = (await bold.calls.agents.mine({}))[0]?.accountId ?? '';
+    const watch = () => runJob({ orgId, name: JOBS.operatorWatch.name, payload: {} });
+
+    // Saraa's softphone last checked in 3 minutes ago; Bold's just now.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    vi.setSystemTime(Date.now() - 3 * 60_000);
+    expect(await saraa.calls.agents.heartbeat({ accountId })).toEqual({ seen: true });
+    vi.useRealTimers();
+    await bold.calls.agents.heartbeat({ accountId });
+    await watch();
+
+    expect(await saraa.calls.agents.mine({})).toMatchObject([
+      { status: 'paused', cause: 'offline' },
+    ]);
+    expect(await bold.calls.agents.mine({})).toMatchObject([{ status: 'available' }]);
+    expect(actions.at(-1)).toMatchObject({
+      action: 'pauseUnpauseQueueAgent',
+      operatetype: 'pause',
+      interface: '1002',
+    });
+
+    /** A queue call that rang Bold's 1001 for 20 seconds, `minutes` ago, and nobody took. */
+    const ringOut = (id: string, minutes: number) => {
+      const start = new Date(Date.now() - minutes * 60_000);
+
+      return post(
+        'cdr',
+        JSON.stringify({
+          ...JSON.parse(fixture('cdr-noanswer.json')),
+          AcctId: id,
+          uniqueid: id,
+          linkedid: id,
+          start: pbxClock(start),
+          end: pbxClock(new Date(start.getTime() + 20_000)),
+        }),
+      );
+    };
+
+    expect(await ringOut('ring.1', 10)).toBe(200);
+    await watch();
+    expect(await bold.calls.agents.mine({})).toMatchObject([{ status: 'available' }]);
+
+    expect(await ringOut('ring.2', 5)).toBe(200);
+    await watch();
+    expect(await bold.calls.agents.mine({})).toMatchObject([
+      { status: 'paused', cause: 'no_answer' },
+    ]);
+
+    // He resumes: the calls that rang out before no longer count.
+    await bold.calls.agents.setStatus({ accountId, status: 'available' });
+    await watch();
+    expect(await bold.calls.agents.mine({})).toMatchObject([
+      { status: 'available', cause: 'member' },
+    ]);
   });
 });

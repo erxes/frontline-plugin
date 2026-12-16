@@ -138,6 +138,7 @@ test('callers nobody talked to wait in Callbacks until someone does', async ({ p
 
   await page.goto(CALLBACKS);
   await expectPage(page, 'Callbacks');
+  await expect(page.getByText('Waiting since', { exact: true }).first()).toBeVisible();
 
   // A row by its Call back button: the customer's cell shows the number once core answers.
   const rowOf = (phone: string) =>

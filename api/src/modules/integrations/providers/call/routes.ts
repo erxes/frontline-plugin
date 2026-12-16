@@ -230,7 +230,7 @@ const PBX_POSTS: Record<
     await withOrg(row.orgId, async (tx) => {
       if (!(await stillConnected(tx, row))) return;
       await setQueue(tx, row, queue, { live, liveAt: new Date() });
-      await followAgents(tx, row.id, live.agents);
+      await followAgents(tx, row, live.agents);
       await signalCalls(tx, row.orgId);
     });
   },

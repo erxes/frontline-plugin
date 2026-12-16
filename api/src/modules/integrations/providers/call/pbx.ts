@@ -138,7 +138,9 @@ export const checkPbx = async (pbx: Pbx) => {
 /** A call recording's bytes, from its `<dir>/<file>` on the PBX (`recordingOf`). */
 export const downloadRecording = (pbx: Pbx, path: string) =>
   withSession(pbx, async (cookie) => {
-    const [filedir, filename = ''] = path.split('/');
+    const separator = path.lastIndexOf('/');
+    const filedir = path.slice(0, separator);
+    const filename = path.slice(separator + 1);
 
     // The bytes come after the headers, so the whole download has a limit of its own.
     const response = await pbxApi.post(`https://${pbx.host}/api`, {

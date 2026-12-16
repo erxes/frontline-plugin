@@ -31,6 +31,12 @@ export const RecordUrl = z
   ])
   .default('');
 
+/**
+ * The text a line sends a caller nobody reached, at most once a day (`calls/missedTexts.ts`);
+ * empty, it sends none.
+ */
+export const MissedText = z.string().trim().max(300).default('');
+
 /** A Grandstream UCM's settings, without secrets. */
 const PbxConfig = z.object({
   /** Its HTTPS API: `pbx.example.com` or `pbx.example.com:8089`. */
@@ -45,6 +51,7 @@ const PbxConfig = z.object({
   dstTrunk: z.string().default(''),
   /** Its clock's IANA zone: CDR times are wall-clock times there. */
   timeZone: TimeZone,
+  missedText: MissedText,
 });
 
 const PbxSecret = z.object({
@@ -107,7 +114,7 @@ export const call = defineProvider({
  */
 export const callpro = defineProvider({
   name: 'callpro',
-  Config: z.object({ phone: Phone, recordUrl: RecordUrl }),
+  Config: z.object({ phone: Phone, recordUrl: RecordUrl, missedText: MissedText }),
   Secret: z.object({}),
   // CallPro has no API to ask: the line works while its address takes posts.
   check: checkRoute,

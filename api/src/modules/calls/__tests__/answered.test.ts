@@ -14,7 +14,7 @@ vi.mock('@erxes/plugin-sdk', async (importOriginal) =>
 
 const { connectPbx } = pbxServer();
 
-describe('an answered call', () => {
+describe('PBX recordings', () => {
   it.each([
     ['mobile', 74],
     ['carrier', null],
@@ -90,6 +90,43 @@ describe('an answered call', () => {
     ]);
     await runQueued();
   });
+
+  it('copies only the voicemail named by the exact CDR entry', async () => {
+    const actions = fakePbx({
+      answers: {
+        getRecordInfosByCall: {
+          recordfiles: 'voicemail/default/1001/INBOX/msg0002.wav',
+        },
+      },
+    });
+
+    const { owner, post } = await connectPbx('org-voicemail');
+
+    const cdr = {
+      ...Cdr.parse(JSON.parse(fixture('cdr-answered.json'))),
+      action_type: 'VM[1001]',
+      lastapp: 'VoiceMail',
+      recordfiles: '',
+    };
+
+    expect(await post('cdr', JSON.stringify(cdr))).toBe(200);
+    await runQueued();
+    expect(actions).toContainEqual(
+      expect.objectContaining({ action: 'getRecordInfosByCall', id: cdr.AcctId }),
+    );
+    expect(actions).toContainEqual(
+      expect.objectContaining({
+        action: 'recapi',
+        filedir: 'voicemail/default/1001/INBOX',
+        filename: 'msg0002.wav',
+      }),
+    );
+    expect((await owner.calls.callbacks.list({})).calls[0]).toMatchObject({
+      status: 'voicemail',
+      recording: { name: 'msg0002.wav' },
+    });
+  });
+
   it('asks the PBX for a recording its CDR did not name yet', async () => {
     const actions = fakePbx({ answers: { getRecordInfosByCall: { recordfiles: 'later.wav@' } } });
     const { owner, post } = await connectPbx('org-call-late-recording');

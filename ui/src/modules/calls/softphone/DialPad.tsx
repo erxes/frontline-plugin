@@ -38,8 +38,10 @@ export const CallBack = ({ callback }: { callback: Call }) => {
       onClick={() => {
         if (!live || reason) return;
 
-        if (live.line.accountId === callback.accountId) live.phone.dial(callback.customerPhone);
-        else live.pickLine(callback.accountId, callback.customerPhone);
+        const id = 'missedCount' in callback ? callback.id : undefined;
+
+        if (live.line.accountId === callback.accountId) live.phone.dial(callback.customerPhone, id);
+        else live.pickLine(callback.accountId, callback.customerPhone, id);
         void navigate(PHONE_PATH);
       }}
     >

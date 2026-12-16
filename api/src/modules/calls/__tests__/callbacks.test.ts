@@ -4,6 +4,8 @@ import { clientAs } from '#/test/member.ts';
 import { runQueued } from '../../integrations/__tests__/fakes.ts';
 import { fakePbx, fixture, PBX, pbxServer } from './pbx.ts';
 
+const phones = (rows: { customerPhone: string }[]) => rows.map((row) => row.customerPhone);
+
 vi.mock('#/core.ts', async (importOriginal) =>
   (await import('../../integrations/__tests__/standIns.ts')).coreStandIn(await importOriginal()),
 );
@@ -167,7 +169,7 @@ describe('callbacks', () => {
       ]),
     );
 
-    // One row a caller, by their latest call, newest first, with how often they rang.
+    // One row a caller, by their latest call, with how often they rang: most tries first.
     expect(first.totalCount).toBe(2);
     expect(first.calls).toMatchObject([
       { customerPhone: '88001122', callKey: 'a.2', missedCount: 2 },
@@ -206,8 +208,9 @@ describe('callbacks', () => {
     );
 
     expect((await owner.calls.callbacks.list({})).calls).toMatchObject([
-      { customerPhone: '88001122', callKey: 'e.1', missedCount: 1 },
+      // One try each: 99001100 has waited since 09:10, 88001122 only since 11:00.
       { customerPhone: '99001100' },
+      { customerPhone: '88001122', callKey: 'e.1', missedCount: 1 },
     ]);
   });
 
@@ -250,6 +253,65 @@ describe('callbacks', () => {
       });
 
     expect((await caller('88001122')).calls).toMatchObject([{ callKey: 'q.3', missedCount: 2 }]);
+  });
+
+  it('lists repeat callers first, then the longest wait, until a callback reaches them', async () => {
+    fakePbx();
+    const { owner, post } = await connectPbx('org-callback-work');
+
+    await ring(post, { id: 'w.1', phone: '88000001', at: '2026-11-15 09:00:00' });
+    await ring(post, { id: 'w.2', phone: '88000002', at: '2026-11-15 08:30:00' });
+    await ring(post, { id: 'w.3', phone: '88000003', at: '2026-11-15 09:10:00' });
+    await ring(post, { id: 'w.4', phone: '88000003', at: '2026-11-15 09:20:00' });
+
+    const first = await owner.calls.callbacks.list({});
+
+    // Two tries beat one; between single tries, who rang first has waited longest.
+    expect(first.calls).toMatchObject([
+      { customerPhone: '88000003', callKey: 'w.4', missedCount: 2 },
+      { customerPhone: '88000002', missedCount: 1 },
+      { customerPhone: '88000001', missedCount: 1 },
+    ]);
+    expect(first.calls[0]?.waitingSince).toEqual(new Date('2026-11-15T01:10:00Z'));
+
+    const page = await owner.calls.callbacks.list({ limit: 2 });
+    const rest = await owner.calls.callbacks.list({ limit: 2, cursor: page.nextCursor ?? '' });
+
+    expect(phones([...page.calls, ...rest.calls])).toEqual(phones(first.calls));
+    expect(rest.nextCursor).toBeNull();
+    await expect(owner.calls.callbacks.list({ cursor: 'nonsense' })).rejects.toMatchObject({
+      code: 'BAD_REQUEST',
+    });
+
+    // Nobody picked up the callback: the caller stays, with what came of it.
+    const id = first.calls[0]?.id ?? '';
+    await owner.calls.callbacks.setOutcome({ id, outcome: 'no_answer' });
+
+    expect((await owner.calls.callbacks.list({})).calls[0]).toMatchObject({
+      customerPhone: '88000003',
+      callbackOutcome: 'no_answer',
+    });
+    expect((await owner.calls.callbacks.list({})).calls[0]?.callbackBy).toBeTruthy();
+
+    // Reached them: off the list, until they ring unreached again.
+    await owner.calls.callbacks.setOutcome({ id, outcome: 'reached' });
+    expect(phones((await owner.calls.callbacks.list({})).calls)).toEqual(['88000002', '88000001']);
+
+    await ring(post, { id: 'w.5', phone: '88000003', at: '2026-11-15 11:00:00' });
+    expect((await owner.calls.callbacks.list({})).calls[0]).toMatchObject({
+      callKey: 'w.5',
+      callbackOutcome: null,
+    });
+
+    // Another organisation's member, and an answered call, take no outcome.
+    await expect(
+      clientAs('org-callback-other').calls.callbacks.setOutcome({ id, outcome: 'booked' }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await ring(post, { id: 'w.6', phone: '88000009', at: '2026-11-15 11:10:00', talked: true });
+    const talked = (await owner.calls.list({})).calls.find((row) => row.callKey === 'w.6');
+    await expect(
+      owner.calls.callbacks.setOutcome({ id: talked?.id ?? '', outcome: 'reached' }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 
   it("shows only the caller's channels' callbacks, and none to another organisation", async () => {

@@ -54,7 +54,7 @@ const attach = async (row: AccountRow, callId: string, cdr: Cdr, timeZone: strin
 
     const changed = await foldCall(tx, row, call, timeZone);
 
-    if (changed.status === 'answered' && !call.recording)
+    if ((changed.status === 'answered' || changed.status === 'voicemail') && !call.recording)
       await queueRecording(tx, row.orgId, callId);
 
     return changed;

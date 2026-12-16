@@ -7,7 +7,7 @@ import { connectedAccount, integrationAccounts } from '#/db/integrations.ts';
 import { storeFile } from '#/modules/files.ts';
 import { call, callpro, pbxOf } from './call.ts';
 import { downloadCallProRecording } from './callpro.ts';
-import { Cdr, answeredLegOf, recordingOf } from './cdr.ts';
+import { Cdr, answeredLegOf, isVoicemailLeg, recordingOf } from './cdr.ts';
 import { downloadRecording, type Pbx, pbxAction } from './pbx.ts';
 import { updateCall } from './record.ts';
 
@@ -17,22 +17,21 @@ const RecordInfo = z.object({ recordfiles: z.string().default('') });
 
 /**
  * Where the call's recording sits: as its CDR named it, else as the PBX finds it for the
- * answered leg, for a CDR sent before the recording was written.
+ * selected leg, for a CDR sent before the recording was written.
  */
 const recordingPath = async (pbx: Pbx, recordingFile: string | null, legs: unknown[]) => {
   if (recordingFile) return recordingFile;
 
-  const answered = answeredLegOf(
-    legs.map((leg) => Cdr.safeParse(leg).data).filter((leg) => leg !== undefined),
-  );
+  const parsed = legs.map((leg) => Cdr.safeParse(leg).data).filter((leg) => leg !== undefined);
+  const target = answeredLegOf(parsed) ?? parsed.find(isVoicemailLeg);
 
-  if (!answered) return null;
+  if (!target?.AcctId) return null;
 
   const { recordfiles } = await pbxAction(pbx, 'getRecordInfosByCall', RecordInfo, {
-    id: answered.AcctId,
+    id: target.AcctId,
   });
 
-  return recordingOf({ ...answered, recordfiles });
+  return recordingOf({ ...target, recordfiles });
 };
 
 /** The call's recording from its PBX or CallPro line, or null for one that keeps none. */
@@ -57,7 +56,7 @@ const recordingFrom = async (found: {
 };
 
 /**
- * Copies an answered call's recording from its PBX or CallPro to core's storage and puts it on
+ * Copies a call's recording from its PBX or CallPro to core's storage and puts it on
  * the call. A provider that refuses throws, so core tries again; a call already holding its
  * recording is left.
  */

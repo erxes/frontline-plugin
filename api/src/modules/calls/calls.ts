@@ -5,7 +5,14 @@ import { createSelectSchema } from 'drizzle-zod';
 import { z } from 'zod';
 import { PERMISSIONS } from '#/permissions.ts';
 import type { Tx } from '#/db/client.ts';
-import { CALL_DIRECTIONS, CALL_STATUSES, callOperators, callQueues, calls } from '#/db/calls.ts';
+import {
+  CALL_DIRECTIONS,
+  CALL_STATUSES,
+  CALLBACK_OUTCOMES,
+  callOperators,
+  callQueues,
+  calls,
+} from '#/db/calls.ts';
 import { conversations } from '#/db/inbox.ts';
 import { connectedAccount, integrationAccounts } from '#/db/integrations.ts';
 import { StoredFile } from '#/db/table.ts';
@@ -32,6 +39,7 @@ export const callFields = {
 export const Call = createSelectSchema(calls, {
   direction: z.enum(CALL_DIRECTIONS),
   status: z.enum(CALL_STATUSES),
+  callbackOutcome: z.enum(CALLBACK_OUTCOMES).nullable(),
   recording: () => StoredFile.nullable(),
 })
   .omit({ orgId: true })
