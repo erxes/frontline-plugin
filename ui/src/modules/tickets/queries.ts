@@ -132,7 +132,7 @@ const useListInput = () => {
  * One status's share of `input`, for its board column or list group. Every status of the pipeline
  * opens at once, so each asks for a short page.
  */
-const columnInput = (input: ListInput, statusId: string) => ({ ...input, statusId, limit: 20 });
+const columnInput = (input: ListInput, statusId: string) => ({ ...input, statusId, limit: 10 });
 
 /**
  * The shown pipeline's tickets the filter bar keeps, in the chosen order, a page at a time, for

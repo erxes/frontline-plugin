@@ -28,7 +28,7 @@ test('each status of the list loads its own tickets, more on Load more', async (
 
   await rpc('tickets/create', { pipelineId, statusId: statusId('Closed'), name: closed }, Id);
 
-  for (let index = 0; index < 21; index += 1) {
+  for (let index = 0; index < 11; index += 1) {
     await rpc(
       'tickets/create',
       { pipelineId, statusId: statusId('New'), name: `Ask ${index}` },
@@ -41,15 +41,15 @@ test('each status of the list loads its own tickets, more on Load more', async (
   const fresh = page.getByRole('region', { name: 'New' });
 
   await expect(page.getByRole('region', { name: 'Closed' })).toContainText(closed);
-  await expect(fresh.getByRole('button', { name: header(21) })).toBeVisible();
-  await expect(fresh.getByRole('listitem')).toHaveCount(20);
+  await expect(fresh.getByRole('button', { name: header(11) })).toBeVisible();
+  await expect(fresh.getByRole('listitem')).toHaveCount(10);
 
   // Scrolling to the group's end loads nothing; its button loads the next page.
-  await fresh.getByRole('checkbox', { name: 'Select Ask 20', exact: true }).click();
+  await fresh.getByRole('checkbox', { name: 'Select Ask 10', exact: true }).click();
   await fresh.getByRole('listitem').last().scrollIntoViewIfNeeded();
-  await expect(fresh.getByRole('listitem')).toHaveCount(20);
+  await expect(fresh.getByRole('listitem')).toHaveCount(10);
   await fresh.getByRole('button', { name: 'Load more' }).click();
-  await expect(fresh.getByRole('listitem')).toHaveCount(21);
+  await expect(fresh.getByRole('listitem')).toHaveCount(11);
   await expect(fresh.getByRole('button', { name: 'Load more' })).toBeHidden();
   await expect(page.getByText('1 selected')).toBeVisible();
 
@@ -68,9 +68,9 @@ test('each status of the list loads its own tickets, more on Load more', async (
   await expect(oldest).toBeInViewport();
 
   // A folded group keeps its count and shows no rows; unfolded, it shows them again.
-  await fresh.getByRole('button', { name: header(21) }).click();
+  await fresh.getByRole('button', { name: header(11) }).click();
   await expect(fresh.getByRole('listitem')).toHaveCount(0);
   await expect(page.getByText('1 selected')).toBeHidden();
-  await fresh.getByRole('button', { name: header(21) }).click();
-  await expect(fresh.getByRole('listitem')).toHaveCount(21);
+  await fresh.getByRole('button', { name: header(11) }).click();
+  await expect(fresh.getByRole('listitem')).toHaveCount(11);
 });
