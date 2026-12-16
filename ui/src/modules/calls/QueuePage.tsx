@@ -36,7 +36,7 @@ const TableSection = ({
     {rows.length === 0 ? (
       <p className="py-2 text-sm text-muted-foreground">{empty}</p>
     ) : (
-      <Table>
+      <Table className="table-auto">
         <Table.Header>
           <Table.Row>
             {heads.map((head) => (
@@ -80,8 +80,8 @@ const History = ({ events }: { events: OperatorHistory }) => {
       .join(' · ');
 
   return (
-    <details>
-      <summary className="cursor-pointer">{describe(last)}</summary>
+    <details className="max-w-72 whitespace-normal wrap-anywhere py-1 text-xs">
+      <summary className="cursor-pointer whitespace-normal">{describe(last)}</summary>
       {prior.slice(0, 5).map((event) => (
         <div key={event.id} className="py-1 text-muted-foreground">
           {describe(event)}
