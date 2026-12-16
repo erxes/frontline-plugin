@@ -1,4 +1,4 @@
-import { botText } from '@frontline/api/messenger/view';
+import { botText } from '@frontline/api/messenger/links';
 import { useState } from 'preact/hooks';
 import type { Conversation, Settings } from './api.ts';
 import { hoursOf, statusOf, timeOf } from './hours.ts';

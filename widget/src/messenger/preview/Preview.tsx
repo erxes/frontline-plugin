@@ -3,8 +3,8 @@ import {
   PREVIEW_READY,
   type PreviewMessage,
   visitorView,
-  webLink,
 } from '@frontline/api/messenger/view';
+import { webLink } from '@frontline/api/messenger/links';
 import { useEffect, useState } from 'preact/hooks';
 import type { Settings } from '../api.ts';
 import { Home } from '../Home.tsx';

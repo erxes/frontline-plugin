@@ -1,6 +1,7 @@
-import { botText, webLink } from '@frontline/api/messenger/view';
+import { webLink } from '@frontline/api/messenger/links';
 import { useState } from 'preact/hooks';
 import type { Uploaded } from '../shared/http.ts';
+import { linked } from '../links/linked.tsx';
 import type { Attachment, Message, MessengerApi, Settings } from './api.ts';
 import { statusOf, timeOf } from './hours.ts';
 import { BackIcon, FileIcon } from '../shared/icons.tsx';
@@ -14,13 +15,6 @@ const loadSurvey = async () => (await import('./survey/SurveyCard.tsx')).SurveyC
 const loadBlocks = async () => (await import('./blocks/AgentBlocks.tsx')).AgentBlocks;
 
 type Blocks = Awaited<ReturnType<typeof loadBlocks>>;
-
-const linked = (content: string) =>
-  botText(content, (url, label, key) => (
-    <a key={key} href={url} target="_blank" rel="noreferrer">
-      {label}
-    </a>
-  ));
 
 /** A message from the team, the bot or the messenger itself, on the left. */
 export const TeamNote = ({ children }: { children: string }) => (

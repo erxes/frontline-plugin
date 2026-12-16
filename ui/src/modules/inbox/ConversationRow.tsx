@@ -1,4 +1,4 @@
-import { botText } from '@frontline/api/messenger/view';
+import { botText } from '@frontline/api/messenger/links';
 import { Checkbox, cn, type CustomerContact, type RecordList, Tooltip, useFormat } from 'erxes-ui';
 import { IconBrandFacebook } from '@tabler/icons-react';
 import type { KeyboardEvent, ReactElement } from 'react';

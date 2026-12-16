@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test';
 import { MessengerConfig } from '../adapter.ts';
-import { botText, isOnlineAt } from '../view.ts';
+import { botText } from '../links.ts';
+import { isOnlineAt } from '../view.ts';
 
 it('links only web addresses in bot text', () => {
   const linked = botText(
