@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
-import { core, refusedByCore } from '#/core.ts';
+import { core } from '#/core.ts';
 import { withOrg } from '#/db/client.ts';
 import { calls, UNREACHED } from '#/db/calls.ts';
 import { connectedAccount, integrationAccounts } from '#/db/integrations.ts';
@@ -22,10 +22,14 @@ const textedToday = sql`exists (
  * Texts the callers nobody reached, on lines with a missed-call text: once a call has ended a
  * minute ago, so its last CDR is in, and within the hour. A number gets at most one a day, and
  * none once someone talked to it. A call is marked before its text goes, so a text goes at most
- * once: core refusing it is logged, and only a failure to reach core is tried again next run.
+ * once. A lost response can mean core already sent it, so keep the mark even on error.
  */
 export const sendMissedTexts = async (orgId: string) => {
   const due = await withOrg(orgId, async (tx) => {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtext('frontline_missed_texts'), hashtext(${orgId}))`,
+    );
+
     const rows = await tx
       .selectDistinctOn([calls.customerPhone], {
         id: calls.id,
@@ -77,12 +81,10 @@ export const sendMissedTexts = async (orgId: string) => {
       try {
         await core.forOrg(orgId).sms.send({ to: [phone], text });
       } catch (error) {
-        logger.warn({ err: error, orgId, callId: id }, 'a missed-call text did not go');
-
-        if (!refusedByCore(error))
-          await withOrg(orgId, (tx) =>
-            tx.update(calls).set({ textedAt: null }).where(eq(calls.id, id)),
-          );
+        logger.warn(
+          { err: error, orgId, callId: id },
+          'missed-call text delivery was not confirmed',
+        );
       }
     }),
   );

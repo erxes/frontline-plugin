@@ -127,6 +127,29 @@ describe('PBX recordings', () => {
     });
   });
 
+  it('leaves voicemail without a file alone until the PBX identifies its recording', async () => {
+    const info = { recordfiles: '' };
+    const actions = fakePbx({ answers: { getRecordInfosByCall: info } });
+    const { owner, post } = await connectPbx('org-voicemail-late');
+
+    const cdr = {
+      ...Cdr.parse(JSON.parse(fixture('cdr-answered.json'))),
+      action_type: 'VM[1001]',
+      lastapp: 'VoiceMail',
+      recordfiles: '',
+    };
+
+    expect(await post('cdr', JSON.stringify(cdr))).toBe(200);
+    await runQueued();
+    const [call] = (await owner.calls.callbacks.list({})).calls;
+    expect(call?.recording).toBeNull();
+    expect(actions.some(({ action }) => action === 'recapi')).toBe(false);
+    info.recordfiles = 'voicemail/default/1001/INBOX/msg0003.wav';
+    await owner.calls.fetchRecording({ id: call?.id ?? '' });
+    await runQueued();
+    expect((await owner.calls.list({})).calls[0]?.recording?.name).toBe('msg0003.wav');
+  });
+
   it('asks the PBX for a recording its CDR did not name yet', async () => {
     const actions = fakePbx({ answers: { getRecordInfosByCall: { recordfiles: 'later.wav@' } } });
     const { owner, post } = await connectPbx('org-call-late-recording');

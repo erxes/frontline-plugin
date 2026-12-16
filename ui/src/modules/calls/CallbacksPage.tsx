@@ -33,7 +33,7 @@ const useColumns = (): RecordTableColumnDef<Callback>[] => {
   const { t } = useTranslation('frontline');
 
   return [
-    column('customerPhone', t('customer', 'Customer'), IconUserCircle, 280, (callback) => (
+    column('customerPhone', t('customer', 'Customer'), IconUserCircle, 210, (callback) => (
       <RecordTableInlineCell>
         <CallName call={callback} />
       </RecordTableInlineCell>
@@ -48,6 +48,14 @@ const useColumns = (): RecordTableColumnDef<Callback>[] => {
       150,
       (callback) => <DateCell date={callback.waitingSince} />,
     ),
+    column('callBack', '', IconPhone, 200, (callback) => (
+      <RecordTableInlineCell>
+        <CallBack callback={callback} />
+      </RecordTableInlineCell>
+    )),
+    column('recording', t('voicemail', 'Voicemail'), IconPhoneCall, 240, (callback) =>
+      callback.status === 'voicemail' ? <RecordingPlayer call={callback} /> : null,
+    ),
     column('startedAt', t('last-rang', 'Last rang'), CALL_ICONS.startedAt, 140, (callback) => (
       <DateCell date={callback.startedAt} />
     )),
@@ -56,14 +64,6 @@ const useColumns = (): RecordTableColumnDef<Callback>[] => {
     )),
     column('queue', t('queue', 'Queue'), CALL_ICONS.queue, 160, (callback) => (
       <TextCell value={queueLabel(callback)} />
-    )),
-    column('recording', t('voicemail', 'Voicemail'), IconPhoneCall, 240, (callback) =>
-      callback.status === 'voicemail' ? <RecordingPlayer call={callback} /> : null,
-    ),
-    column('callBack', '', IconPhone, 200, (callback) => (
-      <RecordTableInlineCell>
-        <CallBack callback={callback} />
-      </RecordTableInlineCell>
     )),
   ];
 };

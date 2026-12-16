@@ -189,16 +189,18 @@ const get = reads(PERMISSIONS.callView)
     return row;
   });
 
-/** Asks the PBX for an answered call's recording again, for one it hadn't written yet. */
+/** Asks the PBX for a call's recording again, for one it hadn't written yet. */
 const fetchRecording = writes(PERMISSIONS.callView)
-  .route({ summary: "Ask the PBX again for an answered call's recording, if it isn't saved yet" })
+  .route({ summary: "Ask the PBX again for a call's recording, if it isn't saved yet" })
   .input(z.object({ id: z.string() }))
   .output(Call)
   .handler(async ({ input, context: { tx, member } }) => {
     const row = await callById(tx, member, input.id);
 
-    if (row.provider !== 'call' || row.status !== 'answered')
-      throw new ORPCError('BAD_REQUEST', { message: 'Only an answered PBX call has a recording' });
+    if (row.provider !== 'call' || (row.status !== 'answered' && row.status !== 'voicemail'))
+      throw new ORPCError('BAD_REQUEST', {
+        message: 'Only answered PBX calls and voicemail can have recordings',
+      });
 
     if (!row.recording) {
       const [line] = await tx
