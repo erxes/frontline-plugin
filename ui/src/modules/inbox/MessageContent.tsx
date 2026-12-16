@@ -1,4 +1,4 @@
-import { botText } from '@frontline/api/messenger/view';
+import { botText } from '@frontline/api/messenger/links';
 import { IconClock, IconExternalLink, IconFile, IconPhotoOff } from '@tabler/icons-react';
 import { Button, cn, Dialog, editorText } from 'erxes-ui';
 import parse from 'html-react-parser';

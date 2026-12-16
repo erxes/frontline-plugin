@@ -1,5 +1,5 @@
 import { useEffect } from 'preact/hooks';
-import { linked } from '../shared/linked.tsx';
+import { linked } from '../links/linked.tsx';
 import { openDatePicker } from '../shared/picker.ts';
 import { useText } from '../shared/text.ts';
 import { AttachButton, FileChips, useUploads } from '../shared/uploads.tsx';

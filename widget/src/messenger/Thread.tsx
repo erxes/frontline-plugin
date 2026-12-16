@@ -1,7 +1,7 @@
-import { webLink } from '@frontline/api/messenger/view';
+import { webLink } from '@frontline/api/messenger/links';
 import { useState } from 'preact/hooks';
 import type { Uploaded } from '../shared/http.ts';
-import { linked } from '../shared/linked.tsx';
+import { linked } from '../links/linked.tsx';
 import type { Attachment, Message, MessengerApi, Settings } from './api.ts';
 import { statusOf, timeOf } from './hours.ts';
 import { BackIcon, FileIcon } from '../shared/icons.tsx';
