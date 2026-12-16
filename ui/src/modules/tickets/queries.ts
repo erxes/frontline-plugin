@@ -114,20 +114,25 @@ const ticketsOptions = (input: ListInput) =>
 const rowsOf = (page: Outputs['list']) => page.tickets;
 
 /**
- * What the shown pipeline's tickets are asked with, a board column's in its `statusId`. A change
- * is held back while its tickets load, so the old ones stay on screen until the new ones are in.
+ * What the shown pipeline's tickets are asked with. A change is held back while its tickets load,
+ * so the old ones stay on screen until the new ones are in.
  */
-const useListInput = (statusId?: string) => {
+const useListInput = () => {
   const [{ sort, direction }] = useTicketSort();
 
   return {
     ...useListParams(useChannelScope()),
     pipelineId: useShownPipelineId(),
-    statusId,
     sort: useDeferredValue(sort),
     ascending: useDeferredValue(direction) === 'asc',
   };
 };
+
+/**
+ * One status's share of `input`, for its board column or list group. Every status of the pipeline
+ * opens at once, so each asks for a short page.
+ */
+const columnInput = (input: ListInput, statusId: string) => ({ ...input, statusId, limit: 20 });
 
 /**
  * The shown pipeline's tickets the filter bar keeps, in the chosen order, a page at a time, for
@@ -141,7 +146,7 @@ export const useTickets = () =>
  * `statusId`, a page at a time. A folded group passes `enabled: false` and asks for none.
  */
 export const useColumnTickets = (statusId: string, enabled = true) => {
-  const input = useListInput(statusId);
+  const input = columnInput(useListInput(), statusId);
 
   return usePaged(
     useInfiniteQuery({ ...ticketsOptions(input), enabled: enabled && Boolean(input.pipelineId) }),
@@ -223,7 +228,7 @@ export const usePickedTickets = (open: string[], ids: string[]) => {
     queries: ids.length
       ? open.map((statusId) =>
           queryOptions<TicketPages>({
-            queryKey: ticketsOptions({ ...input, statusId }).queryKey,
+            queryKey: ticketsOptions(columnInput(input, statusId)).queryKey,
             enabled: false,
           }),
         )
