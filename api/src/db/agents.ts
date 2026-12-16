@@ -13,6 +13,7 @@ export const agents = table(
   {
     id: id(),
     orgId: text().notNull(),
+    coreAgentId: text(),
     name: text().notNull(),
     /** What it is told: 12,000 characters at most, as core takes them. */
     instructions: text().notNull(),
@@ -23,12 +24,12 @@ export const agents = table(
     web: boolean().notNull().default(false),
     /** The core portal whose customers it sells to, or null. */
     portalId: text(),
-    /** When it got what core's agent of its id was taught; null: it waits (`modules/agents/copy.ts`). */
     carriedAt: timestamp({ withTimezone: true }).defaultNow(),
     ...stamps(),
   },
   (t) => [
     unique('frontline_agents_org_id_key').on(t.orgId, t.id),
+    unique('frontline_agents_org_core_key').on(t.orgId, t.coreAgentId),
     index('frontline_agents_org_created_idx').on(t.orgId, t.createdAt, t.id),
   ],
 );

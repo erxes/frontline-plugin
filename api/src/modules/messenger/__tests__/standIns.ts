@@ -14,12 +14,7 @@ export const core = {
   updates: [] as { id: string; primaryEmail?: string; values?: Record<string, unknown> }[],
   submitted: [] as Record<string, unknown>[],
   restarted: [] as Record<string, unknown>[],
-  // The agents made in core, or null while the owner hasn't approved that frontline reads them.
-  agents: null as Record<string, unknown>[] | null,
-  // What the team taught them, by agent; core fails to read what they were taught while `down`.
-  skills: {} as Record<string, { name: string; description: string; instructions: string }[]>,
-  memories: {} as Record<string, { content: string; customerId: string | null }[]>,
-  down: false,
+  agents: new Map<string, { id: string; name: string }>(),
 };
 
 /** The runs of an agent that got `messages`, newest first: each answered, its one API call refused. */
@@ -66,7 +61,7 @@ export const coreStandIn = (actual: typeof CoreModule) => ({
   ...actual,
   core: {
     ...actual.core,
-    forOrg: () => ({
+    forOrg: (orgId: string) => ({
       customers: {
         create: async () => {
           core.customers += 1;
@@ -97,21 +92,13 @@ export const coreStandIn = (actual: typeof CoreModule) => ({
       },
       notifications: { create: async () => ({ ok: true }) },
       agents: {
-        list: async () => {
-          if (!core.agents)
-            throw new ORPCError('FORBIDDEN', {
-              status: 403,
-              message: 'frontline needs agents:run',
-            });
+        get: async ({ id }: { id: string }) => {
+          const employee = core.agents.get(orgId);
 
-          return { data: core.agents };
-        },
-        skills: async ({ id }: { id: string }) => {
-          if (core.down) throw new Error('core is down');
+          if (!employee || employee.id !== id) throw new ORPCError('NOT_FOUND');
 
-          return { own: core.skills[id] ?? [] };
+          return employee;
         },
-        memories: async ({ id }: { id: string }) => ({ data: core.memories[id] ?? [] }),
         submit: async (input: Record<string, unknown>) => {
           if (input.text === core.refused) throw new Error('ASSISTANT_BUSY');
 

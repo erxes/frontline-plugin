@@ -15,6 +15,7 @@ vi.mock('#/core.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof CoreModule>()),
   core: {
     forOrg: () => ({
+      agents: { get: async ({ id }: { id: string }) => ({ id, name: 'Employee' }) },
       files: {
         text: async ({ id }: { id: string }) => {
           const file = coreFiles.get(id);
@@ -103,6 +104,20 @@ const shop = async () => {
 };
 
 describe('what an agent looks up', () => {
+  it('finds a linked employee’s topics by core id without supplying its setup', async () => {
+    const { orgId, owner, shelf } = await shop();
+    const coreAgentId = randomUUID();
+    const agent = await owner.agents.link({ coreAgentId });
+    const help = await shelf('Help');
+    await help.write('Delivery times', '<p>Delivery takes two days.</p>');
+    await owner.agents.attach({ id: agent.id, topicId: help.topicId });
+    expect(await search(orgId, coreAgentId, 'delivery')).toMatchObject([
+      { title: 'Delivery times' },
+    ]);
+    expect(await search((await shop()).orgId, coreAgentId, 'delivery')).toEqual([]);
+    expect((await ask(orgId, '/setup', agent.id)).status).toBe(404);
+  });
+
   it('is the published public articles of its knowledge bases, never a staff-only one', async () => {
     const { orgId, owner, shelf, agentNamed } = await shop();
     const help = await shelf('Help center');

@@ -1,5 +1,6 @@
+import { orpc as core } from '@erxes/core-contract/client';
 import { IconDots, IconRobot, IconTrash } from '@tabler/icons-react';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import {
   Badge,
   Button,
@@ -13,7 +14,7 @@ import {
 import type { ReactNode } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { orpc } from '~/orpc.ts';
 import { AppHeader } from '~/shared/Header.tsx';
 import { ListError } from '~/shared/List.tsx';
@@ -205,10 +206,37 @@ const AgentEditor = ({ agent }: { agent: Agent }) => {
   );
 };
 
+const EmployeePage = ({ agent, coreAgentId }: { agent: Agent; coreAgentId: string }) => {
+  const editable = useCan()('integrationManage');
+
+  const employee = useQuery(
+    core.agents.get.queryOptions({ input: { id: coreAgentId }, retry: false }),
+  );
+
+  const name = employee.data?.name ?? agent.name;
+
+  return (
+    <Page id={agent.id} name={name} actions={editable && <AgentMenu id={agent.id} />}>
+      <ApprovalNotice />
+      <Link
+        className="truncate font-medium underline"
+        to={`/settings/agents/${encodeURIComponent(coreAgentId)}`}
+      >
+        {name}
+      </Link>
+      <KnowledgeCard agent={agent} editable={editable} />
+      <AnswersCard agent={agent} editable={editable} />
+    </Page>
+  );
+};
+
 /** A customer agent on a page of its own. */
 export const AgentPage = () => {
   const { id = '' } = useParams();
   const agent = useAgent(id);
+
+  if (agent.data?.coreAgentId)
+    return <EmployeePage agent={agent.data} coreAgentId={agent.data.coreAgentId} />;
 
   if (agent.data) return <AgentEditor key={id} agent={agent.data} />;
 

@@ -4,11 +4,12 @@ import { ORPCError } from '@orpc/server';
 import { asc, eq, getTableColumns, sql } from 'drizzle-orm';
 import { createSelectSchema } from 'drizzle-zod';
 import { z } from 'zod';
+import { core } from '#/core.ts';
 import { PERMISSIONS } from '#/permissions.ts';
 import { agentKnowledge, agents } from '#/db/agents.ts';
 import type { Tx } from '#/db/client.ts';
 import { integrations } from '#/db/inbox.ts';
-import { reads, writes } from '#/orpc.ts';
+import { reads, writes, writesWithCore } from '#/orpc.ts';
 import { Knowledge, knowledgeOf } from './knowledge.ts';
 
 /** The longest instructions core's engine takes, what the agent can look up included. */
@@ -116,12 +117,39 @@ const create = writes(PERMISSIONS.integrationManage)
     return agentById(tx, created.id);
   });
 
+const link = writesWithCore(
+  PERMISSIONS.integrationManage,
+  z.object({ coreAgentId: z.string().min(1) }),
+  ({ orgId }, { coreAgentId }) => core.forOrg(orgId).agents.get({ id: coreAgentId }),
+)
+  .route({ summary: 'Use an AI employee to answer customers' })
+  .output(Agent)
+  .handler(async ({ context: { tx, member, fromCore } }) => {
+    const [created] = await tx
+      .insert(agents)
+      .values({
+        orgId: member.orgId,
+        createdBy: member.userId,
+        coreAgentId: fromCore.id,
+        name: fromCore.name,
+        instructions: '',
+      })
+      .onConflictDoNothing({ target: [agents.orgId, agents.coreAgentId] })
+      .returning({ id: agents.id });
+
+    if (!created)
+      throw new ORPCError('CONFLICT', { message: 'This AI employee is already linked' });
+
+    return agentById(tx, created.id);
+  });
+
 const update = writes(PERMISSIONS.integrationManage)
   .route({ summary: "Change a customer agent's name, instructions, model, web search or portal" })
   .input(Fields.partial().extend({ id: z.string() }))
   .output(Agent)
   .handler(async ({ input: { id, ...change }, context: { tx } }) => {
-    await agentFor(tx, id);
+    if ((await agentFor(tx, id)).coreAgentId)
+      throw new ORPCError('BAD_REQUEST', { message: 'Edit this AI employee in core' });
     await tx
       .update(agents)
       .set({ ...change, updatedAt: new Date() })
@@ -142,4 +170,4 @@ const remove = writes(PERMISSIONS.integrationManage)
     return { id: input.id };
   });
 
-export const agentProcedures = { list, get, create, update, remove };
+export const agentProcedures = { list, get, create, link, update, remove };

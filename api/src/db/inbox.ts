@@ -43,8 +43,7 @@ export const integrations = table(
     accountId: text().generatedAlwaysAs(sql`"config" ->> 'accountId'`),
     /**
      * The agent that answers the integration's conversations while their `operator` is `bot`, or
-     * null for none. A row from before agents were frontline's names a core agent until
-     * `modules/agents/copy.ts` copies it, so the key to `frontline_agents` is not valid yet.
+     * null for none.
      */
     agentId: text(),
     /**
