@@ -13,7 +13,8 @@ import { onCallPro } from './callpro.ts';
 import { followAgents, pausedAtOf } from './lines.ts';
 import { trunkKey } from './relay.ts';
 import { Cdr, callKeyOf, customerPhoneOf, isOutgoing, pbxTime, queueOf } from './cdr.ts';
-import { CallEvent, type NewCall, recordCdr, recordEvent, signalCalls } from './record.ts';
+import { CallEvent, type NewCall, recordEvent, signalCalls } from './record.ts';
+import { recordCdr } from './recordCdr.ts';
 
 /** How far a signed post's timestamp may be from now. */
 const SIGNATURE_WINDOW_MS = 5 * 60 * 1000;
@@ -75,7 +76,7 @@ const Rate = metric(z.number().min(0).max(100));
 /** A queue's counters as the UCM reports them, in snake or camel case. */
 const QueueStat = z
   .object({
-    queue: z.coerce.string(),
+    queue: z.union([z.string().min(1), z.number().transform(String)]),
     total_calls: Count,
     totalCalls: Count,
     answered_calls: Count,
@@ -102,19 +103,18 @@ const QueueStat = z
     slaRate: stat.sla_rate ?? stat.slaRate,
   }));
 
-const QueueStats = z
-  .union([
-    z.object({ root_statistics: z.object({ queue: z.array(QueueStat) }) }),
-    z.object({ queue: z.array(QueueStat) }),
-    z.array(QueueStat),
-  ])
-  .transform((posted) =>
-    Array.isArray(posted)
-      ? posted
-      : 'root_statistics' in posted
-        ? posted.root_statistics.queue
-        : posted.queue,
-  );
+const Stats = z.union([z.array(QueueStat), QueueStat.transform((stat) => [stat])]);
+
+const WrappedStats = z.union([
+  z.object({ queue: Stats }).transform((value) => value.queue),
+  z.object({ queues: Stats }).transform((value) => value.queues),
+  Stats,
+]);
+
+const QueueStats = z.union([
+  z.object({ root_statistics: WrappedStats }).transform((value) => value.root_statistics),
+  WrappedStats,
+]);
 
 /** A queue's live board as pbx-relay posts it. */
 const QueueLive = z.object({
@@ -262,7 +262,7 @@ const onEvent = async (row: AccountRow, event: CallEvent) => {
   const direction = directionOf(event, config);
 
   const init: NewCall = {
-    callKey: event.linkedid || event.uniqueid,
+    callKey: callKeyOf(event),
     direction,
     customerPhone: z
       .string()

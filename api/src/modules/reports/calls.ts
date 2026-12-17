@@ -17,7 +17,6 @@ import {
   everyDay,
   type Range,
   ReportInput,
-  secondsBetween,
   TOP,
   within,
 } from './shared.ts';
@@ -57,6 +56,8 @@ const CallReport = z
       z.object({
         weekday: z.number().int(),
         hour: z.number().int(),
+        menu: Count,
+        lostInQueue: Count,
         total: Count,
         answered: Count,
       }),
@@ -92,7 +93,7 @@ const CallReport = z
 
 const outgoing = eq(calls.direction, 'outgoing');
 const answered = eq(calls.status, 'answered');
-const waited = secondsBetween(calls.startedAt, calls.answeredAt);
+const waited = sql`greatest(0,extract(epoch from ${calls.answeredAt} - coalesce(${calls.queuedAt},${calls.startedAt})))`;
 
 /** The calls `theirs` picks by weekday and hour, and their busiest agents, numbers and queues. */
 const breakdowns = async (tx: Tx, theirs: SQL, range: Range) => {
@@ -102,6 +103,8 @@ const breakdowns = async (tx: Tx, theirs: SQL, range: Range) => {
     .select({
       weekday: sql<number>`extract(isodow from ${local})::int`,
       hour: sql<number>`extract(hour from ${local})::int`,
+      menu: countWhere(and(missed, sql`${calls.queue} is null`)),
+      lostInQueue: countWhere(and(missed, isNotNull(calls.queue))),
       total: count(),
       answered: countWhere(answered),
     })

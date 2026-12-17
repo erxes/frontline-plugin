@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { PLUGIN } from '#/config.ts';
 import { JOBS } from '#/core.ts';
 import { type Tx, withOrg } from '#/db/client.ts';
-import { type CALL_STATUSES, callLegs, callOperators, calls } from '#/db/calls.ts';
+import { type CALL_STATUSES, callOperators, calls } from '#/db/calls.ts';
 import { connectedAccount, integrationAccounts } from '#/db/integrations.ts';
 import { conversations } from '#/db/inbox.ts';
 import { logger } from '#/logger.ts';
@@ -15,13 +15,13 @@ import { receiveIn } from '../../../inbox/receive.ts';
 import { signalConversations, signalMembers } from '../../../inbox/shared.ts';
 import { stillConnected } from '../../store.ts';
 import type { AccountRow } from '../../provider.ts';
-import { callerOf } from './callers.ts';
+import { callerOf, phoneKey } from './callers.ts';
 import {
   CallIntegrationConfig,
   accountIntegrations,
   integrationForQueue,
 } from './queueChannels.ts';
-import { Cdr, extensionsOf, isAnsweredLeg, pbxTime, recordingOf, statusOf } from './cdr.ts';
+import { pbxTime } from './cdr.ts';
 
 type CallStatus = (typeof CALL_STATUSES)[number];
 
@@ -47,15 +47,19 @@ const integrationFor = async (tx: Tx, row: AccountRow, queue: string | null) =>
  * Moves a call into its queue's channel the first time it names a queue: it opens on its first
  * ring, still in the phone menu, so in the account's own channel. Returns the queue to keep.
  */
-const fileByQueue = async (
+export const fileByQueue = async (
   tx: Tx,
   row: AccountRow,
   call: typeof calls.$inferSelect,
   queue: string | null,
+  answeringAccount?: string,
 ) => {
-  if (call.queue || !queue) return call.queue;
+  if (call.queue || (!queue && !answeringAccount)) return call.queue;
 
-  const target = integrationForQueue(await accountIntegrations(tx, row.id, true), queue);
+  const target = integrationForQueue(
+    await accountIntegrations(tx, queue ? row.id : (answeringAccount ?? row.id), true),
+    queue,
+  );
 
   if (!target || !call.conversationId) return queue;
 
@@ -118,7 +122,8 @@ const callOrIntegration = async (tx: Tx, row: AccountRow, init: NewCall) => {
  * its own conversation in the inbox. Returns null for an account no channel uses, which keeps
  * nothing.
  */
-const openCall = async (row: AccountRow, init: NewCall) => {
+export const openCall = async (row: AccountRow, input: NewCall) => {
+  const init = { ...input, customerPhone: phoneKey(input.customerPhone) };
   const found = await withOrg(row.orgId, (tx) => callOrIntegration(tx, row, init));
 
   if (!found.integrationId) return found.callId ?? null;
@@ -178,7 +183,7 @@ export const signalCalls = (tx: Tx, orgId: string) =>
  * The member behind the first of `extensions` that is an operator's on the account, or on another
  * account of the same PBX: one PBX can have several accounts, and an operator is listed on one.
  */
-const operatorOf = async (tx: Tx, accountId: string, extensions: string[]) => {
+export const operatorOf = async (tx: Tx, accountId: string, extensions: string[]) => {
   if (extensions.length === 0) return undefined;
 
   const samePbx = sql`lower(${integrationAccounts.config} ->> 'host') = (
@@ -261,54 +266,6 @@ export const queueRecording = (tx: Tx, orgId: string, callId: string) =>
     dedupeKey: `recording:${callId}`,
   });
 
-/**
- * Adds one CDR leg to its call, opening the call when it is the first word of it. The call's
- * status, operator, times and recording are read again from all its legs, so legs may come in
- * any order and a repeated one adds nothing.
- */
-export const recordCdr = async (row: AccountRow, cdr: Cdr, init: NewCall, timeZone: string) => {
-  const callId = await openCall(row, init);
-
-  if (!callId) return;
-
-  await updateCall(row, callId, async (tx, call) => {
-    await tx
-      .insert(callLegs)
-      .values({ orgId: row.orgId, callId, legId: cdr.AcctId, cdr })
-      .onConflictDoNothing();
-
-    const legs = (
-      await tx.select({ cdr: callLegs.cdr }).from(callLegs).where(eq(callLegs.callId, callId))
-    )
-      .map((leg) => Cdr.safeParse(leg.cdr).data)
-      .filter((leg) => leg !== undefined);
-
-    const answered = legs.find(isAnsweredLeg);
-    const operator = answered && (await operatorOf(tx, row.id, extensionsOf(answered)));
-
-    const ends = legs
-      .map((leg) => pbxTime(leg.end, timeZone)?.getTime())
-      .filter((end) => end !== undefined);
-
-    const recordingFile = call.recording ? null : recordingOf(legs);
-
-    // The UCM often sends the CDR before it has written the recording, with no `recordfiles`:
-    // the job asks the PBX for it then.
-    if (answered && !call.recording) await queueRecording(tx, row.orgId, callId);
-
-    return {
-      status: statusOf(legs),
-      queue: await fileByQueue(tx, row, call, init.queue),
-      extension: operator?.extension ?? answered?.dstanswer ?? call.extension,
-      answeredBy: operator?.userId ?? call.answeredBy,
-      answeredAt: answered ? pbxTime(answered.answer, timeZone) : call.answeredAt,
-      endedAt: ends.length ? new Date(Math.max(...ends)) : call.endedAt,
-      durationSec: answered?.billsec ?? null,
-      recordingFile: recordingFile ?? call.recordingFile,
-    };
-  });
-};
-
 const isLive = (status: CallStatus) => status === 'ringing' || status === 'active';
 
 /** The member on the account's line `extension`, as its operators list them. */
@@ -366,6 +323,7 @@ export const CallEvent = z.object({
   type: z.enum(['ringing', 'answered', 'bridged', 'noanswer', 'hangup']),
   uniqueid: z.string().min(1),
   linkedid: z.string().optional(),
+  session: z.string().optional(),
   callType: z.enum(['incoming', 'outgoing']).optional(),
   callerIdNum: z.string().optional(),
   calleeIdNum: z.string().optional(),

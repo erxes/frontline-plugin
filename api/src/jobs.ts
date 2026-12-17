@@ -7,6 +7,8 @@ import { checkReplies, sendAwayReply } from '#/modules/inbox/replyCheck.ts';
 import { sendReply } from '#/modules/inbox/send.ts';
 import { publishScheduled } from '#/modules/knowledgebase/publish.ts';
 import { checkAccounts, loadHistory, syncMail } from '#/modules/integrations/jobs.ts';
+import { retryForward } from '#/modules/integrations/providers/call/recordCdr.ts';
+import { closeStale } from '#/modules/integrations/providers/call/stale.ts';
 import { copyRecording } from '#/modules/integrations/providers/call/recording.ts';
 import { keepDiscordGateways } from '#/modules/integrations/providers/discordGateway.ts';
 import { copyProfile } from '#/modules/integrations/pictures.ts';
@@ -36,6 +38,8 @@ export const JOB_RUNS: Record<string, (job: PluginJobDelivery) => Promise<unknow
   [JOBS.check.name]: checkAccounts,
   [JOBS.history.name]: loadHistory,
   [JOBS.discordGateway.name]: keepDiscordGateways,
+  [JOBS.forward.name]: retryForward,
+  [JOBS.staleCalls.name]: (job) => closeStale(job.orgId),
   [JOBS.recording.name]: copyRecording,
   [JOBS.metaFiles.name]: copyMetaFiles,
   [JOBS.customerPicture.name]: copyProfile,
