@@ -37,6 +37,15 @@ export const ASSISTANT_SKILLS = [
 5. \`frontline:conversations.assign\` hands conversations to a member (\`assigneeId\`, or null to unassign). \`frontline:conversations.setStatus\` sets \`new\`, \`open\` or \`resolved\`.`,
   },
   {
+    name: 'agents',
+    description: 'Review or rewrite customer agent instructions against their knowledge base',
+    instructions: `1. Find the agent with \`frontline:agents.list\`, then read its \`instructions\` and attached topics and articles in \`knowledge\` with \`frontline:agents.get\`.
+2. Before adding or changing any fact (prices, courses, links, hours, contacts), search each attached \`topicId\` with \`frontline:knowledgebase.articles.search\`. Read the matching articles and each directly attached \`articleId\` with \`frontline:knowledgebase.articles.get\`. Topic names alone tell you nothing about the facts.
+3. Keep facts the articles cover out of the instructions. If they disagree, correct the article with \`frontline:knowledgebase.articles.update\` when you can verify the correction, or tell the member about the conflict. Never copy one version over the other.
+4. Save the instructions with \`frontline:agents.update\`. Then show the member the old and new text of each change.
+5. Repeat every step for each agent.`,
+  },
+  {
     name: 'knowledge-base',
     description:
       'Write a knowledge base article under the right topic and category, as a draft or published',

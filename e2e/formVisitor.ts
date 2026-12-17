@@ -4,6 +4,12 @@ import { expect, expectClickOpensCalendar, openShop } from './fixtures.ts';
 
 export const FORMS = '/frontline/forms';
 
+export const display = async (page: Page, name: 'List' | 'Table') => {
+  await page.getByRole('button', { name: 'Display' }).click();
+  await page.getByRole('button', { name, exact: true }).click();
+  await page.keyboard.press('Escape');
+};
+
 /** What the public address gives a visitor: the fields, by id. */
 const Shown = z.object({ fields: z.array(z.object({ id: z.string(), label: z.string() })) });
 
@@ -28,12 +34,8 @@ export const answer = async (
  * drops a hidden field's answer.
  */
 export const sendAsVisitor = async (page: Page, request: APIRequestContext, name: string) => {
-  await page.goto(FORMS);
-  await page.getByRole('link', { name, exact: true }).click();
-  await page
-    .getByRole('navigation', { name: 'Form' })
-    .getByRole('link', { name: 'Install' })
-    .click();
+  const sections = page.getByRole('navigation', { name: 'Form' });
+  await sections.getByRole('link', { name: 'Install' }).click();
 
   const installCode = (await page.getByLabel('Install code').textContent()) ?? '';
   const url = (await page.getByText(/\/forms\/[^/]+\/[^/]+$/).textContent()) ?? '';
@@ -73,4 +75,10 @@ export const sendAsVisitor = async (page: Page, request: APIRequestContext, name
   expect(shown.status()).toBe(200);
   expect(await answer(request, api, { [idOf('Plan')]: 'Free', [idOf('Seats')]: 9 })).toBe(201);
   expect(await answer(request, api, { [idOf('Plan')]: 'Gold' })).toBe(422);
+
+  await page.reload();
+  await expect(sections.getByRole('link', { name: /^Submissions/ })).toContainText('2');
+  await page.goto(FORMS);
+  await display(page, 'Table');
+  await expect(page.getByRole('row', { name: new RegExp(name) })).toContainText(/Visitor.* ago/);
 };
