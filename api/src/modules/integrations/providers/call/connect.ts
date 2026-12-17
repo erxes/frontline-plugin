@@ -20,7 +20,7 @@ import {
   saveAccount,
   webhookKeyOf,
 } from '../../store.ts';
-import { call, callApi, Host, Phone, TimeZone } from './call.ts';
+import { call, callApi, Host, MissedText, Phone, TimeZone } from './call.ts';
 import { Lines, queueColumns, saveLines } from './lines.ts';
 import { checkPbx } from './pbx.ts';
 import { queueChannelsOf, saveQueueChannels } from './queueChannels.ts';
@@ -98,6 +98,9 @@ const routeOf = async (tx: Tx, input: z.infer<typeof ConnectInput>) => {
   return matches[0];
 };
 
+/** What connecting again keeps of a line's config; a disconnected line has no secret to open. */
+const Kept = z.object({ missedText: MissedText });
+
 /** Saves a connected PBX as an account in its channel, with its queues and operators. */
 const saveConnected = async (tx: Tx, member: PluginMember, input: z.infer<typeof ConnectInput>) => {
   const { channelId, name, queues, operators, ...settings } = input;
@@ -124,7 +127,11 @@ const saveConnected = async (tx: Tx, member: PluginMember, input: z.infer<typeof
       // The account's own id: a PBX's accounts are told apart by their trunks and queues.
       externalId: id,
       name: name || input.phone,
-      config: settings,
+      // Connecting again keeps the line's missed-call text.
+      config: {
+        ...settings,
+        missedText: Kept.safeParse(existing?.config).data?.missedText ?? '',
+      },
       secret: { webhookSecret },
       webhookKey,
     },
@@ -267,7 +274,7 @@ const pbxAccount = async (tx: Tx, id: string) => {
 
 /** Change the relay last, under the same lock as disconnect and reconnect. */
 const saveSettings = writes(PERMISSIONS.integrationManage)
-  .input(PbxInput.extend({ accountId: z.string(), ...Lines }))
+  .input(PbxInput.extend({ accountId: z.string(), missedText: MissedText.optional(), ...Lines }))
   .route({
     summary:
       "Save a phone system's settings, name, followed queues with each queue's channel, and operators by extension",

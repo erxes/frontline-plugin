@@ -10,6 +10,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { PHONE_PATH } from '@/calls/queries.ts';
+import { useMutation } from '@tanstack/react-query';
+import { orpc } from '~/orpc.ts';
 import { PLUGIN } from '~/plugin.ts';
 import { CallerContext } from './CallerContext.tsx';
 import { CallNotes } from './CallNotes.tsx';
@@ -30,7 +32,7 @@ type OverPage = { phone: Phone; call: PhoneCall; caller: string | null };
 type Ringing = OverPage & { current: CurrentCall };
 
 /** Only the newly mounted line gets this callback, once, even if it reconnects later. */
-const usePendingCall = (phone: Phone, name: string, number?: string) => {
+const usePendingCall = (phone: Phone, name: string, number?: string, callbackId?: string) => {
   const { t } = useTranslation('frontline');
   const pending = useRef(number);
 
@@ -42,7 +44,7 @@ const usePendingCall = (phone: Phone, name: string, number?: string) => {
 
     if (phone.call) return;
 
-    if (phone.status === 'ready') phone.dial(dial);
+    if (phone.status === 'ready') phone.dial(dial, callbackId);
     else
       toast({
         title: name,
@@ -51,7 +53,7 @@ const usePendingCall = (phone: Phone, name: string, number?: string) => {
           'Line offline. Check your connection and SIP settings.',
         ),
       });
-  }, [phone, name, t]);
+  }, [phone, name, t, callbackId]);
 };
 
 /**
@@ -138,11 +140,13 @@ const LinePhone = ({
   lines,
   pickLine,
   number,
+  callbackId,
 }: {
   line: Line;
   lines: Line[];
   pickLine: LivePhone['pickLine'];
   number?: string;
+  callbackId?: string;
 }) => {
   const audio = useRef<HTMLAudioElement>(null);
   const phone = useSip(line, audio);
@@ -162,7 +166,16 @@ const LinePhone = ({
   );
   useEffect(() => () => publishPhone(null), []);
 
-  usePendingCall(phone, line.name, number);
+  usePendingCall(phone, line.name, number, callbackId);
+  const { mutate: beat } = useMutation(orpc.calls.agents.heartbeat.mutationOptions());
+  useEffect(() => {
+    if (phone.status !== 'ready') return;
+    const ping = () => beat({ accountId: line.accountId });
+    ping();
+    const timer = setInterval(ping, 30000);
+
+    return () => clearInterval(timer);
+  }, [beat, line.accountId, phone.status]);
 
   return (
     <>
@@ -212,7 +225,11 @@ const LinePhone = ({
 /** The member's softphone on one of their lines at a time. */
 export const SipPhone = ({ lines }: { lines: [Line, ...Line[]] }) => {
   const [first] = lines;
-  const [selected, select] = useState<{ accountId: string; number?: string }>(first);
+
+  const [selected, select] = useState<{ accountId: string; number?: string; callbackId?: string }>(
+    first,
+  );
+
   const line = lines.find((other) => other.accountId === selected.accountId) ?? first;
 
   return (
@@ -220,7 +237,8 @@ export const SipPhone = ({ lines }: { lines: [Line, ...Line[]] }) => {
       key={line.accountId}
       line={line}
       lines={lines}
-      pickLine={(accountId, number) => select({ accountId, number })}
+      pickLine={(accountId, number, callbackId) => select({ accountId, number, callbackId })}
+      callbackId={selected.callbackId}
       number={line.accountId === selected.accountId ? selected.number : undefined}
     />
   );

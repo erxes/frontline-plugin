@@ -40,6 +40,11 @@ export const callOperators = table(
     sipSecret: text(),
     /** What the member last told the PBX: available for its queues, or paused. */
     status: text({ enum: OPERATOR_STATUSES }).notNull().default('unavailable'),
+    /**
+     * When the member's softphone last said it was signed in on this line. Frontline pauses an
+     * available operator whose softphone has gone quiet; null, they have never used one.
+     */
+    seenAt: timestamp({ withTimezone: true }),
     updatedAt: timestamp({ withTimezone: true })
       .notNull()
       .defaultNow()
@@ -64,6 +69,60 @@ export const callOperators = table(
     ),
   ],
 );
+
+/**
+ * Who changed an operator's status: the member, the PBX's live board, or frontline pausing them
+ * because their softphone went offline or two queue calls in a row rang out on them.
+ */
+export const OPERATOR_CAUSES = ['member', 'pbx', 'offline', 'no_answer'] as const;
+
+/**
+ * Each change of an operator's status, with when and why, so a supervisor sees who was free at
+ * any minute. Kept by line and extension, so it outlasts the operator's row.
+ */
+export const callOperatorEvents = table(
+  'call_operator_events',
+  {
+    id: id(),
+    orgId: text().notNull(),
+    accountId: text().notNull(),
+    /** A core user id. */
+    userId: text().notNull(),
+    extension: text().notNull(),
+    status: text({ enum: OPERATOR_STATUSES }).notNull(),
+    cause: text({ enum: OPERATOR_CAUSES }).notNull(),
+    /** Why the member paused, as they picked it: lunch, front desk, training. */
+    reason: text(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'frontline_call_operator_events_account_fkey',
+      columns: [t.orgId, t.accountId],
+      foreignColumns: [integrationAccounts.orgId, integrationAccounts.id],
+    }).onDelete('cascade'),
+    index('frontline_call_operator_events_org_account_extension_idx').on(
+      t.orgId,
+      t.accountId,
+      t.extension,
+      t.createdAt,
+    ),
+    check(
+      'frontline_call_operator_events_status_check',
+      sql`${t.status} in ('unavailable', 'available', 'paused')`,
+    ),
+    check(
+      'frontline_call_operator_events_cause_check',
+      sql`${t.cause} in ('member', 'pbx', 'offline', 'no_answer')`,
+    ),
+  ],
+);
+
+/** What came of calling an unreached caller back. */
+export const CALLBACK_OUTCOMES = ['reached', 'booked', 'no_answer', 'wrong_number'] as const;
+
+/** The outcomes that take a caller off the callbacks list, until they ring unreached again. */
+export const CALLBACK_DONE = ['reached', 'booked', 'wrong_number'] as const;
 
 /** What a queue's live board shows, as the PBX last sent it. */
 export const QueueLive = z.object({
@@ -182,6 +241,13 @@ export const calls = table(
     recording: jsonb().$type<StoredFile>(),
     /** The PBX's name for the recording, until it is fetched. */
     recordingFile: text(),
+    /** What came of calling back an unreached caller, on the call the callbacks list shows. */
+    callbackOutcome: text({ enum: CALLBACK_OUTCOMES }),
+    /** A core user id: who recorded `callbackOutcome`. */
+    callbackBy: text(),
+    callbackAt: timestamp({ withTimezone: true }),
+    /** When the line's missed-call text went to the caller. */
+    textedAt: timestamp({ withTimezone: true }),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp({ withTimezone: true })
       .notNull()
@@ -213,6 +279,10 @@ export const calls = table(
     check(
       'frontline_calls_status_check',
       sql`${t.status} in ('ringing', 'active', 'answered', 'missed', 'busy', 'failed', 'voicemail')`,
+    ),
+    check(
+      'frontline_calls_callback_outcome_check',
+      sql`${t.callbackOutcome} in ('reached', 'booked', 'no_answer', 'wrong_number')`,
     ),
   ],
 );

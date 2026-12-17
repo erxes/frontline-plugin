@@ -54,6 +54,8 @@ export const asked = {
   /** The avatar each customer frontline made was given, by customer id. */
   avatars: new Map<string, string>(),
   notifications: [] as unknown[],
+  /** The texts core was asked to send, as `{ orgId, to, text }`. */
+  texts: [] as { orgId: string; to: string[]; text: string }[],
   jobs: [] as unknown[],
   /** Where each integration stood, as reported to core: `[orgId, key, state, count]`. */
   reports: [] as [string, string, string, number | null | undefined][],
@@ -102,8 +104,15 @@ export const coreStandIn = (actual: typeof CoreModule) => ({
     reportIntegration: async (orgId: string, key: string, state: string, count?: number | null) => {
       asked.reports.push([orgId, key, state, count]);
     },
-    forOrg: () => ({
+    forOrg: (orgId: string) => ({
       ...ticketFieldCalls,
+      sms: {
+        send: async (input: { to: string[]; text: string }) => {
+          asked.texts.push({ orgId, ...input });
+
+          return { queued: input.to.length };
+        },
+      },
       customers: {
         create: async (input: unknown) => {
           asked.customers += 1;

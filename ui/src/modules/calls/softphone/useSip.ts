@@ -159,7 +159,9 @@ const useDial = (
 
   const host = new URL(line.webSocketUrl).hostname;
 
-  return (raw: string) => {
+  const [outcome, setOutcome] = useState<{ id: string; number: string } | null>(null);
+
+  const dial = (raw: string, callbackId?: string) => {
     const number = raw.replace(/[\s().-]/g, '');
     const ua = agent.current;
 
@@ -174,12 +176,22 @@ const useDial = (
     }).then(() => {
       if (busy.current || agent.current !== ua || !ua.isRegistered()) return null;
 
-      return ua.call(`sip:${number}@${host}`, {
+      const session = ua.call(`sip:${number}@${host}`, {
         mediaConstraints: AUDIO_ONLY,
         pcConfig: pcConfig(),
       });
+
+      if (callbackId) {
+        const finish = () => setOutcome({ id: callbackId, number });
+        session.on('ended', finish);
+        session.on('failed', finish);
+      }
+
+      return session;
     });
   };
+
+  return { dial, outcome, clearOutcome: () => setOutcome(null) };
 };
 
 /**
@@ -251,7 +263,7 @@ export const useSip = (line: Line, audio: RefObject<HTMLAudioElement | null>) =>
     status: address ? status : 'offline',
     call,
     callCount,
-    dial: useDial(line, agent, busy, pcConfig),
+    ...useDial(line, agent, busy, pcConfig),
     // A second Answer (a double click, or the desktop app too) finds the call already answering.
     answer: () => {
       if (call?.session.isInProgress())

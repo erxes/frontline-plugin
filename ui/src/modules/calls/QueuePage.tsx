@@ -4,8 +4,8 @@ import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router-dom';
 import { ListError } from '~/shared/List.tsx';
 import { CallsHeader } from './CallsHeader.tsx';
-import { AgentStatus, useMetric } from './QueuesPage.tsx';
-import { CALLS_PATH, type QueueLive, useQueue } from './queries.ts';
+import { AgentStatus, useMetric, usePauseReason } from './QueuesPage.tsx';
+import { CALLS_PATH, type QueueLive, type OperatorHistory, useQueue } from './queries.ts';
 
 /** One of the day's counters as a dashboard tile. */
 const Tile = ({ title, value }: { title: string; value: string }) => (
@@ -36,7 +36,7 @@ const TableSection = ({
     {rows.length === 0 ? (
       <p className="py-2 text-sm text-muted-foreground">{empty}</p>
     ) : (
-      <Table>
+      <Table className="table-auto">
         <Table.Header>
           <Table.Row>
             {heads.map((head) => (
@@ -59,7 +59,39 @@ const TableSection = ({
 );
 
 /** Who is in the queue, who waits and who talks, as the PBX last sent it. */
-const LiveBoard = ({ live }: { live: QueueLive }) => {
+const History = ({ events }: { events: OperatorHistory }) => {
+  const { t } = useTranslation('frontline');
+  const format = useFormat();
+  const reasonOf = usePauseReason();
+
+  const labels = {
+    paused: t('agent-paused', 'Paused'),
+    available: t('operator-free', 'Available'),
+    unavailable: t('operator-away', 'Unavailable'),
+  };
+
+  const [last, ...prior] = events;
+
+  if (!last) return null;
+
+  const describe = (event: OperatorHistory[number]) =>
+    [format.dateTime(new Date(event.createdAt)), labels[event.status], reasonOf(event)]
+      .filter(Boolean)
+      .join(' · ');
+
+  return (
+    <details className="max-w-72 whitespace-normal wrap-anywhere py-1 text-xs">
+      <summary className="cursor-pointer whitespace-normal">{describe(last)}</summary>
+      {prior.slice(0, 5).map((event) => (
+        <div key={event.id} className="py-1 text-muted-foreground">
+          {describe(event)}
+        </div>
+      ))}
+    </details>
+  );
+};
+
+const LiveBoard = ({ live, history }: { live: QueueLive; history: OperatorHistory }) => {
   const { t } = useTranslation('frontline');
   const format = useFormat();
   const metric = useMetric();
@@ -72,6 +104,7 @@ const LiveBoard = ({ live }: { live: QueueLive }) => {
           t('extension', 'Extension'),
           t('name', 'Name'),
           t('status', 'Status'),
+          t('operator-history', 'Status since and history'),
           t('answered-calls', 'Answered'),
           t('abandoned-calls', 'Abandoned'),
           t('talk-time', 'Talk time'),
@@ -87,6 +120,10 @@ const LiveBoard = ({ live }: { live: QueueLive }) => {
               <Badge key="status" variant={paused ? 'warning' : 'secondary'}>
                 {paused ? t('agent-paused', 'Paused') : agent.status}
               </Badge>,
+              <History
+                key="history"
+                events={history.filter((event) => event.extension === agent.extension)}
+              />,
               metric(agent.answered),
               metric(agent.abandoned),
               metric(agent.talkSeconds, 'seconds'),
@@ -185,7 +222,7 @@ export const QueuePage = () => {
               />
             </div>
             {queue.data.live ? (
-              <LiveBoard live={queue.data.live} />
+              <LiveBoard live={queue.data.live} history={queue.data.history} />
             ) : (
               <p className="text-sm text-muted-foreground">
                 {t('no-live-board', 'The PBX has not sent the live board of this queue yet.')}

@@ -10,7 +10,10 @@ import { useChange } from '~/shared/hooks.ts';
 import { OperatorList } from './PbxLines.tsx';
 import type { Account } from './useIntegrations.ts';
 
-const CallProConfig = z.object({ recordUrl: z.string().default('') });
+const CallProConfig = z.object({
+  recordUrl: z.string().default(''),
+  missedText: z.string().default(''),
+});
 
 type Settings = InferClientOutputs<Client>['integrations']['call']['settings'];
 
@@ -34,11 +37,11 @@ export const CallProSettings = ({
     orpc.integrations.callpro.saveSettings.mutationOptions(useChange(orpc.integrations.key())),
   );
 
-  const { recordUrl } = CallProConfig.parse(account.config);
+  const { recordUrl, missedText } = CallProConfig.parse(account.config);
   const operators = settings.operators.map(({ userId, extension }) => ({ userId, extension }));
 
   const change = (patch: Partial<Omit<SaveInput, 'accountId'>>) =>
-    save.mutate({ accountId: account.id, recordUrl, operators, ...patch });
+    save.mutate({ accountId: account.id, recordUrl, missedText, operators, ...patch });
 
   return (
     <>
@@ -49,6 +52,16 @@ export const CallProSettings = ({
             value={recordUrl}
             placeholder="https://…?key=…"
             onSave={(value) => value.trim() !== recordUrl && change({ recordUrl: value.trim() })}
+          />
+        </PanelField>
+      </PanelSection>
+      <PanelSection title={t('callbacks', 'Callbacks')} icon={IconMicrophone}>
+        <PanelField icon={IconMicrophone} label={t('missed-sms', 'Missed call SMS')}>
+          <TextField
+            scope="frontline-callpro.missedText"
+            value={missedText}
+            placeholder={t('sms-blank', 'Once per day. Leave blank to turn off.')}
+            onSave={(value) => value.trim() !== missedText && change({ missedText: value.trim() })}
           />
         </PanelField>
       </PanelSection>

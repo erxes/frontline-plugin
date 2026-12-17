@@ -12,6 +12,7 @@ import {
 import {
   Button,
   buttonVariants,
+  DropdownMenu,
   PageContainer,
   RecordTable,
   type RecordTableColumnDef,
@@ -115,7 +116,21 @@ const useColumns = (): RecordTableColumnDef<Queue>[] => {
  * The member's own state in their PBX's queues: Pause stops queue calls reaching their
  * extension, Resume lets them in again. Nothing for a member with no extension.
  */
+export const usePauseReason = () => {
+  const { t } = useTranslation('frontline');
+
+  return (event: { cause: string | null; reason: string | null }) => {
+    if (event.cause === 'offline') return t('paused-offline', 'Phone offline for two minutes');
+
+    if (event.cause === 'no_answer')
+      return t('paused-unanswered', 'Two queue calls went unanswered');
+
+    return event.reason;
+  };
+};
+
 export const AgentStatus = () => {
+  const reasonOf = usePauseReason();
   const { t } = useTranslation('frontline');
   const metric = useMetric();
   const { agents, setStatus } = useAgents();
@@ -147,22 +162,47 @@ export const AgentStatus = () => {
             )}
           </span>
         )}
-        <Button
-          variant={paused ? 'default' : 'secondary'}
-          disabled={setStatus.isPending}
-          onClick={() =>
-            setStatus.mutate({
-              accountId: agent.accountId,
-              status: paused ? 'available' : 'paused',
-            })
-          }
-        >
-          {paused ? <IconClockPlay /> : <IconClockPause />}
-          {paused
-            ? t('resume-calls', 'Resume calls ({{extension}})', { extension: agent.extension })
-            : t('pause-calls', 'Pause calls ({{extension}})', { extension: agent.extension })}
-          {line}
-        </Button>
+        {paused ? (
+          <>
+            <span className="text-xs text-muted-foreground">{reasonOf(agent)}</span>
+            <Button
+              disabled={setStatus.isPending}
+              onClick={() => setStatus.mutate({ accountId: agent.accountId, status: 'available' })}
+            >
+              <IconClockPlay />
+              {t('resume-calls', 'Resume calls ({{extension}})', { extension: agent.extension })}
+              {line}
+            </Button>
+          </>
+        ) : (
+          <DropdownMenu>
+            <DropdownMenu.Trigger
+              render={
+                <Button variant="secondary" disabled={setStatus.isPending}>
+                  <IconClockPause />
+                  {t('pause-calls', 'Pause calls ({{extension}})', { extension: agent.extension })}
+                  {line}
+                </Button>
+              }
+            />
+            <DropdownMenu.Content align="end">
+              {[
+                t('pause-lunch', 'Lunch'),
+                t('pause-desk', 'Front desk'),
+                t('pause-training', 'Training'),
+              ].map((reason) => (
+                <DropdownMenu.Item
+                  key={reason}
+                  onClick={() =>
+                    setStatus.mutate({ accountId: agent.accountId, status: 'paused', reason })
+                  }
+                >
+                  {reason}
+                </DropdownMenu.Item>
+              ))}
+            </DropdownMenu.Content>
+          </DropdownMenu>
+        )}
       </div>
     );
   });

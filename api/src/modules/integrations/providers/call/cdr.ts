@@ -108,6 +108,9 @@ export const answeredLegOf = (legs: Cdr[]) =>
       (one, other) => other.billsec - one.billsec || one.AcctId.localeCompare(other.AcctId),
     )[0];
 
+export const isVoicemailLeg = (leg: Cdr) =>
+  leg.action_type.includes('VM') && leg.disposition === 'ANSWERED';
+
 type Status = (typeof CALL_STATUSES)[number];
 
 /**
@@ -118,8 +121,7 @@ type Status = (typeof CALL_STATUSES)[number];
 const statusOf = (legs: Cdr[]): Status => {
   if (legs.some(isAnsweredLeg)) return 'answered';
 
-  if (legs.some((leg) => leg.action_type.includes('VM') && leg.disposition === 'ANSWERED'))
-    return 'voicemail';
+  if (legs.some(isVoicemailLeg)) return 'voicemail';
 
   const last = legs.some(isForward) ? legs.filter(isForward) : legs;
   const dispositions = new Set(last.map((leg) => leg.disposition.toUpperCase()));
@@ -153,15 +155,19 @@ export const pbxTime = (value: string, timeZone: string) => {
 };
 
 /**
- * Where an answered call's recording sits on the PBX, `<dir>/<file>`: the leg's `recordfiles`
+ * Where a call's recording sits on the PBX, `<dir>/<file>`: the leg's `recordfiles`
  * names it (`2026-11/auto-1731650000-1001-99112233.wav@`), and queue calls are under `queue`.
  */
 export const recordingOf = (leg: Cdr | undefined) => {
   // `@` separates the files, and recapi takes the first one's bare name.
   const first = leg?.recordfiles
-    .split('@')
+    .split(/[@,]/)
     .map((entry) => entry.trim())
     .find(Boolean);
+
+  // A mailbox file is safe to use only when the PBX names it on this leg.
+  if (first?.startsWith('voicemail/'))
+    return /^voicemail\/(?:[\w-]+\/)+[\w-]+\.wav$/i.test(first) ? first : null;
 
   const file = first?.split('/').findLast(Boolean);
 
@@ -198,6 +204,6 @@ export const callOfLegs = (legs: Cdr[], timeZone: string) => {
     answeredAt: at(Math.min(...times((leg) => leg.answer, legs.filter(isAnsweredLeg)))),
     endedAt: at(Math.max(...times((leg) => leg.end))),
     durationSec: answered?.billsec ?? null,
-    recordingFile: recordingOf(answered),
+    recordingFile: recordingOf(answered ?? legs.find(isVoicemailLeg)),
   };
 };

@@ -5,7 +5,14 @@ import { createSelectSchema } from 'drizzle-zod';
 import { z } from 'zod';
 import { PERMISSIONS } from '#/permissions.ts';
 import type { Tx } from '#/db/client.ts';
-import { CALL_DIRECTIONS, CALL_STATUSES, callOperators, callQueues, calls } from '#/db/calls.ts';
+import {
+  CALL_DIRECTIONS,
+  CALL_STATUSES,
+  CALLBACK_OUTCOMES,
+  callOperators,
+  callQueues,
+  calls,
+} from '#/db/calls.ts';
 import { conversations } from '#/db/inbox.ts';
 import { connectedAccount, integrationAccounts } from '#/db/integrations.ts';
 import { StoredFile } from '#/db/table.ts';
@@ -32,6 +39,7 @@ export const callFields = {
 export const Call = createSelectSchema(calls, {
   direction: z.enum(CALL_DIRECTIONS),
   status: z.enum(CALL_STATUSES),
+  callbackOutcome: z.enum(CALLBACK_OUTCOMES).nullable(),
   recording: () => StoredFile.nullable(),
 })
   .omit({ orgId: true })
@@ -181,16 +189,18 @@ const get = reads(PERMISSIONS.callView)
     return row;
   });
 
-/** Asks the PBX for an answered call's recording again, for one it hadn't written yet. */
+/** Asks the PBX for a call's recording again, for one it hadn't written yet. */
 const fetchRecording = writes(PERMISSIONS.callView)
-  .route({ summary: "Ask the PBX again for an answered call's recording, if it isn't saved yet" })
+  .route({ summary: "Ask the PBX again for a call's recording, if it isn't saved yet" })
   .input(z.object({ id: z.string() }))
   .output(Call)
   .handler(async ({ input, context: { tx, member } }) => {
     const row = await callById(tx, member, input.id);
 
-    if (row.provider !== 'call' || row.status !== 'answered')
-      throw new ORPCError('BAD_REQUEST', { message: 'Only an answered PBX call has a recording' });
+    if (row.provider !== 'call' || (row.status !== 'answered' && row.status !== 'voicemail'))
+      throw new ORPCError('BAD_REQUEST', {
+        message: 'Only answered PBX calls and voicemail can have recordings',
+      });
 
     if (!row.recording) {
       const [line] = await tx

@@ -22,6 +22,8 @@ import { CallsHeader } from './CallsHeader.tsx';
 import { type Callback, useCallbacks } from './queries.ts';
 import { CallBack } from './softphone/DialPad.tsx';
 
+import { RecordingPlayer } from './RecordingPlayer.tsx';
+
 const LIST = 'frontline-callbacks';
 
 const column = columnOf<Callback>;
@@ -31,7 +33,7 @@ const useColumns = (): RecordTableColumnDef<Callback>[] => {
   const { t } = useTranslation('frontline');
 
   return [
-    column('customerPhone', t('customer', 'Customer'), IconUserCircle, 280, (callback) => (
+    column('customerPhone', t('customer', 'Customer'), IconUserCircle, 210, (callback) => (
       <RecordTableInlineCell>
         <CallName call={callback} />
       </RecordTableInlineCell>
@@ -39,6 +41,21 @@ const useColumns = (): RecordTableColumnDef<Callback>[] => {
     column('missedCount', t('missed-times', 'Missed'), IconRepeat, 90, (callback) => (
       <TextCell value={String(callback.missedCount)} />
     )),
+    column(
+      'waitingSince',
+      t('callback-wait', 'Waiting since'),
+      CALL_ICONS.startedAt,
+      150,
+      (callback) => <DateCell date={callback.waitingSince} />,
+    ),
+    column('callBack', '', IconPhone, 200, (callback) => (
+      <RecordTableInlineCell>
+        <CallBack callback={callback} />
+      </RecordTableInlineCell>
+    )),
+    column('recording', t('voicemail', 'Voicemail'), IconPhoneCall, 240, (callback) =>
+      callback.status === 'voicemail' ? <RecordingPlayer call={callback} /> : null,
+    ),
     column('startedAt', t('last-rang', 'Last rang'), CALL_ICONS.startedAt, 140, (callback) => (
       <DateCell date={callback.startedAt} />
     )),
@@ -48,16 +65,11 @@ const useColumns = (): RecordTableColumnDef<Callback>[] => {
     column('queue', t('queue', 'Queue'), CALL_ICONS.queue, 160, (callback) => (
       <TextCell value={queueLabel(callback)} />
     )),
-    column('callBack', '', IconPhone, 200, (callback) => (
-      <RecordTableInlineCell>
-        <CallBack callback={callback} />
-      </RecordTableInlineCell>
-    )),
   ];
 };
 
 /**
- * The callers the member's channels missed and nobody has talked to since, newest first, one row
+ * The callers the member's channels missed, most tries then oldest wait first, one row
  * a caller, under core's list bar: the filter (`F`) on the queue, line, channel and the rest of
  * the latest missed call. Calling back and talking takes them off; ringing unanswered again moves
  * them up.

@@ -12,7 +12,7 @@ export type LivePhone = {
   phone: Phone;
   line: Line;
   lines: Line[];
-  pickLine: (accountId: string, number?: string) => void;
+  pickLine: (accountId: string, number?: string, callbackId?: string) => void;
   current: CurrentCall;
   caller: string | null;
   notes: NotedCall[];

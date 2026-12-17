@@ -1,6 +1,8 @@
 import type { PluginJobDelivery } from '@erxes/core-contract';
 import { JOBS } from '#/core.ts';
 import { moveCoreAgents } from '#/modules/agents/copy.ts';
+import { sendMissedTexts } from '#/modules/calls/missedTexts.ts';
+import { watchOperators } from '#/modules/calls/operatorWatch.ts';
 import { checkDomains } from '#/modules/helpcenter/domains.ts';
 import { takeBackWaiting } from '#/modules/inbox/agentTakeBack.ts';
 import { checkReplies, sendAwayReply } from '#/modules/inbox/replyCheck.ts';
@@ -41,6 +43,8 @@ export const JOB_RUNS: Record<string, (job: PluginJobDelivery) => Promise<unknow
   [JOBS.forward.name]: retryForward,
   [JOBS.staleCalls.name]: (job) => closeStale(job.orgId),
   [JOBS.recording.name]: copyRecording,
+  [JOBS.operatorWatch.name]: (job) => watchOperators(job.orgId),
+  [JOBS.missedTexts.name]: (job) => sendMissedTexts(job.orgId),
   [JOBS.metaFiles.name]: copyMetaFiles,
   [JOBS.customerPicture.name]: copyProfile,
   [JOBS.units.name]: (job) => syncUnits(job.orgId),

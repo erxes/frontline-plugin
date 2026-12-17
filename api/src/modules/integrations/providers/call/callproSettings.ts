@@ -13,7 +13,7 @@ import {
   intoChannel,
   saveAccount,
 } from '../../store.ts';
-import { Phone, RecordUrl } from './call.ts';
+import { MissedText, Phone, RecordUrl } from './call.ts';
 import { newKey } from './connect.ts';
 import { EXTENSION, saveLines } from './lines.ts';
 
@@ -58,8 +58,18 @@ const connect = writes(PERMISSIONS.integrationManage)
  * takes its conversation, as the old integration assigned it.
  */
 const saveSettings = writes(PERMISSIONS.integrationManage)
-  .route({ summary: "Save a CallPro line's recordings address and its operators by number" })
-  .input(z.object({ accountId: z.string(), recordUrl: RecordUrl, operators: Operators }))
+  .route({
+    summary:
+      "Save a CallPro line's recordings address, missed-call text and its operators by number",
+  })
+  .input(
+    z.object({
+      accountId: z.string(),
+      recordUrl: RecordUrl,
+      missedText: MissedText.optional(),
+      operators: Operators,
+    }),
+  )
   .output(Account)
   .handler(async ({ input, context: { tx, member } }) => {
     const row = await accountRow(tx, input.accountId);
@@ -69,7 +79,13 @@ const saveSettings = writes(PERMISSIONS.integrationManage)
 
     const [saved] = await tx
       .update(integrationAccounts)
-      .set({ config: { ...row.config, recordUrl: input.recordUrl } })
+      .set({
+        config: {
+          ...row.config,
+          recordUrl: input.recordUrl,
+          ...(input.missedText !== undefined && { missedText: input.missedText }),
+        },
+      })
       .where(currentConnection(row))
       .returning(accountColumns);
 

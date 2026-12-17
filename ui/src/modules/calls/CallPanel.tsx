@@ -38,13 +38,18 @@ export const CallTitle = ({ contentId }: TRecordSlotProps) => {
   return <span className="truncate">{call.data?.customerPhone ?? call.error?.message}</span>;
 };
 
-/** The header's menu: ask the PBX again for an answered call's recording. */
+/** The header's menu: ask the PBX again for a call's recording. */
 export const CallActions = ({ contentId }: TRecordSlotProps) => {
   const { t } = useTranslation('frontline');
   const call = useCall(contentId).data;
   const fetch = useFetchRecording();
 
-  if (call?.provider !== 'call' || call.status !== 'answered' || call.recording) return null;
+  if (
+    call?.provider !== 'call' ||
+    (call.status !== 'answered' && call.status !== 'voicemail') ||
+    call.recording
+  )
+    return null;
 
   return (
     <ActionsMenu
