@@ -4,8 +4,11 @@ import {
   createChannel,
   expect,
   filterBy,
+  Id,
   INBOX,
+  messengerIn,
   OWNER,
+  pluginApi,
   test,
   unique,
   visitorOf,
@@ -29,6 +32,7 @@ const search = (page: Page, value: string, status?: string) => {
 };
 
 test('a member finds a customer by email, then tags, resolves and assigns their conversations together', async ({
+  api,
   page,
   plugin,
   request,
@@ -36,21 +40,19 @@ test('a member finds a customer by email, then tags, resolves and assigns their 
 }) => {
   const teammate = await newMember(['frontline.inbox.view', 'frontline.inbox.view_all']);
   const outsider = await newMember(['frontline.inbox.view', 'frontline.inbox.view_all']);
-  const channel = await createChannel(page, teammate.fullName);
+  const rpc = await pluginApi(api, request);
+  const channel = await rpc('channels/create', { name: unique(), memberIds: [teammate.id] }, Id);
   const suffix = unique();
   const name = `Grace ${suffix}`;
   const email = `grace-${suffix}@e2e.test`;
   const tag = `Returns ${suffix}`;
 
-  await page.goto(INBOX);
-
-  const key = await addMessenger(page, channel);
+  const key = await messengerIn(rpc, {}, channel.id);
   const grace = await visitorOf(request, plugin, key, { email, firstName: name });
 
   await grace.write(`Wrong size ${suffix}`);
   await grace.write(`Late refund ${suffix}`);
   await (await visitorOf(request, plugin, key)).write(`Another visitor ${suffix}`);
-  await page.goto(INBOX);
 
   // The search matches the customer's email through core, so only Grace's two show.
   const conversations = page.getByRole('list', { name: 'Conversations' });

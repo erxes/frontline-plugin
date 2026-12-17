@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, or, sql } from 'drizzle-orm';
 import { config } from '#/config.ts';
-import { agentKnowledge } from '#/db/agents.ts';
+import { agentKnowledge, agents } from '#/db/agents.ts';
 import { type Tx, withOrg } from '#/db/client.ts';
 import { helpCenters } from '#/db/helpcenter.ts';
 import { kbArticles, kbCategories, kbTopics } from '#/db/schema.ts';
@@ -48,9 +48,17 @@ const articleUrl = sql<string | null>`case when ${kbArticles.isPrivate} then nul
 ) end`;
 
 /** The passages of what the agent may look up that answer `query` best. */
-export const searchKnowledge = (orgId: string, agentId: string, query: string) =>
+export const searchKnowledge = (orgId: string, instance: string, query: string) =>
   withOrg(orgId, async (tx) => {
-    const { matches, rank } = articleSearch(query, knownTo(tx, agentId));
+    const [agent] = await tx
+      .select({ id: agents.id })
+      .from(agents)
+      .where(or(eq(agents.id, instance), eq(agents.coreAgentId, instance)))
+      .orderBy(desc(eq(agents.id, instance)))
+      .limit(1);
+
+    if (!agent) return [];
+    const { matches, rank } = articleSearch(query, knownTo(tx, agent.id));
 
     const articles = await tx
       .select({ title: kbArticles.title, content: kbArticles.content, url: articleUrl })

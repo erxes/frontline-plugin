@@ -21,9 +21,14 @@ const agentOf = (member: PluginMember, id: string) =>
     if (!agentId)
       throw new ORPCError('BAD_REQUEST', { message: 'No agent answers this conversation' });
 
-    const [own] = await tx.select({ id: agents.id }).from(agents).where(eq(agents.id, agentId));
+    const [agent] = await tx
+      .select({ coreAgentId: agents.coreAgentId })
+      .from(agents)
+      .where(eq(agents.id, agentId));
 
-    return { agentId, own: own !== undefined };
+    if (!agent) throw new ORPCError('NOT_FOUND');
+
+    return { agentId, coreAgentId: agent.coreAgentId };
   });
 
 /** A conversation of frontline's own agent, as core's engine names it. */
@@ -43,12 +48,12 @@ const Input = z.object({ id: z.string() });
  * answer, the model, the API calls and whether it handed off. Core reads them for the plugin.
  */
 const agentRuns = readsWithCore(PERMISSIONS.inboxView, Input, async (member, { id }) => {
-  const { agentId, own } = await agentOf(member, id);
+  const { agentId, coreAgentId } = await agentOf(member, id);
   const { agents: engine } = core.forOrg(member.orgId);
 
-  const latest = own
+  const latest = !coreAgentId
     ? engine.pluginRuns(chatOf(agentId, id)).then(({ data }) => data)
-    : engine.runs({ id: agentId, key: id }).then(({ data }) => data[0]?.runs ?? []);
+    : engine.runs({ id: coreAgentId, key: id }).then(({ data }) => data[0]?.runs ?? []);
 
   const runs = await latest.catch((error: unknown) => {
     if (neverRan(error)) return [];
@@ -70,12 +75,12 @@ const agentRuns = readsWithCore(PERMISSIONS.inboxView, Input, async (member, { i
 
 /** Makes the conversation's agent forget it, so the customer's next message starts afresh. */
 const restartAgent = writesWithCore(PERMISSIONS.inboxView, Input, async (member, { id }) => {
-  const { agentId, own } = await agentOf(member, id);
+  const { agentId, coreAgentId } = await agentOf(member, id);
   const { agents: engine } = core.forOrg(member.orgId);
 
-  const restarted = own
+  const restarted = !coreAgentId
     ? engine.pluginRestart(chatOf(agentId, id))
-    : engine.restart({ id: agentId, key: id });
+    : engine.restart({ id: coreAgentId, key: id });
 
   return restarted.catch((error: unknown) => {
     if (neverRan(error))

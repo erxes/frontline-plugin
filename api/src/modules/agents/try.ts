@@ -1,4 +1,5 @@
 import type { PluginMember } from '@erxes/plugin-sdk';
+import { ORPCError } from '@orpc/server';
 import { z } from 'zod';
 import { CUSTOMER_AGENT, patientCore } from '#/core.ts';
 import { PERMISSIONS } from '#/permissions.ts';
@@ -14,7 +15,10 @@ const Input = z.object({
 
 /** Sends the message into the member's own try conversation with the agent and waits. */
 const ask = async (member: PluginMember, { id, text, restart }: z.output<typeof Input>) => {
-  await withOrg(member.orgId, (tx) => agentFor(tx, id));
+  const agent = await withOrg(member.orgId, (tx) => agentFor(tx, id));
+
+  if (agent.coreAgentId)
+    throw new ORPCError('BAD_REQUEST', { message: 'Try this AI employee in core' });
 
   const { agents: engine } = patientCore.forOrg(member.orgId);
 

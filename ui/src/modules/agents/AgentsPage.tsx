@@ -1,3 +1,7 @@
+import { orpc as core } from '@erxes/core-contract/client';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+import { orpc } from '~/orpc.ts';
 import {
   IconBook,
   IconCalendarPlus,
@@ -6,15 +10,21 @@ import {
   IconRobot,
   IconTrash,
   IconUser,
+  IconUserPlus,
 } from '@tabler/icons-react';
 import {
   Badge,
+  Button,
+  Combobox,
+  EntityPicker,
+  Popover,
   buttonVariants,
   Empty,
   PageContainer,
   RecordTable,
   type RecordTableColumnDef,
   RecordTableInlineCell,
+  useMediaQuery,
 } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
@@ -25,7 +35,14 @@ import { MemberLine } from '~/shared/Person.tsx';
 import { RowActions } from '~/shared/Records.tsx';
 import { column as columnOf, DateCell, Rows } from '~/shared/Table.tsx';
 import { ApprovalNotice } from './ApprovalNotice.tsx';
-import { agentPath, type ListedAgent, newAgentPath, useAgents, useDeleteAgent } from './queries.ts';
+import {
+  agentPath,
+  type ListedAgent,
+  newAgentPath,
+  useAgentChange,
+  useAgents,
+  useDeleteAgent,
+} from './queries.ts';
 
 const column = columnOf<ListedAgent>;
 
@@ -97,6 +114,50 @@ const useColumns = (manage: boolean): RecordTableColumnDef<ListedAgent>[] => {
   ];
 };
 
+const EmployeePicker = ({ agents }: { agents: ListedAgent[] }) => {
+  const { t } = useTranslation('frontline');
+  const navigate = useNavigate();
+  const wide = useMediaQuery('(min-width: 640px)');
+  const [open, setOpen] = useState(false);
+  const employees = useQuery(core.agents.list.queryOptions({ enabled: open }));
+  const link = useMutation(orpc.agents.link.mutationOptions(useAgentChange()));
+  const linked = new Set(agents.map((agent) => agent.coreAgentId));
+  const label = t('agent-use-employee', 'Use an AI employee');
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <Popover.Trigger
+        render={
+          <Button
+            variant="outline"
+            size={wide ? 'default' : 'icon'}
+            aria-label={label}
+            disabled={link.isPending}
+          >
+            {wide ? label : <IconUserPlus />}
+          </Button>
+        }
+      />
+      <Combobox.Content align="end">
+        <EntityPicker
+          items={(employees.data?.data ?? []).filter(({ id }) => !linked.has(id))}
+          itemKey={({ id, name }) => ({ id, label: name })}
+          renderItem={({ name }) => <span className="truncate">{name}</span>}
+          value={[]}
+          loading={employees.isPending}
+          error={employees.error}
+          searchPlaceholder={label}
+          onValueChange={([coreAgentId]) => {
+            if (!coreAgentId) return;
+            setOpen(false);
+            link.mutate({ coreAgentId }, { onSuccess: ({ id }) => void navigate(agentPath(id)) });
+          }}
+        />
+      </Combobox.Content>
+    </Popover>
+  );
+};
+
 const NoAgents = ({ manage }: { manage: boolean }) => {
   const { t } = useTranslation('frontline');
 
@@ -130,6 +191,7 @@ export const AgentsPage = () => {
   return (
     <PageContainer>
       <AppHeader icon={IconRobot} app={{ label: t('ai-agents', 'AI agents') }}>
+        {manage && <EmployeePicker agents={agents} />}
         <CreateButton
           allowed={manage}
           label={t('agent-new', 'Create agent')}

@@ -30,7 +30,7 @@ const setupOf = (orgId: string, agentId: string, conversationId: string) =>
   withOrg(orgId, async (tx) => {
     const [agent] = await tx.select().from(agents).where(eq(agents.id, agentId));
 
-    if (!agent) return null;
+    if (!agent || agent.coreAgentId) return null;
 
     const [conversation] = await tx
       .select({ customerId: conversations.agentCustomerId })
