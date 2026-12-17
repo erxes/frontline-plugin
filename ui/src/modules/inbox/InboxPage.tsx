@@ -1,10 +1,8 @@
-import { memberQueries } from '@erxes/core-contract/client';
 import { IconInbox, IconMail } from '@tabler/icons-react';
 import { usePrefetchInfiniteQuery, useQuery } from '@tanstack/react-query';
 import {
   Button,
   cn,
-  ListFilter,
   PageContainer,
   RecordList,
   Resizable,
@@ -12,7 +10,6 @@ import {
   stored,
   useOpenRecord,
   usePageHotkey,
-  ViewBar,
 } from 'erxes-ui';
 import { useAtom } from 'jotai';
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -33,13 +30,11 @@ import { Composer } from './Composer.tsx';
 import { isCommentThread } from './composerDraft.ts';
 import { ConversationHeader, useListShown } from './ConversationHeader.tsx';
 import { ConversationList, RowSkeletons, useListKeys } from './ConversationList.tsx';
-import { useInboxFields } from './InboxFilter.tsx';
+import { InboxFilter } from './InboxFilter.tsx';
 import { MessageThread, ThreadSkeleton } from './MessageThread.tsx';
 import {
   type Conversation,
-  conversationTags,
   messagesOptions,
-  useConversationCount,
   useConversationSignal,
   useSplitInbox,
   useConversations,
@@ -367,15 +362,7 @@ export const Inbox = () => {
           </Button>
         )}
       </AppHeader>
-      <ViewBar allLabel={t('all-conversations', 'All conversations')}>
-        <ListFilter
-          id={LIST}
-          fields={useInboxFields()}
-          members={memberQueries}
-          tags={conversationTags}
-          totalCount={useConversationCount()}
-        />
-      </ViewBar>
+      <InboxFilter id={LIST} />
       {/* A later page that fails keeps the rows already shown, and its button to try again. */}
       <QueryBoundary fallback={<InboxSkeleton />}>
         <InboxBody key={channelId} onConnect={canConnect ? connect : undefined} />
