@@ -17,7 +17,7 @@ jobs:
   # no-screen-change label that nothing on screen moves.
   screenshot:
     name: Screenshot
-    runs-on: ${{ vars.RUNNER || 'self-hosted' }}
+    runs-on: ${{ vars.RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
     timeout-minutes: 2
     permissions:
       pull-requests: read
