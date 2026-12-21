@@ -25,7 +25,8 @@ import { metaReport } from '#/modules/reports/meta.ts';
 import { chartProcedures } from '#/modules/reports/charts.ts';
 import { ticketPropertyReport, ticketReport } from '#/modules/reports/tickets.ts';
 import { responseTemplateProcedures } from '#/modules/responseTemplates/responseTemplates.ts';
-import { integrationAgentProcedures } from '#/modules/inbox/agent.ts';
+import { integrationAgentProcedures } from '#/modules/inbox/integrationAgent.ts';
+import { agentDraftProcedures } from '#/modules/inbox/agentDrafts.ts';
 import { agentRunProcedures } from '#/modules/inbox/agentRuns.ts';
 import { conversationProcedures } from '#/modules/inbox/conversations.ts';
 import { countProcedures } from '#/modules/inbox/counts.ts';
@@ -139,6 +140,7 @@ export const router = {
     ...handBackProcedures,
     ...importProcedures,
     ...agentRunProcedures,
+    ...agentDraftProcedures,
     ...presenceProcedures,
     ...conversationPropertyProcedures,
     messages: { ...messageProcedures, ...reactionProcedures, ...linkPreviewProcedures },

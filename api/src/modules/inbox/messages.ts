@@ -23,6 +23,7 @@ import {
 import { notifyMembers } from '../notify.ts';
 import { orderOf, PageInput } from '../paging.ts';
 import { Content, Html, withAgentHtml, writtenText } from './html.ts';
+import { clearDraft } from './agentDrafts.ts';
 import { takeOver } from './assign.ts';
 import { messageColumns, postMessage, queueSend } from './post.ts';
 import { Reaction, reactionsOf } from './reactions.ts';
@@ -227,7 +228,11 @@ const create = writes(PERMISSIONS.inboxView)
       ...text.mentionedUserIds,
     ]);
 
-    if (!input.internal) await takeOver(tx, [conversation.id]);
+    if (!input.internal) {
+      await takeOver(tx, [conversation.id]);
+      // The member answered, so a shadow agent's draft has had its turn.
+      await clearDraft(tx, conversation.id);
+    }
 
     const mailData =
       !input.internal &&

@@ -13,6 +13,7 @@ import {
   unique,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
+import { AGENT_MODES, type AgentSchedule } from './agentRollout.ts';
 import { agents } from './agents.ts';
 import { channels } from './schema.ts';
 import { tags } from './tags.ts';
@@ -52,6 +53,9 @@ export const integrations = table(
      * leave it to the person.
      */
     agentTakeBackMinutes: integer(),
+    agentMode: text({ enum: AGENT_MODES }).notNull().default('autopilot'),
+    /** When the agent works, or null for always. */
+    agentSchedule: jsonb().$type<AgentSchedule | null>(),
     ...stamps(),
   },
   (t) => [
@@ -388,26 +392,5 @@ export const conversationTags = table(
       foreignColumns: [tags.orgId, tags.id],
     }).onDelete('cascade'),
     index('frontline_conversation_tags_org_tag_idx').on(t.orgId, t.tagId),
-  ],
-);
-
-export const AVAILABILITIES = ['available', 'away'] as const;
-
-/**
- * Whether a member takes conversations now. Auto-assignment and reassignment pass over one who
- * is away; a member with no row is available.
- */
-export const memberAvailability = table(
-  'member_availability',
-  {
-    orgId: text().notNull(),
-    /** A core user id. */
-    userId: text().notNull(),
-    status: text({ enum: AVAILABILITIES }).notNull(),
-    changedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [
-    primaryKey({ name: 'frontline_member_availability_pkey', columns: [t.orgId, t.userId] }),
-    check('frontline_member_availability_status_check', sql`${t.status} in ('available', 'away')`),
   ],
 );

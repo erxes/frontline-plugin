@@ -470,6 +470,13 @@
       "when": 1797407111277,
       "tag": "0068_tracked_values",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1797828931118,
+      "tag": "0069_agent_rollout",
+      "breakpoints": true
     }
   ]
 }
