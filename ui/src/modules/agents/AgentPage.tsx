@@ -22,6 +22,7 @@ import { ActionsMenu } from '~/shared/Records.tsx';
 import { useLeaveGuard } from '~/shared/Settings.tsx';
 import { AnswersCard } from './AnswersCard.tsx';
 import { ApprovalNotice } from './ApprovalNotice.tsx';
+import { EvalsButton } from './evals/EvalsButton.tsx';
 import { KnowledgeCard } from './KnowledgeCard.tsx';
 import { MoreOptions } from './MoreOptions.tsx';
 import {
@@ -172,6 +173,7 @@ const AgentEditor = ({ agent }: { agent: Agent }) => {
           </span>
           {editable && (
             <>
+              <EvalsButton agentId={agent.id} />
               <AgentMenu id={agent.id} />
               <Button type="submit" form={FORM} disabled={saving || !isDirty}>
                 {saving ? t('saving', 'Saving…') : t('save', 'Save')}
