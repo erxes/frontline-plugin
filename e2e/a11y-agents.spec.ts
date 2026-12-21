@@ -53,3 +53,25 @@ test('the AI agents, one of them, and the one that answers a messenger', async (
     recordPanel(page).getByRole('combobox', { name: 'Answers again after' }),
   );
 });
+
+test("an agent's evals, and the past chats they come from", async ({ page, api, request }) => {
+  const rpc = await pluginApi(api, request);
+
+  const { id } = await rpc(
+    'agents/create',
+    { name: `Seller ${unique()}`, instructions: 'Hi.' },
+    Id,
+  );
+
+  await rpc(
+    'agents/evals/createCases',
+    { agentId: id, cases: [{ title: 'Delivery', customerMessage: 'How long is delivery?' }] },
+    z.unknown(),
+  );
+
+  await page.goto(`/frontline/agents/${id}/evals`);
+  await expectAccessible(page, page.getByText('How long is delivery?'));
+
+  await page.goto(`/frontline/agents/${id}/evals/mine`);
+  await expectAccessible(page, page.getByRole('combobox', { name: 'Channel' }));
+});
