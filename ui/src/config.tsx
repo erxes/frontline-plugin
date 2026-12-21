@@ -9,7 +9,6 @@ import {
   IconSend,
   IconGitBranch,
   IconHelpCircle,
-  IconListDetails,
   IconMessageCircle,
   IconMessageReply,
   IconMessageShare,
@@ -272,7 +271,7 @@ export const CONFIG: IUIConfig = {
     {
       name: 'tracked-data',
       title: 'Tracked data',
-      icon: IconListDetails,
+      icon: IconChecklist,
       hosts: ['core:customer', 'core:company'],
       component: lazy(async () => ({ default: (await trackedValues()).TrackedValuesTab })),
     },

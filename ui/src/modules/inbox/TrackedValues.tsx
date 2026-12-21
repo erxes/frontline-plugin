@@ -1,4 +1,4 @@
-import { IconClock, IconHash, IconListDetails, IconPlugConnected } from '@tabler/icons-react';
+import { IconClock, IconHash, IconChecklist, IconPlugConnected } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import {
   Badge,
@@ -32,7 +32,7 @@ const Values = ({ rows }: { rows: Row[] }) => {
   const shown = useShown();
 
   return rows.map((row) => (
-    <InfoRow key={`${row.recordId}:${row.key}`} icon={IconListDetails} label={row.key}>
+    <InfoRow key={`${row.recordId}:${row.key}`} icon={IconChecklist} label={row.key}>
       <span className="truncate" title={row.stringValue ?? undefined}>
         {shown(row)}
       </span>
@@ -100,7 +100,7 @@ export const TrackedValuesSection = ({
   const query = useTrackedValues('customer', [conversation.customerId]);
 
   return (
-    <PanelSection title={t('tracked-data', 'Tracked data')} icon={IconListDetails}>
+    <PanelSection title={t('tracked-data', 'Tracked data')} icon={IconChecklist}>
       {query.isPending && <Skeleton className="h-6 w-full" />}
       {query.error && <p className="px-2 text-xs text-destructive-text">{query.error.message}</p>}
       {query.isSuccess && <Tracked visitor={visitor} rows={query.data} />}
