@@ -1,13 +1,22 @@
 import { IconChevronDown, IconChevronRight, IconPlus } from '@tabler/icons-react';
-import { Button, Checkbox, cn, RecordList, Skeleton, stored, useOpenRecord } from 'erxes-ui';
+import {
+  Button,
+  Checkbox,
+  cn,
+  RecordList,
+  Skeleton,
+  Spinner,
+  stored,
+  useOpenRecord,
+} from 'erxes-ui';
 import { useAtom, useAtomValue } from 'jotai';
-import { memo, type RefObject } from 'react';
+import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { StageIcon } from '@/pipelines/StageIcon.tsx';
 import { PLUGIN, TICKET_TYPE } from '~/plugin.ts';
 import { LoadPage, useListScroll } from '~/shared/List.tsx';
-import { type Paging, useLoadMore } from '~/shared/paging.ts';
+import type { Paging } from '~/shared/paging.ts';
 import { ListSelectionBar } from '~/shared/Records.tsx';
 import { TicketMenu, TicketNumber } from './TicketCells.tsx';
 import {
@@ -80,22 +89,38 @@ const foldedGroups = stored({
   initial: [],
 });
 
-/** Skeleton rows while a page loads, and the point that loads the next as it nears the view. */
-const More = ({ paging, root }: { paging: Paging; root: RefObject<HTMLElement | null> }) => {
-  const sentinel = useLoadMore(paging, root);
+/**
+ * Skeleton rows while a group's first page loads, then a button that loads its next. Every group
+ * opens at once, so none loads more until the member asks.
+ */
+const More = ({ paging }: { paging: Paging }) => {
+  const { t } = useTranslation('frontline');
+
+  if (paging.isPending)
+    return (
+      <div aria-hidden className="flex flex-col gap-1 p-2">
+        {[0, 1, 2].map((key) => (
+          <Skeleton key={key} className="h-9" />
+        ))}
+      </div>
+    );
+
+  if (!paging.hasNextPage) return null;
 
   return (
-    <>
-      {(paging.isPending || paging.isFetchingNextPage) && (
-        <div aria-hidden className="flex flex-col gap-1 p-2">
-          {[0, 1, 2].map((key) => (
-            <Skeleton key={key} className="h-9" />
-          ))}
-        </div>
-      )}
-      {paging.isFetchNextPageError && <LoadPage paging={paging} />}
-      <div ref={sentinel} className="h-px" aria-hidden />
-    </>
+    <div className="flex h-9 items-center border-b px-2">
+      <Button
+        variant="ghost"
+        size="sm"
+        disabled={paging.isFetchingNextPage}
+        onClick={() => void paging.fetchNextPage()}
+      >
+        {paging.isFetchingNextPage && <Spinner aria-hidden />}
+        {paging.isFetchNextPageError
+          ? t('page-failed', 'That page did not load. Try again')
+          : t('load-more', 'Load more')}
+      </Button>
+    </div>
   );
 };
 
@@ -126,17 +151,15 @@ const GroupCheckbox = ({ label, ids }: { label: string; ids: string[] }) => {
 
 /**
  * One status's tickets under a sticky header that folds them away, with how many match in all,
- * picks the loaded ones and adds a ticket in the status. They load a page at a time as the list
- * scrolls, as in Linear; a status with none hides once its count is in.
+ * picks the loaded ones and adds a ticket in the status. Its tickets load a page at a time as the
+ * member asks for more; a status with none hides once its count is in.
  */
 const StatusGroup = memo(function StatusGroup({
   status,
   act,
-  root,
 }: {
   status: Status;
   act: TicketRowActions;
-  root: RefObject<HTMLElement | null>;
 }) {
   const { t } = useTranslation('frontline');
   const { openNew } = useOpenRecord();
@@ -205,7 +228,7 @@ const StatusGroup = memo(function StatusGroup({
             rowLabel={(ticket) => ticket.name}
             renderRow={(ticket) => <TicketLine ticket={ticket} act={act} />}
           />
-          <More paging={group} root={root} />
+          <More paging={group} />
         </div>
       )}
     </section>
@@ -242,13 +265,13 @@ const TicketSelection = ({ statuses }: { statuses: Status[] }) => {
 export const TicketList = () => {
   const statuses = usePipelineStatuses();
   const act = useTicketRowActions();
-  const { root, restore } = useListScroll();
+  const { restore } = useListScroll();
 
   return (
     <>
       <div ref={restore} className="min-h-0 flex-1 overflow-y-auto">
         {statuses.map((status) => (
-          <StatusGroup key={status.id} status={status} act={act} root={root} />
+          <StatusGroup key={status.id} status={status} act={act} />
         ))}
       </div>
       <TicketSelection statuses={statuses} />

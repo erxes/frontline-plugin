@@ -10,7 +10,7 @@ import {
   useListFilterParams,
   usePageHotkey,
 } from 'erxes-ui';
-import { type ReactNode, useCallback, useRef } from 'react';
+import { type ReactNode, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
 import type { Paging } from './paging.ts';
@@ -23,14 +23,12 @@ export const useListScroll = (view: 'list' | 'table' = 'list') => {
   params.delete('panel');
   const filters = params.toString();
   const cache = useQueryClient();
-  const root = useRef<HTMLDivElement>(null);
 
   const restore = useCallback(
     (node: HTMLDivElement | null) => {
       if (!node) return;
 
       // Keep the offset alongside the cached pages while a record is open.
-      root.current = node;
       const key = ['frontline', 'scroll', view, pathname, filters];
       let top = cache.getQueryData<number>(key) ?? 0;
 
@@ -46,7 +44,6 @@ export const useListScroll = (view: 'list' | 'table' = 'list') => {
       node.addEventListener('scroll', remember);
 
       return () => {
-        root.current = null;
         node.removeEventListener('scroll', remember);
         cancelAnimationFrame(frame);
         cache.setQueryData(key, top);
@@ -55,7 +52,7 @@ export const useListScroll = (view: 'list' | 'table' = 'list') => {
     [cache, view, pathname, filters],
   );
 
-  return { root, restore };
+  return { restore };
 };
 
 /** Keep the page trigger inside the scrolling rows and bulk actions outside. */
