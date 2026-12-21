@@ -49,7 +49,7 @@ const IdentitySecret = ({ id, secret }: { id: string; secret: string | null }) =
       <p className="text-sm text-muted-foreground">
         {t(
           'messenger-secret-description',
-          'To sign visitors in, set window.frontlineMessenger before the script with their email, phone or userId and its hash. Without a hash, an email or phone only fills in the visitor’s own contact and never opens an existing customer’s conversations. Add values to fill the customer’s fields by key, and company to link the company they work at.',
+          'To sign visitors in, set window.frontlineMessenger before the script with their email, phone or userId and its hash. Without a hash, an email or phone only fills in the visitor’s own contact and never opens an existing customer’s conversations. Add values to fill the customer’s fields by key; a key that is no field is kept as tracked data. Add company to link the company they work at.',
         )}
       </p>
       {secret && (

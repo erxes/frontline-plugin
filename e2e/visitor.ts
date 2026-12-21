@@ -16,7 +16,8 @@ const VisitorMessages = z.object({
 
 /**
  * A website visitor of the plugin at `plugin`: connects with the messenger's key, as the customer
- * with `identity`'s email when given, then writes and reads as the widget does. Each visitor comes
+ * with `identity`'s email when given and with the website's `values`, then writes and reads as
+ * the widget does. Each visitor comes
  * from its own address, which the e2e stack trusts (`TRUST_PROXY` in compose.yml), so the API's
  * per-IP limits count each apart, as they would visitors of a real site.
  */
@@ -25,13 +26,14 @@ export const visitorOf = async (
   plugin: string,
   key: string,
   identity?: { email: string; firstName?: string },
+  values?: Record<string, unknown>,
 ) => {
   const from = { 'x-forwarded-for': `10.0.${randomInt(256)}.${randomInt(1, 255)}` };
   const messenger = messengerApi(plugin);
 
   const connected = await request.post(`${messenger}/connect`, {
     headers: from,
-    data: { key, identity },
+    data: { key, identity, values },
   });
 
   expect(connected.status()).toBe(200);

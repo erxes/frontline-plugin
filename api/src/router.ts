@@ -56,6 +56,7 @@ import { presenceProcedures } from '#/modules/inbox/presence.ts';
 import { conversationPropertyProcedures } from '#/modules/inbox/properties.ts';
 import { reactionProcedures } from '#/modules/inbox/reactions.ts';
 import { messengerProcedures } from '#/modules/messenger/settings.ts';
+import { trackedValueProcedures } from '#/modules/messenger/tracked.ts';
 import { settingsProcedures } from '#/modules/settings/settings.ts';
 import { surveySendProcedures } from '#/modules/surveys/send.ts';
 import { surveyStatusProcedures } from '#/modules/surveys/status.ts';
@@ -144,6 +145,7 @@ export const router = {
   },
   imports: originProcedures,
   availability: availabilityProcedures,
+  trackedValues: trackedValueProcedures,
   knowledgebase: {
     topics: topicProcedures,
     categories: categoryProcedures,

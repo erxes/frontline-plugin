@@ -39,6 +39,7 @@ const TEXT: Record<string, string> = {
   Tickets: 'Тикет',
   Templates: 'Загварууд',
   Topic: 'Сэдэв',
+  'Tracked data': 'Мөрдсөн өгөгдөл',
   'Ticket summary': 'Тикетийн тойм',
   'Created, resolved, open and overdue tickets':
     'Үүсгэсэн, шийдвэрлэсэн, нээлттэй, хугацаа хэтэрсэн тикет',
