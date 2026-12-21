@@ -1,6 +1,7 @@
 import { orpc as core } from '@erxes/core-contract/client';
 import { useQuery } from '@tanstack/react-query';
-import { Button, customerTitle, Input, Tabs, useFormat } from 'erxes-ui';
+import { IconPlugConnectedX } from '@tabler/icons-react';
+import { Alert, Button, customerTitle, Input, Tabs, useFormat } from 'erxes-ui';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useDebounce } from 'use-debounce';
@@ -98,32 +99,39 @@ export const QuickDial = ({ phone }: { phone: Phone }) => {
   const { t } = useTranslation('frontline');
 
   return (
-    <Tabs defaultValue="keypad">
-      <Tabs.List variant="flush">
-        <Tabs.Trigger value="recent" size="sm">
-          {t('recent-calls', 'Recent calls')}
-        </Tabs.Trigger>
-        <Tabs.Trigger value="keypad" size="sm">
-          {t('keypad', 'Keypad')}
-        </Tabs.Trigger>
-        <Tabs.Trigger value="contacts" size="sm">
-          {t('contacts', 'Contacts')}
-        </Tabs.Trigger>
-      </Tabs.List>
+    <div className="flex flex-col gap-3">
       {phone.status === 'offline' && (
-        <p className="text-xs text-warning-text">
-          {t('line-offline-hint', 'Line offline. Check your connection and SIP settings.')}
-        </p>
+        <Alert variant="warning">
+          <IconPlugConnectedX />
+          <Alert.Description>
+            {t('line-offline-hint', 'Line offline. Check your connection and SIP settings.')}
+          </Alert.Description>
+        </Alert>
       )}
-      <Tabs.Content value="recent" className="max-h-96 overflow-y-auto">
-        <Recent />
-      </Tabs.Content>
-      <Tabs.Content value="keypad">
-        <Dialer status={phone.status} onDial={phone.dial} />
-      </Tabs.Content>
-      <Tabs.Content value="contacts" className="max-h-96 overflow-y-auto">
-        <Contacts phone={phone} />
-      </Tabs.Content>
-    </Tabs>
+      <Tabs defaultValue="keypad">
+        <Tabs.List>
+          <Tabs.Trigger value="recent" size="sm" className="flex-1">
+            {t('recent-calls', 'Recent calls')}
+          </Tabs.Trigger>
+          <Tabs.Trigger value="keypad" size="sm" className="flex-1">
+            {t('keypad', 'Keypad')}
+          </Tabs.Trigger>
+          <Tabs.Trigger value="contacts" size="sm" className="flex-1">
+            {t('contacts', 'Contacts')}
+          </Tabs.Trigger>
+        </Tabs.List>
+        <Tabs.Content value="recent" className="mt-3 max-h-96 overflow-y-auto">
+          <Recent />
+        </Tabs.Content>
+        <Tabs.Content value="keypad" className="mt-3">
+          <Dialer status={phone.status} onDial={phone.dial} />
+        </Tabs.Content>
+        <Tabs.Content value="contacts" className="mt-3 max-h-96 overflow-y-auto">
+          <div className="flex flex-col gap-1">
+            <Contacts phone={phone} />
+          </div>
+        </Tabs.Content>
+      </Tabs>
+    </div>
   );
 };
