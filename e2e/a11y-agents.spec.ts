@@ -43,8 +43,7 @@ test('the AI agents, one of them, and the one that answers a messenger', async (
   await expectAccessible(page, page.getByRole('link', { name, exact: true }));
 
   await page.goto(`/frontline/agents/${id}`);
-  await page.getByRole('button', { name: 'More options' }).click();
-  await expectAccessible(page, page.getByRole('combobox', { name: 'Portal' }));
+  await expectAccessible(page, page.getByRole('combobox', { name: 'Business app' }));
 
   await page.goto(`${INBOX}?panel=/detail/frontline:integration/${messenger?.id}`);
   await recordPanel(page).getByRole('tab', { name: 'AI agent' }).click();
@@ -52,4 +51,9 @@ test('the AI agents, one of them, and the one that answers a messenger', async (
     page,
     recordPanel(page).getByRole('combobox', { name: 'Answers again after' }),
   );
+
+  // A schedule shows its business days, hours and time zone.
+  await recordPanel(page).getByRole('combobox', { name: 'Works' }).click();
+  await page.getByRole('option', { name: 'After hours only' }).click();
+  await expectAccessible(page, recordPanel(page).getByRole('combobox', { name: 'Time zone' }));
 });

@@ -89,6 +89,7 @@ describe('an agent in shadow mode', () => {
     expect(await teammate.conversations.get({ id })).toMatchObject({
       customerRespondedLast: true,
       messageCount: 1,
+      agentMode: 'shadow',
     });
     expect(await teammate.conversations.agentDraft({ id })).toMatchObject({
       conversationId: id,
@@ -225,9 +226,9 @@ describe("an agent's schedule", () => {
     expect((await teammate.conversations.get({ id: answered })).operator).toBe('bot');
 
     // Null drops the schedule.
-    expect(
-      await owner.integrations.setAgent({ id: integrationId, schedule: null }),
-    ).toMatchObject({ agentSchedule: null });
+    expect(await owner.integrations.setAgent({ id: integrationId, schedule: null })).toMatchObject({
+      agentSchedule: null,
+    });
   });
 
   it('refuses a schedule that ends before it starts, or an unknown time zone', async () => {

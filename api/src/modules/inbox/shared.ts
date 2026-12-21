@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { CONVERSATION_TIMELINE } from '#/core.ts';
 import { PLUGIN } from '#/config.ts';
 import { CALL_DIRECTIONS, CALL_STATUSES, calls } from '#/db/calls.ts';
+import { AGENT_MODES } from '#/db/agentRollout.ts';
 import type { Tx } from '#/db/client.ts';
 import { PERMISSIONS } from '#/permissions.ts';
 import {
@@ -96,6 +97,8 @@ export const Conversation = createSelectSchema(conversations)
     integrationName: z.string(),
     /** The core agent that answers its integration's conversations, if one does. */
     agentId: z.string().nullable(),
+    /** Whether that agent sends its answers, or drafts them for members. */
+    agentMode: z.enum(AGENT_MODES),
     /** Its channel's name, which the list shows beside the customer. */
     channelName: z.string(),
     tagIds: z.array(z.string()),
@@ -125,6 +128,7 @@ export const conversationRows = (tx: Tx, member: PluginMember, scope?: { ownOnly
       kind: conversationKind,
       integrationName: visible.name,
       agentId: sql<string | null>`case when ${integrationConnected} then ${visible.agentId} end`,
+      agentMode: visible.agentMode,
       channelName: channels.name,
       tagIds: tagIdsOf,
       isRead: readSql(member),

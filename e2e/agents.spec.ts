@@ -35,12 +35,16 @@ test('review sources before enabling a new agent', async ({ page, api, request }
   await page.getByRole('link', { name: 'AI agents', exact: true }).click();
   await page.getByRole('button', { name: 'Create agent' }).click();
 
-  // A starter fills the form in; the member's own name replaces its.
+  // A starter fills the form in; the member's own name replaces its. The stack has no portal,
+  // so a shop agent is saved only once the member agrees it can't read prices.
   await page.getByRole('button', { name: 'Shop', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Instructions' })).toHaveValue(/online shop/);
+  await expect(page.getByText(/Connect a store, hotel or tour portal/)).toBeVisible();
   await page.getByRole('textbox', { name: 'Name' }).fill(name);
   await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Save anyway' }).click();
   await expectPage(page, name);
+  await expect(page.getByText('Missing portal')).toBeVisible();
 
   // Save stays on a phone's screen.
   await page.setViewportSize({ width: 390, height: 844 });
@@ -90,7 +94,7 @@ test('review sources before enabling a new agent', async ({ page, api, request }
 
   for (const action of ['Cancel', 'Enable answers']) {
     if (!(await agent.isVisible()))
-      await panel.getByRole('button', { name: 'AI agent', exact: true }).click();
+      await panel.getByRole('button', { name: 'Autopilot', exact: true }).click();
     await expect(agent.or(review)).toBeVisible();
 
     if (await agent.isVisible()) {
@@ -109,9 +113,10 @@ test('review sources before enabling a new agent', async ({ page, api, request }
 
   // Its page counts the messenger, and the × gives it back to people.
   await expectPage(page, name);
-  await expect(page.getByText('Answers on 1')).toBeVisible();
+  await expect(page.getByText('● Live on 1 integration', { exact: true })).toBeVisible();
+  await expect(page.getByText('Autopilot', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Remove' }).last().click();
-  await expect(page.getByText('Not answering')).toBeVisible();
+  await expect(page.getByText('Not live', { exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: 'AI agent actions' }).click();
   await page.getByRole('option', { name: 'Delete' }).click();

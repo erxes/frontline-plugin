@@ -2,6 +2,7 @@ import { IconArrowBackUp, IconX } from '@tabler/icons-react';
 import { Button, editorText } from 'erxes-ui';
 import { type KeyboardEvent, type SubmitEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { AgentDraftBar } from './AgentDraftBar.tsx';
 import { type Conversation, useSendTyping } from './queries.ts';
 import { sendingTo, type useSendMessage } from './changes.ts';
 import { useComposerFiles } from './ComposerFiles.tsx';
@@ -113,6 +114,23 @@ const submitOf =
     );
   };
 
+/**
+ * The editor's version and what starts a new one: each change from outside the editor (a send, a
+ * template, the agent's draft) starts one with the content.
+ */
+const useRestart = (setHtml: (html: string) => void) => {
+  const [version, setVersion] = useState(0);
+  const renew = () => setVersion((count) => count + 1);
+
+  const restart = (content: string) => {
+    setHtml(content);
+    renew();
+    focusComposer();
+  };
+
+  return { version, renew, restart };
+};
+
 /** The message the reply answers, over the editor, with a button that drops it. */
 const Quoted = ({ quote, onRemove }: { quote: Quote; onRemove: () => void }) => {
   const { t } = useTranslation('frontline');
@@ -153,8 +171,7 @@ export const Composer = ({ conversation, send, comment }: ComposerProps) => {
   const draft = useDraft(conversation, comment);
   const { html, attachments, note, setHtml } = draft;
   const mode: Mode = note ? 'note' : 'reply';
-  // Each change from outside the editor (a send, a template) starts a new one with the content.
-  const [version, setVersion] = useState(0);
+  const { version, renew, restart } = useRestart(setHtml);
   const sendTyping = useSendTyping(conversation.id);
   const empty = !editorText(html) && attachments.length === 0;
   const files = useComposerFiles(note, draft.attach);
@@ -166,14 +183,6 @@ export const Composer = ({ conversation, send, comment }: ComposerProps) => {
   const switchTab = (toNote: boolean) => {
     if (comment) comment.switchTab(toNote);
     else draft.setNote(toNote);
-    focusComposer();
-  };
-
-  const renew = () => setVersion((count) => count + 1);
-
-  const restart = (content: string) => {
-    setHtml(content);
-    renew();
     focusComposer();
   };
 
@@ -209,6 +218,12 @@ export const Composer = ({ conversation, send, comment }: ComposerProps) => {
             onChange={(value) => switchTab(value === 'note')}
           />
         )}
+        <AgentDraftBar
+          conversation={conversation}
+          shown={!note && !comment}
+          written={!empty}
+          onUse={(content) => restart(paragraphs(content))}
+        />
         {!note && draft.quote && <Quoted quote={draft.quote} onRemove={draft.unquote} />}
         <TemplateSuggestions {...suggestions} />
         <ReplyEditor
