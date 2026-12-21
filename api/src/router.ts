@@ -1,5 +1,7 @@
 import type { RouterClient } from '@orpc/server';
 import { agentProcedures as customerAgentProcedures } from '#/modules/agents/agents.ts';
+import { evalMineProcedures } from '#/modules/agents/evalMine.ts';
+import { evalProcedures } from '#/modules/agents/evals.ts';
 import { agentFileProcedures } from '#/modules/agents/files.ts';
 import { agentKnowledgeProcedures } from '#/modules/agents/knowledge.ts';
 import { agentTryProcedures } from '#/modules/agents/try.ts';
@@ -78,6 +80,7 @@ export const router = {
     ...agentKnowledgeProcedures,
     ...agentFileProcedures,
     ...agentTryProcedures,
+    evals: { ...evalProcedures, ...evalMineProcedures },
   },
   channels: { ...channelProcedures, inboxes, ...memberProcedures },
   responseTemplates: responseTemplateProcedures,

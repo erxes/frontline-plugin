@@ -274,6 +274,11 @@ export const JOBS = {
     onInstall: true,
     retry: { attempts: 25, delay: 60, maxDelay: 21_600 },
   },
+  /**
+   * Asks a customer agent the next few cases of an eval run and grades the answers, then queues
+   * itself for the rest (`modules/agents/evalRun.ts`).
+   */
+  agentEvalRun: { name: 'agents.eval-run', retry: { attempts: 3, delay: 30, maxDelay: 120 } },
   /** Sends a channel's away message to a customer who wrote while every member was away. */
   awayReply: { name: 'inbox.away-reply', retry: { attempts: 3, delay: 10, maxDelay: 60 } },
   /** Re-reads pending help center domains from Cloudflare until they are served. */
