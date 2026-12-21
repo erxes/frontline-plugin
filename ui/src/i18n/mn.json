@@ -479,6 +479,7 @@
   "eval-from-chat": "Чатаас",
   "eval-import": "{{count}} тохиолдол нэмэх",
   "eval-imported": "{{count}} тохиолдол нэмлээ",
+  "eval-include-open": "Нээлттэй чатуудыг оруулах",
   "eval-member-answered": "Ажилтан хариулсан: {{answer}}",
   "eval-member-reference": "Ажилтны хариулт",
   "eval-mine": "Өмнөх чатаас",

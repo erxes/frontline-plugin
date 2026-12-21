@@ -1,6 +1,6 @@
 import type { PluginMember } from '@erxes/plugin-sdk';
 import { ORPCError } from '@orpc/server';
-import { and, desc, eq, exists, gte, inArray, lte, notExists, sql } from 'drizzle-orm';
+import { and, desc, eq, exists, gte, inArray, lte, notExists, type SQL, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { agentEvalCases, type EvalCheck } from '#/db/agentEvals.ts';
 import type { Tx } from '#/db/client.ts';
@@ -48,6 +48,21 @@ const scrub = (text: string) =>
 
       return digits >= 8 ? '[PHONE]' : found;
     });
+
+/** What Meta writes as the customer's own message when nobody typed it: a join, a bot, an ad. */
+const SYSTEM_TEXTS = ['Customer has joined', 'Bot Message'];
+
+/** Meta's "<the customer's name> replied to an ad.", which would put their name in a case. */
+const AD_REPLY = '% replied to an ad.';
+
+/** True for a message with words in it that a customer, member or bot said, not Meta. */
+const spoken = (content: SQL, customerId: SQL) =>
+  sql`btrim(${content}) <> '' and not (${customerId} is not null and (
+    btrim(${content}) in (${sql.join(
+      SYSTEM_TEXTS.map((text) => sql`${text}`),
+      sql`, `,
+    )}) or btrim(${content}) like ${AD_REPLY}
+  ))`;
 
 type Read = { conversationId: string; content: string; customer: boolean; member: boolean };
 
@@ -105,7 +120,7 @@ const casesOf = async (tx: Tx, ids: string[]) => {
         and(
           inArray(messages.conversationId, ids),
           eq(messages.internal, false),
-          sql`btrim(${messages.content}) <> ''`,
+          spoken(sql`${messages.content}`, sql`${messages.customerId}`),
         ),
       ),
   );
@@ -132,7 +147,7 @@ const casesOf = async (tx: Tx, ids: string[]) => {
 const said = (by: 'customer' | 'member') =>
   exists(
     sql`(select 1 from ${messages} said where said.conversation_id = ${conversations.id}
-      and not said.internal and btrim(said.content) <> ''
+      and not said.internal and ${spoken(sql`said.content`, sql`said.customer_id`)}
       and ${by === 'customer' ? sql`said.customer_id` : sql`said.user_id`} is not null)`,
   );
 
@@ -143,6 +158,8 @@ const MineInput = z.object({
   channelId: z.string().optional(),
   limit: z.number().int().min(1).max(50).default(20),
   days: z.number().int().min(1).max(90).default(30),
+  /** Open conversations too, by their last message, besides those resolved. */
+  includeOpen: z.boolean().default(false),
 });
 
 const Candidate = CaseFields.extend({
@@ -152,9 +169,18 @@ const Candidate = CaseFields.extend({
   resolvedAt: z.date().nullable(),
 });
 
-/** The latest resolved conversations the member sees where a customer asked and a member answered. */
-const resolvedAsked = (tx: Tx, member: PluginMember, input: z.output<typeof MineInput>) =>
-  tx
+/**
+ * The latest resolved conversations the member sees where a customer asked and a member answered,
+ * and open ones by their last message with `includeOpen`.
+ */
+const answeredChats = (tx: Tx, member: PluginMember, input: z.output<typeof MineInput>) => {
+  const since = new Date(Date.now() - input.days * 86_400_000);
+
+  const at: SQL<Date | null> = input.includeOpen
+    ? sql`coalesce(${conversations.resolvedAt}, ${conversations.lastMessageAt})`
+    : sql`${conversations.resolvedAt}`;
+
+  return tx
     .select({
       id: conversations.id,
       integrationId: conversations.integrationId,
@@ -164,8 +190,10 @@ const resolvedAsked = (tx: Tx, member: PluginMember, input: z.output<typeof Mine
     .from(conversations)
     .where(
       and(
-        eq(conversations.status, 'resolved'),
-        gte(conversations.resolvedAt, new Date(Date.now() - input.days * 86_400_000)),
+        input.includeOpen
+          ? inArray(conversations.status, ['resolved', 'open'])
+          : eq(conversations.status, 'resolved'),
+        gte(at, since),
         conversationSeenBy(member),
         input.integrationId ? eq(conversations.integrationId, input.integrationId) : undefined,
         input.channelId ? eq(conversations.channelId, input.channelId) : undefined,
@@ -186,20 +214,21 @@ const resolvedAsked = (tx: Tx, member: PluginMember, input: z.output<typeof Mine
           : undefined,
       ),
     )
-    .orderBy(desc(conversations.resolvedAt), desc(conversations.id))
+    .orderBy(desc(at), desc(conversations.id))
     .limit(input.limit);
+};
 
 /**
- * Eval cases from the member's past chats: each resolved conversation's opening question and the
- * member's answer, scrubbed, with a starting outcome and checks. Nothing is kept until
- * `createCases`.
+ * Eval cases from the member's past chats: each resolved conversation's opening question, or an
+ * open one's with `includeOpen`, and the member's answer, scrubbed, with a starting outcome and
+ * checks. Nothing is kept until `createCases`.
  */
 const mine = reads(PERMISSIONS.integrationManage)
-  .route({ summary: 'Suggest eval cases from resolved conversations a member answered' })
+  .route({ summary: 'Suggest eval cases from past conversations a member answered' })
   .input(MineInput)
   .output(z.array(Candidate))
   .handler(async ({ input, context: { tx, member } }) => {
-    const found = await resolvedAsked(tx, member, input);
+    const found = await answeredChats(tx, member, input);
 
     const cases = await casesOf(
       tx,

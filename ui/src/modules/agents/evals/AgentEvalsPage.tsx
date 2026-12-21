@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router-dom';
 import { orpc } from '~/orpc.ts';
 import { AppHeader } from '~/shared/Header.tsx';
+import { useCan } from '~/shared/permissions.ts';
 import { AGENTS_PATH, agentPath, useAgent } from '@/agents/queries.ts';
 import { CasesCard } from './CasesCard.tsx';
 import { ResultsCard } from './ResultsCard.tsx';
@@ -80,23 +81,26 @@ export const AgentEvalsPage = () => {
   const { t } = useTranslation('frontline');
   const { id = '' } = useParams();
   const [runId, setRunId] = useState<string>();
+  const manage = useCan()('integrationManage');
 
   return (
     <EvalsFrame
       agentId={id}
       page={[{ label: t('eval-evals', 'Evals'), to: evalsPath(id) }]}
       actions={
-        <>
-          <Button variant="outline" render={<Link to={minePath(id)} />}>
-            <IconHistory />
-            <span className="max-sm:sr-only">{t('eval-mine', 'From past chats')}</span>
-          </Button>
-          <RunButton agentId={id} onStarted={setRunId} />
-        </>
+        manage && (
+          <>
+            <Button variant="outline" render={<Link to={minePath(id)} />}>
+              <IconHistory />
+              <span className="max-sm:sr-only">{t('eval-mine', 'From past chats')}</span>
+            </Button>
+            <RunButton agentId={id} onStarted={setRunId} />
+          </>
+        )
       }
     >
       <ResultsCard agentId={id} runId={runId} onPick={setRunId} />
-      <CasesCard agentId={id} />
+      {manage && <CasesCard agentId={id} />}
     </EvalsFrame>
   );
 };

@@ -69,20 +69,23 @@ const Summary = ({ run }: { run: EvalRun }) => {
   );
 };
 
+/** Wraps a cell's text in its column: `Table.Cell` keeps it on one line by default. */
+const TEXT_CELL = 'overflow-hidden align-top wrap-break-word whitespace-pre-wrap';
+
 const ResultRow = ({ result }: { result: EvalResult }) => {
   const { t } = useTranslation('frontline');
   const { number } = useFormat();
 
   return (
     <Table.Row>
-      <Table.Cell className="align-top whitespace-pre-wrap">
+      <Table.Cell inset="sm" className={TEXT_CELL}>
         <span className="block font-medium">{result.caseTitle}</span>
         {result.customerMessage}
       </Table.Cell>
-      <Table.Cell tone="muted" className="align-top whitespace-pre-wrap">
+      <Table.Cell inset="sm" tone="muted" className={TEXT_CELL}>
         {result.referenceAnswer ?? '—'}
       </Table.Cell>
-      <Table.Cell className="align-top">
+      <Table.Cell inset="sm" className={TEXT_CELL}>
         {result.agentAnswer ? <BotText content={result.agentAnswer} /> : '—'}
         {result.handedOff && (
           <span className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
@@ -98,7 +101,7 @@ const ResultRow = ({ result }: { result: EvalResult }) => {
           })}
         </span>
       </Table.Cell>
-      <Table.Cell className="align-top">
+      <Table.Cell inset="sm" className="align-top whitespace-normal">
         <CheckResults results={result.checkResults} />
       </Table.Cell>
     </Table.Row>

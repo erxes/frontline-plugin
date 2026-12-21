@@ -1,11 +1,12 @@
 import { IconHistory } from '@tabler/icons-react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Badge, Button, Checkbox, Label, Select, Skeleton, toast } from 'erxes-ui';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router-dom';
 import { orpc } from '~/orpc.ts';
 import { ListEmpty, ListError } from '~/shared/List.tsx';
+import { useCan } from '~/shared/permissions.ts';
 import { channelsQuery, integrationsQuery } from '~/shared/reference.ts';
 import { EvalsFrame } from './AgentEvalsPage.tsx';
 import { CheckChips } from './CheckChips.tsx';
@@ -94,9 +95,9 @@ const CandidateRow = ({
   );
 };
 
-type Filters = { channelId: string; integrationId: string; days: number };
+type Filters = { channelId: string; integrationId: string; days: number; includeOpen: boolean };
 
-/** Which channel's or integration's conversations, resolved how recently. */
+/** Which channel's or integration's conversations, resolved how recently, and whether open ones too. */
 const MineFilters = ({
   filters,
   onChange,
@@ -105,6 +106,7 @@ const MineFilters = ({
   onChange: (filters: Filters) => void;
 }) => {
   const { t } = useTranslation('frontline');
+  const openId = useId();
   const channels = useQuery(channelsQuery).data?.channels ?? [];
 
   const integrations = (useQuery(integrationsQuery).data ?? []).filter(
@@ -136,6 +138,14 @@ const MineFilters = ({
         }))}
         onChange={(days) => onChange({ ...filters, days: Number(days) })}
       />
+      <div className="flex h-7 items-center gap-2">
+        <Checkbox
+          id={openId}
+          checked={filters.includeOpen}
+          onCheckedChange={(includeOpen) => onChange({ ...filters, includeOpen })}
+        />
+        <Label htmlFor={openId}>{t('eval-include-open', 'Include open chats')}</Label>
+      </div>
     </div>
   );
 };
@@ -190,9 +200,17 @@ export const MinePage = () => {
   const { t } = useTranslation('frontline');
   const { id = '' } = useParams();
   const navigate = useNavigate();
-  const [filters, setFilters] = useState<Filters>({ channelId: ALL, integrationId: ALL, days: 30 });
+
+  const [filters, setFilters] = useState<Filters>({
+    channelId: ALL,
+    integrationId: ALL,
+    days: 30,
+    includeOpen: false,
+  });
+
   const [left, setLeft] = useState<string[]>([]);
   const change = useEvalChange();
+  const manage = useCan()('integrationManage');
 
   const mined = useQuery(
     orpc.agents.evals.mine.queryOptions({
@@ -201,6 +219,7 @@ export const MinePage = () => {
         channelId: filters.channelId === ALL ? undefined : filters.channelId,
         integrationId: filters.integrationId === ALL ? undefined : filters.integrationId,
         days: filters.days,
+        includeOpen: filters.includeOpen,
         limit: 50,
       },
     }),
@@ -227,15 +246,17 @@ export const MinePage = () => {
         { label: t('eval-mine', 'From past chats'), to: minePath(id) },
       ]}
       actions={
-        <Button
-          disabled={picked.length === 0 || create.isPending}
-          onClick={() => create.mutate({ agentId: id, cases: picked })}
-        >
-          {t('eval-import', 'Add {{count}} cases', { count: picked.length })}
-        </Button>
+        manage && (
+          <Button
+            disabled={picked.length === 0 || create.isPending}
+            onClick={() => create.mutate({ agentId: id, cases: picked })}
+          >
+            {t('eval-import', 'Add {{count}} cases', { count: picked.length })}
+          </Button>
+        )
       }
     >
-      <MineFilters filters={filters} onChange={setFilters} />
+      {manage && <MineFilters filters={filters} onChange={setFilters} />}
       {mined.error ? (
         <ListError error={mined.error} retry={() => void mined.refetch()} />
       ) : mined.data ? (

@@ -156,7 +156,10 @@ export const CheckResults = ({ results }: { results: CheckResult[] }) => {
     <ul className="flex flex-col gap-1">
       {results.map((result) => (
         <li key={keyOf(result)} className="flex flex-col gap-0.5">
-          <Badge variant={result.passed ? 'success' : 'destructive'} className="w-fit">
+          <Badge
+            variant={result.passed ? 'success' : 'destructive'}
+            className="h-auto w-fit max-w-full wrap-break-word whitespace-normal"
+          >
             {result.passed ? '✓' : '✗'} {labels.check(result)}
           </Badge>
           {result.detail && (

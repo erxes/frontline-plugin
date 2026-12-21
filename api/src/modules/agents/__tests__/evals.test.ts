@@ -23,7 +23,7 @@ const shop = async () => {
       .returning({ id: integrations.id }),
   );
 
-  /** A conversation of `said`, a minute apart, resolved `daysAgo` unless `open`. */
+  /** A conversation of `said`, a minute apart, ending `daysAgo` and resolved then unless `open`. */
   const chat = async (said: Said[], { daysAgo = 0.5, open = false } = {}) => {
     const start = Date.now() - daysAgo * DAY - said.length * 60_000;
 
@@ -36,6 +36,7 @@ const shop = async () => {
           integrationId: integration?.id ?? '',
           customerId: 'customer-1',
           status: open ? 'open' : 'resolved',
+          lastMessageAt: new Date(start + (said.length - 1) * 60_000),
           resolvedAt: open ? null : new Date(Date.now() - daysAgo * DAY),
         })
         .returning({ id: conversations.id });
@@ -134,6 +135,82 @@ describe('mining eval cases from past chats', () => {
 
     expect(await owner.agents.evals.mine({ days: 1, limit: 5 })).toEqual([
       expect.objectContaining({ sourceConversationId: answered }),
+    ]);
+  });
+
+  it("skips Meta's system rows, so a customer's name stays out of a case", async () => {
+    const { owner, agent, chat } = await shop();
+
+    const asked = await chat([
+      { from: 'customer', text: 'Bat-Erdene replied to an ad.' },
+      { from: 'customer', text: 'Customer has joined' },
+      { from: 'customer', text: 'Bot Message' },
+      { from: 'customer', text: 'Is the blue shirt in stock?' },
+      { from: 'member', text: 'Yes, in every size.' },
+    ]);
+
+    await chat([
+      { from: 'customer', text: 'Bat-Erdene replied to an ad.' },
+      { from: 'member', text: 'Hello?' },
+    ]);
+
+    expect(await owner.agents.evals.mine({ agentId: agent.id })).toEqual([
+      expect.objectContaining({
+        sourceConversationId: asked,
+        title: 'Is the blue shirt in stock?',
+        customerMessage: 'Is the blue shirt in stock?',
+        referenceAnswer: 'Yes, in every size.',
+        expectedOutcome: 'answer',
+      }),
+    ]);
+
+    await owner.agents.evals.addFromConversation({ agentId: agent.id, conversationId: asked });
+
+    expect(await owner.agents.evals.listCases({ agentId: agent.id })).toEqual([
+      expect.objectContaining({ customerMessage: 'Is the blue shirt in stock?' }),
+    ]);
+  });
+
+  it('mines open conversations a member answered with includeOpen, newest first', async () => {
+    const { owner, agent, chat } = await shop();
+
+    const resolved = await chat(
+      [
+        { from: 'customer', text: 'Do you open on Sunday?' },
+        { from: 'member', text: 'Yes, from 10.' },
+      ],
+      { daysAgo: 2 },
+    );
+
+    const open = await chat(
+      [
+        { from: 'customer', text: 'Is delivery free?' },
+        { from: 'member', text: 'Over 50,000₮ it is.' },
+      ],
+      { daysAgo: 1, open: true },
+    );
+
+    await chat([{ from: 'customer', text: 'Anyone there?' }], { open: true });
+    await chat(
+      [
+        { from: 'customer', text: 'Old question' },
+        { from: 'member', text: 'Old answer' },
+      ],
+      { daysAgo: 40, open: true },
+    );
+
+    expect(await owner.agents.evals.mine({ agentId: agent.id })).toEqual([
+      expect.objectContaining({ sourceConversationId: resolved }),
+    ]);
+
+    expect(await owner.agents.evals.mine({ agentId: agent.id, includeOpen: true })).toEqual([
+      expect.objectContaining({
+        sourceConversationId: open,
+        customerMessage: 'Is delivery free?',
+        referenceAnswer: 'Over 50,000₮ it is.',
+        resolvedAt: null,
+      }),
+      expect.objectContaining({ sourceConversationId: resolved }),
     ]);
   });
 
