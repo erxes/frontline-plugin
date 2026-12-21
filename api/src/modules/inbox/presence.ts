@@ -9,7 +9,11 @@ import { conversationById, notifyVisitors } from './shared.ts';
 /** The row without `org_id`, which the caller already knows. */
 const { orgId, ...visitorColumns } = getTableColumns(visitors);
 
-const Visitor = createSelectSchema(visitors, { browser: () => BrowserInfo }).omit({ orgId: true });
+export { visitorColumns };
+
+export const Visitor = createSelectSchema(visitors, { browser: () => BrowserInfo }).omit({
+  orgId: true,
+});
 
 /** The open conversation's visitor tells the messenger a member is typing an answer. */
 const typing = writes(PERMISSIONS.inboxView)

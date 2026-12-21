@@ -2,7 +2,8 @@ import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { createSelectSchema } from 'drizzle-zod';
 import { z } from 'zod';
 import type { Tx } from '#/db/client.ts';
-import { TRACKED_RECORD_TYPES, trackedValues } from '#/db/messenger.ts';
+import { TRACKED_RECORD_TYPES, trackedValues, visitors } from '#/db/messenger.ts';
+import { Visitor, visitorColumns } from '#/modules/inbox/presence.ts';
 import { PERMISSIONS } from '#/permissions.ts';
 import { reads } from '#/orpc.ts';
 
@@ -155,4 +156,21 @@ const list = reads(PERMISSIONS.inboxView)
       .limit(1000),
   );
 
-export const trackedValueProcedures = { list };
+/**
+ * What the messenger knows of a customer, which the customer's Tracked data tab shows above the
+ * values: online now, last seen and visits. Null for a customer who never opened a messenger.
+ */
+const visitor = reads(PERMISSIONS.inboxView)
+  .route({ summary: "Get a customer's messenger visitor: online status, last seen and visits" })
+  .input(z.object({ customerId: z.string() }))
+  .output(Visitor.nullable())
+  .handler(async ({ input, context: { tx } }) => {
+    const [row] = await tx
+      .select(visitorColumns)
+      .from(visitors)
+      .where(eq(visitors.customerId, input.customerId));
+
+    return row ?? null;
+  });
+
+export const trackedValueProcedures = { list, visitor };

@@ -183,7 +183,7 @@ export const ConversationDetail = ({ contentId }: TRecordSlotProps) => {
   return (
     <>
       <Customer conversation={conversation} />
-      <TrackedValuesSection customerId={conversation.customerId} />
+      <TrackedValuesSection conversation={conversation} />
       <PanelSection title={t('conversation', 'Conversation')} icon={IconMessage}>
         <Team conversation={conversation} />
         <InfoRow icon={IconCircleDot} label={t('status', 'Status')}>

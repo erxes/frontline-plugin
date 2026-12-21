@@ -139,6 +139,18 @@ describe('tracked visitor data', () => {
     ]);
   });
 
+  it("shows a customer's messenger visits, and none for one who never opened it", async () => {
+    const { key, teammate } = await setUp('org-tr-h');
+    const { lead } = await leadWith(key, {});
+
+    const visitor = await teammate.trackedValues.visitor({ customerId: lead });
+
+    expect(visitor).toMatchObject({ customerId: lead, sessionCount: 1 });
+    expect(visitor?.lastSeenAt).toBeInstanceOf(Date);
+    expect(await teammate.trackedValues.visitor({ customerId: 'customer-none' })).toBeNull();
+    expect(await clientAs('org-tr-other').trackedValues.visitor({ customerId: lead })).toBeNull();
+  });
+
   it('shows the values to members of their own organisation who read the inbox', async () => {
     const { key } = await setUp('org-tr-g');
     const { lead } = await leadWith(key, { campaign: 'winter' });
