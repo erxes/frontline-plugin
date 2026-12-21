@@ -136,6 +136,8 @@
   "agent-starter-tours": "Аялал",
   "agent-starter-tours-name": "Аяллын туслах",
   "agent-starters": "Загвараас эхлэх",
+  "agent-status-drafting_one": "{{count}} интеграц дээр ноорог бичиж байна",
+  "agent-status-drafting_other": "{{count}} интеграц дээр ноорог бичиж байна",
   "agent-status-knowledge": "Мэдлэг алга",
   "agent-status-live_one": "● {{count}} интеграц дээр ажиллаж байна",
   "agent-status-live_other": "● {{count}} интеграц дээр ажиллаж байна",

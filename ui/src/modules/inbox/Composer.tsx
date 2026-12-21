@@ -131,6 +131,21 @@ const useRestart = (setHtml: (html: string) => void) => {
   return { version, renew, restart };
 };
 
+/** Whether two texts read the same, whatever their spacing. */
+const sameText = (left: string, right: string) =>
+  left.replaceAll(/\s+/g, ' ').trim() === right.replaceAll(/\s+/g, ' ').trim();
+
+/**
+ * Empties the reply once Send now sent the agent's draft, when the reply is still that draft, so
+ * Send can't send it twice. A reply the member changed stays.
+ */
+const clearSent = (draft: ReturnType<typeof useDraft>, renew: () => void) => (content: string) => {
+  if (!sameText(editorText(draft.html), content)) return;
+
+  draft.clear();
+  renew();
+};
+
 /** The message the reply answers, over the editor, with a button that drops it. */
 const Quoted = ({ quote, onRemove }: { quote: Quote; onRemove: () => void }) => {
   const { t } = useTranslation('frontline');
@@ -223,6 +238,7 @@ export const Composer = ({ conversation, send, comment }: ComposerProps) => {
           shown={!note && !comment}
           written={!empty}
           onUse={(content) => restart(paragraphs(content))}
+          onSent={clearSent(draft, renew)}
         />
         {!note && draft.quote && <Quoted quote={draft.quote} onRemove={draft.unquote} />}
         <TemplateSuggestions {...suggestions} />

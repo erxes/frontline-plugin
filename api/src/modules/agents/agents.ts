@@ -24,7 +24,7 @@ const {
 /** An agent as pickers and the list show it: without what it is told. */
 const ListedAgent = createSelectSchema(agents)
   .omit({ orgId: true, carriedAt: true, instructions: true })
-  .extend({ integrationCount: z.number(), knowledgeCount: z.number() });
+  .extend({ integrationCount: z.number(), autopilotCount: z.number(), knowledgeCount: z.number() });
 
 const Agent = createSelectSchema(agents)
   .omit({ orgId: true, carriedAt: true })
@@ -73,7 +73,8 @@ export const sourcesOf = async (tx: Tx, id: string) => {
 };
 
 /**
- * Every agent, oldest first, with how many active integrations it answers and how much it may look up.
+ * Every agent, oldest first, with how many active integrations it answers, on autopilot of them,
+ * and how much it may look up.
  * Whoever may pick one for an integration reads them.
  */
 const list = reads([PERMISSIONS.channelView, PERMISSIONS.integrationView])
@@ -86,6 +87,9 @@ const list = reads([PERMISSIONS.channelView, PERMISSIONS.integrationView])
         ...listColumns,
         integrationCount: sql<number>`(
           select count(*)::int from ${integrations} answered where answered.agent_id = ${agents}.id and answered.is_active
+        )`,
+        autopilotCount: sql<number>`(
+          select count(*)::int from ${integrations} answered where answered.agent_id = ${agents}.id and answered.is_active and answered.agent_mode = 'autopilot'
         )`,
         knowledgeCount: sql<number>`(
           select count(*)::int from ${agentKnowledge} known where known.agent_id = ${agents}.id

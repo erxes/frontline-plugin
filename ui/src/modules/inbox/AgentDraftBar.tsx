@@ -10,6 +10,8 @@ type Use = {
   /** Whether the member wrote a reply already, which the draft would replace. */
   written: boolean;
   onUse: (content: string) => void;
+  /** Once Send now sent the draft, with the text it sent. */
+  onSent: (content: string) => void;
 };
 
 /** Use draft, after asking before it replaces what the member wrote; Send now; Dismiss. */
@@ -18,6 +20,7 @@ const DraftActions = ({
   content,
   written,
   onUse,
+  onSent,
 }: Use & {
   id: string;
   content: string;
@@ -25,7 +28,19 @@ const DraftActions = ({
   const { t } = useTranslation('frontline');
   const { confirm } = useConfirm();
   const change = useChange(orpc.conversations.key());
-  const send = useMutation(orpc.conversations.sendAgentDraft.mutationOptions(change));
+
+  // The refetch after a send drops the draft and this bar, so `onSent` rides on the mutation.
+  const send = useMutation(
+    orpc.conversations.sendAgentDraft.mutationOptions({
+      ...change,
+      onSuccess: () => {
+        onSent(content);
+
+        return change.onSuccess();
+      },
+    }),
+  );
+
   const dismiss = useMutation(orpc.conversations.dismissAgentDraft.mutationOptions(change));
   const busy = send.isPending || dismiss.isPending;
 
@@ -80,6 +95,7 @@ export const AgentDraftBar = ({
   shown,
   written,
   onUse,
+  onSent,
 }: Use & { conversation: Conversation; shown: boolean }) => {
   const { t } = useTranslation('frontline');
   const { id } = conversation;
@@ -103,7 +119,11 @@ export const AgentDraftBar = ({
         {t('agent-draft', 'AI draft')}
         {draft.blocks.length > 0 && (
           <Badge variant="secondary" size="sm">
-            {t('agent-draft-cards', '{{count}} cards', { count: draft.blocks.length })}
+            {t('agent-draft-cards', {
+              defaultValue_one: '{{count}} card',
+              defaultValue_other: '{{count}} cards',
+              count: draft.blocks.length,
+            })}
           </Badge>
         )}
       </span>
@@ -118,7 +138,13 @@ export const AgentDraftBar = ({
           })}
         </p>
       )}
-      <DraftActions id={id} content={draft.content} written={written} onUse={onUse} />
+      <DraftActions
+        id={id}
+        content={draft.content}
+        written={written}
+        onUse={onUse}
+        onSent={onSent}
+      />
     </section>
   );
 };

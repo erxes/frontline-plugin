@@ -75,12 +75,15 @@ const Page = ({
 
 /**
  * Whether the agent is ready to answer, and where it does: a seller without a portal, or an agent
- * with nothing to answer from, needs work first.
+ * with nothing to answer from, needs work first. It is live where it answers on autopilot; where
+ * it only drafts in shadow, it sends customers nothing.
  */
 const AgentStatus = ({ agent }: { agent: Agent }) => {
   const { t } = useTranslation('frontline');
   const starter = starterOf(useStarters(), agent.instructions);
-  const count = useAgents().data?.find(({ id }) => id === agent.id)?.integrationCount;
+  const listed = useAgents().data?.find(({ id }) => id === agent.id);
+  const count = listed?.integrationCount;
+  const live = listed?.autopilotCount ?? 0;
 
   const missing =
     starter?.portal && !agent.portalId
@@ -92,11 +95,20 @@ const AgentStatus = ({ agent }: { agent: Agent }) => {
   return (
     <span className="flex items-center gap-2">
       {missing && <Badge variant="warning">{missing}</Badge>}
-      {count !== undefined && count > 0 && (
+      {live > 0 && (
         <Badge variant="success">
           {t('agent-status-live', {
             defaultValue_one: '● Live on {{count}} integration',
             defaultValue_other: '● Live on {{count}} integrations',
+            count: live,
+          })}
+        </Badge>
+      )}
+      {live === 0 && count !== undefined && count > 0 && (
+        <Badge variant="info">
+          {t('agent-status-drafting', {
+            defaultValue_one: 'Drafting on {{count}} integration',
+            defaultValue_other: 'Drafting on {{count}} integrations',
             count,
           })}
         </Badge>
