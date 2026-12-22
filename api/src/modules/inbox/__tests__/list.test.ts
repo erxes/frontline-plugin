@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vite-plus/test';
 import { z } from 'zod';
 import { PERMISSIONS } from '#/permissions.ts';
+import { fakeCoreSessions } from '#/test/session.ts';
 import { serve } from '#/test/http.ts';
 import { clientAs } from '#/test/member.ts';
 import { created } from './listStandIns.ts';
@@ -10,6 +11,7 @@ vi.mock('#/core.ts', async (importOriginal) =>
 );
 
 const { post } = serve('/api/public/messenger');
+const api = serve('/api');
 
 const Connected = z.looseObject({ token: z.string() });
 
@@ -301,5 +303,43 @@ describe('inbox list', () => {
       { id: typedNew?.id, companyId: 'company-Globex' },
       { id: typedAda?.id, companyId: 'company-Initech' },
     ]);
+  });
+  it('only confirms a visible conversation to Sales for the member who opened it', async () => {
+    const org = 'org-deal';
+    const { ids } = await setUp(org, ['Quote']);
+    const id = ids[0] ?? '';
+    const agent = [PERMISSIONS.inboxView, PERMISSIONS.inboxAll, PERMISSIONS.channelView];
+    const outsider = clientAs(org, agent, 'outsider');
+    await expect(outsider.conversations.dealSource({ id })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    const tokens = await fakeCoreSessions();
+    const session = await tokens.session(org, 'teammate', agent);
+
+    const response = await api.post('/v1/conversations/dealSource', { id }, session);
+    expect(response.status).toBe(200);
+
+    const { conversationProof: proof } = z
+      .object({ conversationProof: z.string() })
+      .parse(response.body);
+
+    const call = await tokens.sign(
+      'erxes-plugin-call+jwt',
+      {
+        org,
+        plugin: 'sales',
+        permissions: [PERMISSIONS.inboxView],
+        tier: 'pro',
+        access: 'full',
+        saas: false,
+        bundles: [],
+      },
+      'plugin:sales',
+    );
+
+    const denied = await api.post('/deal-source', { proof, userId: 'outsider' }, call);
+    expect(denied.status).toBe(403);
+    const linked = await api.post('/deal-source', { proof, userId: 'teammate' }, call);
+    expect(linked.body).toEqual({ conversationId: id });
   });
 });
