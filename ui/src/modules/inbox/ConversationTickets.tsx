@@ -24,6 +24,25 @@ export const nameOf = (text: string) => {
   return `${cut.slice(0, cut.lastIndexOf(' ') > 0 ? cut.lastIndexOf(' ') : NAME_LENGTH)}…`;
 };
 
+/** The ticket and deal drafts both start with the latest customer text. */
+export const useConversationDraft = (conversation: Conversation) => {
+  const thread = useInfiniteQuery(messagesOptions(conversation.id));
+
+  const defaults = () => {
+    const latest = threadOf(thread.data).findLast(
+      (message) => message.customerId && message.content.trim(),
+    );
+
+    return {
+      conversationId: conversation.id,
+      customerId: conversation.customerId,
+      name: nameOf(latest?.content ?? ''),
+    };
+  };
+
+  return { defaults, isPending: thread.isPending };
+};
+
 /** How many of the conversation's tickets show as chips; the older ones fold under +N. */
 const CHIPS = 2;
 
@@ -188,7 +207,7 @@ export const LinkedTickets = ({ conversationId }: { conversationId: string }) =>
 export const ConversationTickets = ({ conversation }: { conversation: Conversation }) => {
   const { t } = useTranslation('frontline');
   const { openNew } = useOpenRecord();
-  const thread = useInfiniteQuery(messagesOptions(conversation.id));
+  const draft = useConversationDraft(conversation);
 
   const pipelines =
     useQuery({ ...choicesQuery, enabled: useCan()('channelView'), throwOnError: false }).data
@@ -200,17 +219,11 @@ export const ConversationTickets = ({ conversation }: { conversation: Conversati
   if (pipelines.length === 0) return null;
 
   const create = () => {
-    const latest = threadOf(thread.data).findLast(
-      (message) => message.customerId && message.content.trim(),
-    );
-
     const inChannel = pipelines.filter((row) => row.channelId === conversation.channelId);
 
     setListed(false);
     openNew(TICKET_TYPE, {
-      conversationId: conversation.id,
-      customerId: conversation.customerId,
-      name: nameOf(latest?.content ?? ''),
+      ...draft.defaults(),
       pipelineId: inChannel.length === 1 ? inChannel[0]?.id : undefined,
     });
   };
@@ -223,7 +236,7 @@ export const ConversationTickets = ({ conversation }: { conversation: Conversati
           size="sm"
           className="shrink-0"
           aria-label={t('create-ticket', 'Create ticket')}
-          disabled={thread.isPending}
+          disabled={draft.isPending}
           onClick={create}
         >
           <IconPlus />
@@ -258,7 +271,7 @@ export const ConversationTickets = ({ conversation }: { conversation: Conversati
             variant="ghost"
             size="sm"
             className="justify-start"
-            disabled={thread.isPending}
+            disabled={draft.isPending}
             onClick={create}
           >
             <IconPlus />

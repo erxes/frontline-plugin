@@ -18,6 +18,7 @@ import { conversationFilter } from './conversationFilter.ts';
 import { TagChange, assertTags } from '../tags/tags.ts';
 import { notifyMembers } from '../notify.ts';
 import { firstPageCount, orderOf, PageInput, PageOutput } from '../paging.ts';
+import { dealSource } from './dealSource.ts';
 import { assignConversations } from './assign.ts';
 import { ANSWERED } from './replyClock.ts';
 import { holdConnection, INBOX_SCOPE, visibleIntegrations } from './shownIn.ts';
@@ -329,6 +330,7 @@ const setTags = writes(PERMISSIONS.inboxView)
 export const conversationProcedures = {
   list,
   get,
+  dealSource,
   assign,
   setStatus,
   markRead,
