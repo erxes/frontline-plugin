@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vite-plus/test';
 import { SEND_ACTIONS } from '#/core.ts';
+import { answeredBy } from '#/test/agents.ts';
+import { messagingWith, said } from './metaMessaging.ts';
 import { asked } from './standIns.ts';
 import {
   conversationWith,
@@ -21,6 +23,16 @@ vi.mock('@erxes/plugin-sdk', async (importOriginal) =>
 );
 
 const { connectMeta: connected, deliver, act } = serve();
+
+const messaging = messagingWith(deliver);
+
+/** psid-1's tap on the button `title` at `timestamp`. */
+const tap = (title: string, payload: string, timestamp: number) => ({
+  ...said('psid-1', 'page-1', 'm_tap', {}),
+  message: undefined,
+  timestamp,
+  postback: { title, payload },
+});
 
 describe('automation replies', () => {
   it('answers the conversation the trigger names once per step', async () => {
@@ -68,5 +80,46 @@ describe('automation replies', () => {
       status: 422,
       body: { message: 'The customer has no instagram conversation to reply in' },
     });
+  });
+
+  it('keep the taps on their own buttons, while the page’s agent answers any other', async () => {
+    fakeProviders(graphApi);
+    const orgId = 'org-meta-auto-taps';
+    const { owner, integration } = await connected(orgId, 'facebook');
+
+    await answeredBy(owner, integration.id);
+    await messaging('page', 'page-1', [tap('Courses', '{"btnId":"0.75"}', 1763180000500)]);
+
+    const conversationId = await conversationWith(orgId, 'psid-1');
+
+    const done = await act(
+      SEND_ACTIONS.facebook.type,
+      {
+        input: {
+          message: 'Choose a language',
+          buttons: { English: 'LANG_EN' },
+          cards: JSON.stringify([{ title: 'Rooms', buttons: { Prices: 'ROOM_PRICES' } }]),
+          quickReplies: { Tours: 'TOURS' },
+        },
+        context: { event: { payload: { conversationId } } },
+      },
+      { orgId, run: 'run-taps' },
+    );
+
+    expect(done).toMatchObject({ status: 200 });
+    await runQueued();
+
+    await messaging('page', 'page-1', [
+      tap('English', 'LANG_EN', 1763180001000),
+      tap('Prices', 'ROOM_PRICES', 1763180002000),
+      said('psid-1', 'page-1', 'm_tours', { text: 'Tours', quick_reply: { payload: 'TOURS' } }),
+      tap('Contact', '{"btnId":"0.76"}', 1763180003000),
+    ]);
+
+    expect(
+      asked.submitted
+        .filter((each) => each.conversation === conversationId)
+        .map(({ text }) => text),
+    ).toEqual(['Courses', 'Contact']);
   });
 });

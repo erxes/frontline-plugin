@@ -35,10 +35,12 @@ export interface InboundMessage {
   /** The manifest event automations start from, published with the message when it is new. */
   event?: string;
   /**
-   * The customer's own words in a direct chat, which the integration's core agent answers when it
-   * has one: not a tap on a button, a quick reply, a file alone or a comment on a post.
+   * The customer's own words or a tapped button in a direct chat, which the integration's core
+   * agent answers when it has one: not a file alone or a comment on a post.
    */
   forAgent?: boolean;
+  /** The payload of the button or quick reply tapped; an automation that offered it answers. */
+  tapped?: string;
   /** Claim context once with a new message. Only an active agent needs to load its text. */
   agentContext?: (tx: Tx, integrationId: string) => Promise<(() => Promise<string>) | undefined>;
   /**

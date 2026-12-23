@@ -20,6 +20,7 @@ import {
 } from './provider.ts';
 import { providerOf } from './providers/index.ts';
 import { activeIntegrationOf, stillConnected } from './store.ts';
+import { offeredHere } from './taps.ts';
 
 /** The event a provider's new message publishes, for the providers that have one. */
 const RECEIVED: Partial<Record<ProviderName, { type: string }>> = MESSAGE_RECEIVED;
@@ -147,8 +148,9 @@ const withFiles = async (row: AccountRow, integrationId: string, message: Inboun
  * failure throws after the messages before it are kept, so the provider or the job delivers the
  * rest again; a message delivered twice adds nothing. A message Postgres refuses, or whose author
  * core refuses, would fail every time, so it is logged and skipped. An account no channel uses keeps nothing.
- * A new message `forAgent` goes to the integration's core agent once it committed; history
- * (`sentAt`) is kept as it happened and goes to no one.
+ * A new message `forAgent` goes to the integration's core agent once it committed, unless it taps
+ * a button an automation offered, which that automation answers; history (`sentAt`) is kept as it
+ * happened and goes to no one.
  */
 export const deliverInbound = async <T extends InboundMessage>(
   row: AccountRow,
@@ -185,7 +187,7 @@ export const deliverInbound = async <T extends InboundMessage>(
       // Core's storage is asked before the transaction opens.
       const { content, attachments } = await withFiles(row, integrationId, message);
 
-      const kept = await withOrg(row.orgId, async (tx) => {
+      const asked = await withOrg(row.orgId, async (tx) => {
         if (!(await stillConnected(tx, row))) return null;
 
         const received = await receiveIn(tx, row.orgId, {
@@ -209,10 +211,13 @@ export const deliverInbound = async <T extends InboundMessage>(
         changed.push(received.changed);
         await message.kept?.(tx, received.message);
 
-        const context =
-          message.forAgent && !message.sentAt
-            ? await message.agentContext?.(tx, integrationId)
-            : undefined;
+        if (!message.forAgent || message.sentAt) return null;
+
+        const { conversationId } = received.message;
+
+        if (message.tapped && (await offeredHere(tx, conversationId, message.tapped))) return null;
+
+        const context = await message.agentContext?.(tx, integrationId);
 
         return { message: received.message, context };
       }).catch(async (error: unknown) => {
@@ -229,8 +234,7 @@ export const deliverInbound = async <T extends InboundMessage>(
       });
 
       // Once it committed, and only the first time it arrives; history waits on no answer.
-      if (kept && message.forAgent && !message.sentAt)
-        await submitToAgent(row.orgId, kept.message, customerId, kept.context);
+      if (asked) await submitToAgent(row.orgId, asked.message, customerId, asked.context);
     });
   } finally {
     if (changed.length > 0)
