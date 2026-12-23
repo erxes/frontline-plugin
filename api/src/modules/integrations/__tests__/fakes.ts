@@ -2,6 +2,7 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { afterAll, afterEach, beforeAll, vi } from 'vite-plus/test';
 import { z } from 'zod';
+import type { MetaProvider } from '#/db/meta.ts';
 import { JOB_RUNS } from '#/jobs.ts';
 import { createApp } from '#/server.ts';
 import { clientAs } from '#/test/member.ts';
@@ -145,25 +146,53 @@ export const serve = () => {
 
   return {
     get,
-    /** Logs `orgId` in through Meta's dialog and gives a channel to the page or the account. */
-    connectMeta: async (orgId: string, provider: 'facebook' | 'instagram') => {
+    /**
+     * Connects `orgId`'s pages through its Facebook connection in core, and gives a channel to
+     * the page or the account.
+     */
+    connectMeta: async (orgId: string, provider: MetaProvider, connectionId = 'fb-conn') => {
       const owner = clientAs(orgId);
-      const { url } = await owner.integrations.meta.loginUrl();
-      const state = new URL(url).searchParams.get('state') ?? '';
 
-      await get(`/meta/callback?code=login-code&state=${state}`);
+      const { accounts } = await owner.integrations.meta.connect({
+        connectionId,
+        pageIds: ['page-1'],
+      });
 
-      const { accounts } = await owner.integrations.accounts.list({ provider });
-      const account = accounts[0];
+      const account = accounts.find((connected) => connected.provider === provider);
 
       if (!account) throw new Error(`no ${provider} account`);
 
-      await channelFor(orgId, provider, account.id);
+      const integration = await channelFor(orgId, provider, account.id);
 
-      return { owner, account };
+      return { owner, account, integration };
     },
     deliver: async (path: string, raw: string, headers: Record<string, string> = {}) =>
       (await post(`/public/webhooks${path}`, raw, headers)).status,
+    /** Core delivers its event `type` with `payload` to `/api/events`; answers the status. */
+    coreEvent: async (orgId: string, id: string, type: string, payload: unknown) => {
+      const at = new Date().toISOString();
+      const about = { subjectType: null, subjectId: null, entityType: null, entityId: null };
+      const data = { id, source: 'core', type, version: 1, payload, summary: null, link: null };
+
+      const event = {
+        id,
+        type,
+        organizationId: orgId,
+        createdAt: at,
+        data: {
+          ...data,
+          ...about,
+          actorType: 'system',
+          actorId: null,
+          agentKeyId: null,
+          occurredAt: at,
+          createdAt: at,
+        },
+      };
+
+      return (await post('/events', JSON.stringify(event), { authorization: 'Bearer core-event' }))
+        .status;
+    },
     /** POSTs `body` as JSON to `path` under `/api`, and answers its status. */
     send: async (path: string, body: unknown) =>
       (await post(path, JSON.stringify(body), {})).status,
@@ -332,10 +361,8 @@ export const graphApi = (call: ProviderCall) => {
   if (path === 'page-1/published_posts')
     return { data: [POST], paging: { cursors: { after: 'cursor-2' }, next: 'https://next' } };
 
-  if (path === 'oauth/access_token')
-    return {
-      access_token: call.url.searchParams.get('code') ? 'short-user-token' : 'long-user-token',
-    };
+  // The organisation's own app's tokens, and the install's.
+  const own = call.authorization?.startsWith('Bearer own-') === true;
 
   if (path === 'me/accounts')
     return {
@@ -343,20 +370,37 @@ export const graphApi = (call: ProviderCall) => {
         {
           id: 'page-1',
           name: 'Shop',
-          access_token: 'page-token-1',
+          access_token: own ? 'own-page-token-1' : 'page-token-1',
           instagram_business_account: { id: 'ig-1', username: 'shop.mn' },
         },
       ],
     };
 
+  // The app a token belongs to.
+  if (path === 'app') return { id: own ? 'own-app' : 'test-meta-app' };
+
+  // The apps the page sends its events to: the install's, for core's lead forms and posts.
+  if (path === 'page-1/subscribed_apps' && call.method === 'GET')
+    return {
+      data: [{ id: 'test-meta-app', name: 'erxes', subscribed_fields: ['leadgen', 'feed'] }],
+    };
+
   // Each message Messenger takes gets an id of its own, as Meta gives one.
   if (path === 'me/messages') return { recipient_id: 'psid-1', message_id: `m_${randomUUID()}` };
 
-  // The profile of the person behind psid-1, which Messenger's events leave out.
-  if (path === 'psid-1') return { id: 'psid-1', first_name: 'Bat', last_name: 'Erdene' };
+  const fields = call.url.searchParams.get('fields');
 
-  // Instagram's profile of igsid-6, who wrote with only their id.
-  if (path === 'igsid-6') return { id: 'igsid-6', name: 'Saraa', username: 'saraa.mn' };
+  // The profile of the person behind psid-1, which Messenger's events leave out, and its picture.
+  if (path === 'psid-1')
+    return fields === 'profile_pic'
+      ? { id: 'psid-1', profile_pic: 'https://scontent.xx.fbcdn.net/v/t1/psid-1.jpg?signature=ok' }
+      : { id: 'psid-1', first_name: 'Bat', last_name: 'Erdene' };
+
+  // Instagram's profile of igsid-6, who wrote with only their id; their picture's link expired.
+  if (path === 'igsid-6')
+    return fields === 'profile_pic'
+      ? { id: 'igsid-6', profile_pic: 'https://lookaside.fbsbx.com/p/igsid-6?signature=expired' }
+      : { id: 'igsid-6', name: 'Saraa', username: 'saraa.mn' };
 
   if (path.endsWith('/comments') || path.endsWith('/replies'))
     return call.method === 'POST' ? { id: `reply-to-${path.split('/')[0]}` } : { data: [] };

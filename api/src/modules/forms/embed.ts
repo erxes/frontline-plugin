@@ -3,7 +3,8 @@ import { and, asc, eq, getTableColumns, sql } from 'drizzle-orm';
 import express, { type Request, type RequestHandler, type Response, Router } from 'express';
 import { z } from 'zod';
 import { config } from '#/config.ts';
-import { FORM_EVENTS, PERMISSIONS } from '#/core.ts';
+import { FORM_EVENTS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { type Tx, uniqueViolation, withOrg } from '#/db/client.ts';
 import {
   FORM_SUBMISSION_LINK_INDEX,
@@ -26,9 +27,10 @@ import {
   type Uploaded,
   uploadOf,
 } from '../files.ts';
-import { keyOfOrganization, organizationOfKey, widgetScript } from '../public.ts';
+import { formPageUrl, keyOfOrganization, organizationOfKey, widgetScript } from '../public.ts';
 import { countView } from '../views.ts';
 import { type Answer, checkAnswers, FILE_FIELDS, VisitorAnswers } from './answers.ts';
+import { conversationOfSubmission } from './conversations.ts';
 import { customerOfSubmission } from './customers.ts';
 import { fieldOptions } from './fields.ts';
 import { type FormLink, formLinkOf } from './links.ts';
@@ -45,6 +47,9 @@ export const urlOf = (key: string, code: string) =>
  * and the script a website adds to show it.
  */
 const embed = writes(PERMISSIONS.channelView)
+  .route({
+    summary: "Get a form's public link and website embed script, making the link on first ask",
+  })
   .input(z.object({ id: z.string() }))
   .output(z.object({ code: z.string(), url: z.string(), scriptUrl: z.string() }))
   .handler(async ({ input, context: { tx, member } }) => {
@@ -53,7 +58,7 @@ const embed = writes(PERMISSIONS.channelView)
 
     return {
       code: form.code,
-      url: urlOf(key, form.code),
+      url: formPageUrl(key, form.code),
       scriptUrl: widgetScript('form', { key, code: form.code }),
     };
   });
@@ -61,7 +66,7 @@ const embed = writes(PERMISSIONS.channelView)
 export const embedProcedures = { embed };
 
 /** An active form by its code, and its fields in order, as a visitor's transaction reads them. */
-const activeForm = async (tx: Tx, code: string) => {
+export const activeForm = async (tx: Tx, code: string) => {
   const [form] = await tx
     .select()
     .from(forms)
@@ -105,7 +110,7 @@ const visitorView = (
 /** A form as `GET /api/public/:key/forms/:code` answers it, for the form embed. */
 export type VisitorForm = ReturnType<typeof visitorView>;
 
-const Params = z.object({ key: z.string().max(100), code: z.string().max(100) });
+export const Params = z.object({ key: z.string().max(100), code: z.string().max(100) });
 
 /** The answers, and the signed token of the form link the visitor came by, if any. */
 const Submit = z.object({ answers: VisitorAnswers, link: z.string().min(1).max(4000).optional() });
@@ -143,7 +148,7 @@ const withFiles = async (
 };
 
 /** The organisation the request's key names, and the form code, or nothing for a bad key. */
-const keyed = async (req: Request) => {
+export const keyed = async (req: Request) => {
   const params = Params.safeParse(req.params);
   const organizationId = params.success ? await organizationOfKey(params.data.key) : undefined;
 
@@ -246,7 +251,7 @@ const submit = async (req: Request, res: Response) => {
     : await customerOfSubmission(organizationId, found.form, found.fields, values);
 
   const submissionId = await withOrg(organizationId, (tx) =>
-    saveSubmission(tx, organizationId, { form: found.form, values, customer, link }),
+    saveSubmission(tx, organizationId, { ...found, values, customer, link }),
   ).catch((error: unknown) => {
     if (uniqueViolation(error) === FORM_SUBMISSION_LINK_INDEX) return null;
 
@@ -262,18 +267,20 @@ const submit = async (req: Request, res: Response) => {
   res.status(201).json({ submissionId, customerId: customer.customerId });
 };
 
-type Submission = {
-  form: { id: string; name: string };
+type Submission = NonNullable<Awaited<ReturnType<typeof activeForm>>> & {
   values: Record<string, unknown>;
   customer: { customerId: string | null; created: boolean };
   link: FormLink | undefined;
 };
 
-/** Saves the submission and its answers, counts a new contact, and puts it on the timelines. */
+/**
+ * Saves the submission and its answers, counts a new contact, puts it on the timelines and makes
+ * it a conversation of the form's channel.
+ */
 const saveSubmission = async (
   tx: Tx,
   organizationId: string,
-  { form, values, customer, link }: Submission,
+  { form, fields, values, customer, link }: Submission,
 ) => {
   const reference = {
     linkId: link?.linkId,
@@ -320,6 +327,14 @@ const saveSubmission = async (
       customerId: customer.customerId,
     },
   ]);
+
+  await conversationOfSubmission(tx, organizationId, {
+    id: saved.id,
+    customerId: customer.customerId,
+    form,
+    fields,
+    values,
+  });
 
   return saved.id;
 };

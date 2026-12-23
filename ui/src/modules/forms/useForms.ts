@@ -1,5 +1,5 @@
-import type { InferClientOutputs } from '@orpc/client';
-import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
+import type { InferClientInputs, InferClientOutputs } from '@orpc/client';
+import { type InfiniteData, useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
 import type { Client } from '@frontline/api';
 import { useListFilterParams } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
@@ -8,12 +8,15 @@ import { type PageParam, pageOptions, usePaged } from '~/shared/paging.ts';
 import { PLUGIN } from '~/plugin.ts';
 import { useChange, useOptimistic } from '~/shared/hooks.ts';
 import { tagsOf } from '~/shared/reference.ts';
+import { useListParams } from '~/shared/listPath.ts';
 import { useConfirmDelete } from '~/shared/Records.tsx';
 
 /** The organisation's form tags, for the list's tag cell and filter. */
 export const formTags = tagsOf('form');
 
 type Outputs = InferClientOutputs<Client>['forms'];
+
+type Inputs = InferClientInputs<Client>['forms'];
 
 export type Form = Outputs['get'];
 
@@ -28,9 +31,14 @@ export type Submission = Outputs['submissions']['get'];
 /** Where the forms live, as the old plugin had them. */
 export const FORMS_PATH = `/${PLUGIN}/forms`;
 
-/** A form's own pages, by the path segment after its id. */
-export const formPath = (id: string, page: 'builder' | 'submissions') =>
-  `${FORMS_PATH}/${encodeURIComponent(id)}/${page}`;
+/** A form page's sections, one address each; its fields are the page's own. */
+export const FORM_SECTIONS = ['builder', 'settings', 'install', 'submissions', 'activity'] as const;
+
+export type FormSection = (typeof FORM_SECTIONS)[number];
+
+/** A form's own page, open at `section`. */
+export const formPath = (id: string, section: FormSection = 'builder') =>
+  `${FORMS_PATH}/${encodeURIComponent(id)}${section === 'builder' ? '' : `/${section}`}`;
 
 /** The statuses in the order the list groups them. */
 export const FORM_STATUSES = ['active', 'archived'] as const satisfies readonly FormStatus[];
@@ -67,7 +75,7 @@ export const useLoadTypeNames = (): Record<LoadType, string> => {
 
 /** The forms of the member's channels, newest first, a page at a time, narrowed by the filter bar. */
 export const useForms = () => {
-  const filter = useListFilterParams();
+  const filter = useListParams();
 
   return usePaged(
     useInfiniteQuery(
@@ -100,7 +108,7 @@ export const useArrangeFields = (formId: string) => {
       scope: { id: `frontline-arrange-${formId}` },
       ...useOptimistic(
         [queryKey, orpc.forms.key()],
-        (queryClient, { pageNumber, ids }: { formId: string; pageNumber: number; ids: string[] }) =>
+        (queryClient, { pageNumber, ids }: Inputs['fields']['arrange']) =>
           queryClient.setQueryData(queryKey, (fields) =>
             fields
               ?.map((field) =>
@@ -135,9 +143,36 @@ export const useSubmissions = (formId: string) => {
 /** Refetches every form query after a change, and shows a refusal. */
 export const useFormChange = () => useChange(orpc.forms.key());
 
-/** Saves one change to a form at a time, refetching the lists after it. */
+/**
+ * Saves one change to a form at a time, in the order they were made. The lists and the form show
+ * it at once, so a second tag picked before the first saves keeps both; a refusal puts them back.
+ */
 export const useEditForm = (id: string) => {
-  const update = useMutation(orpc.forms.update.mutationOptions(useFormChange()));
+  const update = useMutation(
+    orpc.forms.update.mutationOptions({
+      scope: { id: `frontline-form-${id}` },
+      ...useOptimistic(
+        [orpc.forms.key()],
+        (queryClient, { id: _id, ...fields }: Inputs['update']) => {
+          const apply = <Row extends { id: string }>(form: Row): Row =>
+            form.id === id ? { ...form, ...fields } : form;
+
+          queryClient.setQueriesData<InfiniteData<Outputs['list']>>(
+            { queryKey: orpc.forms.list.key({ type: 'infinite' }) },
+            (data) =>
+              data && {
+                ...data,
+                pages: data.pages.map((page) => ({ ...page, forms: page.forms.map(apply) })),
+              },
+          );
+          queryClient.setQueryData(
+            orpc.forms.get.queryKey({ input: { id } }),
+            (form) => form && apply(form),
+          );
+        },
+      ),
+    }),
+  );
 
   return (fields: Omit<Parameters<typeof update.mutate>[0], 'id'>) =>
     update.mutate({ id, ...fields });

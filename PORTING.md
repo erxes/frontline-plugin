@@ -52,7 +52,10 @@ and call recording. Storage, wiring, auth and errors get rebuilt.
 Core owns members, roles and sign-in. It owns customers, companies and
 products, with their tags and custom fields. It also owns files,
 notifications, email sending, the timeline, audit, events, automations, live
-updates and payments.
+updates and payments. It owns the organisation's Facebook connection: the Meta
+sign-in and app pages connect through (`integrations.usable` and
+`credentials`). Frontline still calls the Graph API and takes Meta's webhooks
+itself.
 Frontline owns everything else it does, including tags and custom fields for
 its own records. Branches and departments are core's units; `frontline_teams`
 is a read-only copy for SQL. The API reaches core only through
@@ -95,6 +98,33 @@ Frontline builds these in its own tables, with no core change:
 - Visitor live updates. Core's stream serves members, so frontline pushes new
   messages to messenger visitors itself. Members get `core.signal`.
 - Teams. Core's units, copied to `frontline_teams` by `modules/teams/sync.ts`.
+
+A customer agent (`frontline_agents`, `api/src/modules/agents`) answers the integrations whose AI
+agent tab picks it (`frontline_integrations.agent_id`). Core's engine runs it
+(`agents.pluginSubmit`): it asks `/api/agents/customer/setup` what the agent is told and
+`/api/agents/customer/knowledge` for the passages of what is attached to it
+(`frontline_agent_knowledge`). An attached knowledge base gives its published public articles; a
+private one only when it is attached itself. The `agents.move` job copies core's old agents, with
+their ids, skills and remembered facts. An integration whose agent it hasn't copied still goes to core's. While a
+conversation's `operator` is `bot`, each visitor message, and each direct text message on
+Facebook or Instagram, goes to the agent, keyed by the conversation id. The customer
+goes with it when the website signed the visitor in, and always on Meta, which names the sender.
+Comments, button taps and quick replies don't go: the page's Meta bots and automations answer
+those. `core.plugin_agent.finished` posts the answer as a bot message, and `core.plugin_agent.failed`
+hands the conversation to a person (`api/src/modules/inbox/agent.ts`). The answer's `blocks`
+(pictures, product cards, links and payment links) are stored in `frontline_messages.blocks` and
+drawn under the message in the widget and the inbox. On Meta they go as Messenger's own image,
+generic template and button template, or as text with the link when Meta refuses one
+(`api/src/modules/integrations/providers/metaBlocks.ts`). A member's reply or an assignment
+stops the bot, and so does a bot message Meta never took.
+
+A messenger's FAQ answers before the agent does. Its settings keep up to 10 questions with saved
+answers in `config.faq`, and the widget's home screen shows the questions. A tap
+(`POST /api/public/messenger/faq/:id`) posts the question as the visitor's message, in their latest
+unresolved conversation or a new one, and the saved answer as a bot message straight after. A
+typed message that equals a question, once trimmed, lowercased and stripped of trailing
+punctuation, gets the same answer. Neither goes to the agent or changes the conversation's
+`operator` (`api/src/modules/messenger/faq.ts`).
 
 ## Verification without theatre
 

@@ -1,17 +1,18 @@
 import { ORPCError } from '@orpc/server';
-import { and, count, eq, getTableColumns, ilike, inArray, lte, or, sql } from 'drizzle-orm';
+import { and, count, eq, getTableColumns, ilike, inArray, or, sql } from 'drizzle-orm';
 import { createSelectSchema } from 'drizzle-zod';
 import { z } from 'zod';
-import { PERMISSIONS } from '#/core.ts';
-import { type Tx, withOrg } from '#/db/client.ts';
+import { PERMISSIONS } from '#/permissions.ts';
+import type { Tx } from '#/db/client.ts';
 import { KB_ARTICLE_STATUSES, kbArticles, kbCategories } from '#/db/schema.ts';
 import { Attachment, StoredFile } from '#/db/table.ts';
-import { reads, writes } from '#/orpc.ts';
+import { reads, writes, writesWithCore } from '#/orpc.ts';
 import { Blank, Title } from '../fields.ts';
 import { compileFilter, type FilterFields } from '@erxes/plugin-sdk/filter';
 import { FilterInput, likeText } from '../filter.ts';
 import { firstPageCount, orderOf, PageInput, PageOutput } from '../paging.ts';
-import { categoryFor, topicFor } from './shared.ts';
+import { articleFromFile } from './fileText.ts';
+import { articleSearch, categoryFor, CONTENT_MAX, topicFor } from './shared.ts';
 
 const { orgId, content, reactionChoices, image, attachments, pdfAttachment, ...rowColumns } =
   getTableColumns(kbArticles);
@@ -33,7 +34,7 @@ const Fields = z
     title: Title,
     summary: Blank(2000),
     /** HTML from erxes-ui's Editor. */
-    content: z.string().max(1_000_000),
+    content: z.string().max(CONTENT_MAX),
     status: Status,
     /** When a scheduled article goes live; required, and ahead, for `scheduled`. */
     scheduledAt: z.date().nullable(),
@@ -96,21 +97,6 @@ const ARTICLE_FILTER: FilterFields = {
   'subject.scheduledAt': { type: 'date', expr: kbArticles.scheduledAt },
 };
 
-/**
- * Publishes the organisation's scheduled articles whose time has come, as of that time. Core runs
- * it every minute as the `knowledgebase.publish` job.
- */
-export const publishScheduled = (organizationId: string) =>
-  withOrg(organizationId, async (tx) => {
-    const published = await tx
-      .update(kbArticles)
-      .set({ status: 'publish', publishedAt: sql`${kbArticles.scheduledAt}`, scheduledAt: null })
-      .where(and(eq(kbArticles.status, 'scheduled'), lte(kbArticles.scheduledAt, sql`now()`)))
-      .returning({ id: kbArticles.id });
-
-    return { published: published.length };
-  });
-
 const articleFor = async (tx: Tx, id: string) => {
   const [article] = await tx
     .select({ ...detailColumns, topicId: kbCategories.topicId })
@@ -156,6 +142,9 @@ const order = orderOf(kbArticles);
  * title, summary or content, ignoring case.
  */
 const list = reads(PERMISSIONS.kbView)
+  .route({
+    summary: "List a topic's articles of every status, newest first, filtered, searched and paged",
+  })
   .input(z.object({ topicId: z.string(), ...FilterInput, ...PageInput }))
   .output(
     z.object({
@@ -203,13 +192,54 @@ const list = reads(PERMISSIONS.kbView)
     };
   });
 
+/**
+ * The published public articles that hold the words of `search`, best first: more words in the
+ * title, then more words anywhere, then newest. Searches every topic, or only `topicId`'s. For
+ * answering a question; `list` is the editor's list of every status.
+ */
+const search = reads(PERMISSIONS.kbView)
+  .route({
+    summary:
+      'Search published articles by words, best match first, in every topic or one; the public ones, unless teamOnly asks for all',
+  })
+  .input(
+    z.object({
+      search: z.string().trim().min(1).max(200),
+      topicId: z.string().optional(),
+      /** Finds the team-only ones too. */
+      teamOnly: z.boolean().default(false),
+      limit: z.number().int().min(1).max(50).default(10),
+    }),
+  )
+  .output(z.object({ articles: z.array(Article.extend({ topicId: z.string() })) }))
+  .handler(async ({ input, context: { tx } }) => {
+    if (input.topicId) await topicFor(tx, input.topicId);
+
+    const { matches, rank } = articleSearch(
+      input.search,
+      input.teamOnly ? eq(kbArticles.status, 'publish') : undefined,
+    );
+
+    const articles = await tx
+      .select({ ...rowColumns, topicId: kbCategories.topicId })
+      .from(kbArticles)
+      .innerJoin(kbCategories, eq(kbCategories.id, kbArticles.categoryId))
+      .where(and(matches, input.topicId ? eq(kbCategories.topicId, input.topicId) : undefined))
+      .orderBy(...rank)
+      .limit(input.limit);
+
+    return { articles };
+  });
+
 /** One article with its content and files. */
 const get = reads(PERMISSIONS.kbView)
+  .route({ summary: 'Get one knowledge base article with its content and files' })
   .input(z.object({ id: z.string() }))
   .output(Detail)
   .handler(({ input, context: { tx } }) => articleFor(tx, input.id));
 
 const create = writes(PERMISSIONS.kbArticleManage)
+  .route({ summary: 'Create an article in a category, a draft unless published or scheduled' })
   .input(Fields.required({ categoryId: true, title: true }))
   .output(Detail)
   .handler(
@@ -232,8 +262,19 @@ const create = writes(PERMISSIONS.kbArticleManage)
     },
   );
 
+/** What a file says, as an article's title and body; nothing is saved. */
+const readFile = writesWithCore(
+  PERMISSIONS.kbArticleManage,
+  z.object({ fileId: z.string() }),
+  (member, { fileId }) => articleFromFile(member.orgId, fileId),
+)
+  .route({ summary: 'Read a PDF, Word or Excel file as an article: its title and body' })
+  .output(z.object({ title: z.string(), content: z.string() }))
+  .handler(({ context: { fromCore } }) => fromCore);
+
 /** Changes the fields given; a new status or schedule follows the publishing rules. */
 const update = writes(PERMISSIONS.kbArticleManage)
+  .route({ summary: 'Change an article, or publish, schedule or archive it' })
   .input(Fields.extend({ id: z.string() }))
   .output(Detail)
   .handler(async ({ input: { id, status, scheduledAt, ...fields }, context: { tx } }) => {
@@ -256,6 +297,9 @@ const update = writes(PERMISSIONS.kbArticleManage)
 
 /** Sets one status or category on many articles at once. Scheduling takes a time, so it's one at a time. */
 const bulkUpdate = writes(PERMISSIONS.kbArticleManage)
+  .route({
+    summary: 'Set one status or category on many articles at once; scheduling is one at a time',
+  })
   .input(
     z.object({
       ids: z.array(z.string()).min(1).max(500),
@@ -283,6 +327,7 @@ const bulkUpdate = writes(PERMISSIONS.kbArticleManage)
 
 /** A draft copy of an article under `title`, with no views. */
 const duplicate = writes(PERMISSIONS.kbArticleManage)
+  .route({ summary: 'Copy an article as a draft under a new title, with no views' })
   .input(z.object({ id: z.string(), title: Title }))
   .output(Detail)
   .handler(async ({ input, context: { tx, member } }) => {
@@ -310,6 +355,7 @@ const duplicate = writes(PERMISSIONS.kbArticleManage)
 
 /** Deletes the articles. */
 const remove = writes(PERMISSIONS.kbArticleManage)
+  .route({ summary: 'Delete knowledge base articles' })
   .input(z.object({ ids: z.array(z.string()).min(1).max(500) }))
   .output(z.object({ ids: z.array(z.string()) }))
   .handler(async ({ input, context: { tx } }) => {
@@ -321,4 +367,14 @@ const remove = writes(PERMISSIONS.kbArticleManage)
     return { ids: removed.map((row) => row.id) };
   });
 
-export const articleProcedures = { list, get, create, update, bulkUpdate, duplicate, remove };
+export const articleProcedures = {
+  list,
+  search,
+  get,
+  create,
+  readFile,
+  update,
+  bulkUpdate,
+  duplicate,
+  remove,
+};

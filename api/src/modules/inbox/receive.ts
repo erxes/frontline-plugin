@@ -1,100 +1,20 @@
 import { ORPCError } from '@orpc/server';
 import { and, eq, sql } from 'drizzle-orm';
 import { PLUGIN } from '#/config.ts';
-import { CONVERSATION_EVENTS, core, MESSAGE_RECEIVED_EVENT } from '#/core.ts';
+import { CONVERSATION_EVENTS, MESSAGE_RECEIVED_EVENT } from '#/core.ts';
+import type { MessageBlock } from '#/db/blocks.ts';
 import { type Tx, withOrg } from '#/db/client.ts';
-import { conversations, customerLinks, integrations, messages } from '#/db/inbox.ts';
+import { conversations, integrations, messages } from '#/db/inbox.ts';
 import type { StoredFile } from '#/db/table.ts';
-import { logger } from '#/logger.ts';
-import type { Person } from '../integrations/provider.ts';
+import { afterCustomerMessage } from './replies.ts';
+import { waitEnded } from './replyClock.ts';
 import {
   conversationLink,
   publishConversationEvents,
   signalArrival,
   signalConversations,
-  statusFrom,
 } from './shared.ts';
-
-/**
- * The provider's user, as an adapter knows them; `email` when the provider gives one. `whoIs`
- * asks the provider for their name, once, when they become a customer.
- */
-type Sender = {
-  source: string;
-  externalId: string;
-  firstName: string;
-  email?: string;
-  whoIs?: () => Promise<Person | null>;
-};
-
-/** The sender's name at the provider; a refusal keeps the name the message gave and is logged. */
-const nameOf = async (sender: Sender) => {
-  const found = await sender.whoIs?.().catch((error: unknown) => {
-    logger.warn(
-      { err: error, source: sender.source, externalId: sender.externalId },
-      'provider did not name a new customer',
-    );
-
-    return null;
-  });
-
-  return found ?? { firstName: sender.firstName };
-};
-
-/** The customer the sender is linked to, if any. */
-const linkOf = async (tx: Tx, { source, externalId }: Sender) => {
-  const [link] = await tx
-    .select({ customerId: customerLinks.customerId })
-    .from(customerLinks)
-    .where(and(eq(customerLinks.source, source), eq(customerLinks.externalId, externalId)));
-
-  return link?.customerId;
-};
-
-/**
- * The core customer behind a provider's user id: the linked one, else core's customer with that
- * email, else a new lead in core, and its link. Calls core outside any transaction. Two first
- * messages at once both ask core and the first link stays; the other removes the lead it made, so
- * no customer is left in core without a link.
- */
-export const customerFor = async (orgId: string, sender: Sender) => {
-  const linked = await withOrg(orgId, (tx) => linkOf(tx, sender));
-
-  if (linked) return linked;
-
-  const lead = { ...(await nameOf(sender)), state: 'lead' as const, source: sender.source };
-  const customers = core.forOrg(orgId).customers;
-
-  const { customer, created } = sender.email
-    ? await customers.findOrCreate({ ...lead, primaryEmail: sender.email })
-    : { customer: await customers.create(lead), created: true };
-
-  // Returns the link that stays: this one, or the one another first message made meanwhile.
-  const [link] = await withOrg(orgId, (tx) =>
-    tx
-      .insert(customerLinks)
-      .values({
-        orgId,
-        source: sender.source,
-        externalId: sender.externalId,
-        customerId: customer.id,
-      })
-      .onConflictDoUpdate({
-        target: [customerLinks.orgId, customerLinks.source, customerLinks.externalId],
-        set: { customerId: sql`${customerLinks.customerId}` },
-      })
-      .returning({ customerId: customerLinks.customerId }),
-  );
-
-  if (!link) throw new ORPCError('INTERNAL_SERVER_ERROR');
-
-  if (created && link.customerId !== customer.id)
-    await customers.remove({ ids: [customer.id] }).catch((error: unknown) => {
-      logger.error({ err: error, orgId, customerId: customer.id }, 'unlinked lead stays in core');
-    });
-
-  return link.customerId;
-};
+import { customerWrote, historyWrote, teamWrote } from './written.ts';
 
 /**
  * Publishes a customer's message for automations, keyed by the message so a replay adds nothing.
@@ -126,6 +46,8 @@ export type Incoming = {
   externalId?: string;
   content: string;
   attachments?: StoredFile[];
+  /** What the message shows besides its text, such as a form's answers. */
+  blocks?: MessageBlock[];
   /** What only the adapter reads back, such as a mail's subject. */
   providerData?: Record<string, unknown>;
   /** The provider's id for the message this one answers, if the conversation has it. */
@@ -134,6 +56,14 @@ export type Incoming = {
   event?: string;
   /** A member started it, as with an outgoing call, so no one hears it arrive. */
   outgoing?: boolean;
+  /** The team wrote it outside erxes: kept as sent, by `sentBy` if a member did it here, and answers the customer. */
+  fromTeam?: boolean;
+  sentBy?: string;
+  /**
+   * When the provider says it was sent, for history loaded after the fact: kept at that moment,
+   * with no event, reply clock, away message, assignment or arrival.
+   */
+  sentAt?: Date;
 };
 
 /** The conversation `incoming` belongs to, locked, or a new one with its `started` event. */
@@ -167,7 +97,7 @@ const conversationOf = async (tx: Tx, orgId: string, incoming: Incoming) => {
         and(
           match,
           eq(conversations.integrationId, incoming.integrationId),
-          eq(conversations.customerId, incoming.customerId),
+          incoming.conversationId ? eq(conversations.customerId, incoming.customerId) : undefined,
         ),
       )
       .for('update');
@@ -178,6 +108,8 @@ const conversationOf = async (tx: Tx, orgId: string, incoming: Incoming) => {
       throw new ORPCError('NOT_FOUND', { message: 'No such conversation' });
   }
 
+  // Two messages of a new thread can arrive at once: the one that loses the insert waits for the
+  // winner to commit, then joins its conversation.
   const [created] = await tx
     .insert(conversations)
     .values({
@@ -186,6 +118,10 @@ const conversationOf = async (tx: Tx, orgId: string, incoming: Incoming) => {
       integrationId: incoming.integrationId,
       customerId: incoming.customerId,
       externalId: incoming.externalConversationId,
+      ...(incoming.sentAt && { createdAt: incoming.sentAt, lastMessageAt: incoming.sentAt }),
+    })
+    .onConflictDoNothing({
+      target: [conversations.orgId, conversations.integrationId, conversations.externalId],
     })
     .returning({
       id: conversations.id,
@@ -193,17 +129,34 @@ const conversationOf = async (tx: Tx, orgId: string, incoming: Incoming) => {
       operator: conversations.operator,
     });
 
-  if (!created) throw new ORPCError('INTERNAL_SERVER_ERROR');
+  if (!created) {
+    const [joined] = match
+      ? await tx
+          .select({
+            id: conversations.id,
+            customerId: conversations.customerId,
+            operator: conversations.operator,
+          })
+          .from(conversations)
+          .where(and(match, eq(conversations.integrationId, incoming.integrationId)))
+          .for('update')
+      : [];
 
-  await publishConversationEvents(tx, orgId, null, [
-    {
-      conversationId: created.id,
-      customerId: created.customerId,
-      type: CONVERSATION_EVENTS.started.type,
-      summary: 'Started a conversation',
-      payload: { integrationId: incoming.integrationId },
-    },
-  ]);
+    if (!joined) throw new ORPCError('INTERNAL_SERVER_ERROR');
+
+    return { ...joined, kind: integration.kind, channelId: integration.channelId };
+  }
+
+  if (!incoming.sentAt)
+    await publishConversationEvents(tx, orgId, null, [
+      {
+        conversationId: created.id,
+        customerId: created.customerId,
+        type: CONVERSATION_EVENTS.started.type,
+        summary: 'Started a conversation',
+        payload: { integrationId: incoming.integrationId },
+      },
+    ]);
 
   return { ...created, kind: integration.kind, channelId: integration.channelId };
 };
@@ -222,7 +175,8 @@ const messageWith = async (tx: Tx, conversationId: string, externalId: string | 
 
 /**
  * Adds a customer's message to its conversation in `tx`, starting one when it has none: the
- * conversation waits on a reply again, unread by everyone, and a resolved one reopens. A new
+ * conversation waits on a reply again (`replies.ts`), unread by everyone, and a resolved one
+ * reopens; the channel's away message and auto-assignment follow. A new
  * message publishes `event` for automations. A message the provider sent before (`externalId`)
  * adds nothing. Returns the message, and its conversation when it changed, for the caller to
  * signal.
@@ -240,9 +194,17 @@ export const receiveIn = async (tx: Tx, orgId: string, incoming: Incoming) => {
       customerId: incoming.customerId,
       content: incoming.content,
       attachments: incoming.attachments ?? [],
+      blocks: incoming.blocks ?? [],
       externalId: incoming.externalId,
       providerData: incoming.providerData,
       replyToId,
+      ...(incoming.sentAt && { createdAt: incoming.sentAt, queuedAt: incoming.sentAt }),
+      ...(incoming.fromTeam && {
+        customerId: null,
+        userId: incoming.sentBy,
+        deliveryStatus: 'sent' as const,
+        ...waitEnded(conversation.id),
+      }),
     })
     .onConflictDoNothing()
     .returning();
@@ -263,19 +225,16 @@ export const receiveIn = async (tx: Tx, orgId: string, incoming: Incoming) => {
     return { message: existing, changed: null };
   }
 
-  await tx
-    .update(conversations)
-    .set({
-      content: incoming.content,
-      messageCount: sql`${conversations.messageCount} + 1`,
-      lastMessageAt: message.createdAt,
-      customerRespondedLast: true,
-      readBy: sql`'{}'`,
-      status: statusFrom('resolved', 'open'),
-      resolvedAt: null,
-      resolvedBy: null,
-    })
-    .where(eq(conversations.id, conversation.id));
+  // History and the team's own replies start nothing: no event, clock or arrival.
+  if (incoming.sentAt || incoming.fromTeam) {
+    await (incoming.sentAt
+      ? historyWrote(tx, conversation.id, message, Boolean(incoming.fromTeam))
+      : teamWrote(tx, conversation.id, message));
+
+    return { message, changed: conversation };
+  }
+
+  const { started, replyPolicy } = await customerWrote(tx, conversation.id, message, incoming);
 
   if (incoming.event)
     await publishConversationEvents(tx, orgId, null, [
@@ -304,7 +263,14 @@ export const receiveIn = async (tx: Tx, orgId: string, incoming: Incoming) => {
     content: message.content,
   });
 
-  if (!incoming.outgoing) await signalArrival(tx, orgId, conversation);
+  if (!incoming.outgoing) {
+    await afterCustomerMessage(tx, orgId, conversation, {
+      started,
+      policy: replyPolicy,
+      messageId: message.id,
+    });
+    await signalArrival(tx, orgId, { id: conversation.id, integrationId: incoming.integrationId });
+  }
 
   return { message, changed: conversation };
 };

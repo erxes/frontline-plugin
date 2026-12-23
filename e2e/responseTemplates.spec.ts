@@ -7,6 +7,7 @@ import {
   test,
   unique,
 } from './fixtures.ts';
+import { channelSections } from './channelSettings.ts';
 
 const CHANNELS = '/frontline/settings/channels';
 
@@ -20,13 +21,16 @@ test("a channel admin writes, edits and deletes the channel's response templates
 
   await page.goto(recordPath(CHANNELS, 'frontline:channel'));
   await panel.getByLabel('Name').fill(channel);
-  await panel.getByPlaceholder('Search members').fill(teammate.fullName);
-  await panel.getByRole('option', { name: teammate.fullName }).click();
+  await panel.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByPlaceholder('Members', { exact: true }).fill(teammate.fullName);
+  await page.getByRole('option', { name: teammate.fullName }).click();
+  await panel.getByLabel('Name').click();
   await panel.getByRole('button', { name: 'Create channel' }).click();
-  await panel.getByRole('link', { name: /Manage channel response templates/ }).click();
+  await channelSections(page).getByRole('link', { name: 'Templates' }).click();
+  await page.getByRole('link', { name: 'Manage channel response templates' }).click();
 
   await expectPage(page, 'Response templates');
-  await expect(page.getByText('No responses yet')).toBeVisible();
+  await expect(page.getByText('No response templates yet')).toBeVisible();
   await page.getByRole('button', { name: 'Create response template' }).first().click();
 
   // The draft starts in the page's channel.
@@ -46,6 +50,17 @@ test("a channel admin writes, edits and deletes the channel's response templates
   await page.getByRole('textbox', { name: 'Name' }).fill('Welcome');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('row', { name: /Welcome/ })).toBeVisible();
+
+  // The content is written in the reply box's card: Save, or Ctrl+Enter as a reply sends.
+  const save = panel.getByRole('button', { name: 'Save', exact: true });
+
+  await expect(save).toBeDisabled();
+  await panel.getByRole('textbox', { name: 'Content' }).press('End');
+  await page.keyboard.type(' We reply within a day.');
+  await expect(save).toBeEnabled();
+  await page.keyboard.press('Control+Enter');
+  await expect(save).toBeDisabled();
+  await expect(page.getByRole('row', { name: /We reply within a day/ })).toBeVisible();
 
   // The filter bar's search lives in the address and matches the content's words.
   const list = new URL(page.url());
@@ -73,6 +88,7 @@ test("a channel admin writes, edits and deletes the channel's response templates
   await expect(
     recordPanel(teammate.page).getByRole('button', { name: 'Response template actions' }),
   ).toBeHidden();
+  await expect(recordPanel(teammate.page).getByRole('button', { name: 'Save' })).toBeHidden();
 
   await page
     .getByRole('row', { name: /Welcome/ })
@@ -80,12 +96,12 @@ test("a channel admin writes, edits and deletes the channel's response templates
     .check();
   await page.getByRole('button', { name: 'Delete' }).click();
   await confirmDelete(page);
-  await expect(page.getByText('No responses yet')).toBeVisible();
+  await expect(page.getByText('No response templates yet')).toBeVisible();
 });
 
 test('a member without frontline permissions is refused the templates', async ({ newMember }) => {
   const { page } = await newMember(['team.view']);
 
-  await page.goto(`${CHANNELS}/any/response`);
+  await page.goto(`${CHANNELS}/any/templates/all`);
   await expect(page.getByText('You need the frontline.channel.view permission')).toBeVisible();
 });

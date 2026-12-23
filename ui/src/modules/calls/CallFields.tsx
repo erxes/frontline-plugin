@@ -1,34 +1,36 @@
 import {
   IconArrowsExchange,
   IconCalendarBolt,
-  IconCircles,
   IconClock,
   IconHash,
   IconPhone,
   IconPhoneCall,
   IconPhoneIncoming,
   IconPhoneOutgoing,
+  IconPhoneX,
   IconProgressCheck,
+  IconTag,
   IconUser,
   IconUsersGroup,
 } from '@tabler/icons-react';
-import { useQuery } from '@tanstack/react-query';
-import { Badge, type BadgeProps, type TListFilterField } from 'erxes-ui';
+import { Badge, type BadgeProps, cn, type TListFilterField } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
-import { channelsQuery } from '~/shared/reference.ts';
-import type { Call } from './queries.ts';
+import { conversationTags } from '@/inbox/queries.ts';
+import { type Call, useQueues, useSetCallTags } from './queries.ts';
+import { TagsField } from '~/shared/Pickers.tsx';
+import { useChannelField } from '~/shared/channelField.ts';
 
 type Status = Call['status'];
 
-const BADGES: Record<Status, BadgeProps['variant']> = {
-  ringing: 'info',
-  active: 'info',
-  answered: 'success',
-  missed: 'destructive',
-  busy: 'warning',
-  failed: 'destructive',
-  voicemail: 'secondary',
-};
+const OUTCOMES = {
+  ringing: { variant: 'info', text: 'text-info-text' },
+  active: { variant: 'success', text: 'text-success-text' },
+  answered: { variant: 'success', text: 'text-success-text' },
+  missed: { variant: 'destructive', text: 'text-destructive-text' },
+  busy: { variant: 'warning', text: 'text-warning-text' },
+  failed: { variant: 'destructive', text: 'text-destructive-text' },
+  voicemail: { variant: 'secondary', text: 'text-muted-foreground' },
+} satisfies Record<Status, { variant: BadgeProps['variant']; text: string }>;
 
 /** Each call status's name. */
 export const useCallStatusNames = (): Record<Status, string> => {
@@ -59,15 +61,66 @@ export const useDirectionNames = (): Record<Call['direction'], string> => {
 export const queueLabel = (call: Pick<Call, 'queue' | 'queueName'>) =>
   call.queue && call.queueName ? `${call.queueName} · ${call.queue}` : call.queue;
 
-export const CallStatus = ({ status }: { status: Status }) => (
-  <Badge variant={BADGES[status]}>{useCallStatusNames()[status]}</Badge>
+type Outcome = Pick<Call, 'direction' | 'status'>;
+
+/** An unanswered outgoing attempt isn't a missed customer call. */
+const useOutcome = ({ direction, status }: Outcome) => {
+  const { t } = useTranslation('frontline');
+  const names = useCallStatusNames();
+
+  return direction === 'outgoing' && status === 'missed'
+    ? t('call-no-answer', 'No answer')
+    : names[status];
+};
+
+export const CallStatus = (call: Outcome) => (
+  <Badge variant={OUTCOMES[call.status].variant}>{useOutcome(call)}</Badge>
 );
 
-/** The call's direction as its icon, named for screen readers. */
-export const DirectionIcon = ({ direction }: { direction: Call['direction'] }) => {
-  const Icon = direction === 'incoming' ? IconPhoneIncoming : IconPhoneOutgoing;
+const DIRECTION_ICONS = { incoming: IconPhoneIncoming, outgoing: IconPhoneOutgoing };
 
-  return <Icon className="size-4 shrink-0" aria-label={useDirectionNames()[direction]} />;
+/** History names the direction for screen readers. Inbox rows spell it out beside the outcome. */
+export const DirectionIcon = ({ call }: { call: Outcome }) => {
+  const Icon = DIRECTION_ICONS[call.direction];
+
+  return (
+    <Icon
+      className={cn('size-4 shrink-0', OUTCOMES[call.status].text)}
+      aria-label={useDirectionNames()[call.direction]}
+    />
+  );
+};
+
+export const CallPreview = ({ direction, status }: Outcome) => {
+  const Icon = status === 'missed' || status === 'failed' ? IconPhoneX : DIRECTION_ICONS[direction];
+  const outcome = useOutcome({ direction, status });
+
+  return (
+    <span
+      className={cn(
+        'flex min-w-0 flex-1 items-center gap-1.5 text-sm font-medium',
+        OUTCOMES[status].text,
+      )}
+    >
+      <Icon aria-hidden className="size-4 shrink-0" />
+      <span className="truncate">
+        {useDirectionNames()[direction]} · {outcome}
+      </span>
+    </span>
+  );
+};
+
+/** The call's tags, its conversation's, picked in place. */
+export const CallTags = ({ call }: { call: Call }) => {
+  const setTags = useSetCallTags();
+
+  return (
+    <TagsField
+      tags={conversationTags}
+      value={call.tagIds}
+      onChange={(tagIds) => setTags.mutate({ id: call.id, tagIds })}
+    />
+  );
 };
 
 /** One icon per call field, the same in the table, the filter and the panel. */
@@ -81,6 +134,24 @@ export const CALL_ICONS = {
   answeredBy: IconUser,
   startedAt: IconCalendarBolt,
   durationSec: IconClock,
+  tagIds: IconTag,
+};
+
+/**
+ * The queues to pick from, by their PBX number: two PBXs' queues with one number are one choice,
+ * named as each names it.
+ */
+const useQueueOptions = () => {
+  const queues = useQueues().data ?? [];
+  const names = new Map<string, string[]>();
+
+  for (const { queue, name } of queues)
+    names.set(queue, [...(names.get(queue) ?? []), ...(name ? [name] : [])]);
+
+  return [...names].map(([value, named]) => ({
+    value,
+    label: queueLabel({ queue: value, queueName: named.join(', ') || null }) ?? value,
+  }));
 };
 
 /** Every field the call history narrows by, on the API's `subject.<column>` paths. */
@@ -88,16 +159,11 @@ export const useCallFields = (): TListFilterField[] => {
   const { t } = useTranslation('frontline');
   const statuses = useCallStatusNames();
   const directions = useDirectionNames();
-  const channels = useQuery(channelsQuery).data?.channels ?? [];
+  const channelField = useChannelField();
+  const queues = useQueueOptions();
 
   return [
-    {
-      path: 'subject.channelId',
-      label: t('channel', 'Channel'),
-      type: 'select',
-      icon: IconCircles,
-      options: channels.map((channel) => ({ value: channel.id, label: channel.name })),
-    },
+    ...channelField,
     {
       path: 'subject.status',
       label: t('status', 'Status'),
@@ -124,7 +190,13 @@ export const useCallFields = (): TListFilterField[] => {
       type: 'text',
       icon: CALL_ICONS.number,
     },
-    { path: 'subject.queue', label: t('queue', 'Queue'), type: 'text', icon: CALL_ICONS.queue },
+    {
+      path: 'subject.queue',
+      label: t('queue', 'Queue'),
+      type: 'select',
+      icon: CALL_ICONS.queue,
+      options: queues,
+    },
     {
       path: 'subject.extension',
       label: t('extension', 'Extension'),
@@ -149,5 +221,21 @@ export const useCallFields = (): TListFilterField[] => {
       type: 'number',
       icon: CALL_ICONS.durationSec,
     },
+    { path: 'subject.tagIds', label: t('tags', 'Tags'), type: 'tags', icon: CALL_ICONS.tagIds },
   ];
 };
+
+/** The paths a callback, an incoming call nobody talked on, can differ by. */
+const CALLBACK_PATHS = new Set([
+  'subject.channelId',
+  'subject.status',
+  'subject.customerPhone',
+  'subject.number',
+  'subject.queue',
+  'subject.startedAt',
+  'subject.tagIds',
+]);
+
+/** The fields the callbacks narrow by: the call history's that a missed incoming call has. */
+export const useCallbackFields = (): TListFilterField[] =>
+  useCallFields().filter((field) => CALLBACK_PATHS.has(field.path));

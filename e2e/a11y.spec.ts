@@ -22,6 +22,7 @@ import {
   unique,
   visitorOf,
 } from './fixtures.ts';
+import { FORMS, formApiOf } from './formVisitor.ts';
 
 /*
  * Every screen a member reaches, once, with data on it, and the panels and sheets it opens;
@@ -41,7 +42,6 @@ import {
 const SETTINGS = '/frontline/settings';
 const KB = '/frontline/knowledgebase';
 const HELP_CENTERS = '/frontline/help-centers';
-const FORMS = '/frontline/forms';
 const SURVEYS = '/frontline/surveys';
 const HISTORY = '/frontline/calls/history';
 
@@ -51,16 +51,21 @@ test('a messenger and its settings', async ({ page }) => {
   const channel = await createChannel(page);
   const panel = recordPanel(page);
 
-  await page.goto(INBOX);
-  await page.getByRole('button', { name: 'Add messenger' }).first().click();
+  await page.goto(recordPath(INBOX, 'frontline:integration'));
   await expectAccessible(page, panel.getByLabel('Welcome message'));
   await page.goto(INBOX);
 
-  const key = await addMessenger(page, channel);
+  await addMessenger(page, channel);
+  const id = page.url().split('/').pop();
 
+  // The messenger's page on a settings section, with its column and the preview beside it.
+  await page
+    .getByRole('navigation', { name: 'Messenger' })
+    .getByRole('link', { name: 'Greeting', exact: true })
+    .click();
   await expectAccessible(page, page.getByRole('textbox', { name: 'Welcome message' }));
-  await page.goto(`${INBOX}?panel=/detail/frontline:integration/${page.url().split('/').pop()}`);
-  await expectAccessible(page, panel.getByText(key, { exact: true }));
+  await page.goto(`${INBOX}?panel=/detail/frontline:integration/${id}`);
+  await expectAccessible(page, panel.getByText('••••••••', { exact: true }));
 });
 
 test('a conversation in the inbox', async ({ page, api, plugin, request }) => {
@@ -96,7 +101,11 @@ test('the messenger on a website', async ({ page, api, plugin, request }) => {
   await expectAccessible(site.shop, site.panel.getByRole('textbox', { name: 'Message' }));
 });
 
-test("a help center's draft, its install code and its domain", async ({ page, api, request }) => {
+test("a help center's draft, and its page's install code and domain", async ({
+  page,
+  api,
+  request,
+}) => {
   const rpc = await pluginApi(api, request);
   const panel = recordPanel(page);
   const title = `Acme ${unique()}`;
@@ -104,14 +113,15 @@ test("a help center's draft, its install code and its domain", async ({ page, ap
 
   await page.goto(HELP_CENTERS);
   // The header's button; an empty list offers a second.
-  await page.getByRole('button', { name: 'Add help center' }).first().click();
+  await page.getByRole('button', { name: 'Create help center' }).first().click();
   await expectAccessible(page, panel.getByLabel('Title'));
-  await rpc('helpCenters/create', { title, kbTopicId }, Id);
-  await page.goto(HELP_CENTERS);
-  await page.getByRole('button', { name: title, exact: true }).click();
-  await expectAccessible(page, panel.getByLabel('Knowledge base install code'));
-  await panel.getByRole('tab', { name: 'Domain' }).click();
-  await expectAccessible(page, panel.getByText('Custom domains are not available'));
+  const center = await rpc('helpCenters/create', { title, kbTopicId }, Id);
+
+  // Its page: the settings form, then its install code and its domain.
+  await page.goto(`${HELP_CENTERS}/${center.id}/install`);
+  await expectAccessible(page, page.getByLabel('Knowledge base install code'));
+  await page.goto(`${HELP_CENTERS}/${center.id}/domain`);
+  await expectAccessible(page, page.getByText('Custom domains are not available'));
 });
 
 test("a help center's look, and its articles on a website", async ({
@@ -124,9 +134,9 @@ test("a help center's look, and its articles on a website", async ({
   const answers = `Answers ${unique()}`;
   const kbTopicId = await knowledgeBase(rpc, answers);
   const center = await rpc('helpCenters/create', { title: `Acme ${unique()}`, kbTopicId }, Id);
-  const code = recordPanel(page).getByLabel('Knowledge base install code');
+  const code = page.getByLabel('Knowledge base install code');
 
-  await page.goto(recordPath(HELP_CENTERS, 'frontline:help-center', center.id));
+  await page.goto(`${HELP_CENTERS}/${center.id}/install`);
   await expect(code).toBeVisible();
   const installCode = (await code.textContent()) ?? '';
 
@@ -162,9 +172,11 @@ test('the topics, and an article in a topic', async ({ page, api, request }) => 
   await page.goto(recordPath(KB, 'frontline:kb-topic'));
   await expect(panel.getByRole('textbox', { name: 'Title', exact: true })).toBeVisible();
   await expectAccessible(page, page.getByRole('link', { name: title, exact: true }));
-  await page.goto(`${topic}/articles`);
-  await page.getByRole('button', { name: 'Refunds', exact: true }).click();
-  await expectAccessible(page, panel.getByRole('button', { name: 'Title Refunds', exact: true }));
+  await page.goto(`${topic}/articles/new`);
+  await expectAccessible(page, page.getByRole('combobox', { name: 'Category' }));
+  await page.goto(topic);
+  await page.getByRole('link', { name: 'Refunds', exact: true }).click();
+  await expectAccessible(page, page.getByRole('textbox', { name: 'Title', exact: true }));
 });
 
 test("a topic's categories and settings", async ({ page, api, request }) => {
@@ -172,7 +184,7 @@ test("a topic's categories and settings", async ({ page, api, request }) => {
 
   await page.goto(`${topic}/categories`);
   await expectAccessible(page, page.getByRole('row', { name: /Cards/ }));
-  await page.goto(`${topic}/kbsettings`);
+  await page.goto(`${topic}/settings`);
   await expectAccessible(page, page.getByRole('combobox', { name: 'Language' }));
 });
 
@@ -187,7 +199,7 @@ test("a survey's draft and the survey it saves", async ({ page, api, request }) 
     await pluginApi(api, request)
   )('channels/create', { name: channel }, Id);
   await page.goto(SURVEYS);
-  await page.getByRole('button', { name: 'New survey' }).first().click();
+  await page.getByRole('button', { name: 'Create survey' }).first().click();
   await pick(page, panel.getByRole('combobox', { name: 'Channel' }), channel);
   await panel.getByRole('textbox', { name: 'Title', exact: true }).fill(title);
   await question.fill('How did we do?');
@@ -199,26 +211,29 @@ test("a survey's draft and the survey it saves", async ({ page, api, request }) 
 
   await expectAccessible(page, question);
   await panel.getByRole('button', { name: 'Create survey' }).click();
-  await expectAccessible(page, active.getByRole('button', { name: title, exact: true }));
+  // The survey opens on its own page, at its questions beside the preview.
+  await expectAccessible(page, page.getByRole('region', { name: 'How did we do?', exact: true }));
+  await page.goto(SURVEYS);
+  await expectAccessible(page, active.getByRole('link', { name: title, exact: true }));
 });
 
-test("a survey's results and questions", async ({ page, api, request }) => {
+test("a survey's settings, results and activity", async ({ page, api, request }) => {
   const rpc = await pluginApi(api, request);
   const { id: channelId } = await rpc('channels/create', { name: `Support ${unique()}` }, Id);
   const options = [{ text: 'Great' }, { text: 'Poor' }];
   const steps = [{ question: 'How did we do?', options }];
-  const survey = await rpc('surveys/create', { channelId, title: unique(), steps }, Id);
-  const panel = recordPanel(page);
+  const title = unique();
+  const survey = await rpc('surveys/create', { channelId, title, steps }, Id);
 
-  await page.goto(recordPath(SURVEYS, 'frontline:survey', survey.id));
-  await panel.getByRole('tab', { name: 'Results' }).click();
-  await expectAccessible(page, panel.getByRole('tabpanel').getByText('0 voters'));
-  await panel.getByRole('tab', { name: 'Detail' }).click();
-  await panel.getByRole('link', { name: /^Questions/ }).click();
-  await expectAccessible(page, page.getByRole('region', { name: 'How did we do?', exact: true }));
+  await page.goto(`${SURVEYS}/${survey.id}/settings`);
+  await expectAccessible(page, page.getByRole('spinbutton', { name: 'Open for (hours)' }));
+  await page.goto(`${SURVEYS}/${survey.id}/results`);
+  await expectAccessible(page, page.getByText('0 voters'));
+  await page.goto(`${SURVEYS}/${survey.id}/activity`);
+  await expectAccessible(page, page.getByText(`Created ${title}`));
 });
 
-test("a form's draft and the form it saves", async ({ page, api, request }) => {
+test("a form's draft, and the settings of the form it saves", async ({ page, api, request }) => {
   const channel = `Support ${unique()}`;
   const panel = recordPanel(page);
   const name = `Demo request ${unique()}`;
@@ -227,16 +242,19 @@ test("a form's draft and the form it saves", async ({ page, api, request }) => {
     await pluginApi(api, request)
   )('channels/create', { name: channel }, Id);
   await page.goto(FORMS);
-  await page.getByRole('button', { name: 'New form' }).first().click();
+  await page.getByRole('button', { name: 'Create form' }).first().click();
   await pick(page, panel.getByRole('combobox', { name: 'Channel' }), channel);
   await panel.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
   await panel.getByLabel('Form title').fill('Book a demo');
   await expectAccessible(page, panel.getByLabel('Form title'));
   await panel.getByRole('button', { name: 'Create form' }).click();
-  await expectAccessible(
-    page,
-    page.getByRole('region', { name: 'Active' }).getByRole('button', { name, exact: true }),
-  );
+  // The form opens on its own page, at its fields; its settings are the page's form.
+  await expect(page).toHaveURL(new RegExp(`${FORMS}/[^/?]+$`));
+  await page
+    .getByRole('navigation', { name: 'Form' })
+    .getByRole('link', { name: 'Settings' })
+    .click();
+  await expectAccessible(page, page.getByRole('textbox', { name: 'Form title' }));
 });
 
 test("a form's builder, embed and submissions", async ({ page, api, request }) => {
@@ -246,10 +264,10 @@ test("a form's builder, embed and submissions", async ({ page, api, request }) =
   const formId = form.id;
   const { code, url, scriptUrl } = await rpc('forms/embed', { id: formId }, Embed);
   const field = await rpc('forms/fields/add', { formId, type: 'text', label: 'Company' }, Id);
-  // The install code the form's panel offers for an embedded form.
+  // The install code the form's page offers for an embedded form.
   const installCode = `<div data-frontline-form="${code}"></div><script type="module" src="${scriptUrl}"></script>`;
 
-  await page.goto(`${FORMS}/${formId}/builder`);
+  await page.goto(`${FORMS}/${formId}`);
   await expectAccessible(page, page.getByRole('region', { name: 'Preview' }).getByLabel('Company'));
 
   {
@@ -258,10 +276,21 @@ test("a form's builder, embed and submissions", async ({ page, api, request }) =
     await expectAccessible(site.shop, site.shop.getByRole('form').getByLabel('Company'));
   }
 
-  const sent = await request.post(url, { data: { answers: { [field.id]: 'Acme' } } });
+  // The form's own page, which its share address opens.
+  {
+    const shared = await page.context().newPage();
+
+    await shared.goto(url);
+    await expectAccessible(shared, shared.getByRole('form').getByLabel('Company'));
+    await shared.close();
+  }
+
+  const sent = await request.post(formApiOf(url), { data: { answers: { [field.id]: 'Acme' } } });
 
   expect(sent.status()).toBe(201);
   await page.goto(`${FORMS}/${formId}/submissions`);
+  // Core adds Export after the rows load. Let its entrance animation finish with the others.
+  await expect(page.getByRole('button', { name: 'Export', exact: true })).toBeVisible();
   await expectAccessible(page, page.getByRole('row', { name: /Acme/ }));
 });
 
@@ -284,6 +313,20 @@ test('the call history, a call in the panel, the queues and the phone', async ({
   await expectAccessible(page, page.getByText('No queues yet'));
   await page.goto('/frontline/calls/phone');
   await expectAccessible(page, page.getByText('You have no phone line'));
+});
+
+test('the callbacks list', async ({ page, api }) => {
+  const caller = `8813${String(Date.now()).slice(-4)}`;
+  const post = await callProLine(api, page.request, `7557${String(Date.now()).slice(-4)}`);
+
+  await post(`a-${unique()}`, caller, 'NO ANSWER');
+  await page.goto('/frontline/calls/callbacks');
+  await expectAccessible(
+    page,
+    page
+      .getByRole('row')
+      .filter({ has: page.getByRole('button', { name: `Call back ${caller}` }) }),
+  );
 });
 
 test("the home dashboard's tiles, the Reports page, and one refused", async ({ newMember }) => {

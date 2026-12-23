@@ -1,0 +1,1 @@
+ALTER TABLE "frontline_meta_bots" DROP COLUMN "greeting";

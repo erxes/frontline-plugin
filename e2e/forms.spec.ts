@@ -7,14 +7,20 @@ import {
   filterBy,
   Id,
   moveByKeys,
-  openChannelPipelines,
   pluginApi,
   recordPanel,
-  recordPath,
   test,
   unique,
 } from './fixtures.ts';
-import { answer, FORMS, sendAsVisitor } from './formVisitor.ts';
+import { openChannelPipelines } from './pipelines.ts';
+import { answer, FORMS, formApiOf, sendAsVisitor } from './formVisitor.ts';
+
+/** Picks the list's display in its Display menu. */
+const display = async (page: Page, name: 'List' | 'Table') => {
+  await page.getByRole('button', { name: 'Display' }).click();
+  await page.getByRole('button', { name, exact: true }).click();
+  await page.keyboard.press('Escape');
+};
 
 /** Opens `select` and picks `option` in it. */
 const pick = async (page: Page, select: Locator, option: string) => {
@@ -31,16 +37,19 @@ const retype = async (page: Page, button: Locator, placeholder: string, value: s
   await page.keyboard.press('Enter');
 };
 
-/** Creates the form `name` in `channel` from New form, then shows it in the panel. */
+/** Creates the form `name` in `channel` from Create form, which opens its page, then goes back to the list. */
 const newForm = async (page: Page, channel: string, name: string) => {
   const panel = recordPanel(page);
 
   await page.goto(FORMS);
-  await page.getByRole('button', { name: 'New form' }).first().click();
+  await page.getByRole('button', { name: 'Create form' }).first().click();
   await pick(page, panel.getByRole('combobox', { name: 'Channel' }), channel);
   await panel.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
   await panel.getByRole('button', { name: 'Create form' }).click();
-  await expect(panel.getByRole('button', { name: `Name ${name}`, exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Form' }).getByText(name)).toBeVisible();
+  await page.goto(FORMS);
+  // The pointer, left where Create form was, would hover a row of the list.
+  await page.mouse.move(0, 0);
 };
 
 /** Adds a field of `type` to the first step and names it `label`. */
@@ -96,35 +105,41 @@ test('an admin builds a form and a visitor sends it from a website and its addre
   const panel = recordPanel(page);
   const name = `Demo request ${unique()}`;
 
-  // New form drafts one in core's side panel; it then opens there, edited in place.
+  // Create form drafts one in core's side panel; the form then opens on its own page.
   await page.goto(FORMS);
-  await page.getByRole('button', { name: 'New form' }).first().click();
+  await page.getByRole('button', { name: 'Create form' }).first().click();
   await pick(page, panel.getByRole('combobox', { name: 'Channel' }), channel);
   await panel.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
   await panel.getByLabel('Form title').fill('Book a demo');
 
   await panel.getByRole('button', { name: 'Create form' }).click();
-  await expect(panel.getByRole('button', { name: `Name ${name}`, exact: true })).toBeVisible();
-  await retype(page, panel.getByRole('button', { name: /^Button text/ }), 'Button text', 'Ask');
-  await expect(panel.getByRole('button', { name: 'Button text Ask' })).toBeVisible();
-  await expect(
-    page.getByRole('region', { name: 'Active' }).getByRole('button', { name, exact: true }),
-  ).toBeVisible();
 
-  await panel.getByRole('tab', { name: 'Activity' }).click();
-  await expect(panel.getByText(`Created ${name}`)).toBeVisible();
-  await panel.getByRole('tab', { name: 'Detail' }).click();
+  // It opens on its own page; its settings are one form, saved once.
+  const sections = page.getByRole('navigation', { name: 'Form' });
+
+  await expect(page).toHaveURL(new RegExp(`${FORMS}/[^/?]+$`));
+  await sections.getByRole('link', { name: 'Settings' }).click();
+  await page.getByRole('textbox', { name: 'Button text' }).fill('Ask');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Form saved')).toBeVisible();
+
+  await sections.getByRole('link', { name: 'Activity' }).click();
+  await expect(page.getByText(`Created ${name}`)).toBeVisible();
 
   // The builder edits fields in place; its preview applies their show rules as it is filled in.
-  await panel.getByRole('link', { name: /^Fields/ }).click();
-  await expect(page).toHaveURL(/\/builder$/);
+  await sections.getByRole('link', { name: /^Fields/ }).click();
   await buildFields(page);
 
   // A visitor reads the form from its public address and sends it.
   await sendAsVisitor(page, request, name);
   // The shop's and the address's answers both count; Gold was refused.
   await page.reload();
-  await expect(panel.getByRole('link', { name: /^Submissions/ })).toContainText('2');
+  await expect(sections.getByRole('link', { name: /^Submissions/ })).toContainText('2');
+
+  // The forms table shows who sent the newest answer, an anonymous visitor here, and when.
+  await page.goto(FORMS);
+  await display(page, 'Table');
+  await expect(page.getByRole('row', { name: new RegExp(name) })).toContainText(/Visitor.* ago/);
 });
 
 test('an admin narrows, corrects and deletes the answers a form got', async ({
@@ -137,7 +152,8 @@ test('an admin narrows, corrects and deletes the answers a form got', async ({
   const channel = await rpc('channels/create', { name: `Support ${unique()}` }, Id);
   const form = await rpc('forms/create', { channelId: channel.id, name: unique() }, Id);
   // Where the form takes submissions.
-  const { url } = await rpc('forms/embed', { id: form.id }, z.object({ url: z.string() }));
+  const embed = await rpc('forms/embed', { id: form.id }, z.object({ url: z.string() }));
+  const url = formApiOf(embed.url);
 
   const plan = await rpc(
     'forms/fields/add',
@@ -157,9 +173,12 @@ test('an admin narrows, corrects and deletes the answers a form got', async ({
   expect(await answer(request, url, { [plan.id]: 'Team', [seats.id]: 5 })).toBe(201);
   expect(await answer(request, url, { [plan.id]: 'Free', [seats.id]: 9 })).toBe(201);
 
-  // The form's panel links to its submissions: a column per field, and a filter per field.
-  await page.goto(recordPath(FORMS, 'frontline:form', form.id));
-  await panel.getByRole('link', { name: /^Submissions/ }).click();
+  // The form's page lists its submissions: a column per field, and a filter per field.
+  await page.goto(`${FORMS}/${form.id}`);
+  await page
+    .getByRole('navigation', { name: 'Form' })
+    .getByRole('link', { name: /^Submissions/ })
+    .click();
   await expect(page).toHaveURL(/\/submissions$/);
 
   const team = page.getByRole('row', { name: /Team/ });
@@ -203,7 +222,7 @@ test('the builder previews a phone and the thank-you screen, and drags fields by
 
   await rpc('forms/fields/add', { formId: form.id, type: 'text', label: 'Company' }, Id);
   await rpc('forms/fields/add', { formId: form.id, type: 'number', label: 'Seats' }, Id);
-  await page.goto(`${FORMS}/${form.id}/builder`);
+  await page.goto(`${FORMS}/${form.id}`);
 
   const preview = page.getByRole('region', { name: 'Preview' });
   const mobile = page.getByRole('button', { name: 'Mobile', exact: true });
@@ -270,11 +289,15 @@ test('a channel member reads a form and its submissions but changes neither', as
   await expect(teammate.page.getByRole('option', { name: 'Submissions' })).toBeVisible();
   await expect(teammate.page.getByRole('option', { name: 'Delete' })).toBeHidden();
   await teammate.page.keyboard.press('Escape');
-  await teammate.page.getByRole('button', { name, exact: true }).click();
-  const theirs = recordPanel(teammate.page);
+  await teammate.page.getByRole('link', { name, exact: true }).click();
+  await teammate.page
+    .getByRole('navigation', { name: 'Form' })
+    .getByRole('link', { name: 'Settings' })
+    .click();
 
-  await expect(theirs.getByRole('button', { name: `Name ${name}`, exact: true })).toBeDisabled();
-  await expect(theirs.getByRole('combobox', { name: 'Channel' })).toHaveText(channel);
+  await expect(teammate.page.getByRole('textbox', { name: 'Name', exact: true })).toBeDisabled();
+  await expect(teammate.page.getByRole('combobox', { name: 'Channel' })).toHaveText(channel);
+  await expect(teammate.page.getByRole('button', { name: 'Save', exact: true })).toBeHidden();
 });
 
 test('an admin drafts, duplicates, archives and deletes forms', async ({ page }) => {
@@ -283,35 +306,33 @@ test('an admin drafts, duplicates, archives and deletes forms', async ({ page })
   const panel = recordPanel(page);
   const nameBox = panel.getByRole('textbox', { name: 'Name', exact: true });
 
-  // What was typed in New form stays when the member leaves; Cancel asks, then throws it away.
+  // What was typed in Create form stays when the member leaves; Cancel asks, then throws it away.
   await page.goto(FORMS);
-  await page.getByRole('button', { name: 'New form' }).first().click();
+  await page.getByRole('button', { name: 'Create form' }).first().click();
   await nameBox.fill('Half a form');
   await page.goto(FORMS);
-  await page.getByRole('button', { name: 'New form' }).first().click();
+  await page.getByRole('button', { name: 'Create form' }).first().click();
   await expect(nameBox).toHaveValue('Half a form');
   await panel.getByRole('button', { name: 'Cancel' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Discard' }).click();
-  await page.getByRole('button', { name: 'New form' }).first().click();
+  await page.getByRole('button', { name: 'Create form' }).first().click();
   await expect(nameBox).toHaveValue('');
   await newForm(page, channel, name);
   await page.getByRole('button', { name: `Actions for ${name}` }).click();
   await page.getByRole('option', { name: 'Duplicate' }).click();
   await expect(page.getByRole('option', { name: 'Duplicate' })).toBeHidden();
-  await expect(page.getByRole('button', { name: `${name} (copy)`, exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: `${name} (copy)`, exact: true })).toBeVisible();
   await page.getByRole('button', { name: `Actions for ${name} (copy)` }).click();
   await page.getByRole('option', { name: 'Archive' }).click();
   await expect(
     page
       .getByRole('region', { name: 'Archived' })
-      .getByRole('button', { name: `${name} (copy)`, exact: true }),
+      .getByRole('link', { name: `${name} (copy)`, exact: true }),
   ).toBeVisible();
 
   // Narrowed to its channel, the table's bar deletes both.
   await filterBy(page, 'Channel', channel);
-  await page.getByRole('button', { name: 'Display' }).click();
-  await page.getByRole('button', { name: 'Table', exact: true }).click();
-  await page.keyboard.press('Escape');
+  await display(page, 'Table');
   await page.getByRole('checkbox', { name: 'Select all rows' }).click();
   await page.getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(page.getByRole('alertdialog')).toContainText(
@@ -319,8 +340,7 @@ test('an admin drafts, duplicates, archives and deletes forms', async ({ page })
   );
   await confirmDelete(page);
   await expect(page.getByText('No results found')).toBeVisible();
-  await page.getByRole('button', { name: 'Display' }).click();
-  await page.getByRole('button', { name: 'List', exact: true }).click();
+  await display(page, 'List');
 });
 
 test('an admin tags a form and narrows the forms by its tag', async ({ page }) => {
@@ -329,7 +349,7 @@ test('an admin tags a form and narrows the forms by its tag', async ({ page }) =
   const tag = `Events ${unique()}`;
 
   await page.goto('/frontline/settings/tags');
-  await page.getByRole('button', { name: 'Add tag' }).click();
+  await page.getByRole('button', { name: 'Add tag' }).first().click();
   const sheet = page.getByRole('dialog');
 
   await sheet.getByLabel('Name', { exact: true }).fill(tag);
@@ -340,22 +360,21 @@ test('an admin tags a form and narrows the forms by its tag', async ({ page }) =
   await newForm(page, channel, name);
   await page.keyboard.press('Escape');
 
-  await page.getByRole('button', { name: 'Display' }).click();
-  await page.getByRole('button', { name: 'Table', exact: true }).click();
-  await page.keyboard.press('Escape');
+  await display(page, 'Table');
   const row = page.getByRole('row', { name: new RegExp(name) });
 
   await row.getByText('No tags').click();
   await page.getByRole('option', { name: tag, exact: true }).click();
   await page.keyboard.press('Escape');
+  // The tagged form moves to the top, so the pointer would hover whichever row took its place.
+  await page.mouse.move(0, 0);
   // The table display, with a tag on a row.
   await expectAccessible(page, row.getByText(tag));
 
   await filterBy(page, 'Tags', tag);
   await expect(page.getByRole('row', { name: new RegExp(name) })).toBeVisible();
   await expect(page.getByRole('row')).toHaveCount(2);
-  await page.getByRole('button', { name: 'Display' }).click();
-  await page.getByRole('button', { name: 'List', exact: true }).click();
+  await display(page, 'List');
 });
 
 test('a member without frontline permissions is refused the forms', async ({ newMember }) => {

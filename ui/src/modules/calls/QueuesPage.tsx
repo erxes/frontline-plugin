@@ -22,11 +22,24 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { ListEmpty, ListError } from '~/shared/List.tsx';
 import { TextCell } from '~/shared/Records.tsx';
-import { column as columnOf, DateCell, Rows } from '~/shared/Table.tsx';
+import { column as columnOf, Rows } from '~/shared/Table.tsx';
 import { CallsHeader } from './CallsHeader.tsx';
 import { CALLS_PATH, durationText, type Queue, useAgents, useQueues } from './queries.ts';
 
 const column = columnOf<Queue>;
+
+export const useMetric = () => {
+  const { t } = useTranslation('frontline');
+  const format = useFormat();
+
+  return (value: number | null, unit?: 'seconds' | 'percent') => {
+    if (value === null) return t('metric-unavailable', 'Unavailable');
+
+    if (unit === 'seconds') return durationText(value);
+
+    return format.number(value) + (unit === 'percent' ? '%' : '');
+  };
+};
 
 /** A counter the PBX sent, right-aligned. */
 const NumberCell = ({ value }: { value: string }) => (
@@ -51,6 +64,7 @@ const QueueName = ({ queue }: { queue: Queue }) => (
 /** What each queue handled today, as its PBX last counted. */
 const useColumns = (): RecordTableColumnDef<Queue>[] => {
   const { t } = useTranslation('frontline');
+  const metric = useMetric();
   const format = useFormat();
 
   return [
@@ -63,32 +77,36 @@ const useColumns = (): RecordTableColumnDef<Queue>[] => {
       <TextCell value={queue.accountName} />
     )),
     column('totalCalls', t('total-calls', 'Total'), IconPhoneCall, 90, (queue) => (
-      <NumberCell value={format.number(queue.totalCalls)} />
+      <NumberCell value={metric(queue.totalCalls)} />
     )),
     column('answeredCalls', t('answered-calls', 'Answered'), IconPhoneCheck, 100, (queue) => (
-      <NumberCell value={format.number(queue.answeredCalls)} />
+      <NumberCell value={metric(queue.answeredCalls)} />
     )),
     column('abandonedCalls', t('abandoned-calls', 'Abandoned'), IconPhoneOff, 110, (queue) => (
-      <NumberCell value={format.number(queue.abandonedCalls)} />
+      <NumberCell value={metric(queue.abandonedCalls)} />
     )),
     column(
       'transferredCalls',
       t('transferred-calls', 'Transferred'),
       IconPhoneOutgoing,
       110,
-      (queue) => <NumberCell value={format.number(queue.transferredCalls)} />,
+      (queue) => <NumberCell value={metric(queue.transferredCalls)} />,
     ),
     column('avgWait', t('average-wait', 'Average wait'), IconClockPause, 120, (queue) => (
-      <NumberCell value={durationText(queue.avgWait)} />
+      <NumberCell value={metric(queue.avgWait, 'seconds')} />
     )),
     column('avgTalk', t('average-talk', 'Average talk'), IconClockPlay, 120, (queue) => (
-      <NumberCell value={durationText(queue.avgTalk)} />
+      <NumberCell value={metric(queue.avgTalk, 'seconds')} />
     )),
     column('slaRate', t('sla-rate', 'Service level'), IconPercentage, 120, (queue) => (
-      <NumberCell value={`${format.number(queue.slaRate)}%`} />
+      <NumberCell value={metric(queue.slaRate, 'percent')} />
     )),
-    column('statsAt', t('counted-at', 'Counted'), IconHeadset, 130, (queue) =>
-      queue.statsAt ? <DateCell date={queue.statsAt} /> : <RecordTableInlineCell />,
+    column('statsAt', t('pbx-day', 'PBX day through'), IconHeadset, 190, (queue) =>
+      queue.statsAt ? (
+        <TextCell value={format.dateTime(queue.statsAt)} />
+      ) : (
+        <NumberCell value={metric(null)} />
+      ),
     ),
   ];
 };
@@ -99,27 +117,53 @@ const useColumns = (): RecordTableColumnDef<Queue>[] => {
  */
 export const AgentStatus = () => {
   const { t } = useTranslation('frontline');
+  const metric = useMetric();
   const { agents, setStatus } = useAgents();
+  const format = useFormat();
 
   return agents.map((agent) => {
     const paused = agent.status === 'paused';
     const line = agents.length > 1 ? ` · ${agent.accountName}` : '';
 
     return (
-      <Button
-        key={agent.id}
-        variant={paused ? 'default' : 'secondary'}
-        disabled={setStatus.isPending}
-        onClick={() =>
-          setStatus.mutate({ accountId: agent.accountId, status: paused ? 'available' : 'paused' })
-        }
-      >
-        {paused ? <IconClockPlay /> : <IconClockPause />}
-        {paused
-          ? t('resume-calls', 'Resume calls ({{extension}})', { extension: agent.extension })
-          : t('pause-calls', 'Pause calls ({{extension}})', { extension: agent.extension })}
-        {line}
-      </Button>
+      <div key={agent.id} className="flex items-center gap-2">
+        {agent.heardAt && (
+          <span
+            className="max-w-80 whitespace-normal text-muted-foreground text-xs tabular-nums"
+            title={t('agent-heard-at', 'As the PBX counted at {{time}}', {
+              time: format.dateTime(agent.heardAt),
+            })}
+          >
+            {t(
+              'agent-today',
+              'My extension {{extension}} · All queues · {{time}} · {{answered}} answered · {{abandoned}} abandoned · {{talk}}',
+              {
+                extension: agent.extension,
+                time: format.dateTime(agent.heardAt),
+                answered: metric(agent.answered),
+                abandoned: metric(agent.abandoned),
+                talk: metric(agent.talkSeconds, 'seconds'),
+              },
+            )}
+          </span>
+        )}
+        <Button
+          variant={paused ? 'default' : 'secondary'}
+          disabled={setStatus.isPending}
+          onClick={() =>
+            setStatus.mutate({
+              accountId: agent.accountId,
+              status: paused ? 'available' : 'paused',
+            })
+          }
+        >
+          {paused ? <IconClockPlay /> : <IconClockPause />}
+          {paused
+            ? t('resume-calls', 'Resume calls ({{extension}})', { extension: agent.extension })
+            : t('pause-calls', 'Pause calls ({{extension}})', { extension: agent.extension })}
+          {line}
+        </Button>
+      </div>
     );
   });
 };

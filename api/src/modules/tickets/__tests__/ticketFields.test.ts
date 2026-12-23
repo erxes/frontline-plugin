@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vite-plus/test';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { withOrg } from '#/db/client.ts';
 import { serve } from '#/test/http.ts';
 import { clientAs } from '#/test/member.ts';
@@ -13,6 +13,10 @@ import { checkSla } from '../sla.ts';
 // fields' values.
 vi.mock('#/core.ts', async (importOriginal) =>
   (await import('#/test/coreUnits.ts')).unitsStandIn(await importOriginal()),
+);
+
+vi.mock('@erxes/plugin-sdk', async (importOriginal) =>
+  (await import('#/modules/integrations/__tests__/standIns.ts')).sdkStandIn(await importOriginal()),
 );
 
 const messenger = serve('/api/public/messenger');
@@ -165,7 +169,7 @@ describe('ticket fields', () => {
     ).resolves.toMatchObject({ status: 201 });
 
     const matching = async (path: string, op: string, value: unknown) =>
-      (await owner.tickets.list({ filter: rule(`customFields.${path}`, op, value) })).tickets.map(
+      (await owner.tickets.list({ filter: rule(`data.${path}`, op, value) })).tickets.map(
         (row) => row.name,
       );
 
@@ -273,11 +277,8 @@ describe('status rights', () => {
       memberIds: ['bob'],
     });
 
-    const mine = await ann.tickets.create({
-      pipelineId: pipeline.id,
-      name: 'Mine',
-      assigneeId: 'ann',
-    });
+    const assignment = { pipelineId: pipeline.id, assigneeId: 'ann' };
+    const mine = await ann.tickets.create({ ...assignment, name: 'Mine' });
 
     const followed = await ann.tickets.create({
       pipelineId: pipeline.id,
@@ -295,11 +296,7 @@ describe('status rights', () => {
       departmentId: care.id,
     });
 
-    const anns = await owner.tickets.create({
-      pipelineId: pipeline.id,
-      name: 'Ann',
-      assigneeId: 'ann',
-    });
+    const anns = await owner.tickets.create({ ...assignment, name: 'Ann' });
 
     const seen = async () => new Set(ids((await bob.tickets.list({})).tickets));
 

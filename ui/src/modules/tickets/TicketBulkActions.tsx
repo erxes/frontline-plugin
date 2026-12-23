@@ -9,6 +9,7 @@ import { Button } from 'erxes-ui';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PRIORITIES, usePriorityNames } from '@/pipelines/queries.ts';
+import { BulkTags } from '~/shared/BulkTags.tsx';
 import { MemberSelect } from '~/shared/MemberPicker.tsx';
 import { ActionsMenu, DeleteButton } from '~/shared/Records.tsx';
 import {
@@ -66,7 +67,10 @@ const MoveMenus = ({
   const choices = useChoices();
   const pipelineId = sharedOf(tickets, 'pipelineId');
   const channelId = sharedOf(tickets, 'channelId');
-  const statuses = choices.statuses.filter((status) => status.pipelineId === pipelineId);
+
+  const statuses = choices.statuses.filter(
+    (status) => status.pipelineId === pipelineId && status.canMove,
+  );
 
   const others = choices.pipelines.filter(
     (pipeline) => pipeline.channelId === channelId && pipeline.id !== pipelineId,
@@ -131,6 +135,7 @@ export const TicketBulkActions = ({
         placeholder={t('assign-to', 'Assign to')}
         aria-label={t('assign-to', 'Assign to')}
       />
+      {tickets.every((ticket) => ticket.canEdit) && <BulkTags type="ticket" rows={tickets} />}
       <ChangeMenu
         icon={<IconAlertSquareRounded />}
         label={t('priority', 'Priority')}
@@ -141,7 +146,7 @@ export const TicketBulkActions = ({
         }))}
         onPick={change}
       />
-      <MoveMenus tickets={tickets} onPick={change} />
+      {tickets.every((ticket) => ticket.canMove) && <MoveMenus tickets={tickets} onPick={change} />}
       <Button
         variant="secondary"
         disabled={bulk.isPending}

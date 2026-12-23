@@ -3,17 +3,9 @@ import { Button } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { MemberSelect } from '~/shared/MemberPicker.tsx';
 import { ListSelectionBar } from '~/shared/Records.tsx';
-import { TagEditor } from './ConversationHeader.tsx';
+import { BulkTags } from '~/shared/BulkTags.tsx';
 import { type Conversation } from './queries.ts';
 import { useAssign, useSetStatus } from './changes.ts';
-
-/** The tags every one of `picked` has, which the bar's tag editor starts from. */
-const sharedTags = (picked: Conversation[]) =>
-  picked.reduce<string[]>(
-    (shared, conversation, index) =>
-      index === 0 ? conversation.tagIds : shared.filter((id) => conversation.tagIds.includes(id)),
-    [],
-  );
 
 /**
  * The bar under the inbox for the picked conversations: assign them, set their tags or resolve
@@ -37,10 +29,9 @@ export const BulkBar = ({ conversations }: { conversations: Conversation[] }) =>
             placeholder={t('assign', 'Assign')}
             className="w-40"
           />
-          <TagEditor
-            ids={selected}
-            tagIds={sharedTags(conversations.filter((row) => selected.includes(row.id)))}
-            label={t('tag', 'Tag')}
+          <BulkTags
+            type="conversation"
+            rows={conversations.filter((row) => selected.includes(row.id))}
           />
           <Button
             variant="secondary"

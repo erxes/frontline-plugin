@@ -41,8 +41,8 @@ const Env = z.object({
       return /^\d+$/.test(trimmed) ? Number(trimmed) : trimmed;
     }),
   /**
-   * The widgets app that draws forms for visitors. A form link opens
-   * `<WIDGETS_DOMAIN>/forms/<key>/<code>?link=<token>`; without it, automations make no links.
+   * A host of its own for form pages, `<WIDGETS_DOMAIN>/forms/<key>/<code>`; without it, they are
+   * on frontline's own address.
    */
   WIDGETS_DOMAIN: z.url().optional(),
   /** The UI remote's entry; the built UI is served at `/ui` unless this points elsewhere. */
@@ -60,8 +60,18 @@ const Env = z.object({
   /** Help centers on members' own domains: Cloudflare for SaaS, off unless both are set. */
   CLOUDFLARE_CUSTOMHOST_API_TOKEN: z.string().min(1).optional(),
   CLOUDFLARE_ZONE_ID: z.string().min(1).optional(),
-  /** A member's domain CNAMEs to `<help center key>.<suffix>`. */
+  /**
+   * The proxied hostname in the Cloudflare zone that members' domains are served from, when it
+   * isn't the zone's fallback origin: each domain is registered with it as its custom origin.
+   */
+  CLOUDFLARE_CUSTOM_ORIGIN: z.string().min(1).optional(),
+  /** A help center's site opens at `<help center key>.<suffix>`. */
   HELPCENTER_DOMAIN_SUFFIX: z.string().min(1).default('helpcenter.erxes.io'),
+  /**
+   * A member's domain CNAMEs to `<help center key>.<suffix>`: a proxied wildcard in the Cloudflare
+   * zone. Unset, it is `HELPCENTER_DOMAIN_SUFFIX`.
+   */
+  HELPCENTER_CNAME_SUFFIX: z.string().min(1).optional(),
   /**
    * Encrypts page tokens, bot tokens and mail passwords at rest: 32 random bytes in base64
    * (`openssl rand -base64 32`). Changing it makes every stored secret unreadable.
@@ -69,7 +79,23 @@ const Env = z.object({
   SECRETS_KEY: z.base64().refine((key) => Buffer.from(key, 'base64').length === 32, {
     message: 'SECRETS_KEY must be 32 bytes in base64',
   }),
-  /** The Meta app that Facebook pages and Instagram accounts connect through. */
+  /**
+   * The Grandstream UCM API user every PBX is signed in to, as the old plugin read it: a user
+   * from the UCM's API configuration page. Set both or neither; without them no PBX connects.
+   */
+  CALL_API_USER: z.string().min(1).optional(),
+  CALL_API_PASSWORD: z.string().min(1).optional(),
+  /**
+   * The Cloudflare Realtime TURN key softphones relay their audio through when they or the PBX
+   * are behind NAT: its id and API token from the dashboard. Set both or neither; unset,
+   * softphones connect directly.
+   */
+  CF_TURN_KEY_ID: z.string().trim().min(1).optional(),
+  CF_TURN_API_TOKEN: z.string().trim().min(1).optional(),
+  /**
+   * The install's Meta app, the one core's Facebook connections sign in through unless an
+   * organisation sets its own there: meta-relay forwards its deliveries, which its secret checks.
+   */
   META_APP_ID: z.string().optional(),
   META_APP_SECRET: z.string().optional(),
   /** What Meta's webhook subscription sends back as `hub.verify_token`. */
@@ -81,12 +107,33 @@ const Env = z.object({
   META_RELAY_URL: z.url().optional(),
   /** This install's key at meta-relay. */
   META_RELAY_KEY: z.string().min(1).optional(),
+  /**
+   * pbx-relay, which holds each Grandstream UCM's CDR feed and API session and forwards a call or
+   * queue event to the install whose route holds its trunk or queue: each connected PBX is routed
+   * to this API. Off unless both are set; a PBX then needs a bridge run by hand.
+   */
+  PBX_RELAY_URL: z.url().optional(),
+  /** This install's key at pbx-relay. */
+  PBX_RELAY_KEY: z.string().min(1).optional(),
 });
 
 const env = Env.refine((vars) => !vars.META_RELAY_URL === !vars.META_RELAY_KEY, {
   message: 'Set META_RELAY_URL and META_RELAY_KEY together, or neither',
   path: ['META_RELAY_KEY'],
-}).parse(process.env);
+})
+  .refine((vars) => !vars.PBX_RELAY_URL === !vars.PBX_RELAY_KEY, {
+    message: 'Set PBX_RELAY_URL and PBX_RELAY_KEY together, or neither',
+    path: ['PBX_RELAY_KEY'],
+  })
+  .refine((vars) => !vars.CALL_API_USER === !vars.CALL_API_PASSWORD, {
+    message: 'Set CALL_API_USER and CALL_API_PASSWORD together, or neither',
+    path: ['CALL_API_PASSWORD'],
+  })
+  .refine((vars) => !vars.CF_TURN_KEY_ID === !vars.CF_TURN_API_TOKEN, {
+    message: 'Set CF_TURN_KEY_ID and CF_TURN_API_TOKEN together, or neither',
+    path: ['CF_TURN_API_TOKEN'],
+  })
+  .parse(process.env);
 
 export const config = {
   port: env.PORT,
@@ -103,6 +150,8 @@ export const config = {
   },
   /** How long frontline waits for core or a provider's API to answer. */
   outboundMs: 15_000,
+  /** How long frontline waits for an agent to answer a member who tries it. */
+  agentMs: 90_000,
   outboundAllowPrivate: env.OUTBOUND_ALLOW_PRIVATE,
   coreUrl: env.CORE_URL,
   pluginSecret: env.PLUGIN_SECRET,
@@ -118,10 +167,30 @@ export const config = {
   tracing: Boolean(env.OTEL_EXPORTER_OTLP_ENDPOINT),
   cloudflare:
     env.CLOUDFLARE_CUSTOMHOST_API_TOKEN && env.CLOUDFLARE_ZONE_ID
-      ? { apiToken: env.CLOUDFLARE_CUSTOMHOST_API_TOKEN, zoneId: env.CLOUDFLARE_ZONE_ID }
+      ? {
+          apiToken: env.CLOUDFLARE_CUSTOMHOST_API_TOKEN,
+          zoneId: env.CLOUDFLARE_ZONE_ID,
+          customOrigin: env.CLOUDFLARE_CUSTOM_ORIGIN ?? null,
+        }
       : null,
   helpCenterDomainSuffix: env.HELPCENTER_DOMAIN_SUFFIX,
+  helpCenterCnameSuffix: env.HELPCENTER_CNAME_SUFFIX ?? env.HELPCENTER_DOMAIN_SUFFIX,
   secretsKey: Buffer.from(env.SECRETS_KEY, 'base64'),
+  /** The softphones' Cloudflare TURN key, or null when none is set. */
+  turn:
+    env.CF_TURN_KEY_ID && env.CF_TURN_API_TOKEN
+      ? { keyId: env.CF_TURN_KEY_ID, apiToken: env.CF_TURN_API_TOKEN }
+      : null,
+  /** The PBXes' API user, or null when none is set. */
+  callApi:
+    env.CALL_API_USER && env.CALL_API_PASSWORD
+      ? { user: env.CALL_API_USER, password: env.CALL_API_PASSWORD }
+      : null,
+  /** pbx-relay, or null when PBXes post through a bridge run by hand. */
+  pbxRelay:
+    env.PBX_RELAY_URL && env.PBX_RELAY_KEY
+      ? { url: env.PBX_RELAY_URL.replace(/\/+$/, ''), key: env.PBX_RELAY_KEY }
+      : null,
   meta: {
     appId: env.META_APP_ID,
     appSecret: env.META_APP_SECRET,

@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vite-plus/test';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { withOrg } from '#/db/client.ts';
 import { clientAs } from '#/test/member.ts';
 
@@ -316,9 +316,10 @@ describe('pipelines', () => {
       count: (await client.channels.list({})).channels[0]?.pipelineCount,
     });
 
+    // The choices lead with the pipeline whose tickets changed last: Secret's ticket came second.
     await expect(sees(listed)).resolves.toEqual({
       pipelines: ['Open', 'Secret'],
-      choices: ['Open', 'Secret'],
+      choices: ['Secret', 'Open'],
       statuses: new Set([open.id, secret.id]),
       tickets: ['Everyone', 'Kept'],
       count: 2,

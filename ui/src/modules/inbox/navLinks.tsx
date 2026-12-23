@@ -1,7 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query';
 import {
   Badge,
-  cn,
   Collapsible,
   listFilterQuery,
   Sidebar,
@@ -18,7 +17,8 @@ import { Link, useLocation } from 'react-router-dom';
 import { z } from 'zod';
 import { inboxPage } from '~/pages.ts';
 import { PLUGIN } from '~/plugin.ts';
-import { INBOX_PATH, listPath } from '~/shared/listPath.ts';
+import { useInboxAccess } from '~/shared/inboxes.ts';
+import { listPath } from '~/shared/listPath.ts';
 import { usePrefetch } from '~/shared/prefetch.ts';
 import { prefetchInbox } from './queries.ts';
 
@@ -30,29 +30,61 @@ const groupOpen = storedFamily({
 });
 
 /** The inbox filtered by `rules`, as the filter bar keeps it in the address. */
-export const filterOf = (...rules: TConditionRule[]): TConditionGroup => ({ match: 'all', rules });
+const filterOf = (...rules: TConditionRule[]): TConditionGroup => ({ match: 'all', rules });
 
-/** The inbox filter in the address, to compare a link's rule with. */
-export const useOpenFilter = () => {
-  const [{ advanced }] = useQueryStates(listFilterQuery);
+/**
+ * The rules that narrow the inbox to one kind of integration, such as `messenger`. A form's
+ * conversations are its submissions, and the ones copied from before arrive resolved, so the
+ * Form link lists every status; other kinds hide resolved ones, as the inbox does.
+ */
+export const kindRules = (kind: string) => {
+  const rules: TConditionRule[] = [{ path: 'subject.kind', op: 'in', value: [kind] }];
 
-  return JSON.stringify(advanced);
+  if (kind === 'form')
+    rules.push({ path: 'subject.status', op: 'in', value: ['new', 'open', 'resolved'] });
+
+  return rules;
 };
 
-/** An unread count at the row's end; `beforeAction` leaves room for the row's action button. */
-export const Count = ({ count, beforeAction }: { count: number; beforeAction?: boolean }) => {
+/** Unknown badges reserve space without announcing an invented count. */
+export const Count = ({
+  count,
+  label,
+  compact,
+}: {
+  count: number | undefined;
+  label?: string;
+  compact?: boolean;
+}) => {
   const { t } = useTranslation('frontline');
   const format = useFormat();
 
-  if (!count) return null;
+  if (count === 0) return null;
+
+  if (count === undefined)
+    return (
+      <span
+        aria-hidden
+        className="ml-auto w-5 shrink-0 text-center text-muted-foreground"
+        title={t('count-unavailable', 'Count unavailable')}
+      >
+        …
+      </span>
+    );
+
+  const title = label ?? t('unread-count', '{{count}} unread', { count });
+  const value = count > 999 ? '999+' : format.number(count);
+
+  if (compact)
+    return (
+      <span className="shrink-0 text-xs tabular-nums" aria-label={title} title={title}>
+        {value}
+      </span>
+    );
 
   return (
-    <Badge
-      variant="secondary"
-      className={cn('ml-auto', beforeAction && 'mr-5')}
-      aria-label={t('unread-count', '{{count}} unread', { count })}
-    >
-      {format.number(count)}
+    <Badge variant="secondary" className="ml-auto shrink-0" aria-label={title} title={title}>
+      {value}
     </Badge>
   );
 };
@@ -64,62 +96,71 @@ const loadInbox = (queryClient: QueryClient, to: string) =>
 /** Loads the inbox a sidebar link leads to as the member points at it: `{...prefetch(to)}`. */
 export const usePrefetchInbox = () => usePrefetch(loadInbox);
 
-/** Whether the inbox shows `rules` now, and the link that turns them on, or off when they are. */
-export const useFilterLink = (...rules: TConditionRule[]) => {
+/**
+ * Whether the inbox at `path` shows `rules` now, and the link that turns them on, or off when
+ * they are.
+ */
+export const useFilterLink = (path: string, ...rules: TConditionRule[]) => {
   const { pathname } = useLocation();
-  const open = useOpenFilter();
-  const active = pathname === INBOX_PATH && open === JSON.stringify(filterOf(...rules));
+  const [{ advanced }] = useQueryStates(listFilterQuery);
 
-  return { active, to: active ? INBOX_PATH : listPath(INBOX_PATH, ...rules) };
+  const active =
+    pathname === path && JSON.stringify(advanced) === JSON.stringify(filterOf(...rules));
+
+  return { active, to: active ? path : listPath(path, ...rules) };
 };
 
-/**
- * One queue or channel: a link that sets the inbox's filter to its rule, or clears it when that
- * filter is on already, with its unread count, an `action` button at its end, and under it
- * whatever `children` it opens.
- */
+/** A queue filters the inbox the member may open. */
 export const FilterLink = ({
   name,
   icon,
   rule,
   count,
-  action,
-  children,
+  label,
+  path,
 }: {
   name: string;
   icon: ReactNode;
   rule: TConditionRule;
-  count: number;
-  action?: ReactNode;
-  children?: ReactNode;
+  count: number | undefined;
+  label?: string;
+  path: string;
 }) => {
-  const { active, to } = useFilterLink(rule);
+  const { active, to } = useFilterLink(path, rule);
   const prefetch = usePrefetchInbox();
 
   return (
     <Sidebar.MenuItem>
-      <Sidebar.MenuButton isActive={active} render={<Link to={to} {...prefetch(to)} />}>
+      <Sidebar.MenuButton
+        isActive={active}
+        tooltip={name}
+        tooltipVisibility="always"
+        render={<Link to={to} aria-current={active ? 'page' : undefined} {...prefetch(to)} />}
+      >
         {icon}
         <span className="min-w-0 flex-1 truncate">{name}</span>
-        <Count count={count} beforeAction={Boolean(action)} />
+        <Count count={count} label={label} />
       </Sidebar.MenuButton>
-      {action}
-      {children}
     </Sidebar.MenuItem>
   );
 };
 
-/** A sidebar group whose label folds it, as the old Work queue, My inbox and Team inbox did. */
+/**
+ * A sidebar group whose label folds it, as the old Work queue, My inbox and Team inbox did, with
+ * an `action` button at the label's end.
+ */
 export const NavGroup = ({
   id,
   label,
+  action,
   children,
 }: {
   id: string;
   label: string;
+  action?: ReactNode;
   children: ReactNode;
 }) => {
-  const [open, setOpen] = useAtom(groupOpen(id));
+  const [open, setOpen] = useAtom(groupOpen(`${useInboxAccess()}:${id}`));
 
   return (
     <Collapsible open={open} onOpenChange={setOpen} render={<Sidebar.Group variant="compact" />}>
@@ -127,6 +168,7 @@ export const NavGroup = ({
         <Collapsible.TriggerIcon />
         {label}
       </Collapsible.Trigger>
+      {action}
       <Collapsible.Panel>
         <Sidebar.GroupContent>
           <Sidebar.Menu aria-label={label}>{children}</Sidebar.Menu>

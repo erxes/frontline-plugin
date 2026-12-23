@@ -1,52 +1,36 @@
 import {
   IconBook,
-  IconBrandFacebook,
-  IconChartBar,
-  IconChartHistogram,
-  IconPlugConnected,
   IconChecklist,
-  IconChevronDown,
   IconChevronLeft,
   IconCircles,
   IconForms,
   IconHelpCircle,
-  IconHistory,
-  IconInbox,
-  IconListDetails,
-  IconPhone,
+  IconRobot,
   IconSettings,
   IconSitemap,
   IconTag,
-  IconTicket,
   type Icon,
 } from '@tabler/icons-react';
 import {
   AppLayout,
   AppLayoutFooterLink,
-  cn,
   NavigationMenuLinkItem,
   Sidebar,
   Skeleton,
 } from 'erxes-ui';
-import { lazy, type ReactNode, Suspense, useState } from 'react';
+import { lazy, type ReactNode, Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, Outlet, useLocation } from 'react-router-dom';
+import { Link, Outlet } from 'react-router-dom';
 import { withText } from '~/i18n/withText.ts';
 import { NavSkeleton } from '~/shared/NavSkeleton.tsx';
+import { type Permission, useCan } from '~/shared/permissions.ts';
 import { PLUGIN, TICKET_FIELDS } from '~/plugin.ts';
 
 const ROOT = `/${PLUGIN}`;
-const CALLS = `${ROOT}/calls`;
-const REPORTS = `${ROOT}/reports`;
 const SETTINGS = `${ROOT}/settings`;
 
-// The inbox's count, queues and channels and the ticket pipelines load with the API client, after
-// the page module.
-const InboxNav = lazy(async () => ({ default: (await import('@/nav.ts')).InboxNav }));
-
-const InboxGroups = lazy(async () => ({ default: (await import('@/nav.ts')).InboxGroups }));
-
-const TicketsNav = lazy(async () => ({ default: (await import('@/nav.ts')).TicketsNav }));
+// The inbox and app sidebar load together with their API client.
+const AppLinks = lazy(async () => ({ default: (await import('~/NavGroups.tsx')).AppLinks }));
 
 /** The open page, with a placeholder while a lazy one loads. */
 const Page = () => (
@@ -54,96 +38,6 @@ const Page = () => (
     <Outlet />
   </Suspense>
 );
-
-/** A group of sidebar links under a heading that folds them away, open until the member does. */
-const NavGroup = ({
-  icon: GroupIcon,
-  name,
-  items,
-}: {
-  icon: Icon;
-  name: string;
-  items: { name: string; to: string; icon: Icon; exact?: boolean }[];
-}) => {
-  const { pathname } = useLocation();
-  const [open, setOpen] = useState(true);
-
-  const isAt = ({ to, exact }: { to: string; exact?: boolean }) =>
-    pathname === to || (!exact && pathname.startsWith(`${to}/`));
-
-  return (
-    <Sidebar.MenuItem>
-      <Sidebar.MenuButton
-        isActive={!open && items.some(isAt)}
-        onClick={() => setOpen((value) => !value)}
-      >
-        <GroupIcon />
-        <span className="min-w-0 flex-1 truncate">{name}</span>
-        <IconChevronDown
-          className={cn('size-4 text-muted-foreground transition-transform', !open && '-rotate-90')}
-        />
-      </Sidebar.MenuButton>
-      {open && (
-        <Sidebar.Sub>
-          {items.map((item) => (
-            <Sidebar.SubItem key={item.to}>
-              <Sidebar.SubButton isActive={isAt(item)} render={<Link to={item.to} />}>
-                <item.icon />
-                <span>{item.name}</span>
-              </Sidebar.SubButton>
-            </Sidebar.SubItem>
-          ))}
-        </Sidebar.Sub>
-      )}
-    </Sidebar.MenuItem>
-  );
-};
-
-/** The Calls group: its history and its queues. */
-const CallsGroup = () => {
-  const { t } = useTranslation('frontline');
-
-  return (
-    <NavGroup
-      icon={IconPhone}
-      name={t('calls', 'Calls')}
-      items={[
-        { name: t('history', 'History'), to: `${CALLS}/history`, icon: IconHistory },
-        { name: t('queues', 'Queues'), to: `${CALLS}/queues`, icon: IconListDetails },
-      ]}
-    />
-  );
-};
-
-/**
- * The Reports group: the overview of conversations, then tickets, Facebook and calls, named as the
- * old pages were, apart from the Tickets and Calls modules' own links.
- */
-const ReportsGroup = () => {
-  const { t } = useTranslation('frontline');
-
-  return (
-    <NavGroup
-      icon={IconChartBar}
-      name={t('reports', 'Reports')}
-      items={[
-        {
-          name: t('frontline-overview', 'Overview'),
-          to: REPORTS,
-          icon: IconChartHistogram,
-          exact: true,
-        },
-        { name: t('ticket', 'Ticket'), to: `${REPORTS}/ticket`, icon: IconTicket },
-        {
-          name: t('facebook-and-instagram', 'Facebook and Instagram'),
-          to: `${REPORTS}/facebook`,
-          icon: IconBrandFacebook,
-        },
-        { name: t('call-center', 'Call center'), to: `${REPORTS}/call`, icon: IconPhone },
-      ]}
-    />
-  );
-};
 
 // The Mongolian text is its own chunk, loaded beside the page's. Words the text holds wait for it,
 // so none shows in English first; the page and its chunk don't wait behind it.
@@ -158,77 +52,46 @@ const WithText = ({ children }: { children: ReactNode }) => (
   </Suspense>
 );
 
-/** A sidebar link: where it leads, its text's key and English, and its icon. */
-type NavLink = [to: string, key: string, text: string, icon: Icon];
+/**
+ * A sidebar link: where it leads, its text's key and English, its icon, and the permissions any
+ * one of which shows it; none for core's own pages.
+ */
+type NavLink = [to: string, key: string, text: string, icon: Icon, can?: Permission[]];
 
-const links = (t: (key: string, text: string) => string, items: NavLink[]) =>
-  items.map(([to, key, text, icon]) => (
-    <NavigationMenuLinkItem key={to} to={to} name={t(key, text)} icon={icon} />
-  ));
+/** The sidebar links of `items` the member may open. */
+const Links = ({ items }: { items: NavLink[] }) => {
+  const { t } = useTranslation('frontline');
+  const can = useCan();
+
+  return items
+    .filter(([, , , , needs]) => !needs || can(...needs))
+    .map(([to, key, text, icon]) => (
+      <NavigationMenuLinkItem key={to} to={to} name={t(key, text)} icon={icon} />
+    ));
+};
 
 const MODULES: NavLink[] = [
-  [`${ROOT}/forms`, 'forms', 'Forms', IconForms],
-  [`${ROOT}/surveys`, 'surveys', 'Surveys', IconChecklist],
-  [`${ROOT}/knowledgebase`, 'knowledge-base', 'Knowledge Base', IconBook],
-  [`${ROOT}/help-centers`, 'help-centers', 'Help centers', IconHelpCircle],
+  [`${ROOT}/forms`, 'forms', 'Forms', IconForms, ['channelView']],
+  [`${ROOT}/surveys`, 'surveys', 'Surveys', IconChecklist, ['channelView']],
+  [`${ROOT}/knowledgebase`, 'knowledge-base', 'Knowledge base', IconBook, ['kbView']],
+  [`${ROOT}/agents`, 'ai-agents', 'AI agents', IconRobot, ['integrationView']],
+  [`${ROOT}/help-centers`, 'help-centers', 'Help centers', IconHelpCircle, ['helpCenterView']],
 ];
 
 const SETTINGS_PAGES: NavLink[] = [
-  [`${SETTINGS}/channels`, 'channels', 'Channels', IconCircles],
-  [`${SETTINGS}/tags`, 'tags', 'Tags', IconTag],
-  // Core keeps them and ticket fields, at its own Settings › Structure and › Properties.
-  ['/settings/structure', 'branches-and-departments', 'Branches and departments', IconSitemap],
-  [`/settings/properties/${TICKET_FIELDS}`, 'ticket-properties', 'Ticket properties', IconForms],
-  [`${SETTINGS}/integrations`, 'integrations', 'Integrations', IconPlugConnected],
+  [`${SETTINGS}/channels`, 'channels', 'Channels', IconCircles, ['channelView']],
+  [`${SETTINGS}/tags`, 'tags', 'Tags', IconTag, ['channelView', 'inboxView', 'settingsManage']],
+  // Core keeps them and ticket fields, at its own Settings › Structure and › Data model.
+  ['/settings/structure', 'structure', 'Structure', IconSitemap],
+  [`/settings/data-model/fields/${TICKET_FIELDS}`, 'ticket-fields', 'Ticket fields', IconForms],
 ];
-
-/** The app sidebar: the inbox and tickets with their counts, the other modules, and Calls. */
-const FrontlineSidebar = () => {
-  const { t } = useTranslation('frontline');
-
-  return (
-    <>
-      <Sidebar.Group variant="flush">
-        <Sidebar.GroupContent>
-          <Sidebar.Menu>
-            <Suspense
-              fallback={
-                <NavigationMenuLinkItem
-                  to={`${ROOT}/inbox`}
-                  name={t('inbox', 'Inbox')}
-                  icon={IconInbox}
-                />
-              }
-            >
-              <InboxNav />
-            </Suspense>
-            <Suspense
-              fallback={
-                <NavigationMenuLinkItem
-                  to={`${ROOT}/tickets`}
-                  name={t('tickets', 'Tickets')}
-                  icon={IconTicket}
-                />
-              }
-            >
-              <TicketsNav />
-            </Suspense>
-            {links(t, MODULES)}
-            <ReportsGroup />
-            <CallsGroup />
-          </Sidebar.Menu>
-        </Sidebar.GroupContent>
-      </Sidebar.Group>
-      <Suspense fallback={<NavSkeleton />}>
-        <InboxGroups />
-      </Suspense>
-    </>
-  );
-};
 
 /** Settings, pinned at the foot of the app sidebar. */
 const SettingsLink = () => {
   const { t } = useTranslation('frontline');
+  const can = useCan();
+
+  if (!can('channelView', 'settingsManage')) return null;
 
   return <AppLayoutFooterLink to={SETTINGS} name={t('settings', 'Settings')} icon={IconSettings} />;
 };
@@ -251,7 +114,11 @@ export const FrontlineLayout = () => {
       }
       sidebar={
         <WithText>
-          <FrontlineSidebar />
+          <Suspense fallback={<NavSkeleton />}>
+            <AppLinks>
+              <Links items={MODULES} />
+            </AppLinks>
+          </Suspense>
         </WithText>
       }
     >
@@ -279,7 +146,9 @@ const SettingsSidebar = () => {
       <Sidebar.Content>
         <Sidebar.Group>
           <Sidebar.GroupContent>
-            <Sidebar.Menu>{links(t, SETTINGS_PAGES)}</Sidebar.Menu>
+            <Sidebar.Menu>
+              <Links items={SETTINGS_PAGES} />
+            </Sidebar.Menu>
           </Sidebar.GroupContent>
         </Sidebar.Group>
       </Sidebar.Content>

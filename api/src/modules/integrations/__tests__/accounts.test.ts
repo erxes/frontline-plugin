@@ -2,7 +2,8 @@ import type * as DiscordWs from '@discordjs/ws';
 import { WebSocketShardEvents } from '@discordjs/ws';
 import { sql } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vite-plus/test';
-import { INTEGRATION_BROKEN, JOBS, PERMISSIONS } from '#/core.ts';
+import { INTEGRATION_BROKEN, JOBS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { withOrg } from '#/db/client.ts';
 import { clientAs } from '#/test/member.ts';
 import {
@@ -64,7 +65,7 @@ vi.mock('@discordjs/ws', async (importOriginal) => {
   return { ...(await importOriginal<typeof DiscordWs>()), WebSocketManager };
 });
 
-const { get, deliver } = serve();
+const { deliver } = serve();
 
 describe('integration accounts', () => {
   it('shows accounts to their organisation and members allowed to see them', async () => {
@@ -84,7 +85,7 @@ describe('integration accounts', () => {
     ).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 
-  it('joins an account connected from a channel to it, and to no second channel', async () => {
+  it('joins an account connected from a channel to it, once in each channel', async () => {
     const calls = fakeProviders(telegramApi);
 
     const owner = clientAs('org-acc-into');
@@ -100,6 +101,7 @@ describe('integration accounts', () => {
     await connect(other.id);
     expect(await owner.integrations.list({})).toMatchObject([
       { channelId: channel.id, kind: 'telegram', config: { accountId: account.id } },
+      { channelId: other.id, kind: 'telegram', config: { accountId: account.id } },
     ]);
     await expect(
       owner.integrations.create({
@@ -166,8 +168,14 @@ describe('integration accounts', () => {
         kind: INTEGRATION_BROKEN,
         userIds: ['user-org-acc-c'],
         body: 'shop-bot: 401: Unauthorized',
+        link: '/settings/integrations/frontline.discord?tab=accounts',
       },
     ]);
+    // Core's Settings › Integrations hears the check: Discord needs attention, the rest wait.
+    const reported = asked.reports.filter(([orgId]) => orgId === 'org-acc-c');
+
+    expect(reported).toContainEqual(['org-acc-c', 'discord', 'attention', 1]);
+    expect(reported).toContainEqual(['org-acc-c', 'telegram', 'not-set-up', 0]);
   });
 
   it("reads a Discord bot's messages over its gateway, catches up, and lets go when Discord refuses the bot", async () => {
@@ -324,9 +332,7 @@ describe('integration accounts', () => {
   it('repairs an Instagram account by subscribing the app to its page and routing it again', async () => {
     const calls = fakeProviders(graphApi);
     const owner = clientAs('org-acc-g');
-    const state = new URL((await owner.integrations.meta.loginUrl()).url).searchParams.get('state');
-
-    await get(`/meta/callback?code=login-code&state=${state ?? ''}`);
+    await owner.integrations.meta.connect({ connectionId: 'fb-conn', pageIds: ['page-1'] });
 
     const { accounts } = await owner.integrations.accounts.list({ provider: 'instagram' });
 
@@ -336,11 +342,13 @@ describe('integration accounts', () => {
       owner.integrations.accounts.repair({ id: accounts[0]?.id ?? '' }),
     ).resolves.toMatchObject({ status: 'healthy' });
     expect(calls.map((call) => `${call.method} ${call.url.pathname}`)).toEqual([
+      'GET /v23.0/app',
+      'GET /v23.0/page-1/subscribed_apps',
       'POST /v23.0/page-1/subscribed_apps',
       'PUT /v1/routes/instagram/ig-1',
       'GET /v23.0/me',
     ]);
-    expect(calls[0]?.authorization).toBe('Bearer page-token-1');
+    expect(calls[2]?.authorization).toBe('Bearer page-token-1');
   });
 
   it('removes an account, so its webhook stops leading anywhere', async () => {
@@ -349,7 +357,7 @@ describe('integration accounts', () => {
     const account = await owner.integrations.telegram.connect({ token: '777:good-token-abc' });
     const { path, signed } = webhookOf(calls);
 
-    await channelFor('org-acc-d', 'telegram', account.id);
+    const integration = await channelFor('org-acc-d', 'telegram', account.id);
     await expect(
       clientAs('org-acc-e').integrations.accounts.remove({ ids: [account.id] }),
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
@@ -359,5 +367,14 @@ describe('integration accounts', () => {
     expect((await owner.integrations.accounts.list({})).accounts).toEqual([]);
     expect(await deliver(path, fixture('telegram-update.json'), signed)).toBe(200);
     expect((await owner.conversations.list({})).totalCount).toBe(0);
+    await expect(owner.integrations.create(integration)).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    const before = calls.length;
+    await owner.integrations.accounts.remove({ ids: [account.id] });
+    expect(calls).toHaveLength(before);
+    await expect(
+      owner.integrations.telegram.connect({ token: '777:good-token-abc' }),
+    ).resolves.toMatchObject({ id: account.id, status: 'healthy' });
   });
 });

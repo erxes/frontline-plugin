@@ -2,12 +2,13 @@ import { ORPCError } from '@orpc/server';
 import { and, count, eq, ilike, or } from 'drizzle-orm';
 import { createUpdateSchema } from 'drizzle-zod';
 import { z } from 'zod';
-import { FORM_EVENTS, PERMISSIONS } from '#/core.ts';
+import { FORM_EVENTS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { FormStep, forms } from '#/db/forms.ts';
 import { channelMembers } from '#/db/schema.ts';
 import { Attachment } from '#/db/table.ts';
 import { reads, writes } from '#/orpc.ts';
-import { channelFor, membership, seenBy } from '../channels/access.ts';
+import { channelFor, membership, ownersSeeAll, seenBy } from '../channels/access.ts';
 import { assertTags } from '../tags/tags.ts';
 import { changedEvent } from '../events.ts';
 import { Blank, Color, LanguageCode, Title } from '../fields.ts';
@@ -39,11 +40,15 @@ const order = orderOf(forms);
  * bar; `search` matches the name or title, ignoring case.
  */
 const list = reads(PERMISSIONS.channelView)
+  .route({
+    summary:
+      'List the forms of your channels, newest first, filtered, searched by name or title, and paged',
+  })
   .input(z.object({ ...FilterInput, ...PageInput }))
   .output(z.object({ forms: z.array(Form), ...PageOutput }))
   .handler(async ({ input, context: { tx, member } }) => {
     const matches = and(
-      seenBy(member, forms.channelId),
+      seenBy(member, forms.channelId, ownersSeeAll(member)),
       input.search
         ? or(ilike(forms.name, likeText(input.search)), ilike(forms.title, likeText(input.search)))
         : undefined,
@@ -70,6 +75,7 @@ const list = reads(PERMISSIONS.channelView)
 
 /** One form of a channel the member belongs to. */
 const get = reads(PERMISSIONS.channelView)
+  .route({ summary: 'Get one form of a channel you belong to' })
   .input(z.object({ id: z.string() }))
   .output(Form)
   .handler(async ({ input, context: { tx, member } }) => {
@@ -144,6 +150,7 @@ const NAMES: [keyof z.infer<typeof Form>, string][] = [
 
 /** A new form in a channel the caller is an admin of, with one step and an embed code. */
 const create = writes(PERMISSIONS.channelView)
+  .route({ summary: 'Create a form with one step and an embed code in a channel you admin' })
   .input(FormFields.required({ name: true, channelId: true }))
   .output(Form)
   .handler(async ({ input, context: { tx, member } }) => {
@@ -177,6 +184,7 @@ const create = writes(PERMISSIONS.channelView)
 
 /** Changes the given settings, or moves the form to another channel the caller is an admin of. */
 const update = writes(PERMISSIONS.channelView)
+  .route({ summary: "Change a form's settings, or move it to another channel you admin" })
   .input(FormFields.extend({ id: z.string() }))
   .output(Form)
   .handler(async ({ input: { id, ...fields }, context: { tx, member } }) => {

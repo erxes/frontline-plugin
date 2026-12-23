@@ -1,85 +1,17 @@
 import { describe, expect, it, vi } from 'vite-plus/test';
 import { z } from 'zod';
-import type * as CoreModule from '#/core.ts';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
+import { fakeCoreSessions } from '#/test/session.ts';
 import { serve } from '#/test/http.ts';
 import { clientAs } from '#/test/member.ts';
+import { created } from './listStandIns.ts';
 
-type Values = Record<string, unknown>;
-
-// Tests never reach core: each visitor becomes a customer of this stand-in, a search finds the
-// customers a test sets, `ada@e2e.test` is a customer already, Acme is a company already, a
-// field check applies the patch, and notifications go nowhere. Changes to customers and new
-// companies are kept for the test to read.
-const created = vi.hoisted(() => ({
-  customers: 0,
-  searches: new Map<string, string[]>(),
-  updates: [] as { id: string; primaryEmail?: string; customFields?: Values }[],
-  companies: [] as { primaryName: string; customFields?: Values }[],
-  links: [] as { id: string; companyId: string }[],
-}));
-
-vi.mock('#/core.ts', async (importOriginal) => {
-  const actual = await importOriginal<typeof CoreModule>();
-
-  return {
-    ...actual,
-    core: {
-      ...actual.core,
-      forOrg: () => ({
-        customers: {
-          create: async () => {
-            created.customers += 1;
-
-            return { id: `customer-${created.customers}` };
-          },
-          // Core's matches, `limit` at a time, among `ids` when they're given.
-          list: async ({ search, ids, limit }: { search: string; ids?: string; limit: number }) => {
-            const all = created.searches.get(search) ?? [];
-            const hits = ids ? all.filter((id) => ids.split(',').includes(id)) : all;
-
-            return {
-              data: hits.slice(0, limit).map((id) => ({ id })),
-              pageInfo: { hasNextPage: hits.length > limit },
-            };
-          },
-          findOrCreate: async ({ primaryEmail }: { primaryEmail?: string }) =>
-            primaryEmail === 'ada@e2e.test'
-              ? { customer: { id: 'customer-ada' }, created: false }
-              : { customer: { id: `lead-${primaryEmail}` }, created: true },
-          update: async (input: { id: string; primaryEmail?: string; customFields?: Values }) => {
-            created.updates.push(input);
-
-            return { id: input.id };
-          },
-          linkCompany: async (input: { id: string; companyId: string }) => {
-            created.links.push(input);
-
-            return { ok: true };
-          },
-        },
-        companies: {
-          list: async () => ({ data: [{ id: 'company-acme', primaryName: 'Acme' }] }),
-          create: async (input: { primaryName: string; customFields?: Values }) => {
-            created.companies.push(input);
-
-            return { id: `company-${input.primaryName}`, primaryName: input.primaryName };
-          },
-        },
-        fields: {
-          check: async ({ current, patch }: { current: Values; patch: Values }) => ({
-            values: Object.fromEntries(
-              Object.entries({ ...current, ...patch }).filter(([, value]) => value !== null),
-            ),
-          }),
-        },
-        notifications: { create: async () => ({ ok: true }) },
-      }),
-    },
-  };
-});
+vi.mock('#/core.ts', async (importOriginal) =>
+  (await import('./listStandIns.ts')).coreStandIn(await importOriginal()),
+);
 
 const { post } = serve('/api/public/messenger');
+const api = serve('/api');
 
 const Connected = z.looseObject({ token: z.string() });
 
@@ -90,7 +22,13 @@ const rule = (path: string, op: string, value?: unknown) =>
 /** An owner, a channel with `teammate` in it and its messenger, and a visitor who wrote `contents`. */
 const setUp = async (orgId: string, contents: string[]) => {
   const owner = clientAs(orgId);
-  const teammate = clientAs(orgId, [PERMISSIONS.inboxView, PERMISSIONS.channelView], 'teammate');
+
+  const teammate = clientAs(
+    orgId,
+    [PERMISSIONS.inboxView, PERMISSIONS.inboxAll, PERMISSIONS.channelView],
+    'teammate',
+  );
+
   const channel = await owner.channels.create({ name: 'Support', memberIds: ['teammate'] });
 
   const integration = await owner.integrations.create({
@@ -119,8 +57,10 @@ describe('inbox list', () => {
       unread: 2,
       assignedToMe: 0,
       mentioned: 0,
+      participated: 0,
       unassigned: 2,
       awaitingResponse: 2,
+      overdue: 0,
       channels: [
         {
           id: channel.id,
@@ -167,10 +107,19 @@ describe('inbox list', () => {
     // Answering reads it, so it leaves every count.
     await teammate.conversations.messages.create({ conversationId: first, content: 'On it' });
 
+    expect(
+      (
+        await teammate.conversations.list({
+          filter: rule('participantIds', 'in', ['me']),
+        })
+      ).conversations.map((row) => row.id),
+    ).toEqual([first]);
+
     expect(await teammate.conversations.counts({})).toMatchObject({
       unread: 1,
       assignedToMe: 0,
       awaitingResponse: 1,
+      overdue: 0,
       channels: [
         expect.objectContaining({ personal: true }),
         expect.objectContaining({ unread: 1 }),
@@ -180,6 +129,33 @@ describe('inbox list', () => {
       unread: 0,
       channels: [],
     });
+  });
+
+  it("lists one channel's inbox without the main inbox permission, and refuses the main one", async () => {
+    const { owner, channel, ids } = await setUp('org-ib-main', ['Hello']);
+    const other = await owner.channels.create({ name: 'Sales', memberIds: ['agent'] });
+
+    await owner.channels.addMembers({ id: channel.id, userIds: ['agent'] });
+
+    const agent = clientAs('org-ib-main', [PERMISSIONS.inboxView], 'agent');
+
+    await expect(agent.conversations.list({})).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+      message: `You need the ${PERMISSIONS.inboxAll} permission for the main inbox`,
+    });
+
+    const inChannel = await agent.conversations.list({ channelId: channel.id });
+
+    expect(inChannel.conversations.map((row) => row.id)).toEqual(ids);
+    expect((await agent.conversations.list({ channelId: other.id })).conversations).toEqual([]);
+    // A channel they are not in lists nothing.
+    expect(
+      (
+        await clientAs('org-ib-main', [PERMISSIONS.inboxView], 'stranger').conversations.list({
+          channelId: channel.id,
+        })
+      ).conversations,
+    ).toEqual([]);
   });
 
   it('tags conversations together and filters by tag', async () => {
@@ -194,10 +170,9 @@ describe('inbox list', () => {
       { code: 'FORBIDDEN' },
     );
 
-    expect(await teammate.conversations.setTags({ ids, tagIds: [billing.id] })).toMatchObject([
-      { tagIds: [billing.id] },
-      { tagIds: [billing.id] },
-    ]);
+    expect(
+      await teammate.conversations.changeTags({ ids, action: 'add', tagId: billing.id }),
+    ).toMatchObject([{ tagIds: [billing.id] }, { tagIds: [billing.id] }]);
     expect(
       (await teammate.conversations.list({ filter: rule('tagIds', 'in', [billing.id]) }))
         .totalCount,
@@ -205,7 +180,11 @@ describe('inbox list', () => {
 
     // One conversation the member can't see fails the whole change.
     await expect(
-      teammate.conversations.setTags({ ids: [id, 'unseen'], tagIds: [] }),
+      teammate.conversations.changeTags({
+        ids: [id, 'unseen'],
+        action: 'remove',
+        tagId: billing.id,
+      }),
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
     expect(await teammate.conversations.get({ id })).toMatchObject({ tagIds: [billing.id] });
 
@@ -259,7 +238,7 @@ describe('inbox list', () => {
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 
-  it("keeps a conversation's custom field values as core checks them", async () => {
+  it("keeps a conversation's field values as core checks them", async () => {
     const { owner, teammate, ids } = await setUp('org-ib-fields', ['I need ten seats']);
     const id = ids[0] ?? '';
 
@@ -282,41 +261,41 @@ describe('inbox list', () => {
     });
   });
 
-  it("saves a visitor's contact, custom fields and company on their own lead", async () => {
+  it("saves a visitor's contact, field values and company on their own lead", async () => {
     const { key } = await setUp('org-ib-visitor', []);
 
     created.updates.length = 0;
     created.companies.length = 0;
     created.links.length = 0;
 
-    await post('/connect', { key, customFields: { plan: 'pro' }, company: { name: 'acme' } });
+    await post('/connect', { key, values: { plan: 'pro' }, company: { name: 'acme' } });
     await post('/connect', {
       key,
       identity: { email: 'new@e2e.test' },
-      customFields: { plan: 'team' },
-      company: { name: 'Globex', customFields: { size: 'small' } },
+      values: { plan: 'team' },
+      company: { name: 'Globex', values: { size: 'small' } },
     });
     // An email anyone can type fills in the visitor's own lead and never finds Ada, who has it.
     await post('/connect', {
       key,
       identity: { email: 'ada@e2e.test' },
-      customFields: { plan: 'free' },
+      values: { plan: 'free' },
       company: { name: 'Initech' },
     });
 
     const [, typedNew, , typedAda] = created.updates;
 
     expect(created.updates).toMatchObject([
-      { customFields: { plan: 'pro' } },
+      { values: { plan: 'pro' } },
       { primaryEmail: 'new@e2e.test' },
-      { id: typedNew?.id, customFields: { plan: 'team' } },
+      { id: typedNew?.id, values: { plan: 'team' } },
       { primaryEmail: 'ada@e2e.test' },
-      { id: typedAda?.id, customFields: { plan: 'free' } },
+      { id: typedAda?.id, values: { plan: 'free' } },
     ]);
     expect(created.updates.map(({ id }) => id)).not.toContain('customer-ada');
     // Acme is found by its name in any case; Globex is made with the website's fields.
     expect(created.companies).toMatchObject([
-      { primaryName: 'Globex', customFields: { size: 'small' } },
+      { primaryName: 'Globex', values: { size: 'small' } },
       { primaryName: 'Initech' },
     ]);
     expect(created.links).toEqual([
@@ -324,5 +303,43 @@ describe('inbox list', () => {
       { id: typedNew?.id, companyId: 'company-Globex' },
       { id: typedAda?.id, companyId: 'company-Initech' },
     ]);
+  });
+  it('only confirms a visible conversation to Sales for the member who opened it', async () => {
+    const org = 'org-deal';
+    const { ids } = await setUp(org, ['Quote']);
+    const id = ids[0] ?? '';
+    const agent = [PERMISSIONS.inboxView, PERMISSIONS.inboxAll, PERMISSIONS.channelView];
+    const outsider = clientAs(org, agent, 'outsider');
+    await expect(outsider.conversations.dealSource({ id })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    const tokens = await fakeCoreSessions();
+    const session = await tokens.session(org, 'teammate', agent);
+
+    const response = await api.post('/v1/conversations/dealSource', { id }, session);
+    expect(response.status).toBe(200);
+
+    const { conversationProof: proof } = z
+      .object({ conversationProof: z.string() })
+      .parse(response.body);
+
+    const call = await tokens.sign(
+      'erxes-plugin-call+jwt',
+      {
+        org,
+        plugin: 'sales',
+        permissions: [PERMISSIONS.inboxView],
+        tier: 'pro',
+        access: 'full',
+        saas: false,
+        bundles: [],
+      },
+      'plugin:sales',
+    );
+
+    const denied = await api.post('/deal-source', { proof, userId: 'outsider' }, call);
+    expect(denied.status).toBe(403);
+    const linked = await api.post('/deal-source', { proof, userId: 'teammate' }, call);
+    expect(linked.body).toEqual({ conversationId: id });
   });
 });

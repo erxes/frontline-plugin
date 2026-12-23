@@ -4,8 +4,8 @@ import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router-dom';
 import { ListError } from '~/shared/List.tsx';
 import { CallsHeader } from './CallsHeader.tsx';
-import { AgentStatus } from './QueuesPage.tsx';
-import { CALLS_PATH, durationText, type QueueLive, useQueue } from './queries.ts';
+import { AgentStatus, useMetric } from './QueuesPage.tsx';
+import { CALLS_PATH, type QueueLive, useQueue } from './queries.ts';
 
 /** One of the day's counters as a dashboard tile. */
 const Tile = ({ title, value }: { title: string; value: string }) => (
@@ -62,6 +62,7 @@ const TableSection = ({
 const LiveBoard = ({ live }: { live: QueueLive }) => {
   const { t } = useTranslation('frontline');
   const format = useFormat();
+  const metric = useMetric();
 
   return (
     <>
@@ -75,19 +76,23 @@ const LiveBoard = ({ live }: { live: QueueLive }) => {
           t('abandoned-calls', 'Abandoned'),
           t('talk-time', 'Talk time'),
         ]}
-        rows={live.agents.map((agent) => ({
-          key: agent.extension,
-          cells: [
-            agent.extension,
-            agent.name,
-            <Badge key="status" variant={agent.pausedAt ? 'warning' : 'secondary'}>
-              {agent.pausedAt ? t('agent-paused', 'Paused') : agent.status}
-            </Badge>,
-            format.number(agent.answered),
-            format.number(agent.abandoned),
-            durationText(agent.talkSeconds),
-          ],
-        }))}
+        rows={live.agents.map((agent) => {
+          const paused = agent.status.toLowerCase() === 'paused';
+
+          return {
+            key: agent.extension,
+            cells: [
+              agent.extension,
+              agent.name,
+              <Badge key="status" variant={paused ? 'warning' : 'secondary'}>
+                {paused ? t('agent-paused', 'Paused') : agent.status}
+              </Badge>,
+              metric(agent.answered),
+              metric(agent.abandoned),
+              metric(agent.talkSeconds, 'seconds'),
+            ],
+          };
+        })}
         empty={t('no-agents', 'No agent is in this queue.')}
       />
       <TableSection
@@ -123,6 +128,7 @@ const LiveBoard = ({ live }: { live: QueueLive }) => {
 export const QueuePage = () => {
   const { t } = useTranslation('frontline');
   const format = useFormat();
+  const metric = useMetric();
   const queue = useQueue(useParams().id ?? '');
   const name = queue.data ? queue.data.name || queue.data.queue : '…';
 
@@ -144,34 +150,38 @@ export const QueuePage = () => {
       ) : (
         <ScrollArea>
           <div className="flex flex-col gap-4 p-4">
+            <p className="text-sm text-muted-foreground">
+              {queue.data.accountName} · {queue.data.queue} · {t('pbx-day', 'PBX day through')}{' '}
+              {queue.data.statsAt ? format.dateTime(queue.data.statsAt) : metric(null)}
+              {' · '}
+              {t('live-board-at', 'Live board at')}{' '}
+              {queue.data.liveAt ? format.dateTime(queue.data.liveAt) : metric(null)}
+            </p>
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">
-              <Tile
-                title={t('total-calls', 'Total')}
-                value={format.number(queue.data.totalCalls)}
-              />
+              <Tile title={t('total-calls', 'Total')} value={metric(queue.data.totalCalls)} />
               <Tile
                 title={t('answered-calls', 'Answered')}
-                value={format.number(queue.data.answeredCalls)}
+                value={metric(queue.data.answeredCalls)}
               />
               <Tile
                 title={t('abandoned-calls', 'Abandoned')}
-                value={format.number(queue.data.abandonedCalls)}
+                value={metric(queue.data.abandonedCalls)}
               />
               <Tile
                 title={t('transferred-calls', 'Transferred')}
-                value={format.number(queue.data.transferredCalls)}
+                value={metric(queue.data.transferredCalls)}
               />
               <Tile
                 title={t('average-wait', 'Average wait')}
-                value={durationText(queue.data.avgWait)}
+                value={metric(queue.data.avgWait, 'seconds')}
               />
               <Tile
                 title={t('average-talk', 'Average talk')}
-                value={durationText(queue.data.avgTalk)}
+                value={metric(queue.data.avgTalk, 'seconds')}
               />
               <Tile
                 title={t('sla-rate', 'Service level')}
-                value={`${format.number(queue.data.slaRate)}%`}
+                value={metric(queue.data.slaRate, 'percent')}
               />
             </div>
             {queue.data.live ? (

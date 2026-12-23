@@ -37,6 +37,20 @@ export const downloadFile = (url: string, from: string) =>
 /** Core's storage, at the addresses core gives for a file's upload and download. */
 const storage = providerApi({ name: "Core's storage", baseUrl: config.coreUrl });
 
+/** A file to store: a signed-out visitor's upload, or what a provider or the PBX holds. */
+const Upload = z.object({
+  /** The file's name, URI-encoded, since a header carries only ASCII. */
+  name: z
+    .string()
+    .min(1)
+    .max(1500)
+    .transform((name) => decodeURIComponent(name).trim().slice(0, 500)),
+  contentType: z.string().min(1).max(200),
+  bytes: z
+    .custom<Uint8Array>((value) => value instanceof Uint8Array)
+    .refine((bytes) => bytes.length > 0, 'Send the file'),
+});
+
 /**
  * Stores `bytes` as a file of the organisation in core, and gives it as records keep their files
  * (`Attachment`). Core refuses a type or a size the organisation's file settings don't allow, as
@@ -44,7 +58,7 @@ const storage = providerApi({ name: "Core's storage", baseUrl: config.coreUrl })
  */
 export const storeFile = async (
   orgId: string,
-  { name, contentType, bytes }: { name: string; contentType: string; bytes: Uint8Array },
+  { name, contentType, bytes }: z.output<typeof Upload>,
 ) => {
   const files = core.forOrg(orgId).files;
 
@@ -105,7 +119,7 @@ export const endsWith = (value: SQL, ending: string) =>
   sql`right(${value}, ${ending.length}) = ${ending}`;
 
 /** Whether the attachments in `column` name the core file `id`, at the address core gives it. */
-export const carries = (column: AnyPgColumn, id: string) =>
+export const carries = (column: AnyPgColumn | SQL, id: string) =>
   sql`exists (
     select 1 from jsonb_array_elements(${column}) file
     where ${endsWith(sql`file->>'url'`, downloadPath(id))}
@@ -141,17 +155,6 @@ const MAX_BYTES = 25 * 1024 * 1024;
 /** Reads a signed-out upload's body as bytes. */
 export const rawUpload = express.raw({ type: () => true, limit: MAX_BYTES });
 
-const Upload = z.object({
-  /** The file's name, URI-encoded, since a header carries only ASCII. */
-  name: z
-    .string()
-    .min(1)
-    .max(1500)
-    .transform((name) => decodeURIComponent(name).trim().slice(0, 500)),
-  contentType: z.string().min(1).max(200),
-  bytes: z.instanceof(Buffer).refine((bytes) => bytes.length > 0, 'Send the file'),
-});
-
 /** The file a signed-out visitor sends: its bytes, named in `x-file-name`. */
 export const uploadOf = (req: Request) => {
   const bytes: unknown = req.body;
@@ -173,13 +176,22 @@ export const receiptOf = (owner: string, file: Attachment) =>
 
 const Receipt = z.object({ file: Attachment });
 
-/** The files `receipts` name for `owner`, or null when any is forged, expired or someone else's. */
-export const filesOf = async (owner: string, receipts: string[]) => {
-  const files = await Promise.all(
-    receipts.map(
-      async (receipt) => (await readToken('file receipts', receipt, Receipt, owner))?.file ?? null,
-    ),
-  );
+/**
+ * The files `receipts` name for `owner` (or any of several), or null when any is forged, expired
+ * or someone else's.
+ */
+export const filesOf = async (owner: string | string[], receipts: string[]) => {
+  const owners = [owner].flat();
+
+  const readAs = async (receipt: string) => {
+    const read = await Promise.all(
+      owners.map((each) => readToken('file receipts', receipt, Receipt, each)),
+    );
+
+    return read.find((found) => found !== null)?.file ?? null;
+  };
+
+  const files = await Promise.all(receipts.map(readAs));
 
   const good = files.filter((file) => file !== null);
 

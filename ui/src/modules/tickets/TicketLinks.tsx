@@ -1,4 +1,4 @@
-import { orpc as core } from '@erxes/core-contract/client';
+import { contactSearchQueries } from '@erxes/core-contract/client';
 import {
   IconBuilding,
   IconBuildingStore,
@@ -10,16 +10,15 @@ import {
   IconUserCircle,
   IconUsers,
 } from '@tabler/icons-react';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import {
   Button,
-  companyTitle,
-  customerTitle,
   EntityPicker,
   PanelField,
   PanelSection,
   Popover,
   type TContactContentType,
+  useContactOptions,
 } from 'erxes-ui';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -29,7 +28,7 @@ import { ContactChip } from '~/shared/Person.tsx';
 import { useDebounce } from 'use-debounce';
 import { PickerField, SEARCH_PAUSE_MS, TagBadges, TagsField } from '~/shared/Pickers.tsx';
 import { tagsOf } from '~/shared/reference.ts';
-import { type Ticket, useEditTicket } from './queries.ts';
+import { type Ticket, type TicketRow, type TicketRowActions, useEditTicket } from './queries.ts';
 
 /** The organisation's ticket tags, as erxes-ui's tag lookups take them. */
 export const ticketTags = tagsOf('ticket');
@@ -72,42 +71,6 @@ export const TicketPeople = ({ ticket }: { ticket: Ticket }) => {
   );
 };
 
-/** Core's customers or companies matching a search, asked for once typing pauses, as picker options. */
-const useContactOptions = (contentType: TContactContentType, search: string) => {
-  const [asked] = useDebounce(search, SEARCH_PAUSE_MS);
-  const input = { search: asked || undefined, limit: 20 };
-
-  const customers = useQuery({
-    ...core.customers.list.queryOptions({ input }),
-    enabled: contentType === 'core:customer',
-    placeholderData: keepPreviousData,
-  });
-
-  const companies = useQuery({
-    ...core.companies.list.queryOptions({ input }),
-    enabled: contentType === 'core:company',
-    placeholderData: keepPreviousData,
-  });
-
-  return contentType === 'core:customer'
-    ? {
-        options: (customers.data?.data ?? []).map((row) => ({
-          value: row.id,
-          label: customerTitle(row),
-        })),
-        loading: customers.isPending,
-        error: customers.error,
-      }
-    : {
-        options: (companies.data?.data ?? []).map((row) => ({
-          value: row.id,
-          label: companyTitle(row),
-        })),
-        loading: companies.isPending,
-        error: companies.error,
-      };
-};
-
 /**
  * A customer or company of a ticket or its draft: core's link that opens it beside the page, and
  * a button that picks another from core's list.
@@ -126,7 +89,14 @@ export const ContactField = ({
   const { t } = useTranslation('frontline');
   const [search, setSearch] = useState('');
   const [open, setOpen] = useState(false);
-  const contacts = useContactOptions(contentType, search);
+  const [asked] = useDebounce(search, SEARCH_PAUSE_MS);
+
+  const contacts = useContactOptions(
+    contactSearchQueries,
+    contentType === 'core:customer' ? 'customer' : 'company',
+    value ? [value] : [],
+    asked,
+  );
 
   return (
     <span className="flex min-w-0 flex-1 items-center gap-1 px-2">
@@ -146,7 +116,7 @@ export const ContactField = ({
             />
           }
         >
-          <IconPencil />
+          <IconPencil className="text-muted-foreground" />
         </Popover.Trigger>
         <Popover.Content align="end">
           <EntityPicker
@@ -197,7 +167,7 @@ export const TicketContacts = ({ ticket }: { ticket: Ticket }) => {
 };
 
 /** A department or branch picked in place. */
-const TeamField = ({
+export const TeamField = ({
   kind,
   label,
   value,
@@ -229,6 +199,17 @@ export const TicketTags = ({ tagIds, max }: { tagIds: string[]; max?: number }) 
   <TagBadges tags={ticketTags} tagIds={tagIds} max={max} />
 );
 
+export const TicketTagCell = ({ ticket, act }: { ticket: TicketRow; act: TicketRowActions }) =>
+  ticket.canEdit ? (
+    <TagsField
+      tags={ticketTags}
+      value={ticket.tagIds}
+      onChange={(tagIds) => act.edit(ticket.id, { tagIds })}
+    />
+  ) : (
+    <TicketTags tagIds={ticket.tagIds} />
+  );
+
 /** Its tags, branch and department. */
 export const TicketLabels = ({ ticket }: { ticket: Ticket }) => {
   const { t } = useTranslation('frontline');
@@ -236,14 +217,14 @@ export const TicketLabels = ({ ticket }: { ticket: Ticket }) => {
 
   return (
     <PanelSection title={t('labels', 'Labels')}>
-      <PanelField icon={IconTag} label={t('tags', 'Tags')} cell={false}>
+      <PanelField icon={IconTag} label={t('tags', 'Tags')}>
         <TagsField
           tags={ticketTags}
           value={ticket.tagIds}
           onChange={(tagIds) => edit({ tagIds })}
         />
       </PanelField>
-      <PanelField icon={IconBuildingStore} label={t('branch', 'Branch')} cell={false}>
+      <PanelField icon={IconBuildingStore} label={t('branch', 'Branch')}>
         <TeamField
           kind="branch"
           label={t('branch', 'Branch')}
@@ -251,7 +232,7 @@ export const TicketLabels = ({ ticket }: { ticket: Ticket }) => {
           onChange={(branchId) => edit({ branchId })}
         />
       </PanelField>
-      <PanelField icon={IconSitemap} label={t('department', 'Department')} cell={false}>
+      <PanelField icon={IconSitemap} label={t('department', 'Department')}>
         <TeamField
           kind="department"
           label={t('department', 'Department')}

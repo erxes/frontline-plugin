@@ -2,26 +2,19 @@ import type { InferClientOutputs } from '@orpc/client';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import type { Client } from '@frontline/api';
 import { storedFamily, type TConditionGroup, type TConditionRule } from 'erxes-ui';
-import { useAtom } from 'jotai';
+import { useAtom, useAtomValue } from 'jotai';
 import { z } from 'zod';
 import { orpc } from '~/orpc.ts';
 import { PLUGIN } from '~/plugin.ts';
 import { useChange } from '~/shared/hooks.ts';
 import type { CardSpec } from './cards.ts';
-import type { Period, Section, Visual } from './period.ts';
+import { type Period, type Section, type Visual, useReportRange } from './period.ts';
 import { VISUALS } from './figures.tsx';
 
 export type SavedChart = InferClientOutputs<Client>['reports']['charts']['list'][number];
 
 /** How a card narrows and draws what it counts. */
-export type Look = {
-  visual: Visual;
-  period: Period;
-  from: Date | null;
-  to: Date | null;
-  filter: TConditionGroup | null;
-  fieldId: string | null;
-};
+export type Look = Pick<SavedChart, 'visual' | 'period' | 'from' | 'to' | 'filter' | 'fieldId'>;
 
 const OPERATORS = [
   'eq',
@@ -95,14 +88,17 @@ const cardLook = storedFamily({
   initial: {},
 });
 
-/** A card's look before anyone changes it: its first visual, the last 30 days, no filter. */
-const lookOf = (spec: CardSpec): Look => ({
-  visual: spec.draws === 'list' ? 'table' : VISUALS[spec.draws][0],
-  period: '30',
-  from: null,
-  to: null,
-  filter: null,
-  fieldId: null,
+/** The page period applies to the summary and cards without an override. */
+export const pagePeriod = storedFamily({
+  key: `${PLUGIN}:report-kpi-period`,
+  schema: z
+    .object({
+      period: z.enum(PERIODS),
+      from: z.coerce.date().nullable(),
+      to: z.coerce.date().nullable(),
+    })
+    .refine(({ period, from, to }) => period !== 'custom' || (from && to && from < to)),
+  initial: { period: '30', from: null, to: null },
 });
 
 const chartsKey = orpc.reports.charts.key();
@@ -126,27 +122,49 @@ export const useRemoveChart = () =>
  */
 export const useLook = (spec: CardSpec, chart?: SavedChart) => {
   const [kept, setKept] = useAtom(cardLook(`${spec.section}:${spec.kind}`));
+  const page = useAtomValue(pagePeriod(spec.section));
   const update = useUpdateChart();
 
-  if (chart) {
-    const look: Look = {
-      visual: chart.visual,
-      period: chart.period,
-      from: chart.from,
-      to: chart.to,
-      filter: chart.filter,
-      fieldId: chart.fieldId,
-    };
+  const look: Look = chart
+    ? {
+        visual: chart.visual,
+        period: chart.period,
+        from: chart.from,
+        to: chart.to,
+        filter: chart.filter,
+        fieldId: chart.fieldId,
+      }
+    : {
+        visual: spec.draws === 'list' ? 'table' : VISUALS[spec.draws][0],
+        filter: null,
+        fieldId: null,
+        from: null,
+        to: null,
+        ...kept,
+        ...(kept.period ? { period: kept.period } : page),
+      };
 
-    return {
-      look,
-      change: (patch: Partial<Look>) => update.mutate({ id: chart.id, ...patch }),
-    };
-  }
+  const range = useReportRange(look.period, look);
 
   return {
-    look: { ...lookOf(spec), ...kept },
-    change: (patch: Partial<Look>) => setKept((current) => ({ ...current, ...patch })),
+    look,
+    input: {
+      ...range,
+      filter: look.filter ? JSON.stringify(look.filter) : undefined,
+      fieldId: look.fieldId,
+    },
+    resetPeriod:
+      !chart && kept.period
+        ? () => setKept({ visual: look.visual, filter: look.filter, fieldId: look.fieldId })
+        : undefined,
+    change: (next: Partial<Look>) => {
+      if (chart) return update.mutate({ id: chart.id, ...next });
+      setKept((current) => ({
+        ...current,
+        ...(!current.period && ('from' in next || 'to' in next) ? page : {}),
+        ...next,
+      }));
+    },
   };
 };
 

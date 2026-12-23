@@ -1,9 +1,18 @@
 import { editorText } from 'erxes-ui';
 import { z } from 'zod';
-import { draftsOf, useDraft as useSavedDraft } from '~/shared/drafts.ts';
+import { DraftAttachment, draftsOf, useDraft as useSavedDraft } from '~/shared/drafts.ts';
 import type { Attachment } from '~/shared/Files.tsx';
 import { takesNotesOnly } from '~/shared/kinds.tsx';
 import type { Conversation } from './queries.ts';
+
+export const isCommentThread = ({ kind, externalId }: Conversation) =>
+  kind === 'facebook-post' || (kind === 'instagram' && Boolean(externalId?.startsWith('comment:')));
+
+const Target = z.object({ id: z.string(), mode: z.enum(['reply', 'private', 'note']) });
+const targets = draftsOf('comment-target', Target.nullable());
+
+export const useCommentTarget = (conversationId: string) =>
+  useSavedDraft(targets, conversationId, null);
 
 /** The message a reply answers, and its text as the composer shows it. */
 const Quote = z.object({ id: z.string(), text: z.string() });
@@ -13,14 +22,7 @@ export type Quote = z.infer<typeof Quote>;
 /** One tab's unsent text and files, and for a reply, the message it answers. */
 const Part = z.object({
   html: z.string(),
-  attachments: z.array(
-    z.object({
-      url: z.string(),
-      name: z.string(),
-      type: z.string().optional(),
-      size: z.number().optional(),
-    }),
-  ),
+  attachments: z.array(DraftAttachment),
   quote: Quote.nullable().default(null),
 });
 
@@ -55,10 +57,12 @@ type Sent = { html: string; attachments: Attachment[]; quote: Quote | null; note
  * message goes, and drops the draft once nothing is left; `restore` puts a refused message back
  * in its tab, before anything written since.
  */
-export const useDraft = (conversation: Conversation) => {
-  const { value, save, clear } = useSavedDraft(conversationDrafts, conversation.id, NO_DRAFT);
-  const notesOnly = takesNotesOnly(conversation.kind);
-  const note = notesOnly || value.note;
+export const useDraft = (conversation: Conversation, comment?: { id: string; note: boolean }) => {
+  const key = comment ? `${conversation.id}:${comment.id}` : conversation.id;
+  const { value, save, clear } = useSavedDraft(conversationDrafts, key, NO_DRAFT);
+  // Email replies go through the inline Reply/Forward card on each email, so the bottom box stays Internal note.
+  const notesOnly = takesNotesOnly(conversation.kind) || conversation.kind === 'mail';
+  const note = notesOnly || (comment?.note ?? value.note);
   const part = note ? value.internal : value.reply;
 
   const edit = (update: (current: Part) => Part) =>
@@ -66,6 +70,7 @@ export const useDraft = (conversation: Conversation) => {
 
   return {
     ...part,
+    replyToId: comment?.id ?? part.quote?.id,
     notesOnly,
     note,
     setHtml: (html: string) => edit((current) => ({ ...current, html })),

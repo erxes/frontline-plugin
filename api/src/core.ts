@@ -9,27 +9,29 @@ import { config, PLUGIN } from '#/config.ts';
 export const refusedByCore = (error: unknown) =>
   error instanceof ORPCError && error.status >= 400 && error.status < 500 && error.status !== 401;
 
+const coreWithin = (ms: number) =>
+  createCoreClient({
+    coreUrl: config.coreUrl,
+    plugin: PLUGIN,
+    clientSecret: config.pluginSecret,
+    fetch: (input, init) =>
+      fetch(input, {
+        ...init,
+        signal: AbortSignal.any([AbortSignal.timeout(ms), ...(init?.signal ? [init.signal] : [])]),
+      }),
+  });
+
 /**
  * Core, called as this plugin: `core.forOrg(orgId).customers.get({ id })`.
  * Tokens last 15 minutes and carry the scopes the organisation granted.
  * Call core from the API only, outside request transactions. A call core doesn't answer in
  * `config.outboundMs` fails.
  */
-export const core = createCoreClient({
-  coreUrl: config.coreUrl,
-  plugin: PLUGIN,
-  clientSecret: config.pluginSecret,
-  fetch: (input, init) =>
-    fetch(input, {
-      ...init,
-      signal: AbortSignal.any([
-        AbortSignal.timeout(config.outboundMs),
-        ...(init?.signal ? [init.signal] : []),
-      ]),
-    }),
-});
+export const core = coreWithin(config.outboundMs);
 
-/** The actions members can be granted in core's roles. */
+/** Core, for a call that waits on an agent's whole answer (`agents.pluginAsk`). */
+export const patientCore = coreWithin(config.agentMs);
+
 /** `ids`, each once, in lists of 100: core lists at most 100 at a time. */
 export const chunks = (ids: Iterable<string>) => {
   const unique = [...new Set(ids)];
@@ -39,43 +41,6 @@ export const chunks = (ids: Iterable<string>) => {
   );
 };
 
-export const PERMISSIONS = {
-  /** See the channels you belong to; change the ones you are an admin of. */
-  channelView: 'frontline.channel.view',
-  /** Create channels, and see and change every channel. */
-  channelManage: 'frontline.channel.manage',
-  /** Read every knowledge base topic, category and article. */
-  kbView: 'frontline.knowledgebase.view',
-  /** Create, change and delete topics. */
-  kbTopicManage: 'frontline.knowledgebase_topic.manage',
-  /** Create, change and delete categories. */
-  kbCategoryManage: 'frontline.knowledgebase_category.manage',
-  /** Write, change and delete articles. */
-  kbArticleManage: 'frontline.knowledgebase_article.manage',
-  /** Change the tags and ticket properties every channel shares. */
-  settingsManage: 'frontline.settings.manage',
-  /** See the help centers. */
-  helpCenterView: 'frontline.help_center.view',
-  /** Create, change and delete help centers and connect their domains. */
-  helpCenterManage: 'frontline.help_center.manage',
-  /** Read and answer the conversations of the channels you belong to. */
-  inboxView: 'frontline.inbox.view',
-  /** Send a channel's active surveys into its conversations. */
-  surveySend: 'frontline.survey.send',
-  /** Change the custom fields of the conversations you can read. */
-  conversationEditFields: 'frontline.conversation.edit_fields',
-  /** See the connected pages, bots and mailboxes. */
-  integrationView: 'frontline.integration.view',
-  /** Connect, check and remove pages, bots and mailboxes. */
-  integrationManage: 'frontline.integration.manage',
-  /** See the calls of your channels, and the queues of the PBXs you answer. */
-  callView: 'frontline.call.view',
-  /** Export the tickets and form submissions of your channels in core's Import & export. */
-  recordsExport: 'frontline.records.export',
-  /** Import tickets and form submissions into your channels there. */
-  recordsImport: 'frontline.records.import',
-} as const;
-
 /** The conversation's record type in core: its Activity tab's events and its custom fields. */
 export const CONVERSATION_TIMELINE = 'frontline.conversation';
 
@@ -84,6 +49,8 @@ export const CONVERSATION_EVENTS = {
   started: { type: 'frontline.conversation.started', label: 'Conversation started' },
   assigned: { type: 'frontline.conversation.assigned', label: 'Conversation assigned' },
   statusChanged: { type: 'frontline.conversation.status_changed', label: 'Conversation status' },
+  replyDueSoon: { type: 'frontline.conversation.reply_due_soon', label: 'Reply due soon' },
+  replyOverdue: { type: 'frontline.conversation.reply_overdue', label: 'Reply overdue' },
 } as const;
 
 /**
@@ -129,6 +96,11 @@ export const MESSAGE_RECEIVED = {
   },
   facebook: { type: 'frontline.facebook.message_received', label: 'Facebook message received' },
   instagram: { type: 'frontline.instagram.message_received', label: 'Instagram message received' },
+  messenger: {
+    type: 'frontline.messenger.message_received',
+    label: 'Messenger message received',
+    description: 'A visitor wrote in a website messenger',
+  },
 } as const;
 
 /** What a person's comment under a connected page's or account's post publishes. */
@@ -167,6 +139,74 @@ export const SEND_ACTIONS = {
     label: 'Reply on Instagram',
     description: 'Answers in the chat, or in the comment thread under a post, as the account',
   },
+  messenger: {
+    type: 'frontline.messenger.send_message',
+    label: 'Send Messenger Message',
+    description: "Reply in the visitor's website messenger chat",
+  },
+} as const;
+
+export const META_ACTIONS = {
+  facebook: {
+    commentToDm: {
+      type: 'frontline.facebook.comment_to_dm',
+      label: 'Send details privately on a Facebook comment',
+      description:
+        'Use with Facebook comment received. Match a phrase, send one Messenger message and hand replies to the team.',
+    },
+    privateReply: {
+      type: 'frontline.facebook.private_reply',
+      label: 'Send a private reply on Facebook',
+      description: 'Answers a comment with one Messenger message, within 7 days',
+    },
+    getPost: {
+      type: 'frontline.facebook.get_post',
+      label: 'Get a Facebook post',
+      description: 'Reads the post a comment is under',
+    },
+  },
+  instagram: {
+    commentToDm: {
+      type: 'frontline.instagram.comment_to_dm',
+      label: 'Send details privately on an Instagram comment',
+      description:
+        'Use with Instagram comment received. Match a phrase, send one direct message and hand replies to the team.',
+    },
+    privateReply: {
+      type: 'frontline.instagram.private_reply',
+      label: 'Send a private reply on Instagram',
+      description: 'Answers a comment with one direct message, within 7 days',
+    },
+    getPost: {
+      type: 'frontline.instagram.get_post',
+      label: 'Get an Instagram post',
+      description: 'Reads the post a comment is under',
+    },
+  },
+} as const;
+
+/**
+ * What core sends back to the plugin about a message it gave a core agent
+ * (`modules/inbox/agent.ts`): the answer, or why there is none, and that the agent gave the
+ * conversation to a person.
+ */
+export const AGENT_EVENTS = {
+  finished: 'core.agent.finished',
+  failed: 'core.agent.failed',
+  handedOff: 'core.agent.handed_off',
+} as const;
+
+/**
+ * The kind of agent frontline runs on core's engine (the manifest's `agents`): one row of
+ * `frontline_agents` is one of them, its `instance`.
+ */
+export const CUSTOMER_AGENT = 'customer';
+
+/** What core sends back about a message one of frontline's own agents got, as `AGENT_EVENTS` does. */
+export const OWN_AGENT_EVENTS = {
+  finished: 'core.plugin_agent.finished',
+  failed: 'core.plugin_agent.failed',
+  handedOff: 'core.plugin_agent.handed_off',
 } as const;
 
 /** Tells whoever connected an account that the provider stopped accepting it. */
@@ -183,6 +223,10 @@ export const TICKET_EVENTS = {
   assigned: { type: 'frontline.ticket.assigned', label: 'Ticket assigned' },
   slaWarning: { type: 'frontline.ticket.sla_warning', label: 'Ticket SLA running out' },
   slaBreached: { type: 'frontline.ticket.sla_breached', label: 'Ticket SLA missed' },
+} as const;
+
+export const TICKET_ACTIONS = {
+  create: 'frontline.ticket.create',
 } as const;
 
 /** The record type whose Activity tab shows a channel's events. */
@@ -213,6 +257,25 @@ export const TICKET_REMOVED = 'frontline.ticket.removed';
 export const JOBS = {
   /** Warns assignees before a ticket's SLA runs out, and when it has. */
   sla: { name: 'tickets.sla', cron: '*/5 * * * *' },
+  /**
+   * Keeps the channels' reply rules (`modules/inbox/replyCheck.ts`): warns before a reply is due
+   * and once it is overdue, reassigns what an assignee left unanswered, and assigns waiting
+   * conversations to available members.
+   */
+  replies: { name: 'inbox.replies', cron: '* * * * *' },
+  /** Gives the agent back the conversations whose customer waited too long on a person. */
+  agentTakeBack: { name: 'inbox.agent-take-back', cron: '*/5 * * * *' },
+  /**
+   * Moves core's customer agents to frontline (`modules/agents/copy.ts`) on install, when the
+   * owner approves `agents:run`.
+   */
+  agentMove: {
+    name: 'agents.move',
+    onInstall: true,
+    retry: { attempts: 25, delay: 60, maxDelay: 21_600 },
+  },
+  /** Sends a channel's away message to a customer who wrote while every member was away. */
+  awayReply: { name: 'inbox.away-reply', retry: { attempts: 3, delay: 10, maxDelay: 60 } },
   /** Re-reads pending help center domains from Cloudflare until they are served. */
   domains: { name: 'helpcenter.domains', cron: '*/10 * * * *' },
   /** Publishes the knowledge base articles scheduled for now or earlier. */
@@ -238,9 +301,16 @@ export const JOBS = {
   discordGateway: { name: 'integrations.discord-gateway', cron: '* * * * *' },
   /** Copies a call's recording from the PBX to core's storage. */
   recording: { name: 'calls.recording', retry: { attempts: 5, delay: 60, maxDelay: 1800 } },
+  /** Loads what a repaired account's webhook missed, as the provider keeps it. */
+  history: { name: 'integrations.history', retry: { attempts: 5, delay: 60, maxDelay: 1800 } },
   /** Copies a Facebook or Instagram message's files from Meta's CDN to core's storage. */
   metaFiles: {
     name: 'integrations.meta-files',
+    retry: { attempts: 5, delay: 60, maxDelay: 1800 },
+  },
+  /** Fills a linked customer's missing name and avatar from their provider. */
+  customerPicture: {
+    name: 'integrations.customer-picture',
     retry: { attempts: 5, delay: 60, maxDelay: 1800 },
   },
   /**

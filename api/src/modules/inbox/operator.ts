@@ -1,31 +1,41 @@
+import type { AgentBlock } from '@erxes/core-contract';
 import { eq, inArray, sql } from 'drizzle-orm';
-import { z } from 'zod';
-import { PERMISSIONS } from '#/core.ts';
 import type { Tx } from '#/db/client.ts';
-import { CONVERSATION_OPERATORS, conversations, integrations, messages } from '#/db/inbox.ts';
-import { writes } from '#/orpc.ts';
+import { type CONVERSATION_OPERATORS, conversations, integrations, messages } from '#/db/inbox.ts';
+import { metaText } from '../integrations/providers/metaText.ts';
 import { ADAPTERS } from './adapters.ts';
+import { ANSWERED, waitEnded } from './replyClock.ts';
+import { autoAssign } from './replies.ts';
 import { queueSend } from './post.ts';
-import { inOrder } from '../integrations/provider.ts';
-import { conversationsFor, Ids, signalConversations } from './shared.ts';
-
-/** What the customer reads when a person takes the conversation over from the bot. */
-export const HAND_OFF_MESSAGE = 'A person from the team will answer you here.';
+import { signalConversations } from './shared.ts';
 
 type Target = { id: string; customerId: string };
 
 /**
  * Adds a message from neither the customer nor a member (the bot) to a conversation and sends
- * it like a reply: queued for the adapter's `send`, or delivered on commit. `externalId` makes a
- * retried automation step add nothing. A message that `answers` the customer stops their wait; a
- * hand-off doesn't, as they still wait for the person. Returns false when it is already there.
+ * it like a reply: queued for the adapter's `send`, or delivered on commit. An `id` or
+ * `externalId` the caller derives from what it answers makes a retry add nothing. A message that `answers` the customer stops their wait; an
+ * away message doesn't, as they still wait for the person. A core agent's answer carries the `blocks`
+ * it showed below it. Returns false when it is already there.
  */
 export const addBotMessage = async (
   tx: Tx,
   orgId: string,
   conversation: Target,
   content: string,
-  { externalId, answers = true }: { externalId?: string; answers?: boolean } = {},
+  {
+    id,
+    externalId,
+    agentId,
+    answers = true,
+    blocks = [],
+  }: {
+    agentId?: string;
+    id?: string;
+    externalId?: string;
+    answers?: boolean;
+    blocks?: AgentBlock[];
+  } = {},
 ) => {
   const [integration] = await tx
     .select({ kind: integrations.kind })
@@ -38,11 +48,15 @@ export const addBotMessage = async (
   const [message] = await tx
     .insert(messages)
     .values({
+      id,
       orgId,
       conversationId: conversation.id,
       content,
+      blocks,
       externalId,
+      providerData: agentId ? { agentId } : null,
       deliveryStatus: queued ? 'queued' : 'sent',
+      ...(answers && waitEnded(conversation.id)),
     })
     .onConflictDoNothing()
     .returning({ id: messages.id, createdAt: messages.createdAt });
@@ -52,10 +66,11 @@ export const addBotMessage = async (
   await tx
     .update(conversations)
     .set({
-      content,
+      // The list's preview reads a core agent's markdown as plain text.
+      content: agentId ? metaText(content) : content,
       messageCount: sql`${conversations.messageCount} + 1`,
       lastMessageAt: message.createdAt,
-      ...(answers && { customerRespondedLast: false }),
+      ...(answers && { customerRespondedLast: false, ...ANSWERED }),
     })
     .where(eq(conversations.id, conversation.id));
 
@@ -66,7 +81,7 @@ export const addBotMessage = async (
 
 /**
  * Hands the conversations to a person, so automations stop answering them, or back to the bot.
- * A handover tells the customer. Conversations already with that operator are left alone.
+ * The customer gets no message about it. Conversations already with that operator are left alone.
  */
 export const setOperatorOf = async (
   tx: Tx,
@@ -88,24 +103,22 @@ export const setOperatorOf = async (
       ),
     );
 
-  if (operator === 'person')
-    await inOrder(changed, (row) =>
-      addBotMessage(tx, orgId, row, HAND_OFF_MESSAGE, { answers: false }),
-    );
-
   await signalConversations(tx, orgId, changed);
 };
 
-/** A member hands conversations to a person, or lets the bot answer them again. */
-const setOperator = writes(PERMISSIONS.inboxView)
-  .input(z.object({ ids: Ids, operator: z.enum(CONVERSATION_OPERATORS) }))
-  .output(z.object({ ids: z.array(z.string()) }))
-  .handler(async ({ input, context: { tx, member } }) => {
-    const rows = await conversationsFor(tx, member, input.ids);
-
-    await setOperatorOf(tx, member.orgId, rows, input.operator);
-
-    return { ids: input.ids };
-  });
-
-export const operatorProcedures = { setOperator };
+/**
+ * Hands the conversations to a person, as `setOperatorOf` does, and to an available member
+ * when their channel assigns automatically.
+ */
+export const handToPerson = async (
+  tx: Tx,
+  orgId: string,
+  rows: (Target & { operator: string })[],
+) => {
+  await setOperatorOf(tx, orgId, rows, 'person');
+  await autoAssign(
+    tx,
+    orgId,
+    rows.map((row) => row.id),
+  );
+};

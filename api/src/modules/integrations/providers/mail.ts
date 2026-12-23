@@ -10,8 +10,19 @@ import { logger } from '#/logger.ts';
 import { attachedFile } from '#/modules/files.ts';
 import { isBlockedIp, reachableAddress, reachableLookup } from '#/modules/outbound.ts';
 import { defineProvider, type InboundMessage } from '../provider.ts';
+import { automated } from './mailAutomated.ts';
+import { botText } from './botText.ts';
+import { addressesOf, MailData, replySubject } from './mailData.ts';
 import { readReport, type Reported, sentId, suppressedAmong } from './mailSuppressions.ts';
-import { type SyncState, syncFailure } from './mailSync.ts';
+
+/** Where the last pull left off in INBOX. A new `uidValidity` means the uids started over. */
+export const SyncState = z.object({
+  uidValidity: z.string().min(1),
+  lastUid: z.number().int().nonnegative(),
+});
+
+export const MAIL_REPAIR =
+  'Check IMAP and SMTP settings, then reconnect the mailbox and verify delivery.';
 
 export const Server = z.object({
   host: z.string().trim().min(1).max(255),
@@ -21,9 +32,7 @@ export const Server = z.object({
   user: z.string().trim().min(1).max(320),
 });
 
-const Config = z.object({ imap: Server, smtp: Server });
-
-const Secret = z.object({ imapPassword: z.string(), smtpPassword: z.string() });
+const Secret = z.object({ imapPassword: z.string().min(1), smtpPassword: z.string().min(1) });
 
 /** `Server` as a member types it: an IP must be public, and a name is checked when it's dialed. */
 export const ServerInput = Server.extend({
@@ -32,6 +41,8 @@ export const ServerInput = Server.extend({
     'A public address, not a private one',
   ),
 });
+
+const Config = z.object({ imap: ServerInput, smtp: ServerInput });
 
 /**
  * A member names the host, so it may only be a public address. A socket dials an IP without the
@@ -69,18 +80,30 @@ const smtpTransport = async (smtp: z.infer<typeof Server>, password: string) =>
 const firstAddress = (value: string | string[] | undefined) =>
   Array.isArray(value) ? value[0] : value;
 
-/**
- * What a mail message keeps for its replies: they answer its subject, in its thread. A new mail
- * a member writes keeps its own Message-ID as `root`.
- */
-export const MailData = z.object({ subject: z.string().optional(), root: z.string().optional() });
-
 /** A new Message-ID for a mail `address` sends, on its domain. */
 export const newMessageId = (address: string) =>
   `<${randomUUID()}@${address.split('@').at(-1) ?? 'localhost'}>`;
 
 /** The address a mail thread is with: its id starts with it. */
 const threadAddress = (threadId: string) => threadId.split(' ')[0] ?? threadId;
+
+/** Extracts normalized email addresses from a mailparser address object or array. */
+const parsedAddresses = (
+  header:
+    | { value: { name?: string; address?: string }[] }
+    | { value: { name?: string; address?: string }[] }[]
+    | undefined,
+) => {
+  if (!header) return [];
+
+  const groups = Array.isArray(header) ? header : [header];
+
+  return groups.flatMap((group) =>
+    group.value.flatMap((entry) =>
+      entry.address ? [{ name: entry.name ?? '', address: entry.address.toLowerCase() }] : [],
+    ),
+  );
+};
 
 /** A parsed `Content-Type` header. */
 const ContentType = z.object({ value: z.string(), params: z.record(z.string(), z.string()) });
@@ -111,15 +134,31 @@ export const readMail = async (
   if (!mail.messageId || !sender || sender === address.toLowerCase()) return null;
 
   const root = firstAddress(mail.references) ?? mail.inReplyTo ?? mail.messageId;
+  // mailparser leaves the text empty for an HTML part beside files, with no plain text part.
+  const text = mail.text || (mail.html ? convert(mail.html, { wordwrap: false }) : '');
+
+  const references = Array.isArray(mail.references)
+    ? mail.references
+    : mail.references
+      ? [mail.references]
+      : [];
 
   return {
     message: {
       threadId: `${sender} ${root}`,
       messageId: mail.messageId,
       author: { externalId: sender, name: from?.name || sender, email: sender },
-      // mailparser leaves the text empty for an HTML part beside files, with no plain text part.
-      text: mail.text || (mail.html ? convert(mail.html, { wordwrap: false }) : ''),
-      providerData: { subject: mail.subject, root } satisfies z.infer<typeof MailData>,
+      text,
+      forAgent: Boolean(text.trim()) && !automated(mail.headers),
+      providerData: {
+        subject: mail.subject,
+        root,
+        inReplyTo: mail.inReplyTo ?? null,
+        references,
+        from: [{ name: from?.name ?? '', address: sender }],
+        to: parsedAddresses(mail.to),
+        cc: parsedAddresses(mail.cc),
+      } satisfies MailData,
       attachments: [],
       files: mail.attachments.map((part) => ({
         name: part.filename ?? 'attachment',
@@ -185,7 +224,9 @@ export const pullMail = async (
 
       const uidValidity = String(mailbox.uidValidity);
 
-      if (!state || state.uidValidity !== uidValidity)
+      if (state && state.uidValidity !== uidValidity) throw new Error('INBOX identifiers changed');
+
+      if (!state)
         return {
           messages: [],
           suppressed: [],
@@ -198,9 +239,8 @@ export const pullMail = async (
       const found = await client.search({ uid: `${state.lastUid + 1}:*` }, { uid: true });
 
       // A failed search gives false or nothing.
-      const fresh = (Array.isArray(found) ? found : [])
-        .filter((uid) => uid > state.lastUid)
-        .toSorted((a, b) => a - b);
+      if (!Array.isArray(found)) throw new Error('INBOX search failed');
+      const fresh = found.filter((uid) => uid > state.lastUid).toSorted((a, b) => a - b);
 
       if (fresh.length === 0) return { messages, suppressed, state };
 
@@ -265,17 +305,15 @@ export const checkMail = async (config: z.infer<typeof Config>, secret: z.infer<
 
     return null;
   } catch (error) {
-    return error instanceof Error ? error.message : 'The mail server refused the login';
+    logger.warn({ err: error }, 'mail login failed');
+
+    return MAIL_REPAIR;
   }
 };
 
-/** A reply's subject: the one it answers, with one `Re:`. */
-const replySubject = (subject: string) =>
-  !subject || /^re:/i.test(subject) ? subject : `Re: ${subject}`;
-
-/** Refuses an address that bounced or reported spam. */
-const checkSuppressed = async (orgId: string, address: string) => {
-  const [blocked] = await withOrg(orgId, (tx) => suppressedAmong(tx, [address]));
+/** Refuses any recipient address that bounced or reported spam. */
+const checkSuppressed = async (orgId: string, addresses: string[]) => {
+  const [blocked] = await withOrg(orgId, (tx) => suppressedAmong(tx, addresses));
 
   if (blocked) throw new Error(`${blocked} bounced or reported spam, so it isn't mailed`);
 };
@@ -285,24 +323,35 @@ export const mail = defineProvider({
   name: 'mail',
   Config,
   Secret,
-  // A mailbox that logs in but keeps failing to sync stays broken until a sync gets through.
-  check: async ({ config, secret, row }) =>
-    (await checkMail(config, secret)) ?? syncFailure(row.syncState),
-  // A mail goes to the address its thread is with, which a customer with two addresses needs.
+  check: async ({ config, secret, row }) => {
+    SyncState.parse(row.syncState);
+
+    return checkMail(config, secret);
+  },
+  // A mail goes to explicit recipients when given, else the address its thread is with.
   send: async ({ config, secret, row }, message) => {
-    const to = threadAddress(message.threadId);
+    const own = MailData.safeParse(message.providerData ?? {}).data;
+    const prev = MailData.safeParse(message.replyTo?.providerData ?? {}).data;
+    const explicitTo = addressesOf(own?.to);
 
-    await checkSuppressed(row.orgId, to);
+    const toList =
+      explicitTo.length > 0 ? explicitTo : [threadAddress(message.threadId) || message.to];
 
-    // A mail that starts a thread brings its own subject and Message-ID.
-    const started = message.replyTo
-      ? undefined
-      : MailData.safeParse(message.providerData ?? {}).data;
+    const ccList = addressesOf(own?.cc);
+    const bccList = addressesOf(own?.bcc);
 
-    const { subject = '', root } =
-      MailData.safeParse(message.replyTo?.providerData ?? {}).data ?? {};
+    await checkSuppressed(row.orgId, [...toList, ...ccList, ...bccList]);
 
     const answered = message.replyTo?.externalId;
+    const root = own?.root ?? prev?.root;
+
+    const prevRefs = prev?.references
+      ? Array.isArray(prev.references)
+        ? prev.references
+        : [prev.references]
+      : [];
+
+    const subject = own?.subject ?? replySubject(prev?.subject ?? '');
 
     const attachments = await Promise.all(
       message.attachments.map(async (file) => {
@@ -316,19 +365,25 @@ export const mail = defineProvider({
       }),
     );
 
-    const messageId = started?.root ?? newMessageId(row.externalId);
+    const messageId = (!answered ? own?.root : undefined) ?? newMessageId(row.externalId);
+
+    const references = [
+      ...new Set([...prevRefs, root, answered].filter((id): id is string => Boolean(id))),
+    ];
 
     await (
       await smtpTransport(config.smtp, secret.smtpPassword)
     ).sendMail({
       from: { name: row.name, address: row.externalId },
-      to,
-      subject: started ? (started.subject ?? '') : replySubject(subject),
+      to: toList.length === 1 ? toList[0] : toList,
+      ...(ccList.length > 0 ? { cc: ccList } : {}),
+      ...(bccList.length > 0 ? { bcc: bccList } : {}),
+      subject,
       ...sentId(messageId),
-      text: message.text,
+      text: botText(message),
       html: message.html ?? undefined,
       inReplyTo: answered,
-      references: [...new Set([root, answered].filter((id) => id !== undefined))],
+      references,
       attachments,
     });
 
@@ -339,7 +394,7 @@ export const mail = defineProvider({
   react: async ({ config, secret, row }, { threadId, message, emojis }) => {
     const to = threadAddress(threadId);
 
-    await checkSuppressed(row.orgId, to);
+    await checkSuppressed(row.orgId, [to]);
 
     const { subject = '', root } = MailData.safeParse(message.providerData ?? {}).data ?? {};
 

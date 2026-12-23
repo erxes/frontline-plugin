@@ -11,8 +11,10 @@ import {
   IconTrash,
   IconUser,
 } from '@tabler/icons-react';
+import type { InferClientInputs } from '@orpc/client';
 import { useMutation } from '@tanstack/react-query';
-import { CATEGORY_ICON } from '~/shared/icons.ts';
+import type { Client } from '@frontline/api';
+import { categoryIcon } from './categoryIcon.ts';
 import {
   Button,
   IconPicker,
@@ -87,21 +89,16 @@ export const CategoryActions = ({ contentId }: TRecordSlotProps) => {
   );
 };
 
-type CategoryEdit = {
-  title?: string;
-  description?: string;
-  code?: string;
-  icon?: string | null;
-  topicId?: string;
-  parentId?: string | null;
-};
-
 /** The category's fields, edited in place by category managers. */
 const CategoryFields = ({ category }: { category: Category }) => {
   const { t } = useTranslation('frontline');
   const can = useKbAccess();
   const update = useMutation(orpc.knowledgebase.categories.update.mutationOptions(useKbChange()));
-  const edit = (fields: CategoryEdit) => update.mutate({ id: category.id, ...fields });
+
+  const edit = (
+    fields: Omit<InferClientInputs<Client>['knowledgebase']['categories']['update'], 'id'>,
+  ) => update.mutate({ id: category.id, ...fields });
+
   const scope = `frontline-kb-category.${category.id}`;
 
   return (
@@ -137,7 +134,7 @@ const CategoryFields = ({ category }: { category: Category }) => {
       <PanelField icon={IconIcons} label={t('icon', 'Icon')} cell={false}>
         <IconPicker
           aria-label={t('icon', 'Icon')}
-          value={category.icon ?? CATEGORY_ICON}
+          value={categoryIcon(category.icon)}
           onValueChange={(icon) => edit({ icon })}
           className="w-min"
         />

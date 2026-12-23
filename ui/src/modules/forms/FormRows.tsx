@@ -2,6 +2,7 @@ import {
   IconAddressBook,
   IconCalendarUp,
   IconCircles,
+  IconClock,
   IconDots,
   IconEye,
   IconLetterCase,
@@ -25,7 +26,7 @@ import { RowDate } from '~/shared/List.tsx';
 import { ActionsMenu, RowActions, TextCell } from '~/shared/Records.tsx';
 import type { Paging } from '~/shared/paging.ts';
 import { column as columnOf, DateCell, PagedRows } from '~/shared/Table.tsx';
-import { FormName, StatusBadge, useFormActions } from './FormCells.tsx';
+import { FormName, LastAnswer, StatusBadge, useFormActions } from './FormCells.tsx';
 import { FORM_STATUSES, type Form, formTags, useEditForm, useStatusNames } from './useForms.ts';
 import { MemberLine } from '~/shared/Person.tsx';
 import { TagBadges, TagsField } from '~/shared/Pickers.tsx';
@@ -49,7 +50,10 @@ const RowMenu = ({ form }: { form: Form }) => {
   );
 };
 
-/** One form: its name, channel, how many sent it, its author, when it changed, and its menu. */
+/**
+ * One form: its name, channel, how many sent it and who sent it last, its author, when it changed,
+ * and its menu.
+ */
 const FormRow = ({ form }: { form: Form }) => {
   const { t } = useTranslation('frontline');
 
@@ -66,6 +70,9 @@ const FormRow = ({ form }: { form: Form }) => {
           defaultValue: '{{count}} sent',
           count: form.submissionCount,
         })}
+      </span>
+      <span className="hidden w-48 shrink-0 lg:flex">
+        <LastAnswer form={form} />
       </span>
       <span className="hidden w-36 shrink-0 md:block">
         <MemberLine id={form.createdBy} />
@@ -154,6 +161,11 @@ const useColumns = (manage: boolean): RecordTableColumnDef<Form>[] => {
     )),
     column('submissionCount', t('form-submissions', 'Submissions'), IconSend, 120, (form) => (
       <RecordTableInlineCell>{form.submissionCount}</RecordTableInlineCell>
+    )),
+    column('lastSubmittedAt', t('form-last-answer', 'Last answer'), IconClock, 220, (form) => (
+      <RecordTableInlineCell>
+        <LastAnswer form={form} />
+      </RecordTableInlineCell>
     )),
     column('viewCount', t('form-views', 'Views'), IconEye, 100, (form) => (
       <RecordTableInlineCell>{form.viewCount}</RecordTableInlineCell>

@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { MessengerApi, Settings, Ticket, TicketForms } from '../api.ts';
-import { Identify } from '../Composer.tsx';
+import { Identify } from '../compose/Composer.tsx';
 import { timeOf } from '../hours.ts';
-import { Bar, Files, Loading } from '../Thread.tsx';
+import { Bar, Files } from '../Thread.tsx';
+import { Loading } from '../lazy.tsx';
 import { useText } from '../../shared/text.ts';
 import type { MessengerState } from '../useMessenger.ts';
 import { TicketForm } from './TicketForm.tsx';
@@ -55,11 +56,12 @@ const TicketList = ({
             {ticket.description && <p>{ticket.description}</p>}
             {ticket.attachments.length > 0 && <Files files={ticket.attachments} urlOf={urlOf} />}
             {ticket.comments.length > 0 && (
-              <ol class="fl-comments" aria-label={t('From the team')}>
+              <ol class="fl-comments" aria-label={t('Comments')}>
                 {ticket.comments.map((comment) => (
                   <li key={comment.id}>
                     <small>
-                      {t('The team')} · {timeOf(comment.createdAt, settings.language, t)}
+                      {comment.byTeam ? t('The team') : (comment.name ?? t('Customer'))} ·{' '}
+                      {timeOf(comment.createdAt, settings.language, t)}
                     </small>
                     <p>{comment.body}</p>
                   </li>

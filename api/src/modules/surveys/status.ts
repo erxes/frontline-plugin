@@ -1,7 +1,8 @@
 import { ORPCError } from '@orpc/server';
 import { inArray } from 'drizzle-orm';
 import { z } from 'zod';
-import { PERMISSIONS, SURVEY_EVENTS } from '#/core.ts';
+import { SURVEY_EVENTS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { SURVEY_STATUSES, surveys } from '#/db/surveys.ts';
 import { writes } from '#/orpc.ts';
 import { Ids } from '../fields.ts';
@@ -32,6 +33,7 @@ const SUMMARIES: Record<Status, string> = {
  * move clears it.
  */
 const setStatus = writes(PERMISSIONS.channelView)
+  .route({ summary: 'Move surveys to a status, all or none; a rejection keeps its reason' })
   .input(
     z.object({
       ids: Ids,

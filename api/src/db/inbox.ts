@@ -1,4 +1,4 @@
-import type { CustomValue } from '@erxes/core-contract';
+import type { MessageBlock } from './blocks.ts';
 import { sql } from 'drizzle-orm';
 import {
   boolean,
@@ -13,9 +13,10 @@ import {
   unique,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
+import { agents } from './agents.ts';
 import { channels } from './schema.ts';
 import { tags } from './tags.ts';
-import { type StoredFile, id, stamps, table } from './table.ts';
+import { type FieldValues, type StoredFile, id, stamps, table } from './table.ts';
 
 /**
  * Where a channel's conversations come from: a messenger on a website, a Facebook page, a
@@ -23,6 +24,10 @@ import { type StoredFile, id, stamps, table } from './table.ts';
  * (`api/src/modules/inbox/adapters.ts`), and `config` is that adapter's settings, parsed by its
  * schema. Secrets live encrypted in the adapter's own tables, never here. Deleting the channel
  * deletes its integrations; moving one to another channel takes its conversations along.
+ *
+ * A connected account, such as a Facebook page, may be in several channels, one integration in
+ * each. Its oldest active integration receives its conversations, and they show in every channel
+ * where the account has an active integration (`api/src/modules/inbox/shownIn.ts`).
  */
 export const integrations = table(
   'integrations',
@@ -34,6 +39,19 @@ export const integrations = table(
     name: text().notNull(),
     isActive: boolean().notNull().default(true),
     config: jsonb().$type<Record<string, unknown>>().notNull().default({}),
+    /** The connected account it takes conversations through, as `config` names it, or null. */
+    accountId: text().generatedAlwaysAs(sql`"config" ->> 'accountId'`),
+    /**
+     * The agent that answers the integration's conversations while their `operator` is `bot`, or
+     * null for none. A row from before agents were frontline's names a core agent until
+     * `modules/agents/copy.ts` copies it, so the key to `frontline_agents` is not valid yet.
+     */
+    agentId: text(),
+    /**
+     * How many minutes a customer waits on a person before the agent answers again, or null to
+     * leave it to the person.
+     */
+    agentTakeBackMinutes: integer(),
     ...stamps(),
   },
   (t) => [
@@ -42,10 +60,21 @@ export const integrations = table(
       columns: [t.orgId, t.channelId],
       foreignColumns: [channels.orgId, channels.id],
     }).onDelete('cascade'),
+    foreignKey({
+      name: 'frontline_integrations_agent_fkey',
+      columns: [t.agentId],
+      foreignColumns: [agents.id],
+    }).onDelete('set null'),
     unique('frontline_integrations_org_id_key').on(t.orgId, t.id),
     // What a conversation's foreign key names, so a conversation's channel is always its integration's.
     unique('frontline_integrations_org_channel_id_key').on(t.orgId, t.channelId, t.id),
     index('frontline_integrations_org_channel_idx').on(t.orgId, t.channelId),
+    // An account joins a channel once; it also finds an account's integrations.
+    uniqueIndex('frontline_integrations_org_account_channel_key').on(
+      t.orgId,
+      t.accountId,
+      t.channelId,
+    ),
   ],
 );
 
@@ -68,6 +97,8 @@ export const conversations = table(
     integrationId: text().notNull(),
     /** A core customer id, found or made through `customerLinks`. */
     customerId: text().notNull(),
+    /** The signed-in customer the agent may act for, from their first message it got. */
+    agentCustomerId: text(),
     externalId: text(),
     status: text({ enum: CONVERSATION_STATUSES }).notNull().default('new'),
     operator: text({ enum: CONVERSATION_OPERATORS }).notNull().default('bot'),
@@ -96,10 +127,21 @@ export const conversations = table(
     lastMessageAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     firstRespondedAt: timestamp({ withTimezone: true }),
     firstRespondedBy: text(),
+    /** When the assignee got it, which their `reassignAfterMinutes` counts from at the latest. */
+    assignedAt: timestamp({ withTimezone: true }),
+    /**
+     * Since when the customer waits on a reply: their first message no member or bot answered
+     * yet; null while nobody waits or once it is resolved.
+     */
+    waitingSince: timestamp({ withTimezone: true }),
+    /** When the waiting customer's reply is due by the channel's `replyPolicy`, if it keeps one. */
+    replyDueAt: timestamp({ withTimezone: true }),
+    replyWarnedAt: timestamp({ withTimezone: true }),
+    replyBreachedAt: timestamp({ withTimezone: true }),
     resolvedAt: timestamp({ withTimezone: true }),
     resolvedBy: text(),
-    /** Values of the custom fields core keeps for `frontline.conversation`, by field id. */
-    propertiesData: jsonb().$type<Record<string, CustomValue>>().notNull().default({}),
+    /** Values of `frontline.conversation`'s Data Extensions fields, by field id. */
+    propertiesData: jsonb().$type<FieldValues>().notNull().default({}),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp({ withTimezone: true })
       .notNull()
@@ -134,6 +176,10 @@ export const conversations = table(
       .where(sql`${t.status} <> 'resolved'`),
     index('frontline_conversations_org_customer_idx').on(t.orgId, t.customerId),
     index('frontline_conversations_org_assignee_idx').on(t.orgId, t.assigneeId),
+    // The reply check reads the conversations that wait, a minute at a time.
+    index('frontline_conversations_org_waiting_idx')
+      .on(t.orgId, t.waitingSince)
+      .where(sql`${t.waitingSince} is not null`),
     // Reports count the conversations started in a period.
     index('frontline_conversations_org_created_idx').on(t.orgId, t.createdAt),
     index('frontline_conversations_mentioned_user_ids_idx').using('gin', t.mentionedUserIds),
@@ -165,6 +211,8 @@ export const messages = table(
     /** A member's rich text, sanitized, or null for plain text; `content` is its text. */
     html: text(),
     attachments: jsonb().$type<StoredFile[]>().notNull().default([]),
+    /** What a core agent showed below its answer: pictures, products, links and payment links. */
+    blocks: jsonb().$type<MessageBlock[]>().notNull().default([]),
     internal: boolean().notNull().default(false),
     /** A core customer id. */
     customerId: text(),
@@ -185,6 +233,13 @@ export const messages = table(
     queuedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     providerData: jsonb().$type<Record<string, unknown>>(),
     customerReadAt: timestamp({ withTimezone: true }),
+    /**
+     * How long the customer had waited when this reply, a member's or the bot's, ended their
+     * wait, and whether it came by the channel's target; null for any other message, and
+     * `replyOnTime` null without a target.
+     */
+    waitedSeconds: integer(),
+    replyOnTime: boolean(),
     pinnedAt: timestamp({ withTimezone: true }),
     pinnedBy: text(),
     editedAt: timestamp({ withTimezone: true }),
@@ -273,6 +328,8 @@ export const customerLinks = table(
     /** A core customer id. */
     customerId: text().notNull(),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    /** When the provider was asked for the person's profile picture; null until it is. */
+    pictureAskedAt: timestamp({ withTimezone: true }),
   },
   (t) => [
     primaryKey({
@@ -280,6 +337,30 @@ export const customerLinks = table(
       columns: [t.orgId, t.source, t.externalId],
     }),
     index('frontline_customer_links_org_customer_idx').on(t.orgId, t.customerId),
+  ],
+);
+
+export const CONTACT_KINDS = ['customer', 'company'] as const;
+
+/**
+ * A core customer or company merged into another, which `keptId` names, always the latest kept
+ * one. A messenger visitor's token still names the merged id, so a returning visitor reads here
+ * whom they are now; the `frontline_follow_merge` trigger turns any row written with a merged id
+ * into the kept one (migration 0045).
+ */
+export const contactMerges = table(
+  'contact_merges',
+  {
+    orgId: text().notNull(),
+    kind: text({ enum: CONTACT_KINDS }).notNull(),
+    mergedId: text().notNull(),
+    keptId: text().notNull(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: 'frontline_contact_merges_pkey', columns: [t.orgId, t.kind, t.mergedId] }),
+    index('frontline_contact_merges_org_kept_idx').on(t.orgId, t.kind, t.keptId),
+    check('frontline_contact_merges_kind_check', sql`${t.kind} in ('customer', 'company')`),
   ],
 );
 
@@ -307,5 +388,26 @@ export const conversationTags = table(
       foreignColumns: [tags.orgId, tags.id],
     }).onDelete('cascade'),
     index('frontline_conversation_tags_org_tag_idx').on(t.orgId, t.tagId),
+  ],
+);
+
+export const AVAILABILITIES = ['available', 'away'] as const;
+
+/**
+ * Whether a member takes conversations now. Auto-assignment and reassignment pass over one who
+ * is away; a member with no row is available.
+ */
+export const memberAvailability = table(
+  'member_availability',
+  {
+    orgId: text().notNull(),
+    /** A core user id. */
+    userId: text().notNull(),
+    status: text({ enum: AVAILABILITIES }).notNull(),
+    changedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: 'frontline_member_availability_pkey', columns: [t.orgId, t.userId] }),
+    check('frontline_member_availability_status_check', sql`${t.status} in ('available', 'away')`),
   ],
 );

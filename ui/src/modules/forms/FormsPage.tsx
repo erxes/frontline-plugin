@@ -1,9 +1,10 @@
+import { PageCustomers } from '~/shared/Person.tsx';
+import { usePageCustomers } from '~/shared/customers.ts';
 import { memberQueries } from '@erxes/core-contract/client';
 import {
   IconAddressBook,
   IconCalendarPlus,
   IconCalendarUp,
-  IconCircles,
   IconEye,
   IconForms,
   IconLetterCase,
@@ -12,6 +13,7 @@ import {
   IconTag,
 } from '@tabler/icons-react';
 import {
+  Button,
   DisplayMenu,
   ListFilter,
   PageContainer,
@@ -22,12 +24,12 @@ import {
   ViewBar,
 } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
-import { useChannels } from '@/channels/useChannels.ts';
 import { FORM_TYPE } from '~/plugin.ts';
 import { useManagedChannels } from '~/shared/ChannelSelect.tsx';
 import { ArchiveButtons } from '~/shared/ArchiveButtons.tsx';
 import { AppHeader } from '~/shared/Header.tsx';
-import { CreateButton, ListEmpty, ListError, LoadPage } from '~/shared/List.tsx';
+import { CreateButton, ListEmpty, ListError, PagedList } from '~/shared/List.tsx';
+import { useListParams } from '~/shared/listPath.ts';
 import { DeleteButton, ListSelectionBar, SelectionBar } from '~/shared/Records.tsx';
 import { useSetFormStatus } from './FormCells.tsx';
 import { FormList, FormsTable } from './FormRows.tsx';
@@ -40,6 +42,7 @@ import {
   useLoadTypeNames,
   useStatusNames,
 } from './useForms.ts';
+import { useChannelField } from '~/shared/channelField.ts';
 
 const LIST = 'frontline-forms';
 
@@ -71,7 +74,7 @@ const useFields = (): TListFilterField[] => {
   const { t } = useTranslation('frontline');
   const statuses = useStatusNames();
   const loadTypes = useLoadTypeNames();
-  const channels = useChannels().data?.channels ?? [];
+  const channelField = useChannelField();
 
   return [
     { path: 'subject.name', label: t('name', 'Name'), type: 'text', icon: IconLetterCase },
@@ -88,13 +91,7 @@ const useFields = (): TListFilterField[] => {
       icon: IconProgressCheck,
       options: FORM_STATUSES.map((status) => ({ value: status, label: statuses[status] })),
     },
-    {
-      path: 'subject.channelId',
-      label: t('channel', 'Channel'),
-      type: 'select',
-      icon: IconCircles,
-      options: channels.map((channel) => ({ value: channel.id, label: channel.name })),
-    },
+    ...channelField,
     {
       path: 'subject.loadType',
       label: t('form-load-type', 'Shows as'),
@@ -127,26 +124,45 @@ const useFields = (): TListFilterField[] => {
 };
 
 /**
- * The forms of the member's channels under core's list bar, grouped by status or as a table (the
- * Display menu), newest first and a page at a time. A form opens in core's side panel, and New
+ * The forms of the member's channels, under core's list bar, grouped by status or as a table (the
+ * Display menu), newest first and a page at a time. A form opens in core's side panel, and Create
  * form drafts one there.
  */
 export const FormsPage = () => {
+  const list = useForms();
+
+  const customers = usePageCustomers(
+    list.data?.pages.map((page) => page.forms.map((form) => form.lastSubmittedBy)),
+  );
+
+  return (
+    <PageCustomers value={customers}>
+      <Forms list={list} />
+    </PageCustomers>
+  );
+};
+
+const Forms = ({ list }: { list: ReturnType<typeof useForms> }) => {
   const { t } = useTranslation('frontline');
   const { openNew } = useOpenRecord();
   const [display] = useListDisplay(LIST, DISPLAYS);
   const canCreate = useManagedChannels().length > 0;
 
-  const list = useForms();
+  const filter = JSON.stringify(useListParams());
   const { rows: forms, totalCount, isPending, error } = list;
 
   const manage = forms.some((form) => form.canManage);
+  // The panel asks which channel the form joins.
   const create = () => openNew(FORM_TYPE, {});
 
   return (
     <PageContainer>
       <AppHeader icon={IconForms} app={{ label: t('forms', 'Forms') }}>
-        <CreateButton allowed={canCreate} label={t('new-form', 'New form')} onClick={create} />
+        <CreateButton
+          allowed={canCreate}
+          label={t('create-form', 'Create form')}
+          onClick={create}
+        />
       </AppHeader>
       <ViewBar allLabel={t('all-forms', 'All forms')}>
         <ListFilter
@@ -169,15 +185,17 @@ export const FormsPage = () => {
             'no-forms-description',
             'Build a form to gather leads and feedback on your site.',
           )}
+          action={canCreate && <Button onClick={create}>{t('create-form', 'Create form')}</Button>}
         />
       ) : display === 'table' ? (
-        <FormsTable forms={forms} manage={manage} paging={list}>
+        <FormsTable key={filter} forms={forms} manage={manage} paging={list}>
           {manage && <SelectionBar>{bulk}</SelectionBar>}
         </FormsTable>
       ) : (
-        <RecordList.Provider listId={LIST}>
-          {isPending ? <RecordList.Skeleton /> : <FormList forms={forms} />}
-          <LoadPage paging={list} />
+        <RecordList.Provider key={filter} listId={LIST}>
+          <PagedList paging={list}>
+            {isPending ? <RecordList.Skeleton /> : <FormList forms={forms} />}
+          </PagedList>
           {manage && (
             <ListSelectionBar shown={forms.map((form) => form.id)}>{bulk}</ListSelectionBar>
           )}

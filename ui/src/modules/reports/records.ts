@@ -1,12 +1,6 @@
 import { contactQueries, memberQueries } from '@erxes/core-contract/client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  customerTitle,
-  memberName,
-  type TConditionGroup,
-  type TConditionRule,
-  useFormat,
-} from 'erxes-ui';
+import { customerTitle, memberName, type TConditionGroup, type TConditionRule } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { useCallStatusNames, useDirectionNames } from '@/calls/CallFields.tsx';
 import { durationText } from '@/calls/queries.ts';
@@ -17,6 +11,7 @@ import { CALL_TYPE, CONVERSATION_TYPE, TICKET_TYPE } from '~/plugin.ts';
 import { useKindNames } from '~/shared/kinds.tsx';
 import { between } from '~/shared/listPath.ts';
 import { choicesQuery } from '~/shared/reference.ts';
+import { useReportDate } from './period.ts';
 import type { Records } from './cards.ts';
 
 /** A list row's cell: text, or a member or a customer, shown and downloaded by name. */
@@ -67,11 +62,10 @@ export const listFilter = (
 /** The words a list's cells need. */
 export const useListLabels = () => {
   const { t } = useTranslation('frontline');
-  const format = useFormat();
 
   return {
     t,
-    date: (date: Date | null) => (date ? format.date(date, 'yyyy-MM-dd HH:mm') : ''),
+    date: useReportDate(),
     kinds: useKindNames(),
     conversationStatuses: useStatusNames(),
     priorities: usePriorityNames(),

@@ -1,11 +1,20 @@
-import { IconCopy, IconTrash } from '@tabler/icons-react';
+import {
+  type Icon,
+  IconArchive,
+  IconCircleCheck,
+  IconCircleDashed,
+  IconClock,
+  IconCopy,
+  IconTrash,
+} from '@tabler/icons-react';
 import { useMutation } from '@tanstack/react-query';
-import { Badge, Button, Select, toast, useOpenRecord } from 'erxes-ui';
+import { Badge, buttonVariants, Select, toast } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
 import { orpc } from '~/orpc.ts';
-import { KB_ARTICLE_TYPE } from '~/plugin.ts';
+import { RowPicker } from '~/shared/Pickers.tsx';
 import type { RowAction } from '~/shared/Records.tsx';
-import { CategorySelect } from './CategoryTree.tsx';
+import { CategoryLabel, CategorySelect } from './CategoryTree.tsx';
 import { useDeleteArticles } from './useKbDeletes.ts';
 import {
   ARTICLE_STATUSES,
@@ -14,6 +23,7 @@ import {
   useKbAccess,
   useKbChange,
   useStatusNames,
+  articlePath,
 } from './useKnowledgeBase.ts';
 
 /** What a row and the panel show of an article: enough to name it, file it and move it. */
@@ -25,6 +35,27 @@ const badges = {
   publish: 'success',
   archived: 'muted',
 } as const satisfies Record<ArticleStatus, string>;
+
+const icons = {
+  draft: IconCircleDashed,
+  scheduled: IconClock,
+  publish: IconCircleCheck,
+  archived: IconArchive,
+} as const satisfies Record<ArticleStatus, Icon>;
+
+const tones = {
+  draft: 'text-muted-foreground',
+  scheduled: 'text-info-text',
+  publish: 'text-success-text',
+  archived: 'text-muted-foreground',
+} as const satisfies Record<ArticleStatus, string>;
+
+/** The status as its icon, for a list row and its group. */
+export const StatusIcon = ({ status }: { status: ArticleStatus }) => {
+  const StatusGlyph = icons[status];
+
+  return <StatusGlyph aria-hidden className={`size-4 shrink-0 ${tones[status]}`} />;
+};
 
 /** The status as a badge. */
 export const StatusBadge = ({ status }: { status: ArticleStatus }) => (
@@ -70,24 +101,24 @@ export const useArticleActions = (article: ArticleRef): RowAction[] => {
   ];
 };
 
-/** The title opens the article in core's side panel. */
-export const ArticleTitle = ({ article }: { article: ArticleRef }) => {
-  const { open } = useOpenRecord();
-
-  return (
-    <Button
-      variant="ghost"
-      className="min-w-0 justify-start"
-      onClick={() => open({ contentType: KB_ARTICLE_TYPE, contentId: article.id })}
-    >
-      <span className="truncate">{article.title}</span>
-    </Button>
-  );
-};
+/** The title opens the article on its own page, where it is written. */
+export const ArticleTitle = ({ article }: { article: ArticleRef }) => (
+  <Link
+    to={articlePath(article.id)}
+    className={buttonVariants({
+      variant: 'ghost',
+      className: 'h-auto w-full min-w-0 justify-start px-1 text-left whitespace-normal',
+    })}
+  >
+    <span className="line-clamp-2 wrap-anywhere" title={article.title}>
+      {article.title}
+    </span>
+  </Link>
+);
 
 /**
  * The status, which article managers change in place. Scheduling needs a time, so it is set in
- * the article's panel.
+ * the article's page.
  */
 export const StatusPicker = ({ article }: { article: ArticleRef }) => {
   const { t } = useTranslation('frontline');
@@ -119,6 +150,35 @@ export const StatusPicker = ({ article }: { article: ArticleRef }) => {
   );
 };
 
+/**
+ * A list row's status as its icon, which article managers change in place, as a task's on
+ * Operation's rows; the row then moves to that status's group. Scheduling needs a time, so it is
+ * set in the article's page and offered here only to an article already scheduled.
+ */
+export const StatusRowPicker = ({ article }: { article: ArticleRef }) => {
+  const { t } = useTranslation('frontline');
+  const statuses = useStatusNames();
+  const can = useKbAccess();
+  const update = useMutation(orpc.knowledgebase.articles.update.mutationOptions(useKbChange()));
+
+  return (
+    <RowPicker
+      label={t('kb-status-of', 'Status of {{title}}', { title: article.title })}
+      iconOnly
+      disabled={!can.articles}
+      value={article.status}
+      onChange={(status) => update.mutate({ id: article.id, status })}
+      options={ARTICLE_STATUSES.filter(
+        (status) => status !== 'scheduled' || article.status === 'scheduled',
+      ).map((status) => ({
+        value: status,
+        label: statuses[status],
+        icon: <StatusIcon status={status} />,
+      }))}
+    />
+  );
+};
+
 /** The category, which article managers move the article to in place. */
 export const CategoryPicker = ({ article, topicId }: { article: ArticleRef; topicId: string }) => {
   const { t } = useTranslation('frontline');
@@ -126,12 +186,17 @@ export const CategoryPicker = ({ article, topicId }: { article: ArticleRef; topi
   const rows = useCategories(topicId).data ?? [];
   const update = useMutation(orpc.knowledgebase.articles.update.mutationOptions(useKbChange()));
 
-  if (!can.articles)
+  if (!can.articles) {
+    const row = rows.find((one) => one.id === article.categoryId);
+
     return (
-      <span className="truncate">
-        {rows.find((row) => row.id === article.categoryId)?.title ?? ''}
-      </span>
+      row && (
+        <span className="block truncate">
+          <CategoryLabel row={row} />
+        </span>
+      )
     );
+  }
 
   return (
     <CategorySelect

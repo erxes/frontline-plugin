@@ -1,8 +1,9 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, or, sql } from 'drizzle-orm';
 import express, { type Request, type Response } from 'express';
 import { z } from 'zod';
 import { withOrg } from '#/db/client.ts';
 import { conversations, messages } from '#/db/inbox.ts';
+import { surveys } from '#/db/surveys.ts';
 import { tickets } from '#/db/tickets.ts';
 import { fail } from '../fail.ts';
 import { uploadIpLimit } from '../limits.ts';
@@ -30,19 +31,26 @@ const upload = asVisitor(async (visitor, req, res) => {
   res.status(201).json(reply);
 });
 
-/** Whether a message the visitor can read, or a ticket they filed, carries the core file `id`. */
+/** Only a message (including its survey) the visitor can read or a ticket they filed grants access. */
 const seesFile = (visitor: Visitor, id: string) =>
   withOrg(visitor.orgId, async (tx) => {
     const [message] = await tx
       .select({ id: messages.id })
       .from(messages)
       .innerJoin(conversations, eq(conversations.id, messages.conversationId))
+      .leftJoin(surveys, eq(surveys.id, messages.surveyId))
       .where(
         and(
           eq(conversations.integrationId, visitor.integrationId),
           eq(conversations.customerId, visitor.customerId),
           eq(messages.internal, false),
-          carries(messages.attachments, id),
+          or(
+            carries(messages.attachments, id),
+            sql`exists (
+              select 1 from jsonb_array_elements(${surveys.steps}) step
+              where ${carries(sql`step->'attachments'`, id)}
+            )`,
+          ),
         ),
       )
       .limit(1);

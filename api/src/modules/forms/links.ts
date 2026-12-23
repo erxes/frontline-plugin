@@ -2,11 +2,11 @@ import type { CoreCall, PluginMember } from '@erxes/plugin-sdk';
 import { ORPCError } from '@orpc/server';
 import { asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { config } from '#/config.ts';
-import { FORM_LINK_DAYS, PERMISSIONS } from '#/core.ts';
+import { FORM_LINK_DAYS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { withOrg } from '#/db/client.ts';
 import { forms } from '#/db/forms.ts';
-import { keyOfOrganization } from '../public.ts';
+import { formPageUrl, keyOfOrganization } from '../public.ts';
 import { readToken, signToken } from '../tokens.ts';
 
 /**
@@ -68,13 +68,6 @@ const Call = z.object({
  * idempotency key is the link's id, so a retried step makes the same link.
  */
 export const createFormLink = async (call: CoreCall, body: unknown, key: string) => {
-  const { widgetsDomain } = config;
-
-  if (!widgetsDomain)
-    throw new ORPCError('PRECONDITION_FAILED', {
-      message: 'Set WIDGETS_DOMAIN to make form links',
-    });
-
   const { input, context } = Call.parse(body);
 
   const found = await withOrg(call.orgId, async (tx) => {
@@ -106,10 +99,8 @@ export const createFormLink = async (call: CoreCall, body: unknown, key: string)
     expiresAt,
   );
 
-  const path = `/forms/${encodeURIComponent(publicKey)}/${encodeURIComponent(form.code)}`;
-
   return {
-    url: `${widgetsDomain}${path}?link=${token}`,
+    url: `${formPageUrl(publicKey, form.code)}?link=${token}`,
     expiresAt: expiresAt.toISOString(),
     linkId: key,
     formId: form.id,

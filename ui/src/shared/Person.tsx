@@ -1,5 +1,5 @@
 import { contactQueries, memberQueries } from '@erxes/core-contract/client';
-import { IconArrowUpRight } from '@tabler/icons-react';
+import { IconArrowUpRight, IconUser } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import {
   Avatar,
@@ -7,6 +7,7 @@ import {
   cn,
   companyTitle,
   customerTitle,
+  type CustomerContact,
   MEMBER_CONTENT_TYPE,
   memberName,
   readImage,
@@ -16,7 +17,7 @@ import {
   useMembersById,
   useOpenRecord,
 } from 'erxes-ui';
-import type { ReactNode } from 'react';
+import { createContext, type ReactNode, use } from 'react';
 import { useTranslation } from 'react-i18next';
 
 // Every person in frontline, customer or member, is drawn from this file: erxes-ui's own
@@ -27,13 +28,7 @@ import { useTranslation } from 'react-i18next';
  * The theme's text tints for a fallback avatar's initials, one picked per name; the integration
  * icons use the same ones, so they add nothing to the stylesheet.
  */
-const TINTS = [
-  'text-primary-text',
-  'text-info-text',
-  'text-success-text',
-  'text-warning-text',
-  'text-destructive-text',
-];
+const TINTS = ['text-primary-text', 'text-info-text', 'text-success-text', 'text-warning-text'];
 
 /** The same name always gets the same tint. */
 const tintOf = (name: string) => {
@@ -47,33 +42,77 @@ const tintOf = (name: string) => {
 /** Up to two initials: "Bolormaa Ganbaatar" reads "BG". */
 const initialsOf = (name: string) =>
   name
+    .replace(/(?:\s*\[[^\]]*\])+\s*$/u, '')
     .split(/\s+/)
+    .map((word) => word.match(/\p{L}\p{M}*/u)?.[0])
     .filter(Boolean)
     .slice(0, 2)
-    .map((word) => word.charAt(0))
     .join('');
+
+/** Old exports sometimes kept the full read-file address instead of the storage key. */
+const avatarSource = (value: string) => {
+  const url = URL.parse(value, window.location.origin);
+  const key = url?.pathname.endsWith('/read-file') && url.searchParams.get('key');
+
+  return readImage(key || value.trim());
+};
 
 /** A person's picture, else their initials in a tint of their own. */
 export const PersonAvatar = ({
   name,
   src,
   size = 'xl',
+  ring,
   className,
+  fallbackClassName,
 }: {
   name: string;
   src?: string | null;
   size?: AvatarProps['size'];
+  ring?: AvatarProps['ring'];
   className?: string;
+  fallbackClassName?: string;
 }) => (
-  <Avatar size={size} className={cn('flex-none', className)}>
-    {src && <Avatar.Image src={readImage(src)} alt="" />}
+  <Avatar ring={ring} size={size} className={cn('flex-none', className)}>
+    {src && <Avatar.Image src={avatarSource(src)} alt="" />}
     <Avatar.Fallback>
-      <span className={cn('grid size-full place-items-center', tintOf(name))}>
-        {initialsOf(name)}
+      <span className={cn('grid size-full place-items-center', fallbackClassName ?? tintOf(name))}>
+        {initialsOf(name) || <IconUser aria-hidden className="size-2/3" />}
       </span>
     </Avatar.Fallback>
   </Avatar>
 );
+
+/** Overlap the first two faces in narrow navigation and keep the rest as a count. */
+export const MemberAvatars = ({ ids, compact = false }: { ids: string[]; compact?: boolean }) => {
+  const shown = ids.slice(0, compact ? 2 : 4);
+  const members = useMembersById(shown, memberQueries);
+
+  return (
+    <span className="flex shrink-0 items-center gap-1" aria-hidden={compact || undefined}>
+      <span className={cn('flex', compact ? '-space-x-1.5' : 'gap-0.5')}>
+        {shown.map((id) => {
+          const member = members.get(id);
+          const name = member ? memberName(member) : '';
+
+          return (
+            <span key={id} title={name}>
+              <PersonAvatar
+                name={name}
+                src={member?.avatarUrl}
+                size={compact ? 'default' : 'lg'}
+                ring={compact ? 'sm' : undefined}
+              />
+            </span>
+          );
+        })}
+      </span>
+      {ids.length > shown.length && (
+        <span className="text-muted-foreground text-xs">+{ids.length - shown.length}</span>
+      )}
+    </span>
+  );
+};
 
 /** A person's avatar and name on one line, in a row's small text. */
 export const PersonLine = ({
@@ -106,13 +145,11 @@ const PersonChip = ({
   name,
   avatarUrl,
   loading,
-  failed,
 }: {
   record: RecordRef;
   name: string;
   avatarUrl?: string | null;
   loading: boolean;
-  failed?: boolean;
 }) => {
   const { open, canOpen } = useOpenRecord();
 
@@ -121,7 +158,7 @@ const PersonChip = ({
   const face = (
     <>
       <PersonAvatar name={name} src={avatarUrl} size="sm" className="size-4" />
-      <span className={cn('truncate', failed && 'text-destructive')}>{name}</span>
+      <span className="truncate">{name}</span>
     </>
   );
 
@@ -152,23 +189,41 @@ const PersonChip = ({
   );
 };
 
-/** A customer's title and picture, the title '' while core knows no name for them. */
-const useCustomerFace = (id: string | null | undefined) =>
-  useQuery({
+export const PageCustomers = createContext<Map<string, CustomerContact> | null>(null);
+
+/** A page's batch is authoritative, even if a customer was missing or refused. */
+const useCustomerFace = (id: string | null | undefined) => {
+  const page = use(PageCustomers);
+
+  const query = useQuery({
     ...contactQueries.customer(id ?? ''),
-    enabled: Boolean(id),
-    select: (customer) => ({ title: customerTitle(customer), avatarUrl: customer.avatarUrl }),
+    enabled: Boolean(id) && !page,
+    retry: false,
+    retryOnMount: false,
   });
 
-/** The customer's name, else their email or phone, else "Visitor", and their picture. */
+  const customer = page ? page.get(id ?? '') : query.data;
+
+  return {
+    data: customer && { title: customerTitle(customer), avatarUrl: customer.avatarUrl, customer },
+    isPending: !page && query.isPending,
+  };
+};
+
+/**
+ * The customer's name, else their email or phone, else "Visitor", and their picture; `found`
+ * once core has them, so a visitor core has no record of can't be opened.
+ */
 export const useCustomer = (customerId: string | null | undefined) => {
   const { t } = useTranslation('frontline');
   const { data, isPending } = useCustomerFace(customerId);
 
   return {
+    customer: data?.customer,
     name: data?.title || t('visitor', 'Visitor'),
     avatarUrl: data?.avatarUrl,
     isPending: Boolean(customerId) && isPending,
+    found: Boolean(data),
   };
 };
 
@@ -180,24 +235,25 @@ const ContactFace = ({
   contentId,
   placeholder,
   unnamed,
-  contact: { data, isPending, error },
+  contact: { data, isPending },
 }: ContactProps & {
   contentType: TContactContentType;
   unnamed: string;
   contact: {
     data?: { title: string; avatarUrl: string | null };
     isPending: boolean;
-    error: Error | null;
   };
-}) => (
-  <PersonChip
-    record={{ contentType, contentId }}
-    name={error?.message || data?.title || placeholder || unnamed}
-    avatarUrl={data?.avatarUrl}
-    loading={isPending}
-    failed={Boolean(error)}
-  />
-);
+}) =>
+  !data && !isPending ? (
+    <span className="text-xs text-muted-foreground">{placeholder || unnamed}</span>
+  ) : (
+    <PersonChip
+      record={{ contentType, contentId }}
+      name={data?.title || placeholder || unnamed}
+      avatarUrl={data?.avatarUrl}
+      loading={isPending}
+    />
+  );
 
 const CustomerChip = (props: ContactProps) => {
   const { t } = useTranslation('frontline');
@@ -217,6 +273,8 @@ const CompanyChip = (props: ContactProps) => {
 
   const contact = useQuery({
     ...contactQueries.company(props.contentId),
+    retry: false,
+    retryOnMount: false,
     select: (company) => ({ title: companyTitle(company), avatarUrl: company.avatarUrl }),
   });
 
@@ -238,7 +296,7 @@ export const ContactChip = ({
   contentType === 'core:company' ? <CompanyChip {...props} /> : <CustomerChip {...props} />;
 
 /** A member by id, any status, and how they read. */
-const useMember = (id: string | null | undefined) => {
+export const useMember = (id: string | null | undefined) => {
   const member = useMembersById([id], memberQueries).get(id ?? '');
 
   return { member, name: member ? memberName(member) : '' };
@@ -264,14 +322,25 @@ export const MemberChip = ({ id }: { id: string | null | undefined }) => {
 };
 
 /** A member's avatar alone, `label` with their name on hover and for screen readers. */
-export const MemberAvatar = ({ id, label }: { id: string; label: (name: string) => string }) => {
+export const MemberAvatar = ({
+  id,
+  label,
+  size = 'sm',
+}: {
+  id: string;
+  label: (name: string) => string;
+  size?: AvatarProps['size'];
+}) => {
   const { member, name } = useMember(id);
 
   if (!member) return null;
 
   return (
     <span title={label(name)} className="flex-none">
-      <PersonAvatar name={name} src={member.avatarUrl} size="sm" />
+      {/* The label names them; the initials would only repeat it first. */}
+      <span aria-hidden className="flex">
+        <PersonAvatar name={name} src={member.avatarUrl} size={size} />
+      </span>
       <span className="sr-only">{label(name)}</span>
     </span>
   );

@@ -1,11 +1,19 @@
 import type { APIRequestContext, Page } from '@playwright/test';
 import { z } from 'zod';
-import { expect, expectClickOpensCalendar, openShop, recordPanel } from './fixtures.ts';
+import { expect, expectClickOpensCalendar, openShop } from './fixtures.ts';
 
 export const FORMS = '/frontline/forms';
 
 /** What the public address gives a visitor: the fields, by id. */
 const Shown = z.object({ fields: z.array(z.object({ id: z.string(), label: z.string() })) });
+
+/** Where the widget on a form's page `/forms/<key>/<code>` reads the form and sends answers. */
+export const formApiOf = (pageUrl: string) => {
+  const { origin, pathname } = new URL(pageUrl);
+  const [, , key, code] = pathname.split('/');
+
+  return `${origin}/api/public/${key}/forms/${code}`;
+};
 
 /** Sends `answers` to a form's public address `url`, as its widget does, and gives the status. */
 export const answer = async (
@@ -15,19 +23,29 @@ export const answer = async (
 ) => (await request.post(url, { data: { answers } })).status();
 
 /**
- * Sends the form twice: from a shop with the install code the panel gives, where a click in Start
+ * Sends the form twice: from a shop with the install code its page gives, where a click in Start
  * opens its calendar and Seats shows once Team is picked, and from its public address, which
  * drops a hidden field's answer.
  */
 export const sendAsVisitor = async (page: Page, request: APIRequestContext, name: string) => {
-  const panel = recordPanel(page);
-
   await page.goto(FORMS);
-  await page.getByRole('button', { name, exact: true }).click();
-  await panel.getByRole('button', { name: 'Show install code' }).click();
+  await page.getByRole('link', { name, exact: true }).click();
+  await page
+    .getByRole('navigation', { name: 'Form' })
+    .getByRole('link', { name: 'Install' })
+    .click();
 
-  const installCode = (await panel.getByLabel('Install code').textContent()) ?? '';
-  const url = (await panel.getByText(/\/api\/public\//).textContent()) ?? '';
+  const installCode = (await page.getByLabel('Install code').textContent()) ?? '';
+  const url = (await page.getByText(/\/forms\/[^/]+\/[^/]+$/).textContent()) ?? '';
+
+  // The address the Install page gives to share opens the form on a page of its own.
+  {
+    const shared = await page.context().newPage();
+
+    await shared.goto(url);
+    await expect(shared.getByRole('form', { name: 'Book a demo' })).toBeVisible();
+    await shared.close();
+  }
 
   {
     await using site = await openShop(page.context(), installCode);
@@ -47,11 +65,12 @@ export const sendAsVisitor = async (page: Page, request: APIRequestContext, name
     await expect(site.shop.getByRole('heading', { name: 'Thank you' })).toBeVisible();
   }
 
-  const shown = await request.get(url);
+  const api = formApiOf(url);
+  const shown = await request.get(api);
   const { fields } = Shown.parse(await shown.json());
   const idOf = (label: string) => fields.find((field) => field.label === label)?.id ?? '';
 
   expect(shown.status()).toBe(200);
-  expect(await answer(request, url, { [idOf('Plan')]: 'Free', [idOf('Seats')]: 9 })).toBe(201);
-  expect(await answer(request, url, { [idOf('Plan')]: 'Gold' })).toBe(422);
+  expect(await answer(request, api, { [idOf('Plan')]: 'Free', [idOf('Seats')]: 9 })).toBe(201);
+  expect(await answer(request, api, { [idOf('Plan')]: 'Gold' })).toBe(422);
 };

@@ -22,11 +22,11 @@ concurrency:
 # Each job waits for one of the org's shared runners, so the checks and the tests share one:
 # together they still end before the build and the e2e shards do.
 # The merge queue fast-forwards main to the commit it tested, so a push to main runs only the
-# push job, which publishes the image the queue built and tested.
+# push job, which publishes the image the queue built and tested, and the e2e in dark.
 jobs:
   check:
     if: github.event_name != 'push'
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
     permissions:
       contents: read
     services:
@@ -71,7 +71,7 @@ jobs:
   # dependency, Dockerfile or workflow skips the scan, which the merge queue still runs.
   build:
     if: github.event_name != 'push'
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
     timeout-minutes: 10
     permissions:
       contents: read
@@ -117,7 +117,7 @@ jobs:
   scan:
     needs: build
     if: needs.build.outputs.deps == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
     timeout-minutes: 10
     permissions: {}
     steps:
@@ -133,18 +133,26 @@ jobs:
           exit-code: '1'
 
   # The plugin in web: core's released images plus the built image (e2e/stack.sh), in
-  # Chromium with axe, split across three runners that each start their own stack.
+  # Chromium with axe. A pull request runs every spec in light, split across runners that each
+  # start their own stack. Main runs the a11y specs in dark on the image the queue built, after
+  # the merge: a failure there turns main's run red.
   e2e:
-    needs: build
-    if: needs.build.outputs.app == 'true' && github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    needs: [build, push]
+    if: >-
+      !cancelled() && (
+        (github.event_name == 'pull_request' && needs.build.outputs.app == 'true') ||
+        (github.event_name == 'push' && needs.push.result == 'success'))
+    runs-on: ${{ vars.RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
     timeout-minutes: 15
     permissions:
+      actions: read
       contents: read
+    env:
+      PROJECT: ${{ github.event_name == 'push' && 'dark' || 'light' }}
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: ${{ fromJSON(github.event_name == 'push' && '[1]' || '[1, 2, 3, 4]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -152,6 +160,9 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: frontline-image
+          # On main, from the queue's run; on a pull request, from this run.
+          run-id: ${{ needs.push.outputs.queue || github.run_id }}
+          github-token: ${{ needs.push.outputs.queue && github.token || '' }}
       # Before setup: the script needs only docker, git and openssl.
       - name: Start core and the plugin in the background
         run: |
@@ -176,13 +187,13 @@ jobs:
           for _ in $(seq 150); do [ -f "$RUNNER_TEMP/stack.status" ] && break; sleep 2; done
           cat "$RUNNER_TEMP/stack.log"
           exit "$(cat "$RUNNER_TEMP/stack.status")"
-      - name: Shard ${{ matrix.shard }} of the flows in light and every screen in light and dark
-        run: pnpm e2e --shard=${{ matrix.shard }}/3 --workers=3 --reporter=github,list
+      - name: Shard ${{ matrix.shard }} in ${{ env.PROJECT }}
+        run: pnpm e2e --project="$PROJECT" --shard=${{ matrix.shard }}/${{ strategy.job-total }} --workers=3 --reporter=github,list
       - name: Traces and screenshots of failed specs
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: e2e-traces-${{ matrix.shard }}
+          name: e2e-traces-${{ env.PROJECT }}-${{ matrix.shard }}
           path: e2e/test-results/
           retention-days: 14
       - name: Stack logs
@@ -191,13 +202,12 @@ jobs:
 
   # The one status branch protection requires: green only when every job above passed or
   # was skipped. A job skips only when the build said it needn't run, the build failed, or it
-  # is the e2e in the merge queue. A
-  # push to main gates nothing, so it runs none of them.
+  # is the e2e in the merge queue. A push to main gates nothing, so it runs none of them.
   required:
     name: Check
     if: always() && github.event_name != 'push'
     needs: [check, build, scan, e2e]
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
     permissions: {}
     steps:
       - env:
@@ -216,10 +226,12 @@ jobs:
   push:
     name: Push the image to Docker Hub
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
     timeout-minutes: 10
     permissions:
       actions: read
+    outputs:
+      queue: ${{ steps.queue.outputs.id }}
     steps:
       - name: The merge queue's green run of this commit
         id: queue

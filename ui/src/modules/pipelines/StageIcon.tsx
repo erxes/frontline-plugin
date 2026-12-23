@@ -22,5 +22,5 @@ const STAGE_ICONS: Record<number, Icon> = {
 export const StageIcon = ({ type, color }: { type: number; color?: string }) => {
   const StageGlyph = STAGE_ICONS[type] ?? IconCircle;
 
-  return <StageGlyph aria-hidden color={color} className="size-4 shrink-0 text-muted-foreground" />;
+  return <StageGlyph aria-hidden color={color} className="size-4 shrink-0" />;
 };

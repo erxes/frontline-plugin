@@ -8,7 +8,8 @@ import { PLUGIN } from '~/plugin.ts';
 import { orpc } from '~/orpc.ts';
 import { useChange } from '~/shared/hooks.ts';
 import { pageOptions, type PageParam, usePaged } from '~/shared/paging.ts';
-import { integrationsQuery } from '~/shared/reference.ts';
+import { channelsQuery, integrationsQuery } from '~/shared/reference.ts';
+import { useAllTopics, useLanguageName } from '@/knowledgebase/useKnowledgeBase.ts';
 import { SEARCH_PAUSE_MS } from '~/shared/Pickers.tsx';
 import { useConfirmDelete } from '~/shared/Records.tsx';
 
@@ -18,9 +19,14 @@ export type HelpCenterFields = Omit<InferClientInputs<Client>['helpCenters']['up
 
 export const HELP_CENTERS_PATH = `/${PLUGIN}/help-centers`;
 
-/** A help center's own page, or with `appearance`, the page that edits its look. */
-export const helpCenterPath = (id: string, appearance?: boolean) =>
-  `${HELP_CENTERS_PATH}/${encodeURIComponent(id)}${appearance ? '/appearance' : ''}`;
+/** A help center page's sections, one address each; General is the page's own. */
+export const HELP_CENTER_SECTIONS = ['general', 'install', 'domain', 'appearance'] as const;
+
+export type HelpCenterSection = (typeof HELP_CENTER_SECTIONS)[number];
+
+/** A help center's own page, open at `section`. */
+export const helpCenterPath = (id: string, section: HelpCenterSection = 'general') =>
+  `${HELP_CENTERS_PATH}/${encodeURIComponent(id)}${section === 'general' ? '' : `/${section}`}`;
 
 /** The help centers, newest first and a page at a time, narrowed by the filter bar. */
 export const useHelpCenters = () => {
@@ -78,17 +84,30 @@ export const useDeleteHelpCenters = () => {
 };
 
 /** The knowledge base topics a help center can show. */
-export const useTopicOptions = () =>
-  useQuery(
-    orpc.knowledgebase.topics.list.queryOptions({
-      input: {},
-      select: (data) => data.topics.map((topic) => ({ value: topic.id, label: topic.title })),
-    }),
-  ).data ?? [];
+export const useTopicOptions = () => {
+  const language = useLanguageName();
+
+  return useAllTopics().map(({ id, title, languageCode }) => ({
+    value: id,
+    label: languageCode ? `${title} · ${language(languageCode)}` : title,
+  }));
+};
+
+/** The public site uses English when no site language is set, independently of the topic. */
+export const useSiteLanguage = () => {
+  const { t } = useTranslation('frontline');
+  const language = useLanguageName();
+
+  return (code: string | null) =>
+    code
+      ? language(code)
+      : t('hc-default-language', '{{language}} (default)', { language: language('en') });
+};
 
 /** The messengers of the member's channels, which a help center's site can load. */
 export const useMessengerOptions = () => {
   const { t } = useTranslation('frontline');
+  const channels = useQuery(channelsQuery).data?.channels;
 
   return useQuery({
     ...integrationsQuery,
@@ -98,6 +117,7 @@ export const useMessengerOptions = () => {
           ? [
               {
                 value: row.id,
+                channel: channels?.find((one) => one.id === row.channelId)?.name,
                 label: row.isActive
                   ? row.name
                   : t('messenger-off', { defaultValue: '{{name}} (off)', name: row.name }),

@@ -3,9 +3,9 @@ import { ORPCError } from '@orpc/server';
 import { and, count, eq, getTableColumns, ilike, inArray, or, sql } from 'drizzle-orm';
 import { createSelectSchema } from 'drizzle-zod';
 import { z } from 'zod';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import type { Tx } from '#/db/client.ts';
-import { channelMembers, responseTemplates } from '#/db/schema.ts';
+import { channelMembers, editorText, responseTemplates } from '#/db/schema.ts';
 import { reads, writes } from '#/orpc.ts';
 import { channelFor, heldInChannels, managesAll } from '../channels/access.ts';
 import { compileFilter, type FilterFields } from '@erxes/plugin-sdk/filter';
@@ -24,18 +24,21 @@ const Template = createSelectSchema(responseTemplates).omit({ orgId: true }).ext
   canManage: z.boolean(),
 });
 
+const content = responseTemplates.content;
+const blocks = sql`case when pg_input_is_valid(${content}, 'jsonb') then jsonb_typeof(${content}::jsonb) = 'array' else false end`;
+const legacy = sql<string>`trim(${editorText(sql`${content}`)})`;
+
 /**
  * The words a member reads in the content: the text of erxes-ui's editor blocks, so a search
  * doesn't match their JSON keys. Content that isn't blocks is its own text.
  */
 const contentText = sql<string>`case
-  when pg_input_is_valid(${responseTemplates.content}, 'jsonb')
-    and jsonb_typeof(${responseTemplates.content}::jsonb) = 'array'
+  when ${blocks}
   then coalesce((
     select string_agg(part #>> '{}', ' ')
     from jsonb_path_query(${responseTemplates.content}::jsonb, 'strict $.** ? (@.type == "text").text') part
   ), '')
-  else ${responseTemplates.content}
+  else ${legacy}
 end`;
 
 /** Templates with whether `member` may change them, from their channel's membership. */
@@ -43,6 +46,7 @@ const templateRows = (tx: Tx, member: PluginMember) =>
   tx
     .select({
       ...templateColumns,
+      content: sql<string>`case when ${blocks} then ${content} else ${legacy} end`,
       canManage: sql<boolean>`(${channelMembers.role} = 'admin') is true or ${managesAll(member)}`,
     })
     .from(responseTemplates)
@@ -103,6 +107,9 @@ const order = orderOf(responseTemplates);
  * ignoring case.
  */
 const list = reads(PERMISSIONS.channelView)
+  .route({
+    summary: "List a channel's response templates, newest first, filtered, searched and paged",
+  })
   .input(z.object({ channelId: z.string(), ...FilterInput, ...PageInput }))
   .output(
     z.object({
@@ -140,6 +147,7 @@ const list = reads(PERMISSIONS.channelView)
 
 /** One template. */
 const get = reads(PERMISSIONS.channelView)
+  .route({ summary: 'Get one response template' })
   .input(z.object({ id: z.string() }))
   .output(Template)
   .handler(async ({ input, context: { tx, member } }) => {
@@ -150,6 +158,7 @@ const get = reads(PERMISSIONS.channelView)
 
 /** A new template in a channel the caller is an admin of. */
 const create = writes(PERMISSIONS.channelView)
+  .route({ summary: 'Create a response template in a channel you admin' })
   .input(z.object({ channelId: z.string(), name: Name, content: Content.default('') }))
   .output(Template)
   .handler(async ({ input, context: { tx, member } }) => {
@@ -167,6 +176,10 @@ const create = writes(PERMISSIONS.channelView)
 
 /** Renames a template, changes its content, or moves it to another channel the caller is an admin of. */
 const update = writes(PERMISSIONS.channelView)
+  .route({
+    summary:
+      'Rename a response template, change its content, or move it to another channel you admin',
+  })
   .input(
     z.object({
       id: z.string(),
@@ -189,6 +202,7 @@ const update = writes(PERMISSIONS.channelView)
 
 /** Deletes the templates, all of them or none when the caller may not delete one. */
 const remove = writes(PERMISSIONS.channelView)
+  .route({ summary: 'Delete response templates, all or none' })
   .input(z.object({ ids: z.array(z.string()).min(1).max(500) }))
   .output(z.object({ ids: z.array(z.string()) }))
   .handler(async ({ input, context: { tx, member } }) => {

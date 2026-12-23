@@ -79,6 +79,17 @@ describe('call report', () => {
       ]);
     });
 
+    const filter = JSON.stringify({
+      match: 'all',
+      rules: [
+        { path: 'subject.startedAt', op: 'gte', value: '2026-03-01T10:00:00+08:00' },
+        { path: 'subject.startedAt', op: 'lt', value: '2026-03-01T03:00:00Z' },
+      ],
+    });
+
+    expect((await teammate.calls.list({ filter })).totalCount).toBe(2);
+    expect((await owner.calls.list({ filter })).totalCount).toBe(3);
+    expect((await teammate.reports.calls({ ...PERIOD, filter })).total).toBe(2);
     const report = await teammate.reports.calls(PERIOD);
 
     expect({

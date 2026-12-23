@@ -1,101 +1,28 @@
-import { ORPCError } from '@orpc/server';
 import { z } from 'zod';
+import { config } from '#/config.ts';
 import type { Tx } from '#/db/client.ts';
+import type { MetaProvider } from '#/db/meta.ts';
 import type { StoredFile } from '#/db/table.ts';
 import { attachedFile } from '#/modules/files.ts';
-import { providerApi, ProviderRefused } from '../providerApi.ts';
-import { openSecret } from '../secrets.ts';
-import { accountRow } from '../store.ts';
+import { ProviderRefused } from '../providerApi.ts';
 import {
-  AccountRefused,
   defineProvider,
   sendInParts,
-  type OpenAccount,
+  AccountRefused,
   type OutboundMessage,
-  type OutboundReaction,
   type ProviderName,
 } from '../provider.ts';
-import { metaAppOf } from './metaApp.ts';
+import { type MetaAccount, reactThrough, typing, watched } from './metaActions.ts';
+import { blockMessages, blockText, plainText, quickReplies, textMessage } from './metaBlocks.ts';
+import { graph, Secret } from './metaGraph.ts';
+import { metaHistory } from './metaHistory.ts';
+import { metaText } from './metaText.ts';
 import { routeThroughRelay, unrouteFromRelay } from './metaRelay.ts';
 import { postOfThread } from './metaWebhook.ts';
 
-/** The Graph API version frontline's calls and Meta's login dialog use. */
-export const GRAPH_VERSION = 'v23.0';
-
-const GraphFailure = z.object({
-  error: z.object({ message: z.string(), code: z.number().optional() }),
-});
-
-/** Meta's code for an access token it no longer takes: expired, revoked or the password changed. */
-const TOKEN_REFUSED = 190;
-
-const graphApi = providerApi({
-  name: 'Meta',
-  prefix: `https://graph.facebook.com/${GRAPH_VERSION}`,
-  readError: (body) => {
-    const { data } = GraphFailure.safeParse(body);
-
-    return { why: data?.error.message, deadToken: data?.error.code === TOKEN_REFUSED };
-  },
-});
-
-/**
- * A Graph API call with `token` in the Authorization header, so tokens stay out of addresses
- * and logs. `body` goes as JSON, or as it is when it's a form with a file. Resolves to the parsed
- * body, or fails with Meta's message.
- */
-export const graph = (
-  path: string,
-  token: string | null,
-  options: {
-    method?: 'GET' | 'POST' | 'DELETE';
-    query?: Record<string, string>;
-    body?: unknown;
-  } = {},
-) => {
-  const { body } = options;
-
-  return graphApi(path, {
-    method: options.method ?? 'GET',
-    headers: token ? { authorization: `Bearer ${token}` } : {},
-    searchParams: options.query,
-    ...(body instanceof FormData ? { body } : body ? { json: body } : {}),
-  }).json();
-};
-
-const Secret = z.object({ pageToken: z.string() });
-
-/** A connected Facebook page or Instagram account by id, with its page token, or NOT_FOUND. */
-export const metaAccount = async (tx: Tx, id: string) => {
-  const row = await accountRow(tx, id);
-
-  if (row.provider !== 'facebook' && row.provider !== 'instagram')
-    throw new ORPCError('NOT_FOUND', { message: 'No such Facebook page or Instagram account' });
-
-  return {
-    row,
-    provider: row.provider,
-    token: openSecret(row.orgId, row.secret, Secret).pageToken,
-  };
-};
-
-/** `call`, with Meta's refusal as a BAD_REQUEST the member reads. */
-export const askMeta = <T>(call: Promise<T>) =>
-  call.catch((error: unknown) => {
-    if (error instanceof ProviderRefused)
-      throw new ORPCError('BAD_REQUEST', { message: error.message });
-
-    if (error instanceof AccountRefused)
-      throw new ORPCError('BAD_REQUEST', { message: `Meta refused: ${error.message}` });
-
-    throw error;
-  });
-
-type MetaAccount = OpenAccount<unknown, z.infer<typeof Secret>>;
-
 const Sent = z.object({ message_id: z.string() });
 
-const Created = z.object({ id: z.string() });
+const Created = z.object({ id: z.string().trim().min(1) });
 
 /** Messenger takes a reply within 24 hours of the customer's message, later only as a person's. */
 const REPLY_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -122,7 +49,7 @@ const withFile = async (
 };
 
 /**
- * `send` to `target`, and again to `fallback` when Meta refuses it. A quoted message or comment
+ * `send` to `target`, and again to `fallback` when Meta refuses it. A quoted chat message
  * may be gone, or be a button tap Meta never gave an id, and Meta, unlike Telegram and Discord,
  * then refuses the whole reply.
  */
@@ -148,12 +75,24 @@ const orElse = async <Target, T>(
   }
 };
 
+/** One message of a reply: a file, or Meta's message fields with the text a block falls back to. */
+type Part =
+  | { file: StoredFile }
+  | { message: Record<string, unknown>; fallback?: string; also?: Record<string, unknown> };
+
 /**
- * Sends the text, then each attachment as a message of its own, as Messenger takes them. Each
- * part is recorded as it goes, so an attempt after a failed attachment sends only what is left
+ * Sends the text with its buttons, then each attachment, then what a core agent or an automation
+ * showed with it, each as a message of its own, as Messenger and Instagram take them
+ * (`metaBlocks.ts`); quick replies go with the last of them. A block Meta refuses in its own
+ * form, such as a picture Instagram can't show, goes as text with its link.
+ * Each part is recorded as it goes, so an attempt after a failed part sends only what is left
  * and the customer never gets the text twice.
  */
-const sendMessage = async ({ row, secret }: MetaAccount, message: OutboundMessage) => {
+const sendMessage = async (
+  provider: ProviderName,
+  { row, secret }: MetaAccount,
+  message: OutboundMessage,
+) => {
   const late =
     message.replyTo !== null && Date.now() - message.replyTo.createdAt.getTime() > REPLY_WINDOW_MS;
 
@@ -164,34 +103,67 @@ const sendMessage = async ({ row, secret }: MetaAccount, message: OutboundMessag
       : { messaging_type: 'RESPONSE' }),
   };
 
-  // Messenger shows the messages in the order they reach it; null is the text.
-  const parts = [...(message.text ? [null] : []), ...message.attachments];
+  // Messenger and Instagram show no markdown, so the bot's answer goes as the text it reads as.
+  const text = message.byBot ? metaText(message.text) : message.text;
 
-  const send = async (file: (typeof parts)[number], mid: string | null) => {
+  // Messenger shows the messages in the order they reach it.
+  const written = textMessage(text, message.blocks, provider);
+
+  const parts: Part[] = [
+    ...(written ? [written] : []),
+    ...message.attachments.map((file) => ({ file })),
+    ...blockMessages(message.blocks, provider),
+  ];
+
+  // Quick replies go with the last message that isn't a file, and stay with its fallback.
+  const replies = quickReplies(message.blocks);
+  const last = parts.findLastIndex((part) => 'message' in part);
+  const lastPart = parts[last];
+
+  if (replies && lastPart && 'message' in lastPart)
+    parts[last] = {
+      message: { ...lastPart.message, quick_replies: replies.quick_replies },
+      ...(lastPart.fallback !== undefined && { fallback: lastPart.fallback }),
+      also: { quick_replies: replies.quick_replies },
+    };
+
+  const send = async (part: Part, mid: string | null) => {
     const quote = mid ? { reply_to: { mid } } : {};
 
     return Sent.parse(
       await graph('me/messages', secret.pageToken, {
         method: 'POST',
-        body: file
-          ? await withFile(row.orgId, file, 'filedata', {
-              ...fields,
-              message: {
-                ...quote,
-                attachment: {
-                  type: file.type?.startsWith('image/') ? 'image' : 'file',
-                  payload: { is_reusable: false },
+        body:
+          'file' in part
+            ? await withFile(row.orgId, part.file, 'filedata', {
+                ...fields,
+                message: {
+                  ...quote,
+                  attachment: {
+                    type: part.file.type?.startsWith('image/') ? 'image' : 'file',
+                    payload: { is_reusable: false },
+                  },
                 },
-              },
-            })
-          : { ...fields, message: { ...quote, text: message.text } },
+              })
+            : { ...fields, message: { ...quote, ...part.message } },
       }),
     ).message_id;
   };
 
+  const shown = (part: Part, mid: string | null) =>
+    'message' in part && part.fallback !== undefined
+      ? orElse<Part, string>(
+          part,
+          { message: { text: plainText(part.fallback), ...part.also } },
+          (each) => send(each, mid),
+        )
+      : send(part, mid);
+
   // The first one quotes the message the member answers.
-  const [first] = await sendInParts(message.parts, parts, (file) =>
-    file === parts[0] ? orElse(message.quotedId, null, (mid) => send(file, mid)) : send(file, null),
+  const [first] = await sendInParts(message.parts, parts, (part) =>
+    part === parts[0]
+      ? orElse(message.quotedId, null, (mid) => shown(part, mid))
+      : shown(part, null),
   );
 
   if (!first) throw new Error('Nothing to send');
@@ -200,17 +172,14 @@ const sendMessage = async ({ row, secret }: MetaAccount, message: OutboundMessag
 };
 
 /**
- * Answers the comment the member picked under it on the post, or the customer's latest in the
- * thread when none is picked or the picked one is gone. Facebook mentions them and takes one
- * attachment; Instagram takes text only.
+ * A refusal must never move a reply to another comment. Only an unquoted reply uses the latest.
  */
 const replyToComment = async (
   provider: ProviderName,
   { row, secret }: MetaAccount,
   message: OutboundMessage,
 ) => {
-  const latest = message.replyTo?.externalId;
-  const picked = message.quotedId ?? latest;
+  const picked = message.quotedId ?? message.replyTo?.externalId;
 
   if (!picked) throw new Error('No comment to answer');
 
@@ -218,63 +187,47 @@ const replyToComment = async (
     throw new Error('Instagram comment replies take text only');
 
   const [file] = message.attachments;
-  const fields = { message: `@[${message.to}] ${message.text}` };
+  // A comment takes no buttons or cards, so they go as lines under the text.
+  const text = [message.text, ...blockText(message.blocks)].filter(Boolean).join('\n\n');
+  const fields = { message: `@[${message.to}] ${text}` };
 
-  return orElse(
-    picked,
-    latest ?? picked,
-    async (commentId) =>
-      Created.parse(
-        provider === 'instagram'
-          ? await graph(`${commentId}/replies`, secret.pageToken, {
-              method: 'POST',
-              body: { message: message.text },
-            })
-          : await graph(`${commentId}/comments`, secret.pageToken, {
-              method: 'POST',
-              body: file ? await withFile(row.orgId, file, 'source', fields) : fields,
-            }),
-      ).id,
-  );
+  return Created.parse(
+    provider === 'instagram'
+      ? await graph(`${picked}/replies`, secret.pageToken, {
+          method: 'POST',
+          body: { message: text },
+        })
+      : await graph(`${picked}/comments`, secret.pageToken, {
+          method: 'POST',
+          body: file ? await withFile(row.orgId, file, 'source', fields) : fields,
+        }),
+  ).id;
 };
 
-const sendThrough = (provider: ProviderName) => (account: MetaAccount, message: OutboundMessage) =>
-  postOfThread(message.threadId)
-    ? replyToComment(provider, account, message)
-    : sendMessage(account, message);
+const sendThrough =
+  (provider: ProviderName) => (account: MetaAccount, message: OutboundMessage) => {
+    const acknowledgment = message.providerData?.acknowledgmentFor;
 
-/** The only reaction Messenger and Instagram take from a page. */
-const LOVE = '❤';
+    if (
+      acknowledgment &&
+      (message.quotedId !== acknowledgment ||
+        message.providerData?.accountId !== account.row.id ||
+        !postOfThread(message.threadId))
+    )
+      throw new Error('The original comment is unavailable');
 
-/**
- * Puts the page's ❤️ on the customer's message, or takes it back when no member has it. A
- * comment takes no reactions this way.
- */
-const reactThrough = async ({ secret }: MetaAccount, reaction: OutboundReaction) => {
-  const loved = reaction.emojis.some((emoji) => emoji.replaceAll('️', '') === LOVE);
-
-  if (postOfThread(reaction.threadId) || reaction.emoji.replaceAll('️', '') !== LOVE)
-    throw new ORPCError('BAD_REQUEST', { message: 'Meta takes only ❤️ on a message' });
-
-  // Not through askMeta: the inbox names the provider in its refusal, and the adapter needs a
-  // refused token as it is to mark the page broken.
-  await graph('me/messages', secret.pageToken, {
-    method: 'POST',
-    body: {
-      recipient: { id: reaction.to },
-      sender_action: loved ? 'react' : 'unreact',
-      payload: loved
-        ? { message_id: reaction.message.externalId, reaction: 'love' }
-        : { message_id: reaction.message.externalId },
-    },
-  });
-};
+    return watched(
+      account,
+      postOfThread(message.threadId)
+        ? replyToComment(provider, account, message)
+        : sendMessage(provider, account, message),
+    );
+  };
 
 /**
- * The events the app gets for a connected page: frontline's own (messages, postbacks,
- * reactions, feed), and every field the older erxes installs that share the app subscribe. A
- * page's `subscribed_apps` POST replaces the app's fields, so a shorter list would stop events
- * those installs read. Fields frontline doesn't read are skipped when they arrive.
+ * The events frontline reads from a page: messages, postbacks, reactions and feed, and the fields
+ * the older erxes installs that share the app subscribe. Fields frontline doesn't read are
+ * skipped when they arrive.
  */
 const PAGE_FIELDS = [
   'conversations',
@@ -290,33 +243,58 @@ const PAGE_FIELDS = [
   'standby',
 ];
 
-/** Subscribes the app to the page's events, with the page's own token. */
-export const subscribeToPage = (pageId: string, pageToken: string) =>
-  graph(`${pageId}/subscribed_apps`, pageToken, {
+const TokenApp = z.object({ id: z.string() });
+
+const PageApps = z.object({
+  data: z.array(z.object({ id: z.string(), subscribed_fields: z.array(z.string()).default([]) })),
+});
+
+/**
+ * Subscribes the page token's app to the page's events. A POST replaces the app's fields, so
+ * frontline's join the ones it has, and core's automations on the same app (lead forms,
+ * mentions, reviews) keep theirs. Resolves to the app's id.
+ */
+export const subscribeToPage = async (pageId: string, pageToken: string) => {
+  const [app, apps] = await Promise.all([
+    graph('app', pageToken, { query: { fields: 'id' } }).then((body) => TokenApp.parse(body)),
+    graph(`${pageId}/subscribed_apps`, pageToken, {
+      query: { fields: 'id,subscribed_fields' },
+    }).then((body) => PageApps.parse(body)),
+  ]);
+
+  const had = apps.data.find((subscribed) => subscribed.id === app.id)?.subscribed_fields ?? [];
+
+  await graph(`${pageId}/subscribed_apps`, pageToken, {
     method: 'POST',
-    query: { subscribed_fields: PAGE_FIELDS.join(',') },
+    query: { subscribed_fields: [...new Set([...had, ...PAGE_FIELDS])].join(',') },
   });
+
+  return app.id;
+};
 
 /**
  * Repair, as the old plugin's did for a page or account whose events stopped: the app subscribes
- * to its page again, and meta-relay, when set, routes it here again. An organisation's own app
- * posts here directly, so the relay stays out of it.
+ * to its page again, and meta-relay routes it here again when the app is the install's. An
+ * account whose core connection went has no webhook key; it connects again instead.
  */
 const resubscribe = async (
-  provider: 'facebook' | 'instagram',
+  provider: MetaProvider,
   { row, secret }: MetaAccount,
   pageId: string,
+  webhookKey: string | null,
 ) => {
-  const app = await metaAppOf(row.orgId);
+  if (!webhookKey)
+    throw new AccountRefused(
+      "Its Facebook connection went: connect it again through erxes's Facebook connection",
+    );
 
-  await Promise.all([
-    subscribeToPage(pageId, secret.pageToken),
-    app?.own ? undefined : routeThroughRelay(provider, row.externalId),
-  ]);
+  const appId = await subscribeToPage(pageId, secret.pageToken);
+
+  if (appId === config.meta.appId) await routeThroughRelay(provider, row.externalId);
 };
 
-const checkToken = async ({ secret }: MetaAccount) =>
-  graph('me', secret.pageToken, { query: { fields: 'id' } }).then(
+const checkToken = async (account: MetaAccount) =>
+  watched(account, graph('me', account.secret.pageToken, { query: { fields: 'id' } })).then(
     () => null,
     (error: unknown) => (error instanceof Error ? error.message : 'Meta failed'),
   );
@@ -333,7 +311,7 @@ const InstagramPerson = z.object({ name: z.string().optional(), username: z.stri
  * events give only their page-scoped id.
  */
 const whoIsOn =
-  (provider: 'facebook' | 'instagram') =>
+  (provider: MetaProvider) =>
   async ({ secret }: MetaAccount, id: string) => {
     if (provider === 'instagram') {
       const { name, username } = InstagramPerson.parse(
@@ -352,14 +330,22 @@ const whoIsOn =
     return person.first_name ? { firstName: person.first_name, lastName: person.last_name } : null;
   };
 
+const Picture = z.object({ profile_pic: z.string().optional() });
+
 /**
- * Removes the account's meta-relay route. The app stays subscribed to the page: another erxes
- * install sharing the app may still read it.
+ * The profile picture Meta shows for someone who messaged the page or the account, on Meta's CDN
+ * behind a link that expires.
  */
-const disconnectFrom =
-  (provider: 'facebook' | 'instagram') =>
-  ({ row }: MetaAccount) =>
-    unrouteFromRelay(provider, row.externalId);
+const pictureOn = async ({ secret }: MetaAccount, id: string) =>
+  Picture.parse(await graph(id, secret.pageToken, { query: { fields: 'profile_pic' } }))
+    .profile_pic ?? null;
+
+/**
+ * Removes the account's meta-relay route. The app stays subscribed to the page: core's
+ * automations, or another erxes install sharing the app, may still read it.
+ */
+const disconnectFrom = (provider: MetaProvider) => (tx: Tx, row: MetaAccount['row']) =>
+  unrouteFromRelay(tx, provider, row.externalId);
 
 /** A Facebook page: Messenger conversations, and the comments on its posts. */
 export const facebook = defineProvider({
@@ -369,9 +355,14 @@ export const facebook = defineProvider({
   check: checkToken,
   send: sendThrough('facebook'),
   react: reactThrough,
+  typing,
   disconnect: disconnectFrom('facebook'),
-  repair: (account) => resubscribe('facebook', account, account.row.externalId),
+  repair: (account, webhookKey) =>
+    resubscribe('facebook', account, account.row.externalId, webhookKey),
+  history: (account, since) =>
+    metaHistory(account, { platform: 'messenger', pageId: account.row.externalId }, since),
   whoIs: whoIsOn('facebook'),
+  pictureOf: pictureOn,
 });
 
 /** An Instagram professional account, reached through its Facebook page's token. */
@@ -382,7 +373,12 @@ export const instagram = defineProvider({
   check: checkToken,
   send: sendThrough('instagram'),
   react: reactThrough,
+  typing,
   disconnect: disconnectFrom('instagram'),
-  repair: (account) => resubscribe('instagram', account, account.config.pageId),
+  repair: (account, webhookKey) =>
+    resubscribe('instagram', account, account.config.pageId, webhookKey),
+  history: (account, since) =>
+    metaHistory(account, { platform: 'instagram', pageId: account.config.pageId }, since),
   whoIs: whoIsOn('instagram'),
+  pictureOf: pictureOn,
 });

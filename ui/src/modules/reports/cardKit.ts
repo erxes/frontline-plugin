@@ -1,18 +1,18 @@
 import { useQuery } from '@tanstack/react-query';
-import { type TConditionGroup, useFormat } from 'erxes-ui';
+import type { TConditionGroup } from 'erxes-ui';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { usePriorityNames, useStages } from '@/pipelines/queries.ts';
 import { orpc } from '~/orpc.ts';
 import { useKindNames } from '~/shared/kinds.tsx';
 import { choicesQuery } from '~/shared/reference.ts';
-import type { Section } from './period.ts';
+import { type Section, useReportDate } from './period.ts';
 import { live } from './queries.ts';
 import type { Figures } from './figures.tsx';
-import { useSpanText } from './Tile.tsx';
+import { useSpanText } from '~/shared/spanText.ts';
 
 /** What a card asks its report for: its period, its filter as JSON, and a property card's field. */
-export type CardInput = {
+type CardInput = {
   from: Date;
   to: Date;
   timeZone: string;
@@ -23,11 +23,10 @@ export type CardInput = {
 /** The words and names a card's rows need. */
 const useLabels = () => {
   const { t } = useTranslation('frontline');
-  const format = useFormat();
 
   return {
     t,
-    date: (date: Date) => format.date(date, 'yyyy-MM-dd HH:mm'),
+    date: useReportDate(),
     kinds: useKindNames(),
     priorities: usePriorityNames(),
     stages: useStages(),
@@ -59,7 +58,7 @@ export type Records = 'conversations' | 'tickets' | 'calls';
 type Text = [key: string, text: string];
 
 /** What a chart card draws, once its report loads. */
-export type CardBody = { error: Error | null; refetch: () => void; figures?: Figures };
+export type CardBody = { error: Error | null; refetch: () => unknown; figures?: Figures };
 
 /** A chart card's report: it loads it over `input` and hands `children` the figures to draw. */
 export type CardBodyComponent = (props: {
@@ -111,7 +110,7 @@ export const fromReport = <Data>(
   useReport: (input: CardInput) => {
     data: Data | undefined;
     error: Error | null;
-    refetch: () => unknown;
+    refetch: (options: { cancelRefetch: boolean }) => unknown;
   },
   toFigures: (data: Data, labels: Labels, filter: TConditionGroup | null) => Figures,
 ) =>
@@ -121,7 +120,7 @@ export const fromReport = <Data>(
 
     return children({
       error: query.error,
-      refetch: () => void query.refetch(),
+      refetch: () => query.refetch({ cancelRefetch: false }),
       figures: query.data === undefined ? undefined : toFigures(query.data, labels, filter),
     });
   };

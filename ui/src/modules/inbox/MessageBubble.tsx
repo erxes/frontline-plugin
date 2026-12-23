@@ -2,23 +2,22 @@ import {
   IconAlertTriangle,
   IconArrowBackUp,
   IconClock,
-  IconCopy,
   IconLock,
-  IconPencil,
-  IconPin,
-  IconPinnedOff,
   IconRefresh,
   IconRobot,
 } from '@tabler/icons-react';
-import { Button, cn, Editor, editorText, toIsoDay, useFormat } from 'erxes-ui';
-import { type SubmitEvent, useState } from 'react';
+import { Badge, Button, cn, Editor, editorText, toIsoDay, useFormat } from 'erxes-ui';
+import { type ReactNode, type SubmitEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { SentSurvey } from '~/modules/surveys/SurveyMessage.tsx';
-import { useCopy } from '~/shared/hooks.ts';
 import { MemberLine, PersonAvatar } from '~/shared/Person.tsx';
+import { isChat } from '~/shared/kinds.tsx';
 import type { Message } from './queries.ts';
-import { useEditMessage, usePinMessage, useRetryMessage } from './changes.ts';
-import { Attachments, LinkPreviews, MessageBody } from './MessageContent.tsx';
+import { AgentBlocks } from './AgentBlocks.tsx';
+import { useEditMessage, useRetryMessage } from './changes.ts';
+import { BubbleRow, EmailActionRow, EmailCard } from './BubbleRow.tsx';
+import type { EmailComposeMode } from './EmailReplyCard.tsx';
+import { Attachments, LinkPreviews } from './MessageContent.tsx';
 import { Reactions } from './Reactions.tsx';
 import { useSendShortcut } from './useSendShortcut.ts';
 
@@ -26,13 +25,13 @@ import { useSendShortcut } from './useSendShortcut.ts';
 const Author = ({ message, customerName }: { message: Message; customerName: string }) => {
   const { t } = useTranslation('frontline');
 
-  if (message.customerId) return customerName;
+  if (message.customerId) return message.mailFrom || customerName;
 
   if (!message.userId)
     return (
       <span className="flex items-center gap-1">
         <IconRobot className="size-3" aria-hidden />
-        {t('bot', 'Bot')}
+        {message.fromAgent ? t('ai-agent', 'AI agent') : t('bot', 'Bot')}
       </span>
     );
 
@@ -143,6 +142,7 @@ export const continues = (message: Message, previous: Message | undefined) =>
   previous !== undefined &&
   previous.customerId === message.customerId &&
   previous.userId === message.userId &&
+  previous.fromAgent === message.fromAgent &&
   previous.internal === message.internal &&
   message.createdAt.getTime() - previous.createdAt.getTime() < RUN_MS &&
   toIsoDay(message.createdAt) === toIsoDay(previous.createdAt);
@@ -150,6 +150,54 @@ export const continues = (message: Message, previous: Message | undefined) =>
 /** What a quote of the message shows: its text, else the name of its first file. */
 export const quoteText = (message: Pick<Message, 'content' | 'attachments'>) =>
   message.content || message.attachments[0]?.name || '';
+
+/**
+ * What the message carries under its text: its files, what a core agent showed with its answer,
+ * previews of its links, and a survey.
+ */
+const Carried = ({ message }: { message: Message }) => (
+  <>
+    <Attachments files={message.attachments} />
+    <AgentBlocks blocks={message.blocks} />
+    <LinkPreviews message={message} />
+    {message.surveyId && <SentSurvey surveyId={message.surveyId} />}
+  </>
+);
+
+/** The sender and delivery time above the first message in a run. */
+const MessageHeading = ({
+  message,
+  customerName,
+  fromCustomer,
+  comment,
+}: {
+  message: Message;
+  customerName: string;
+  fromCustomer: boolean;
+  comment: boolean;
+}) => {
+  const { t } = useTranslation('frontline');
+
+  return (
+    <span
+      className={cn(
+        'flex h-6 items-center gap-1.5 text-xs text-muted-foreground',
+        !fromCustomer && 'flex-row-reverse',
+      )}
+    >
+      <span className="font-medium text-foreground">
+        <Author message={message} customerName={customerName} />
+      </span>
+      {comment && (
+        <Badge variant="muted" size="sm">
+          {t('comment', 'Comment')}
+        </Badge>
+      )}
+      <span aria-hidden>·</span>
+      <Marks message={message} />
+    </span>
+  );
+};
 
 /** The message a reply answers, over the reply; a click goes to it in the thread. */
 export type QuoteLink = { text: string; onJump: () => void };
@@ -170,71 +218,25 @@ const QuoteButton = ({ quote }: { quote: QuoteLink }) => {
   );
 };
 
-/**
- * Reply, copy, pin and edit, beside the bubble on hover or focus; a pinned message keeps its unpin
- * button in view. Reply shows where a reply can answer one message.
- */
-const MessageTools = ({
-  message,
-  onEdit,
-  onReply,
-}: {
+type BubbleProps = {
   message: Message;
-  onEdit: () => void;
+  customer: { name: string; avatarUrl?: string | null };
+  kind: string;
+  first: boolean;
+  /** The message the member just jumped to, outlined for a moment so they find it. */
+  marked?: boolean;
+  quote?: QuoteLink;
   onReply?: () => void;
-}) => {
-  const { t } = useTranslation('frontline');
-  const pin = usePinMessage();
-  const copy = useCopy();
-  const pinned = Boolean(message.pinnedAt);
-
-  return (
-    <>
-      {onReply && (
-        <Button
-          variant="ghost"
-          size="icon"
-          className="size-6 opacity-0 group-hover:opacity-100 focus:opacity-100"
-          aria-label={t('reply-to-message', 'Reply to this message')}
-          onClick={onReply}
-        >
-          <IconArrowBackUp />
-        </Button>
-      )}
-      {message.content && (
-        <Button
-          variant="ghost"
-          size="icon"
-          className="size-6 opacity-0 group-hover:opacity-100 focus:opacity-100"
-          aria-label={t('copy-text', 'Copy text')}
-          onClick={() => void copy(message.content)}
-        >
-          <IconCopy />
-        </Button>
-      )}
-      <Button
-        variant="ghost"
-        size="icon"
-        className={cn('size-6', !pinned && 'opacity-0 group-hover:opacity-100 focus:opacity-100')}
-        aria-label={pinned ? t('unpin', 'Unpin') : t('pin', 'Pin')}
-        onClick={() => pin.mutate({ id: message.id, pinned: !pinned })}
-      >
-        {pinned ? <IconPinnedOff /> : <IconPin />}
-      </Button>
-      {message.canEdit && (
-        <Button
-          variant="ghost"
-          size="icon"
-          className="size-6 opacity-0 group-hover:opacity-100 focus:opacity-100"
-          aria-label={t('edit-message', 'Edit message')}
-          onClick={onEdit}
-        >
-          <IconPencil />
-        </Button>
-      )}
-    </>
-  );
+  /** Opens the inline Reply or Forward card below an email message. */
+  onEmailAction?: (mode: EmailComposeMode) => void;
+  /** Inline email reply/forward card rendered beneath this email when open. */
+  emailComposer?: ReactNode;
+  /** The exact comment's public and private reply controls. */
+  commentActions?: ReactNode;
 };
+
+const isFormCard = (message: Message) =>
+  Boolean(message.customerId) && !message.internal && message.blocks.some((b) => b.kind === 'form');
 
 /**
  * One message: the customer's on the left beside their avatar, the team's on the right. The first
@@ -249,65 +251,71 @@ export const Bubble = ({
   marked = false,
   quote,
   onReply,
-}: {
-  message: Message;
-  customer: { name: string; avatarUrl?: string | null };
-  kind: string;
-  first: boolean;
-  /** The message the member just jumped to, outlined for a moment so they find it. */
-  marked?: boolean;
-  quote?: QuoteLink;
-  onReply?: () => void;
-}) => {
+  onEmailAction,
+  emailComposer,
+  commentActions,
+}: BubbleProps) => {
   const { t } = useTranslation('frontline');
   const format = useFormat();
   const [editing, setEditing] = useState(false);
   const fromCustomer = Boolean(message.customerId);
+  const isMail = kind === 'mail' && !message.internal;
+  const comment = Boolean(commentActions) && fromCustomer && !message.internal;
 
   return (
     <article
       aria-label={message.internal ? t('internal-note', 'Internal note') : t('message', 'Message')}
       title={first ? undefined : format.dateTime(message.createdAt)}
-      // The message a jump went to, for a screen reader as for the eye.
       aria-current={marked || undefined}
       className={cn(
-        'group flex gap-2 rounded-md pb-1',
+        'group flex gap-2 rounded-md pb-0.5',
         !fromCustomer && 'flex-row-reverse',
-        first && 'mt-3',
+        first && 'mt-4',
         marked && 'ring-2 ring-ring',
       )}
     >
       {fromCustomer && (
         <span className="size-8 shrink-0">
-          {first && <PersonAvatar name={customer.name} src={customer.avatarUrl} className="mt-6" />}
+          {first && <PersonAvatar name={customer.name} src={customer.avatarUrl} className="mt-7" />}
         </span>
       )}
-      <div className={cn('flex min-w-0 flex-col gap-1', !fromCustomer && 'items-end')}>
+      <div
+        className={cn(
+          'flex min-w-0 flex-col gap-1',
+          !fromCustomer && 'items-end',
+          isChat(kind) ? 'max-w-4/5' : 'flex-1',
+        )}
+      >
         {first && (
-          <span
-            className={cn(
-              'flex h-6 items-center gap-2 text-xs text-muted-foreground',
-              !fromCustomer && 'flex-row-reverse',
-            )}
-          >
-            <Author message={message} customerName={customer.name} />
-            <Marks message={message} />
-          </span>
+          <MessageHeading
+            message={message}
+            customerName={customer.name}
+            fromCustomer={fromCustomer}
+            comment={comment}
+          />
         )}
         {quote && <QuoteButton quote={quote} />}
         {editing ? (
           <EditBox message={message} onDone={() => setEditing(false)} />
-        ) : (
-          <span className={cn('flex items-center gap-1', !fromCustomer && 'flex-row-reverse')}>
-            <MessageBody message={message} />
-            <MessageTools message={message} onEdit={() => setEditing(true)} onReply={onReply} />
-          </span>
-        )}
+        ) : isMail ? (
+          <EmailCard message={message} first={first} onEdit={() => setEditing(true)} />
+        ) : !isFormCard(message) ? (
+          <BubbleRow
+            message={message}
+            first={first}
+            onEdit={() => setEditing(true)}
+            onReply={onReply}
+          />
+        ) : null}
+        {comment && commentActions}
         {!fromCustomer && !message.internal && <Delivery message={message} />}
-        <Attachments files={message.attachments} />
-        <LinkPreviews message={message} />
-        {message.surveyId && <SentSurvey surveyId={message.surveyId} />}
-        <Reactions message={message} kind={kind} />
+        <Carried message={message} />
+        {isMail && onEmailAction ? (
+          <EmailActionRow message={message} kind={kind} onAction={onEmailAction} />
+        ) : (
+          !commentActions && <Reactions message={message} kind={kind} />
+        )}
+        {emailComposer}
       </div>
     </article>
   );

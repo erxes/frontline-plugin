@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vite-plus/test';
 import { z } from 'zod';
 import type * as CoreModule from '#/core.ts';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { withOrg } from '#/db/client.ts';
 import type * as FilesModule from '#/modules/files.ts';
 import { serve } from '#/test/http.ts';
@@ -114,7 +114,11 @@ const setUp = async (orgId: string, config: Record<string, unknown> = {}) => {
 
   return {
     owner,
-    teammate: clientAs(orgId, [PERMISSIONS.inboxView, PERMISSIONS.channelView], 'teammate'),
+    teammate: clientAs(
+      orgId,
+      [PERMISSIONS.inboxView, PERMISSIONS.inboxAll, PERMISSIONS.channelView],
+      'teammate',
+    ),
     integration,
     key,
     connected,
@@ -130,6 +134,8 @@ describe('messenger', () => {
   it('saves its settings and shows visitors them with its team', async () => {
     const { owner, integration, key } = await setUp('org-ms-a', {
       greetingTitle: 'Hello',
+      heroStyle: 'mesh',
+      navigation: 'fluid',
       supporterIds: ['u2', 'u1'],
       availability: 'auto',
       timezone: 'Asia/Ulaanbaatar',
@@ -144,7 +150,8 @@ describe('messenger', () => {
 
     expect(connected.messenger).toMatchObject({
       greetingTitle: 'Hello',
-      heroStyle: 'glossy',
+      heroStyle: 'mesh',
+      navigation: 'fluid',
       supporters: [
         { id: 'u2', name: 'Name of u2' },
         { id: 'u1', name: 'Name of u1' },
@@ -177,7 +184,7 @@ describe('messenger', () => {
   });
 
   it('serves a visitor the files of their conversations, attached only by receipt', async () => {
-    const { key, token } = await setUp('org-ms-g');
+    const { key, token, owner, integration } = await setUp('org-ms-g');
 
     const Uploaded = z.object({ url: z.string(), name: z.string(), receipt: z.string() });
     const fileUrl = (id: string, as: string) => messenger.url(`/files/${id}?token=${as}`);
@@ -213,6 +220,21 @@ describe('messenger', () => {
     expect((await messenger.post('/messages', { files: [other] }, other)).status).toBe(400);
     await messenger.post('/messages', { content: 'Mine', attachments: [file] }, other);
     expect((await fetch(fileUrl(id, other))).status).toBe(404);
+
+    // A survey attachment becomes readable only through a message sent to this visitor.
+    const attachments = [{ name: 'guide.txt', url: '/core/v1/files/guide/download' }];
+    const options = [{ text: 'Yes' }, { text: 'No' }];
+
+    const survey = await owner.surveys.create({
+      channelId: integration.channelId,
+      title: 'Review',
+      steps: [{ question: 'Helpful?', attachments, options }],
+    });
+
+    expect((await fetch(fileUrl('guide', token))).status).toBe(404);
+    await owner.surveys.send({ id: survey.id, conversationId: await write(token, 'Send survey') });
+    expect((await fetch(fileUrl('guide', token))).status).toBe(200);
+    expect((await fetch(fileUrl('guide', other))).status).toBe(404);
   });
 
   it('keeps visitor sessions and counts the replies a visitor hasn’t read', async () => {
@@ -256,8 +278,7 @@ describe('messenger', () => {
     expect((await messenger.post(`/conversations/${id}/person`, {}, token)).status).toBe(204);
     expect(await teammate.conversations.get({ id })).toMatchObject({ operator: 'person' });
 
-    // Asking twice tells the visitor once.
-    await messenger.post(`/conversations/${id}/person`, {}, token);
+    await write(token, 'Anyone there?', id);
 
     const Page = z.object({
       items: z.array(z.object({ content: z.string(), fromVisitor: z.boolean() })),
@@ -265,22 +286,13 @@ describe('messenger', () => {
     });
 
     // Newest first, a page at a time.
-    const latest = Page.parse(
-      (await messenger.get(`/conversations/${id}/messages?limit=1`, token)).body,
-    );
+    const url = `/conversations/${id}/messages?limit=1`;
+    const latest = Page.parse((await messenger.get(url, token)).body);
 
-    expect(latest.items).toEqual([
-      { content: 'A person from the team will answer you here.', fromVisitor: false },
-    ]);
+    expect(latest.items).toEqual([{ content: 'Anyone there?', fromVisitor: true }]);
 
-    const earlier = Page.parse(
-      (
-        await messenger.get(
-          `/conversations/${id}/messages?limit=1&cursor=${latest.nextCursor ?? ''}`,
-          token,
-        )
-      ).body,
-    );
+    const next = `${url}&cursor=${latest.nextCursor ?? ''}`;
+    const earlier = Page.parse((await messenger.get(next, token)).body);
 
     expect(earlier).toEqual({
       items: [{ content: 'I want a human', fromVisitor: true }],
@@ -297,7 +309,7 @@ describe('messenger', () => {
 
     const events = await withOrg('org-ms-e', (tx) =>
       tx.execute(sql`select subject_type, entity_id, payload from core_events
-        where type = 'frontline.conversation.message_received' and org_id = 'org-ms-e'`),
+        where type like '%.message_received' and org_id = 'org-ms-e' order by type`),
     );
 
     expect(events.rows).toMatchObject([
@@ -306,6 +318,7 @@ describe('messenger', () => {
         entity_id: null,
         payload: { conversationId: id, kind: 'messenger', operator: 'bot', content: 'Trigger me' },
       },
+      { subject_type: 'customer', entity_id: id, payload: { conversationId: id } },
     ]);
   });
 

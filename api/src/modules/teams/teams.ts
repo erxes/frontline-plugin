@@ -1,8 +1,8 @@
 import { ORPCError } from '@orpc/server';
-import { and, asc, eq, getTableColumns, sql } from 'drizzle-orm';
+import { and, asc, type Column, eq, getTableColumns, sql } from 'drizzle-orm';
 import { createSelectSchema } from 'drizzle-zod';
 import { z } from 'zod';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import type { Tx } from '#/db/client.ts';
 import { TEAM_KINDS, teamMembers, teams } from '#/db/teams.ts';
 import { reads } from '#/orpc.ts';
@@ -52,6 +52,7 @@ export const assertTeam = async (
 
 /** The departments or branches, by name. Every member reads them. */
 const list = reads(PERMISSIONS.channelView)
+  .route({ summary: 'List the departments or the branches, by name' })
   .input(z.object({ kind: z.enum(TEAM_KINDS) }))
   .output(z.array(Team))
   .handler(({ input, context: { tx } }) =>
@@ -61,6 +62,7 @@ const list = reads(PERMISSIONS.channelView)
   );
 
 const get = reads(PERMISSIONS.channelView)
+  .route({ summary: 'Get one department or branch by id' })
   .input(z.object({ id: z.string() }))
   .output(Team)
   .handler(({ input, context: { tx } }) => teamById(tx, input.id));
@@ -69,7 +71,7 @@ const get = reads(PERMISSIONS.channelView)
  * The teams `userId` is in or supervises, and the teams under those, which department and
  * branch checks let them see.
  */
-export const teamsOf = (userId: string) => sql`(
+export const teamsOf = (userId: string | Column) => sql`(
   with recursive held(id) as (
     select ${teamMembers.teamId} from ${teamMembers} where ${teamMembers.userId} = ${userId}
     union

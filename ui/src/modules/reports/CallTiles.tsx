@@ -4,7 +4,8 @@ import { MemberLine } from '~/shared/Person.tsx';
 import { durationText } from '@/calls/queries.ts';
 import { DayChart, Heatmap } from './Charts.tsx';
 import { useCallReport } from './queries.ts';
-import { MiniTable, percentText, shareOf, Stat, Stats, Tile, useSpanText } from './Tile.tsx';
+import { useSpanText } from '~/shared/spanText.ts';
+import { MiniTable, percentText, shareOf, Stat, Stats, Tile } from './Tile.tsx';
 
 type CallReport = NonNullable<ReturnType<typeof useCallReport>['query']['data']>;
 
@@ -19,6 +20,7 @@ export const CallStats = ({ report }: { report: CallReport }) => {
       <Stat
         label={t('calls', 'Calls')}
         value={format.number(report.total)}
+        tone="text-primary-text"
         hint={t('calls-in-out', '{{incoming}} in, {{outgoing}} out', {
           incoming: report.incoming,
           outgoing: report.outgoing,
@@ -27,6 +29,7 @@ export const CallStats = ({ report }: { report: CallReport }) => {
       <Stat
         label={t('answered-calls', 'Answered')}
         value={format.number(report.answered)}
+        tone="text-success-text"
         hint={t('answer-rate-of-incoming', '{{share}} of incoming', {
           share: shareOf(report.answeredIncoming, report.incoming),
         })}
@@ -34,13 +37,19 @@ export const CallStats = ({ report }: { report: CallReport }) => {
       <Stat
         label={t('missed-calls', 'Missed')}
         value={format.number(report.missed)}
+        tone="text-destructive-text"
         hint={t('answer-rate-of-incoming', '{{share}} of incoming', {
           share: shareOf(report.missed, report.incoming),
         })}
       />
       <Stat
         label={t('service-level', 'Service level')}
-        value={percentText(report.serviceLevel)}
+        value={
+          report.serviceLevel === null
+            ? t('metric-unavailable', 'Unavailable')
+            : percentText(report.serviceLevel)
+        }
+        share={report.serviceLevel}
         hint={t('answered-within', 'Answered within {{count}} s', {
           count: report.serviceLevelSeconds,
         })}
@@ -48,11 +57,17 @@ export const CallStats = ({ report }: { report: CallReport }) => {
       <Stat
         label={t('average-wait', 'Average wait')}
         value={span(report.waitSeconds)}
+        tone={
+          report.waitSeconds !== null && report.waitSeconds > report.serviceLevelSeconds
+            ? 'text-warning-text'
+            : undefined
+        }
         hint={t('average-talk', 'Talk {{span}}', { span: span(report.talkSeconds) })}
       />
       <Stat
         label={t('called-back', 'Called back within {{count}} h', { count: report.callbackHours })}
         value={format.number(report.calledBack)}
+        share={report.missed ? report.calledBack / report.missed : null}
         hint={t('callbacks-reached', '{{reached}} reached, after {{span}}', {
           reached: report.reached,
           span: span(report.callbackSeconds),

@@ -1,4 +1,5 @@
-import type { z } from 'zod';
+import { z } from 'zod';
+import type { MessageBlock } from '#/db/blocks.ts';
 import type { Tx } from '#/db/client.ts';
 import type { StoredFile } from '#/db/table.ts';
 import { PROVIDER_ADAPTERS } from '../integrations/adapters.ts';
@@ -15,11 +16,16 @@ export type Outgoing = {
     /** The member's rich text, or null for plain text. */
     html: string | null;
     attachments: StoredFile[];
+    /** What a core agent or an automation showed with the text, for a provider that can show them. */
+    blocks: MessageBlock[];
     userId: string | null;
     /** What the adapter keeps on its own messages, such as a new mail's subject. */
     providerData: Record<string, unknown> | null;
   };
 };
+
+/** The provider's sign that an answer is coming, such as three dots, shown again every `everyMs`. */
+export type Typing = { everyMs: number; show: () => Promise<unknown> };
 
 /**
  * One kind of integration: how the inbox reaches its customers. Inbox code calls these and never
@@ -57,13 +63,53 @@ export type Adapter = {
       emojis: string[];
     },
   ) => Promise<() => Promise<void>>;
+  /**
+   * Shows the customer that an answer is coming. Like `send`, it reads in `tx` and returns the
+   * provider's call; null, or none, for a provider that shows nothing.
+   */
+  typing?: (
+    tx: Tx,
+    waiting: Omit<Outgoing, 'message'> & { orgId: string },
+  ) => Promise<Typing | null>;
   /** Whether its customers see a survey message and vote on it, as the messenger's visitors do. */
   surveys?: boolean;
   /** Its conversations take internal notes only: a phone call has no thread to answer in. */
   notesOnly?: boolean;
+  /**
+   * Frontline makes its integrations itself, one per channel (`managedIntegration`), the first
+   * time a conversation needs one; `integrations.create` refuses it.
+   */
+  managed?: boolean;
 };
+
+/**
+ * Conversations brought over from an old inbox whose account isn't connected here: history to read
+ * and take notes on, with no customer at the other end to answer (`import.ts`).
+ */
+export const imported = {
+  kind: 'imported',
+  label: 'Imported history',
+  config: z.object({}),
+  notesOnly: true,
+  managed: true,
+} satisfies Adapter;
+
+/**
+ * A form's submissions, each a conversation of the form's channel showing the answers
+ * (`forms/conversations.ts`). The visitor left no thread to answer in, so it takes notes only.
+ */
+export const formAdapter = {
+  kind: 'form',
+  label: 'Forms',
+  config: z.object({}),
+  notesOnly: true,
+  managed: true,
+} satisfies Adapter;
 
 /** Every adapter, by kind. */
 export const ADAPTERS: ReadonlyMap<string, Adapter> = new Map(
-  [messenger, ...PROVIDER_ADAPTERS, ...CALL_ADAPTERS].map((adapter) => [adapter.kind, adapter]),
+  [messenger, ...PROVIDER_ADAPTERS, ...CALL_ADAPTERS, imported, formAdapter].map((adapter) => [
+    adapter.kind,
+    adapter,
+  ]),
 );

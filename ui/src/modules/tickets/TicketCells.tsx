@@ -1,5 +1,5 @@
 import {
-  IconAlertSquareRoundedFilled,
+  IconAntennaBars2,
   IconAntennaBars3,
   IconAntennaBars4,
   IconAntennaBars5,
@@ -14,7 +14,7 @@ import {
 } from '@tabler/icons-react';
 import { orpc as core } from '@erxes/core-contract/client';
 import { useQuery } from '@tanstack/react-query';
-import { Button, cn, Select, toast, useOpenRecord } from 'erxes-ui';
+import { Button, cn, CopyText, Select, toast, useOpenRecord } from 'erxes-ui';
 import type { ComponentProps } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type Priority, PRIORITIES, usePriorityNames } from '@/pipelines/queries.ts';
@@ -27,24 +27,30 @@ import { prefetchTicket, type TicketRow, type TicketRowActions, useChoices } fro
 
 type Variant = ComponentProps<typeof Select.Trigger>['variant'];
 
-/**
- * The name opens the ticket in core's side panel, its number before it. Pointing at it loads
- * the panel first, so it opens at once.
- */
+export const TicketNumber = ({ number }: { number: string | null }) =>
+  number && (
+    <CopyText value={number} className="max-w-full break-all text-left">
+      <span className="text-xs text-muted-foreground tabular-nums">{number}</span>
+    </CopyText>
+  );
+
 export const TicketName = ({ ticket }: { ticket: TicketRow }) => {
   const { open } = useOpenRecord();
   const prefetch = usePrefetch(prefetchTicket);
 
   return (
-    <Button
-      variant="ghost"
-      className="min-w-0 justify-start"
-      onClick={() => open({ contentType: TICKET_TYPE, contentId: ticket.id })}
-      {...prefetch(ticket.id)}
-    >
-      {ticket.number && <span className="text-muted-foreground">{ticket.number}</span>}
-      <span className="truncate">{ticket.name}</span>
-    </Button>
+    <div className="flex min-w-0 flex-col items-start">
+      <Button
+        variant="ghost"
+        size="flush"
+        className="max-w-full justify-start"
+        onClick={() => open({ contentType: TICKET_TYPE, contentId: ticket.id })}
+        {...prefetch(ticket.id)}
+      >
+        <span className="truncate">{ticket.name}</span>
+      </Button>
+      <TicketNumber number={ticket.number} />
+    </div>
   );
 };
 
@@ -73,10 +79,12 @@ export const StatusSelect = ({
       </Select.Trigger>
       <Select.Content>
         {statuses.map((status) => (
-          <Select.Item key={status.id} value={status.id}>
+          <Select.Item key={status.id} value={status.id} disabled={!status.canMove}>
             <span className="flex items-center gap-2">
               <StageIcon type={status.type} color={status.color} />
-              {status.name}
+              <span className="truncate" title={status.name}>
+                {status.name}
+              </span>
             </span>
           </Select.Item>
         ))}
@@ -86,25 +94,25 @@ export const StatusSelect = ({
 };
 
 const PRIORITY_ICONS: Record<Priority, typeof IconAntennaBarsOff> = {
-  4: IconAlertSquareRoundedFilled,
-  3: IconAntennaBars5,
-  2: IconAntennaBars4,
-  1: IconAntennaBars3,
+  4: IconAntennaBars5,
+  3: IconAntennaBars4,
+  2: IconAntennaBars3,
+  1: IconAntennaBars2,
   0: IconAntennaBarsOff,
 };
 
-/** A priority as the old ticket list drew it: signal bars, critical as a filled alert. */
-const PriorityIcon = ({ priority }: { priority: Priority }) => {
+const colors = [
+  'text-muted-foreground',
+  'text-info-text',
+  'text-success-text',
+  'text-warning-text',
+  'text-destructive-text',
+];
+
+export const PriorityIcon = ({ priority }: { priority: Priority }) => {
   const Icon = PRIORITY_ICONS[priority];
 
-  return (
-    <Icon
-      className={cn(
-        'size-4 shrink-0',
-        priority === 4 ? 'text-destructive-text' : 'text-muted-foreground',
-      )}
-    />
-  );
+  return <Icon className={cn('size-4 shrink-0', colors[priority])} />;
 };
 
 /** A priority's icon and name; `named` false leaves the name to the label. */
@@ -129,15 +137,18 @@ export const PrioritySelect = ({
   label,
   variant,
   quiet,
+  disabled,
 }: {
   value: Priority;
   onChange: (priority: Priority) => void;
   label: string;
   variant?: Variant;
   quiet?: boolean;
+  disabled?: boolean;
 }) => {
   return (
     <Select
+      disabled={disabled}
       value={String(value)}
       onValueChange={(next) =>
         onChange(PRIORITIES.find((priority) => String(priority) === next) ?? 0)
@@ -180,6 +191,7 @@ export const PriorityCell = ({ ticket, act }: { ticket: TicketRow; act: TicketRo
 
   return (
     <PrioritySelect
+      disabled={!ticket.canEdit}
       value={ticket.priority}
       onChange={(priority) => act.edit(ticket.id, { priority })}
       label={t('priority-of', 'Priority of {{name}}', { name: ticket.name })}

@@ -22,7 +22,6 @@ describe('bots', () => {
     ],
     iceBreakers: [],
     getStartedText: 'Start',
-    greeting: 'Hi {{user_first_name}}',
   };
 
   it('sets the page’s Messenger profile, changes it and clears it', async () => {
@@ -62,7 +61,6 @@ describe('bots', () => {
               ],
             },
           ],
-          greeting: [{ locale: 'default', text: 'Hi {{user_first_name}}' }],
         },
       },
       { method: 'DELETE', body: { fields: ['ice_breakers'] } },
@@ -73,11 +71,11 @@ describe('bots', () => {
     ).rejects.toMatchObject({ code: 'CONFLICT', message: 'This page already has a bot' });
 
     await expect(
-      owner.integrations.meta.bots.update({ ...settings, id: bot.id, greeting: 'refused' }),
+      owner.integrations.meta.bots.update({ ...settings, id: bot.id, getStartedText: 'refused' }),
     ).rejects.toMatchObject({ code: 'BAD_REQUEST', message: 'Meta refused: Invalid parameter' });
     // Meta's refusal undid the change.
     expect(await owner.integrations.meta.bots.get({ id: bot.id })).toMatchObject({
-      greeting: 'Hi {{user_first_name}}',
+      getStartedText: 'Start',
     });
 
     await owner.integrations.meta.bots.update({
@@ -85,12 +83,11 @@ describe('bots', () => {
       id: bot.id,
       persistentMenu: [],
       iceBreakers: [{ id: 'q1', question: 'Where are you?' }],
-      greeting: null,
     });
 
     expect(calls.at(-1)).toMatchObject({
       method: 'DELETE',
-      body: { fields: ['persistent_menu', 'greeting'] },
+      body: { fields: ['persistent_menu'] },
     });
     expect((await clientAs('org-bot-b').integrations.meta.bots.list()).bots).toEqual([]);
 
@@ -98,7 +95,7 @@ describe('bots', () => {
 
     expect(calls.at(-1)).toMatchObject({
       method: 'DELETE',
-      body: { fields: ['get_started', 'persistent_menu', 'greeting', 'ice_breakers'] },
+      body: { fields: ['get_started', 'persistent_menu', 'ice_breakers'] },
     });
     expect((await owner.integrations.meta.bots.list()).bots).toEqual([]);
   });

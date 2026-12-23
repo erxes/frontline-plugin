@@ -47,7 +47,7 @@ const TypeSelect = ({ field }: { field: FormField }) => {
       }}
     >
       <Select.Trigger
-        className="w-44 shrink-0"
+        className="w-36 shrink-0"
         aria-label={t('field-type', 'Type of {{label}}', { label: field.label })}
       >
         <Select.Value />
@@ -59,7 +59,7 @@ const TypeSelect = ({ field }: { field: FormField }) => {
           return (
             <Select.Item key={type} value={type}>
               <span className="flex items-center gap-2 truncate">
-                <TypeIcon className="size-4 shrink-0" />
+                <TypeIcon />
                 {names[type]}
               </span>
             </Select.Item>
@@ -94,6 +94,7 @@ const FieldRowEnd = ({ field, canManage }: { field: FormField; canManage: boolea
       <div className="flex shrink-0 items-center gap-2 px-1">
         <Switch
           id={requiredId}
+          aria-label={t('field-required', 'Required')}
           checked={field.isRequired}
           onCheckedChange={(isRequired) => update.mutate({ id: field.id, isRequired })}
         />
@@ -129,6 +130,11 @@ export const FieldEditor = ({
 }) => {
   const { t } = useTranslation('frontline');
   const [open, setOpen] = useState(false);
+
+  const duplicate =
+    field.type.startsWith('core:customer:') &&
+    fields.find((other) => other.type === field.type)?.id !== field.id;
+
   const update = useMutation(orpc.forms.fields.update.mutationOptions(useFormChange()));
 
   const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({
@@ -149,7 +155,7 @@ export const FieldEditor = ({
       )}
     >
       <Collapsible open={open} onOpenChange={setOpen}>
-        <div className="flex items-center gap-1 p-1.5">
+        <div className="@container flex flex-wrap items-center gap-1 p-1.5">
           {canManage && (
             <DragHandle
               aria-label={t('field-move', 'Move {{label}}', { label: field.label })}
@@ -176,8 +182,18 @@ export const FieldEditor = ({
               onSave={(label) => update.mutate({ id: field.id, label: label.trim() })}
             />
           </span>
-          <FieldRowEnd field={field} canManage={canManage} />
+          <div className="flex w-full flex-wrap items-center justify-between gap-1 @2xl:w-auto">
+            <FieldRowEnd field={field} canManage={canManage} />
+          </div>
         </div>
+        {duplicate && (
+          <p role="alert" className="px-3 pb-2 text-xs text-destructive-text">
+            {t(
+              'field-duplicate-customer',
+              'Only the first field of this type updates the customer. Change the type or remove the duplicate.',
+            )}
+          </p>
+        )}
         <Collapsible.Panel>
           <FieldSettings field={field} fields={fields} />
         </Collapsible.Panel>

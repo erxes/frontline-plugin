@@ -1,69 +1,62 @@
-import { verifyCoreEvent, verifyCoreJob, verifyPublicCall } from '@erxes/plugin-sdk';
-import { pluginOpenApi } from '@erxes/plugin-sdk/openapi';
-import { OpenAPIHandler } from '@orpc/openapi/node';
-import { onError, ORPCError, ValidationError } from '@orpc/server';
+import {
+  type PluginMember,
+  verifyCoreEvent,
+  verifyCoreJob,
+  verifyPublicCall,
+} from '@erxes/plugin-sdk';
+import { pluginOpenApi, pluginRestHandler } from '@erxes/plugin-sdk/openapi';
+import { onError } from '@orpc/server';
 import { RPCHandler } from '@orpc/server/node';
 import { resolve, sep } from 'node:path';
 import compression from 'compression';
 import cors from 'cors';
 import express from 'express';
-import { z } from 'zod';
 
 import { config, PLUGIN, signedByCore } from '#/config.ts';
 import { JOB_RUNS } from '#/jobs.ts';
 import { logger, requestLogger } from '#/logger.ts';
 import { manifest } from '#/manifest.ts';
+import { verifyDealSource } from '#/modules/inbox/dealSource.ts';
 import { memberOf } from '#/member.ts';
+import { agentRoutes } from '#/modules/agents/engine.ts';
 import { fail, verifiedBy } from '#/modules/fail.ts';
 import { visitorIpLimit } from '#/modules/limits.ts';
 import { formsPublicRouter } from '#/modules/forms/embed.ts';
+import { formLinkPage } from '#/modules/forms/linkPage.ts';
 import { formChoices } from '#/modules/forms/links.ts';
+import { pipelineChoices } from '#/modules/tickets/automation.ts';
+import { publicTicketsRouter } from '#/modules/tickets/public.ts';
 import { publicRouter } from '#/modules/helpcenter/public.ts';
 import { siteByHost, siteByKey } from '#/modules/helpcenter/site/routes.ts';
 import { runAction } from '#/modules/inbox/automations.ts';
+import { integrationChoices } from '#/modules/integrations/automationRecords.ts';
 import { webhookRoutes } from '#/modules/integrations/routes.ts';
+import {
+  CONNECTION_CHANGED,
+  followConnection,
+} from '#/modules/integrations/providers/metaConnect.ts';
+import { onAgentEvent } from '#/modules/inbox/agent.ts';
 import { messengerRoutes } from '#/modules/messenger/routes.ts';
+import { forgetDeleted } from '#/modules/contacts/deletes.ts';
+import { applyMerge } from '#/modules/contacts/merges.ts';
 import { syncUnits } from '#/modules/teams/sync.ts';
 import { timelineRoutes } from '#/modules/timelines.ts';
 import { transferRoutes } from '#/modules/transfer/routes.ts';
+import { firstIssue, everyIssue, logFailure } from '#/orpcErrors.ts';
+import { portalDoc, portalRoutes } from '#/modules/portal/routes.ts';
 import { router } from '#/router.ts';
-
-const logFailure = (error: unknown) => {
-  if (!(error instanceof ORPCError) || error.status >= 500) logger.error(error);
-};
-
-type Issues = ValidationError['issues'];
-
-/**
- * Refused input says what is wrong, by `explain`, where oRPC says "Input validation failed".
- */
-const explainInput = (explain: (issues: Issues) => string) => (error: unknown) => {
-  if (
-    error instanceof ORPCError &&
-    error.code === 'BAD_REQUEST' &&
-    error.cause instanceof ValidationError
-  ) {
-    throw new ORPCError('BAD_REQUEST', {
-      message: explain(error.cause.issues),
-      data: error.data,
-      cause: error.cause,
-    });
-  }
-};
 
 // The same procedures twice: RPC for the plugin UI, REST (documented below) for scripts. The UI
 // shows a member the first issue's own words; a script gets every issue and where, as zod's
 // pretty error ("✖ A question needs at least 2 options → at steps[0].options").
 const rpc = new RPCHandler(router, {
   interceptors: [onError(logFailure)],
-  clientInterceptors: [
-    onError(explainInput((issues) => issues[0]?.message ?? 'Input validation failed')),
-  ],
+  clientInterceptors: [onError(firstIssue)],
 });
 
-const rest = new OpenAPIHandler(router, {
+const rest = pluginRestHandler(router, {
   interceptors: [onError(logFailure)],
-  clientInterceptors: [onError(explainInput((issues) => z.prettifyError({ issues })))],
+  clientInterceptors: [onError(everyIssue)],
 });
 
 /** Settings › Developer › API reference in core shows it (the manifest's `api.docs`). */
@@ -116,6 +109,14 @@ const signedIn =
     if (!matched) next();
   };
 
+const recordChoices = (member: PluginMember, type: string) => {
+  if (type === 'form') return formChoices(member);
+
+  if (type === 'pipeline') return pipelineChoices(member);
+
+  return integrationChoices(member, type);
+};
+
 /**
  * What core's automations call: the manifest's actions, signed by core (the inbox's, the form
  * link and the send steps), and a `plugin_record` field's choices, as the member in the builder.
@@ -124,15 +125,18 @@ const automationRoutes = () =>
   express
     .Router()
     .post('/actions/:type', express.json({ limit: '256kb' }), runAction)
-    .get('/records/form', async (req, res) => {
+    .get('/records/:type', async (req, res) => {
       const member = await memberOf(req, res, 'Open this plugin inside erxes to sign in');
 
       if (!member) return;
 
       try {
-        res.json(await formChoices(member));
+        const choices = await recordChoices(member, req.params.type);
+
+        if (choices) res.json(choices);
+        else res.status(404).json({ message: `No ${req.params.type} records` });
       } catch (error) {
-        fail(res, error, 'form choices');
+        fail(res, error, 'record choices');
       }
     });
 
@@ -150,6 +154,60 @@ const desktopApi: express.RequestHandler = async (req, res) => {
   res.json({ apiUrl: manifest.api.url });
 };
 
+// Core delivers the manifest's `subscriptions` here, signed over the raw body; anything but
+// 2xx retries. A change to a branch or department refreshes the organisation's copy; a merge
+// of customers or companies moves frontline's rows to the kept one; a Facebook connection removed
+// or turned off stops its pages; an agent's answer goes into its conversation.
+const coreEvents: express.RequestHandler = async (req, res) => {
+  const body: unknown = req.body;
+
+  const event = await verifiedBy(res, 'event token', 'Only core delivers events', () =>
+    verifyCoreEvent(req.headers.authorization, typeof body === 'string' ? body : '', signedByCore),
+  );
+
+  if (!event) return;
+
+  if (event.type.startsWith('core.unit.')) {
+    const result = await syncUnits(event.organizationId);
+
+    logger.info(
+      { event: event.type, eventId: event.id, orgId: event.organizationId, result },
+      'units synced',
+    );
+  }
+
+  if (event.type === CONNECTION_CHANGED) {
+    const followed = await followConnection(event);
+
+    logger.info(
+      { event: event.type, eventId: event.id, orgId: event.organizationId, ...followed },
+      'Facebook connection followed',
+    );
+  }
+
+  if (event.type.endsWith('.merged')) {
+    const merged = await applyMerge(event);
+
+    logger.info(
+      { event: event.type, eventId: event.id, orgId: event.organizationId, merged },
+      'merged contacts followed',
+    );
+  }
+
+  if (event.type === 'core.customer.deleted') {
+    const forgotten = await forgetDeleted(event);
+
+    logger.info(
+      { event: event.type, eventId: event.id, orgId: event.organizationId, forgotten },
+      'deleted customer forgotten',
+    );
+  }
+
+  await onAgentEvent(event);
+
+  res.sendStatus(204);
+};
+
 export const createApp = () => {
   const app = express();
 
@@ -159,11 +217,15 @@ export const createApp = () => {
   // A help center's site: at its own host first, then at `/help/<key>` on frontline's address.
   app.use(siteByHost);
   app.use(siteByKey());
+  // A form's own page, `/forms/<key>/<code>`, with `?link=<token>` for a one-answer link: on the
+  // widgets domain (WIDGETS_DOMAIN), or any other host frontline serves that no help center opened.
+  app.get('/forms/:key/:code', formLinkPage);
   // Providers post webhooks signed out, from their own servers.
   app.use('/api/public/webhooks', webhookRoutes());
   // What websites load and call signed out answers any origin, and counts against the visitor's
   // IP: the messenger, forms (found by the key frontline gave the organisation), a help center
-  // and its knowledge base embed (by the key or domain frontline issued). Websites embed them
+  // and its knowledge base embed (by the key or domain frontline issued), and the tickets of the
+  // pipelines that show them publicly. Websites embed them
   // anywhere, and a token in a header, never a cookie, is the visitor. At `/widget`, the embeds'
   // scripts.
   app.use('/api/public', cors({ maxAge: 600 }), visitorIpLimit);
@@ -171,20 +233,26 @@ export const createApp = () => {
   app.get('/api/public/desktop', desktopApi);
   app.use('/api/public', publicRouter());
   app.use('/api/public/:key', formsPublicRouter);
+  app.use('/api/public/:key', publicTicketsRouter);
 
   if (config.widgetDir)
     app.use('/widget', cors({ maxAge: 600 }), ...builtFiles(config.widgetDir, 'chunks'));
 
   // Core's API reference fetches the document from web at the organisation's own address.
-  // It holds no secrets, so any origin may read it.
+  // They hold no secrets, so any origin may read them.
   app.get('/api/openapi/member.json', anyOrigin, async (_req, res) => {
     res.json(await memberDoc);
   });
+  app.get('/api/openapi/portal.json', anyOrigin, async (_req, res) => {
+    res.json(await portalDoc);
+  });
+  // The organisation's own websites and apps, for the customers signed in to its portals.
+  app.use('/portal/v1', portalRoutes());
   // The plugin UI calls this API from web, at whatever address the organisation
   // uses (acme.os.erxes.io, its own domain). Any origin may: access is the
   // Bearer session token core issues, never a cookie, so CORS guards nothing here.
   // Routes for websites (an API key, customer tokens) set their own CORS.
-  app.use(['/api/rpc', '/api/v1', '/ui'], anyOrigin);
+  app.use(['/api/rpc', '/api/v1', '/api/automations/records', '/ui'], anyOrigin);
 
   app.get('/health', (_req, res) => {
     res.json({ ok: true });
@@ -192,6 +260,7 @@ export const createApp = () => {
 
   // A 5-minute session token core issued for this member and plugin: erxes-ui's pluginFetch
   // adds it, and a script gets one from core with an API key.
+  app.post('/api/deal-source', express.json({ limit: '4kb' }), verifyDealSource);
   app.use('/api/rpc', signedIn('/api/rpc', rpc));
   app.use('/api/v1', signedIn('/api/v1', rest));
 
@@ -227,33 +296,9 @@ export const createApp = () => {
     res.sendStatus(204);
   });
 
-  // Core delivers the manifest's `subscriptions` here, signed over the raw body; anything but
-  // 2xx retries. A change to a branch or department refreshes the organisation's copy.
-  app.post('/api/events', express.text({ type: '*/*', limit: '1mb' }), async (req, res) => {
-    const body: unknown = req.body;
+  app.post('/api/events', express.text({ type: '*/*', limit: '1mb' }), coreEvents);
 
-    const event = await verifiedBy(res, 'event token', 'Only core delivers events', () =>
-      verifyCoreEvent(
-        req.headers.authorization,
-        typeof body === 'string' ? body : '',
-        signedByCore,
-      ),
-    );
-
-    if (!event) return;
-
-    if (event.type.startsWith('core.unit.')) {
-      const result = await syncUnits(event.organizationId);
-
-      logger.info(
-        { event: event.type, eventId: event.id, orgId: event.organizationId, result },
-        'units synced',
-      );
-    }
-
-    res.sendStatus(204);
-  });
-
+  app.use('/api/agents', agentRoutes());
   app.use('/api/automations', automationRoutes());
   app.use('/api/transfer', transferRoutes());
   app.use('/api/timelines', timelineRoutes());

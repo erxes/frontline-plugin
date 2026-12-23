@@ -38,8 +38,9 @@ const customerAnswers = (fields: Field[], values: Record<string, unknown>) => {
 
 /**
  * The core customer a submission is from: the one with its email or phone, else a new one from
- * its name, a lead unless the form saves customers. A submission without any of them has none.
- * A new customer takes every answer; one found takes only the fields it has blank.
+ * its name (a lead unless the form saves customers), else an anonymous lead so the submission
+ * still opens a conversation in the channel's inbox. A new identified customer takes every answer
+ * and counts toward `contactsGathered`; one found takes only the fields it has blank.
  * Called outside the submission's transaction, so a failed core call only loses the link.
  */
 export const customerOfSubmission = async (
@@ -50,13 +51,21 @@ export const customerOfSubmission = async (
 ) => {
   const { extra, ...identity } = customerAnswers(fields, values);
   const customers = core.forOrg(organizationId).customers;
-  const state = form.saveAsCustomer ? 'customer' : 'lead';
+
+  const hasIdentity = Boolean(
+    identity.primaryEmail || identity.primaryPhone || identity.firstName || identity.lastName,
+  );
+
+  const state = form.saveAsCustomer && hasIdentity ? 'customer' : 'lead';
   const source = { source: 'form', sourceDetails: { form: form.id } };
 
-  if (!identity.primaryEmail && !identity.primaryPhone && !identity.firstName && !identity.lastName)
-    return { customerId: null, created: false };
-
   try {
+    if (!hasIdentity) {
+      const customer = await customers.create({ firstName: 'Visitor', state: 'lead', ...source });
+
+      return { customerId: customer.id, created: false };
+    }
+
     const { customer, created } =
       identity.primaryEmail || identity.primaryPhone
         ? await customers.findOrCreate({ ...identity, state, ...source })

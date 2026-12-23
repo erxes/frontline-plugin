@@ -6,12 +6,67 @@ import {
   Empty,
   Kbd,
   RelativeDateDisplay,
+  Spinner,
   useListFilterParams,
   usePageHotkey,
 } from 'erxes-ui';
-import type { ReactNode } from 'react';
+import { type ReactNode, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useLocation } from 'react-router-dom';
 import type { Paging } from './paging.ts';
+
+/** Restore each filtered list on Back. Opening its side panel keeps the same scroll box. */
+export const useListScroll = (view: 'list' | 'table' = 'list') => {
+  const { pathname, search } = useLocation();
+  const params = new URLSearchParams(search);
+
+  params.delete('panel');
+  const filters = params.toString();
+  const cache = useQueryClient();
+
+  const restore = useCallback(
+    (node: HTMLDivElement | null) => {
+      if (!node) return;
+
+      // Keep the offset alongside the cached pages while a record is open.
+      const key = ['frontline', 'scroll', view, pathname, filters];
+      let top = cache.getQueryData<number>(key) ?? 0;
+
+      // Capture immediately. Navigation can clamp scrollTop before cleanup.
+      const remember = () => {
+        top = node.scrollTop;
+      };
+
+      const frame = requestAnimationFrame(() => {
+        node.scrollTop = top;
+      });
+
+      node.addEventListener('scroll', remember);
+
+      return () => {
+        node.removeEventListener('scroll', remember);
+        cancelAnimationFrame(frame);
+        cache.setQueryData(key, top);
+      };
+    },
+    [cache, view, pathname, filters],
+  );
+
+  return { restore };
+};
+
+/** Keep the page trigger inside the scrolling rows and bulk actions outside. */
+export const PagedList = ({ paging, children }: { paging: Paging; children: ReactNode }) => {
+  const { restore } = useListScroll();
+
+  return (
+    <div ref={paging.isPending ? undefined : restore} className="min-h-0 flex-1 overflow-y-auto">
+      <LoadPage paging={paging} newer />
+      {children}
+      <LoadPage paging={paging} />
+    </div>
+  );
+};
 
 /** What an empty list says: "No results" while filtered, otherwise `title` and how to start. */
 export const ListEmpty = ({
@@ -48,7 +103,7 @@ export const ListEmpty = ({
  * when one is given, and spins until they settle. The API's refusals, such as a missing
  * permission, get none: asking again changes nothing.
  */
-export const RetryButton = ({ error, retry }: { error: Error; retry?: () => void }) => {
+export const RetryButton = ({ error, retry }: { error: Error; retry?: () => unknown }) => {
   const { t } = useTranslation('frontline');
   const queryClient = useQueryClient();
 
@@ -129,30 +184,54 @@ export const CreateButton = ({
   );
 };
 
+/** How far ahead of the list's end the next page starts loading, so scrolling never waits on it. */
+const AHEAD = '600px';
+
 /**
- * The button under a paged list that loads its next page, or with `newer`, the one above it that
- * loads back a page the list dropped, saying so when that page failed. Nothing when there is no
- * such page.
+ * The edge of a paged list: under it, the next page loads as the member scrolls near; with
+ * `newer`, above it, a page the list dropped loads back. A spinner shows while it loads, and
+ * Try again when it failed. Nothing when there is no such page.
  */
 export const LoadPage = ({ paging, newer = false }: { paging: Paging; newer?: boolean }) => {
   const { t } = useTranslation('frontline');
-
-  if (!(newer ? paging.hasPreviousPage : paging.hasNextPage)) return null;
-
+  const more = newer ? paging.hasPreviousPage : paging.hasNextPage;
+  const loading = newer ? paging.isFetchingPreviousPage : paging.isFetchingNextPage;
   const failed = newer ? paging.isFetchPreviousPageError : paging.isFetchNextPageError;
+  const load = newer ? paging.fetchPreviousPage : paging.fetchNextPage;
+
+  // The edge in view asks for its page; once that page is in, a new edge renders and asks again.
+  const edge = useCallback(
+    (element: HTMLDivElement | null) => {
+      if (!element || !more || loading || failed) return;
+
+      const observer = new IntersectionObserver(
+        (entries) => {
+          if (!entries.some((entry) => entry.isIntersecting)) return;
+
+          observer.disconnect();
+          void load();
+        },
+        { rootMargin: `${AHEAD} 0px` },
+      );
+
+      observer.observe(element);
+
+      return () => observer.disconnect();
+    },
+    [more, loading, failed, load],
+  );
+
+  if (!more) return null;
 
   return (
-    <Button
-      variant="ghost"
-      className="m-3 self-center"
-      disabled={newer ? paging.isFetchingPreviousPage : paging.isFetchingNextPage}
-      onClick={() => void (newer ? paging.fetchPreviousPage() : paging.fetchNextPage())}
-    >
-      {failed
-        ? t('page-failed', 'That page did not load. Try again')
-        : newer
-          ? t('load-newer', 'Load newer')
-          : t('load-more', 'Load more')}
-    </Button>
+    <div ref={edge} className="flex h-12 shrink-0 items-center justify-center">
+      {failed ? (
+        <Button variant="ghost" size="sm" onClick={() => void load()}>
+          {t('page-failed', 'That page did not load. Try again')}
+        </Button>
+      ) : (
+        loading && <Spinner aria-label={t('loading', 'Loading')} />
+      )}
+    </div>
   );
 };

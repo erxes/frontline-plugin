@@ -1,5 +1,6 @@
 import {
   IconCalendarUp,
+  IconChartBar,
   IconCircles,
   IconDots,
   IconHelp,
@@ -11,28 +12,35 @@ import {
 } from '@tabler/icons-react';
 import {
   Button,
+  buttonVariants,
   RecordList,
   type RecordListGroup,
   RecordTable,
   type RecordTableColumnDef,
   RecordTableInlineCell,
+  Tooltip,
+  useFormat,
 } from 'erxes-ui';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
 import { ChannelLabel } from '~/shared/ChannelSelect.tsx';
 import { RowDate } from '~/shared/List.tsx';
 import { ActionsMenu, RowActions, TextCell } from '~/shared/Records.tsx';
 import type { Paging } from '~/shared/paging.ts';
 import { column as columnOf, DateCell, PagedRows } from '~/shared/Table.tsx';
 import { StatusBadge, SurveyTitle, useSurveyActions } from './SurveyCells.tsx';
-import { SURVEY_STATUSES, type Survey, useStatusNames } from './useSurveys.ts';
+import {
+  SURVEY_STATUSES,
+  type ListedSurvey,
+  type Survey,
+  surveyPath,
+  useStatusNames,
+} from './useSurveys.ts';
 import { MemberLine } from '~/shared/Person.tsx';
 
 const RowMenu = ({ survey }: { survey: Survey }) => {
   const { t } = useTranslation('frontline');
-  const actions = useSurveyActions(survey);
-
-  if (actions.length === 0) return null;
 
   return (
     <ActionsMenu
@@ -45,35 +53,86 @@ const RowMenu = ({ survey }: { survey: Survey }) => {
           <IconDots />
         </Button>
       }
-      actions={actions}
+      actions={useSurveyActions(survey)}
     />
   );
 };
 
-/** One survey: its title, channel, votes, author, when it changed, and its menu. */
-const SurveyRow = ({ survey }: { survey: Survey }) => {
+/** Preview the first question on hover or focus. The link opens all questions' results. */
+const ResultsLink = ({ survey }: { survey: ListedSurvey }) => {
   const { t } = useTranslation('frontline');
+  const format = useFormat();
+  const first = survey.steps[0];
+
+  const link = (
+    <Link
+      to={surveyPath(survey.id, 'results')}
+      aria-label={t('survey-results-for', 'Results for {{title}}', { title: survey.title })}
+      className={buttonVariants({ variant: 'outline', size: 'sm' })}
+    >
+      <IconChartBar />
+      <span className="hidden @xs:inline">{t('survey-results', 'Results')}</span>
+    </Link>
+  );
 
   return (
-    <div className="flex min-w-0 flex-1 items-center gap-3 text-xs">
-      <span className="flex min-w-0 flex-1">
-        <SurveyTitle survey={survey} />
-      </span>
-      <span className="hidden w-36 shrink-0 text-muted-foreground md:flex">
+    <Tooltip.Provider>
+      <Tooltip>
+        <Tooltip.Trigger render={link} />
+        <Tooltip.Content className="max-w-64 break-words">
+          <span className="block font-medium">{first?.question ?? survey.title}</span>
+          {survey.voterCount
+            ? first?.options.map((option) => (
+                <span key={option.id} className="flex justify-between gap-3">
+                  <span className="min-w-0">{option.text}</span>
+                  <span className="tabular-nums">
+                    {format.number(survey.options[option.id] ?? 0)}
+                  </span>
+                </span>
+              ))
+            : t('survey-no-votes', 'No votes yet')}
+        </Tooltip.Content>
+      </Tooltip>
+    </Tooltip.Provider>
+  );
+};
+
+const SurveyRow = ({ survey }: { survey: ListedSurvey }) => {
+  const { t } = useTranslation('frontline');
+  const format = useFormat();
+  const question = survey.steps[0]?.question;
+
+  return (
+    <div className="@container flex min-w-0 flex-1 items-center gap-2 py-1.5 text-xs @md:gap-4">
+      <div className="flex min-w-0 flex-1 flex-col items-start">
+        <SurveyTitle survey={survey} className="h-auto max-w-full px-2 py-0.5 text-sm" />
+        {question && (
+          <span className="max-w-full truncate px-2 text-muted-foreground">{question}</span>
+        )}
+      </div>
+      <span className="hidden w-1/5 max-w-52 shrink-0 text-muted-foreground @xl:flex">
         <ChannelLabel id={survey.channelId} />
       </span>
-      <span className="w-24 shrink-0 text-muted-foreground">
-        {t('survey-vote-count', {
-          defaultValue_one: '{{count}} vote',
-          defaultValue_other: '{{count}} votes',
-          count: survey.voteCount,
-        })}
-      </span>
-      <span className="hidden w-36 shrink-0 md:block">
+      <span className="hidden w-36 shrink-0 @5xl:block">
         <MemberLine id={survey.createdBy} />
       </span>
-      <RowDate date={survey.updatedAt} />
-      <RowMenu survey={survey} />
+      <span className="hidden @3xl:block">
+        <RowDate date={survey.updatedAt} />
+      </span>
+      <dl className="hidden shrink-0 gap-4 text-center tabular-nums @2xs:flex">
+        <div className="hidden min-w-14 flex-col-reverse @md:flex">
+          <dt className="text-muted-foreground">{t('survey-sent', 'Sent')}</dt>
+          <dd className="text-sm font-medium">{format.number(survey.sentCount)}</dd>
+        </div>
+        <div className="flex min-w-14 flex-col-reverse">
+          <dt className="text-muted-foreground">{t('survey-voters', 'Voters')}</dt>
+          <dd className="text-sm font-medium">{format.number(survey.voterCount)}</dd>
+        </div>
+      </dl>
+      <span className="flex shrink-0 items-center gap-2">
+        <ResultsLink survey={survey} />
+        <RowMenu survey={survey} />
+      </span>
     </div>
   );
 };
@@ -82,11 +141,11 @@ const SurveyRow = ({ survey }: { survey: Survey }) => {
  * The surveys grouped by status, what waits for review first, each group under a header that
  * folds it away. Inside `RecordList.Provider`, whose selection the bulk bar reads.
  */
-export const SurveyList = ({ surveys }: { surveys: Survey[] }) => {
+export const SurveyList = ({ surveys }: { surveys: ListedSurvey[] }) => {
   const statuses = useStatusNames();
   const byStatus = Map.groupBy(surveys, (survey) => survey.status);
 
-  const groups: RecordListGroup<Survey>[] = SURVEY_STATUSES.flatMap((status) => {
+  const groups: RecordListGroup<ListedSurvey>[] = SURVEY_STATUSES.flatMap((status) => {
     const rows = byStatus.get(status) ?? [];
 
     return rows.length === 0 ? [] : [{ id: status, label: statuses[status], rows }];
@@ -94,6 +153,8 @@ export const SurveyList = ({ surveys }: { surveys: Survey[] }) => {
 
   return (
     <RecordList
+      className="[&_[data-record-row]]:h-auto [&_[data-record-row]]:min-h-12"
+      selectable={surveys.some((survey) => survey.canManage)}
       groups={groups}
       rowId={(survey) => survey.id}
       rowLabel={(survey) => survey.title}
@@ -106,20 +167,18 @@ const column = columnOf<Survey>;
 
 const MoreCell = ({ survey }: { survey: Survey }) => {
   const { t } = useTranslation('frontline');
-  const actions = useSurveyActions(survey);
-
-  if (actions.length === 0) return null;
 
   return (
     <RowActions
       label={t('survey-actions', 'Actions for {{title}}', { title: survey.title })}
-      actions={actions}
+      actions={useSurveyActions(survey)}
     />
   );
 };
 
 const useColumns = (manage: boolean): RecordTableColumnDef<Survey>[] => {
   const { t } = useTranslation('frontline');
+  const format = useFormat();
 
   return [
     {
@@ -148,10 +207,10 @@ const useColumns = (manage: boolean): RecordTableColumnDef<Survey>[] => {
       <TextCell value={survey.steps[0]?.question ?? null} />
     )),
     column('voteCount', t('survey-votes', 'Votes'), IconUsers, 100, (survey) => (
-      <RecordTableInlineCell>{survey.voteCount}</RecordTableInlineCell>
+      <RecordTableInlineCell>{format.number(survey.voteCount)}</RecordTableInlineCell>
     )),
     column('sentCount', t('survey-sent', 'Sent'), IconSend, 100, (survey) => (
-      <RecordTableInlineCell>{survey.sentCount}</RecordTableInlineCell>
+      <RecordTableInlineCell>{format.number(survey.sentCount)}</RecordTableInlineCell>
     )),
     column('createdBy', t('created-by', 'Created by'), IconUser, 200, (survey) => (
       <RecordTableInlineCell>

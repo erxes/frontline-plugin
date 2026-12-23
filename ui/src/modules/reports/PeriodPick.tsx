@@ -1,46 +1,125 @@
+import { TZDateMini } from '@date-fns/tz';
 import { DatePicker, Input, Select } from 'erxes-ui';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Look } from './look.ts';
-import { type Period, usePeriodNames } from './period.ts';
+import { minuteEnd, type Period, rangeOf, usePeriodNames, useReportZone } from './period.ts';
+
+export type PeriodLook = Pick<Look, 'period' | 'from' | 'to'>;
 
 const twoDigits = (value: number) => String(value).padStart(2, '0');
 
 /** A date's time of day as a time input holds it, `HH:mm`. */
 const timeOf = (date: Date) => `${twoDigits(date.getHours())}:${twoDigits(date.getMinutes())}`;
 
-/** `date`'s day at `time`, an `HH:mm`. */
-const atTime = (date: Date, time: string) => {
-  const [hours = 0, minutes = 0] = time.split(':').map(Number);
-  const next = new Date(date);
+/** The DatePicker reads browser-local calendar fields. */
+const calendarDay = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate());
 
-  next.setHours(hours, minutes, 0, 0);
-
-  return next;
+type Selection = {
+  look: PeriodLook;
+  change: (patch: Partial<PeriodLook>) => void;
 };
 
-/** The card's period: a preset, or a custom range of days picked on a calendar. */
+const CustomRange = ({ look, change }: Selection) => {
+  const { t } = useTranslation('frontline');
+  const zone = useReportZone();
+  const [start, setStart] = useState<Date>();
+  const from = look.from && new TZDateMini(look.from, zone);
+  const to = look.to && new TZDateMini(look.to, zone);
+
+  const lastDay = to && new TZDateMini(to.getTime() - 1, zone);
+  const range = from && lastDay ? { from: calendarDay(from), to: calendarDay(lastDay) } : undefined;
+
+  const atTime = (date: Date, time: string) => {
+    const [hour = 0, minute = 0] = time.split(':').map(Number);
+
+    return new Date(
+      new TZDateMini(date.getFullYear(), date.getMonth(), date.getDate(), hour, minute, zone),
+    );
+  };
+
+  return (
+    <>
+      <DatePicker
+        mode="range"
+        variant="outline"
+        aria-label={t('custom-period', 'Custom')}
+        defaultMonth={range?.to}
+        clearable={!!start}
+        popoverContentProps={{
+          finalFocus: () => {
+            setStart(undefined);
+
+            return true;
+          },
+        }}
+        value={start ? { from: start } : range}
+        onChange={(dates) => {
+          if (dates instanceof Date || Array.isArray(dates)) return;
+          setStart(dates?.to ? undefined : dates?.from);
+
+          if (dates?.from && dates.to)
+            // Whole days, until a time narrows them.
+            change({ from: atTime(dates.from, '00:00'), to: atTime(dates.to, '24:00') });
+        }}
+      />
+      {!start && from && to && lastDay && (
+        <>
+          <Input
+            type="time"
+            className="w-auto"
+            aria-label={t('period-from-time', 'From time')}
+            value={timeOf(from)}
+            onChange={({ target }) => target.value && change({ from: atTime(from, target.value) })}
+          />
+          <Input
+            type="time"
+            className="w-auto"
+            aria-label={t('period-to-time', 'To time')}
+            value={timeOf(to)}
+            onChange={({ target }) =>
+              target.value &&
+              change({
+                to: atTime(lastDay, target.value === '00:00' ? '24:00' : target.value),
+              })
+            }
+          />
+        </>
+      )}
+    </>
+  );
+};
+
+/** Page and card periods share the same presets and custom bounds. */
 export const PeriodPick = ({
   look,
   change,
-}: {
-  look: Look;
-  change: (patch: Partial<Look>) => void;
+  compact = true,
+}: Selection & {
+  /** The card's small trigger; the header's is full height. */
+  compact?: boolean;
 }) => {
   const { t } = useTranslation('frontline');
   const names = usePeriodNames();
+  const zone = useReportZone();
   const periods = Object.keys(names).filter((key): key is Period => key in names);
 
   return (
-    <span className="flex items-center gap-1">
+    <span className="flex min-w-0 flex-wrap items-center gap-1">
       <Select
         value={look.period}
         onValueChange={(value) => {
           const period = periods.find((key) => key === value);
 
-          if (period) change({ period });
+          if (period === 'custom' && look.period !== 'custom')
+            change({ period, ...rangeOf(look.period, minuteEnd(), zone) });
+          else if (period) change({ period });
         }}
       >
-        <Select.Trigger className="h-7 w-auto" aria-label={t('report-period', 'Period')}>
+        <Select.Trigger
+          className={compact ? 'h-7 w-auto' : 'w-auto'}
+          aria-label={t('report-period', 'Period')}
+        >
           <Select.Value>{names[look.period]}</Select.Value>
         </Select.Trigger>
         <Select.Content>
@@ -51,47 +130,7 @@ export const PeriodPick = ({
           ))}
         </Select.Content>
       </Select>
-      {look.period === 'custom' && (
-        <>
-          <DatePicker
-            mode="range"
-            variant="outline"
-            aria-label={t('custom-period', 'Custom')}
-            value={look.from && look.to ? { from: look.from, to: look.to } : undefined}
-            onChange={(dates) => {
-              if (
-                dates &&
-                !(dates instanceof Date) &&
-                !Array.isArray(dates) &&
-                dates.from &&
-                dates.to
-              )
-                // Whole days, until a time narrows them.
-                change({ from: atTime(dates.from, '00:00'), to: atTime(dates.to, '23:59') });
-            }}
-          />
-          {look.from && look.to && (
-            <>
-              <Input
-                type="time"
-                aria-label={t('period-from-time', 'From time')}
-                value={timeOf(look.from)}
-                onChange={({ target }) =>
-                  look.from && target.value && change({ from: atTime(look.from, target.value) })
-                }
-              />
-              <Input
-                type="time"
-                aria-label={t('period-to-time', 'To time')}
-                value={timeOf(look.to)}
-                onChange={({ target }) =>
-                  look.to && target.value && change({ to: atTime(look.to, target.value) })
-                }
-              />
-            </>
-          )}
-        </>
-      )}
+      {look.period === 'custom' && <CustomRange look={look} change={change} />}
     </span>
   );
 };

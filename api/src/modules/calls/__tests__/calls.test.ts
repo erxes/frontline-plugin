@@ -1,7 +1,10 @@
+import { eq } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vite-plus/test';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
+import { callOperators } from '#/db/calls.ts';
+import { withOrg } from '#/db/client.ts';
 import { clientAs } from '#/test/member.ts';
-import { channelFor, runQueued } from '../../integrations/__tests__/fakes.ts';
+import { runQueued } from '../../integrations/__tests__/fakes.ts';
 import { fakePbx, fixture, PBX, pbxServer } from './pbx.ts';
 
 vi.mock('#/core.ts', async (importOriginal) =>
@@ -16,13 +19,24 @@ const { deliver, connectPbx } = pbxServer();
 
 describe('calls through a PBX', () => {
   it('refuses a PBX that refuses its API user', async () => {
-    fakePbx();
+    // The PBX knows the install's API user by another password than CALL_API_PASSWORD.
+    fakePbx({ password: 'changed-on-the-pbx' });
 
-    await expect(
-      clientAs('org-call-x').integrations.call.connect({ ...PBX, apiPassword: 'wrong' }),
-    ).rejects.toMatchObject({
+    await expect(clientAs('org-call-x').integrations.call.connect(PBX)).rejects.toMatchObject({
       code: 'BAD_REQUEST',
       message: 'The PBX refused: wrong API user or password',
+    });
+
+    // A PBX that refuses the connection says so.
+    vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(
+      new TypeError('fetch failed', {
+        cause: Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }),
+      }),
+    );
+
+    await expect(clientAs('org-call-x').integrations.call.connect(PBX)).rejects.toMatchObject({
+      code: 'BAD_REQUEST',
+      message: 'The PBX is unreachable: it refused the connection',
     });
 
     // A PBX is never the API's own network, loopback or the metadata service.
@@ -48,6 +62,16 @@ describe('calls through a PBX', () => {
         queue: '6500',
         queueName: 'Sales',
       },
+    ]);
+
+    expect((await owner.conversations.list({})).conversations).toMatchObject([
+      { callDirection: 'incoming', callStatus: 'missed' },
+    ]);
+
+    const inboxOnly = clientAs('org-call-a', [PERMISSIONS.inboxView, PERMISSIONS.inboxAll]);
+
+    expect((await inboxOnly.conversations.list({})).conversations).toMatchObject([
+      { callDirection: null, callStatus: null, missedCallCount: null },
     ]);
 
     expect(await post('cdr', fixture('cdr-answered.json'))).toBe(200);
@@ -79,10 +103,14 @@ describe('calls through a PBX', () => {
     const { conversations } = await owner.conversations.list({});
 
     expect(conversations).toHaveLength(1);
+    // The member who answered takes the conversation.
     expect(conversations[0]).toMatchObject({
       kind: 'call',
+      callDirection: 'incoming',
+      callStatus: 'answered',
       customerId: 'customer-99112233',
       content: 'Incoming call from 99112233',
+      assigneeId: 'user-saraa',
     });
 
     await runQueued();
@@ -103,6 +131,18 @@ describe('calls through a PBX', () => {
     });
     expect(call.recordingFile).toBeNull();
 
+    const { conversationId } = call;
+    const note = { conversationId, content: 'Call again tomorrow' };
+    const thread = owner.conversations.messages;
+    const saved = await thread.create({ ...note, internal: true });
+    expect(saved).toMatchObject({ internal: true, deliveryStatus: null });
+    await expect(thread.create(note)).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    await expect(thread.retry({ id: saved.id })).rejects.toMatchObject({ code: 'CONFLICT' });
+    const history = await thread.list({ conversationId });
+    expect(history.messages.filter((row) => row.internal)).toMatchObject([
+      { ...note, id: saved.id },
+    ]);
+
     const missed = await owner.calls.list({
       filter: JSON.stringify({
         match: 'all',
@@ -112,6 +152,59 @@ describe('calls through a PBX', () => {
 
     expect(missed.totalCount).toBe(0);
     expect((await clientAs('org-call-b').calls.list({})).totalCount).toBe(0);
+  });
+
+  it('makes one call of the first posts of a new call that come at once', async () => {
+    fakePbx();
+    const { owner, account, post } = await connectPbx('org-call-f');
+
+    fakePbx({ password: 'changed' });
+    await expect(owner.integrations.accounts.repair({ id: account.id })).resolves.toMatchObject({
+      status: 'broken',
+      syncState: { failedRuns: 1 },
+      error: 'Check the phone settings and webhook, then reconnect the line and verify calls.',
+    });
+    fakePbx();
+    const repaired = await owner.integrations.accounts.repair({ id: account.id });
+    expect(repaired).toMatchObject({ status: 'healthy', error: null });
+    expect(repaired.syncState).toEqual({});
+
+    // The ringing event names no queue, as when the UCM sends it before the queue answers.
+    const ringing = JSON.stringify({
+      type: 'incoming_call',
+      caller: '99112233',
+      uniqueid: '1763170000.10',
+    });
+
+    expect(
+      await Promise.all([
+        post('cdr', fixture('cdr-noanswer.json')),
+        post('cdr', fixture('cdr-answered.json')),
+        post('receive-call', ringing),
+        post('cdr', fixture('cdr-noanswer.json')),
+      ]),
+    ).toEqual([200, 200, 200, 200]);
+
+    expect((await owner.calls.list({})).calls).toMatchObject([
+      { status: 'answered', customerPhone: '99112233' },
+    ]);
+    expect((await owner.conversations.list({})).conversations).toHaveLength(1);
+  });
+
+  it('says a PBX in no active channel drops its calls', async () => {
+    fakePbx();
+    const { owner, account, post } = await connectPbx('org-call-g');
+    const settings = () => owner.integrations.call.settings({ accountId: account.id });
+
+    expect(await settings()).toMatchObject({ inChannel: true });
+
+    const [integration] = await owner.integrations.list({});
+
+    await owner.integrations.update({ id: integration?.id ?? '', isActive: false });
+
+    expect(await post('cdr', fixture('cdr-noanswer.json'))).toBe(200);
+    expect((await owner.calls.list({})).totalCount).toBe(0);
+    expect(await settings()).toMatchObject({ inChannel: false });
   });
 
   it('follows a call live: ringing, then missed when it hangs up unanswered', async () => {
@@ -145,65 +238,37 @@ describe('calls through a PBX', () => {
     expect((await owner.calls.list({})).calls).toMatchObject([{ status: 'missed' }]);
   });
 
-  it("shows a queue's counters and live board to its operators, and pauses an agent", async () => {
-    const actions = fakePbx();
-    const { post } = await connectPbx('org-call-d');
+  it('takes only an extension number for an operator, and gives no line to one saved before', async () => {
+    fakePbx();
+    const { owner, account } = await connectPbx('org-call-ext');
 
-    expect(await post('queue-stats', fixture('queue-stats.json'))).toBe(200);
-    expect(await post('queue-live', fixture('queue-live.json'))).toBe(200);
+    const save = (extension: string) =>
+      owner.integrations.call.saveSettings({
+        accountId: account.id,
+        ...PBX,
+        queues: [],
+        operators: [{ userId: 'user-saraa', extension, sipPassword: 'sip-secret' }],
+      });
 
-    const saraa = clientAs('org-call-d', [PERMISSIONS.callView], 'user-saraa');
-    const queues = await saraa.calls.queues.list({});
+    // An email in the extension made the softphone's SIP address `sip:a@b@host`, which broke
+    // every page of the plugin.
+    await expect(save('info@erxes.io')).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 
-    // 6599 is no queue the admin added.
-    expect(queues).toMatchObject([
-      {
-        queue: '6500',
-        name: 'Sales',
-        totalCalls: 40,
-        answeredCalls: 34,
-        avgWait: 14.5,
-        slaRate: 82.5,
-      },
-    ]);
+    await save('3001');
 
-    const queue = await saraa.calls.queues.get({ id: queues[0]?.id ?? '' });
+    const saraa = clientAs('org-call-ext', [PERMISSIONS.callView], 'user-saraa');
 
-    expect(queue.live?.agents).toHaveLength(2);
-    expect(queue.live?.agents[1]).toMatchObject({
-      extension: '1002',
-      name: 'Saraa Dorj',
-      status: 'InUse',
-    });
-    expect(queue.live?.waiting).toEqual([{ callerId: '88001122', channel: 'PJSIP/trunk-0001' }]);
+    expect(await saraa.calls.phone.lines({})).toMatchObject([{ extension: '3001' }]);
 
-    // Someone who answers no PBX sees none of its queues.
-    expect(
-      await clientAs('org-call-d', [PERMISSIONS.callView], 'user-other').calls.queues.list({}),
-    ).toEqual([]);
+    // One saved before extensions were checked signs in nowhere, so the phone stays away.
+    await withOrg('org-call-ext', (tx) =>
+      tx
+        .update(callOperators)
+        .set({ extension: 'info@erxes.io' })
+        .where(eq(callOperators.accountId, account.id)),
+    );
 
-    const [mine] = await saraa.calls.agents.mine({});
-
-    expect(mine).toMatchObject({ extension: '1002', status: 'unavailable' });
-
-    const paused = await saraa.calls.agents.setStatus({
-      accountId: mine?.accountId ?? '',
-      status: 'paused',
-    });
-
-    expect(paused.status).toBe('paused');
-    expect(actions.at(-1)).toMatchObject({
-      action: 'pauseUnpauseQueueAgent',
-      operatetype: 'pause',
-      interface: '1002',
-    });
-
-    await expect(
-      clientAs('org-call-d', [PERMISSIONS.callView], 'user-other').calls.agents.setStatus({
-        accountId: mine?.accountId ?? '',
-        status: 'paused',
-      }),
-    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(await saraa.calls.phone.lines({})).toEqual([]);
   });
 
   it("gives an operator's softphone its line, the call it is on, and transfers it", async () => {
@@ -213,9 +278,6 @@ describe('calls through a PBX', () => {
     await owner.integrations.call.saveSettings({
       accountId: account.id,
       ...PBX,
-      turnUrl: 'turn:turn.pbx.test:3478',
-      turnUsername: 'relay',
-      turnPassword: 'relay-secret',
       queues: [],
       operators: [
         { userId: 'user-bold', extension: '1001' },
@@ -230,11 +292,7 @@ describe('calls through a PBX', () => {
       expect.objectContaining({ extension: '1002', hasSipPassword: true }),
     ]);
     expect(JSON.stringify(settings)).not.toContain('sip-1002');
-    expect(JSON.stringify(settings)).not.toContain('relay-secret');
-    expect(settings.account.config).toMatchObject({ hasTurnPassword: true });
-    expect(
-      JSON.stringify(await owner.integrations.accounts.list({})).includes('relay-secret'),
-    ).toBe(false);
+    expect(JSON.stringify(await owner.integrations.accounts.list({}))).not.toContain('sip-1002');
 
     const saraa = clientAs('org-call-e', [PERMISSIONS.callView], 'user-saraa');
 
@@ -245,9 +303,6 @@ describe('calls through a PBX', () => {
         extension: '1002',
         password: 'sip-1002',
         webSocketUrl: 'wss://pbx.test/ws',
-        iceServers: [
-          { urls: 'turn:turn.pbx.test:3478', username: 'relay', credential: 'relay-secret' },
-        ],
       },
     ]);
     // Bold has an extension but no SIP password, so no softphone.
@@ -271,9 +326,11 @@ describe('calls through a PBX', () => {
     const current = await saraa.calls.phone.current({ accountId: account.id });
 
     expect(current).toMatchObject({ customerPhone: '88001122' });
-    // The phone shows the caller by core's name; one core no longer has stays a number.
+    // The phone shows the caller by core's name, with the calls with them Saraa knows of; one core
+    // no longer has stays a number.
     expect(await saraa.calls.phone.caller({ customerId: current?.customerId ?? '' })).toEqual({
       name: 'Dulam Dorj',
+      calls: 1,
     });
     await expect(
       saraa.calls.phone.caller({ customerId: 'customer-of-no-call' }),
@@ -297,35 +354,5 @@ describe('calls through a PBX', () => {
         extension: '1002',
       }),
     ).rejects.toMatchObject({ code: 'NOT_FOUND', message: 'You are on no call to transfer' });
-  });
-});
-
-const callProEvent = (disp: string) =>
-  JSON.stringify({ callID: 'cp-1', numberFrom: '99887766', numberTo: '75557777', disp });
-
-describe('calls through CallPro', () => {
-  it('takes each call at the line address and settles it from its disposition', async () => {
-    const owner = clientAs('org-callpro-a');
-    const account = await owner.integrations.callpro.connect({ phone: '75557777' });
-
-    await channelFor('org-callpro-a', 'callpro', account.id);
-
-    const { webhookUrl } = await owner.integrations.call.settings({ accountId: account.id });
-    const path = new URL(webhookUrl ?? '').pathname.replace('/api/public/webhooks', '');
-
-    expect(await deliver('/callpro/no-such-key', callProEvent('ANSWERED'))).toBe(404);
-    expect(await deliver(path, callProEvent('RINGING'))).toBe(200);
-    expect((await owner.calls.list({})).calls).toMatchObject([{ status: 'ringing' }]);
-
-    expect(await deliver(path, callProEvent('ANSWERED'))).toBe(200);
-
-    const { calls } = await owner.calls.list({});
-
-    expect(calls).toMatchObject([
-      { status: 'answered', customerPhone: '99887766', number: '75557777', provider: 'callpro' },
-    ]);
-    await expect(owner.calls.fetchRecording({ id: calls[0]?.id ?? '' })).rejects.toMatchObject({
-      code: 'BAD_REQUEST',
-    });
   });
 });

@@ -1,34 +1,36 @@
 import { IconMessageCirclePlus, IconPlus, IconSettings } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import {
+  Badge,
   Button,
   buttonVariants,
   PanelField,
   PanelSection,
   Popover,
+  Spinner,
   RecordTableInlineCell,
   useOpenRecord,
 } from 'erxes-ui';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
+import { AgentChip } from '@/agents/AgentChip.tsx';
 import type { Integration } from '@/inbox/queries.ts';
 import { ConnectMenu, useCanConnect } from '@/integrations/ConnectMenu.tsx';
 import { messengerPath } from '@/messenger/queries.ts';
-import { INTEGRATION_TYPE } from '~/plugin.ts';
+import { useChannelConnections } from '@/integrations/kindText.ts';
+import { StatusBadge } from '@/integrations/parts.tsx';
+import { useAccounts } from '@/integrations/useIntegrations.ts';
+import { ACCOUNT_TYPE, INTEGRATION_TYPE } from '~/plugin.ts';
 import { KindIcon, kindIconOf, useKindNames } from '~/shared/kinds.tsx';
 import { integrationsQuery } from '~/shared/reference.ts';
 import type { Channel } from './useChannels.ts';
 
 /** The channel's integrations, grouped by kind in the order they were first added. */
-const useKinds = (channelId: string) => {
-  const integrations = useQuery(integrationsQuery).data ?? [];
+const useKinds = (channelId: string) =>
+  Map.groupBy(useChannelConnections(channelId) ?? [], (integration) => integration.kind);
 
-  return Map.groupBy(
-    integrations.filter((integration) => integration.channelId === channelId),
-    (integration) => integration.kind,
-  );
-};
+export const useIntegrationCount = (channelId: string) => useChannelConnections(channelId)?.length;
 
 /**
  * The list's Integrations cell: one chip per kind, its icon and how many, as the old channel list
@@ -96,7 +98,7 @@ const IntegrationButton = ({
   const { open } = useOpenRecord();
 
   return (
-    <span className="flex items-center">
+    <span className="flex min-w-0 flex-1 items-center">
       <Button
         variant="ghost"
         size="sm"
@@ -108,11 +110,8 @@ const IntegrationButton = ({
       >
         <KindIcon kind={integration.kind} />
         <span className="min-w-0 flex-1 truncate text-left">{integration.name}</span>
-        {!integration.isActive && (
-          <span className="text-muted-foreground">{t('archived', 'Archived')}</span>
-        )}
       </Button>
-      {integration.kind === 'messenger' && (
+      {integration.canManage && integration.kind === 'messenger' && (
         <Link
           to={messengerPath(integration.id)}
           aria-label={t('messenger-settings-of', 'Settings of {{name}}', {
@@ -125,6 +124,149 @@ const IntegrationButton = ({
         </Link>
       )}
     </span>
+  );
+};
+
+const AccountHealth = ({ id }: { id: string }) => {
+  const { t } = useTranslation('frontline');
+  const { open } = useOpenRecord();
+  const accounts = useAccounts();
+  const account = accounts.data?.accounts.find((row) => row.id === id);
+
+  if (!accounts.isEnabled || !account) return null;
+
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      onClick={() => open({ contentType: ACCOUNT_TYPE, contentId: id })}
+    >
+      <StatusBadge status={account.status} checkedAt={account.checkedAt} />
+      <span className="sr-only">
+        {t('account-health', 'Account health for {{name}}', { name: account.name })}
+      </span>
+    </Button>
+  );
+};
+
+/**
+ * One integration of the channel's list: its kind's mark on a tile, its name over its kind,
+ * opening it in the side panel, whether it is active, and for a messenger its settings page.
+ */
+const IntegrationRow = ({ integration }: { integration: Integration }) => {
+  const { t } = useTranslation('frontline');
+  const names = useKindNames();
+  const { open } = useOpenRecord();
+
+  return (
+    <li className="flex items-center gap-3 px-3 py-2">
+      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted">
+        <KindIcon kind={integration.kind} className="size-5" />
+      </span>
+      <button
+        type="button"
+        onClick={() => open({ contentType: INTEGRATION_TYPE, contentId: integration.id })}
+        className="flex min-w-0 flex-1 flex-col rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <span className="truncate text-sm font-medium hover:underline">{integration.name}</span>
+        <span className="truncate text-xs text-muted-foreground">
+          {integration.kind === 'facebook'
+            ? t('facebook-sources', 'Facebook Messenger and post comments')
+            : (names[integration.kind] ?? integration.kind)}
+        </span>
+      </button>
+      {integration.isActive && <AgentChip integration={integration} />}
+      {integration.accountId && integration.isConnected && (
+        <AccountHealth id={integration.accountId} />
+      )}
+      {!integration.isConnected ? (
+        <StatusBadge status="disconnected" />
+      ) : integration.isActive ? (
+        !integration.accountId && <Badge variant="success">{t('active', 'Active')}</Badge>
+      ) : (
+        <Badge variant="secondary">{t('archived', 'Archived')}</Badge>
+      )}
+      {integration.canManage && integration.kind === 'messenger' && (
+        <Link
+          to={messengerPath(integration.id)}
+          aria-label={t('messenger-settings-of', 'Settings of {{name}}', {
+            name: integration.name,
+          })}
+          title={t('messenger-settings', 'Messenger settings')}
+          className={buttonVariants({ variant: 'ghost', size: 'icon' })}
+        >
+          <IconSettings />
+        </Link>
+      )}
+    </li>
+  );
+};
+
+/**
+ * Every integration of the channel, or of its one `kind`, a row each with its mark, name, kind and
+ * state, opening it in the side panel. A channel with none says so.
+ */
+export const ChannelIntegrationList = ({
+  channelId,
+  kind,
+}: {
+  channelId: string;
+  kind?: string;
+}) => {
+  const { t } = useTranslation('frontline');
+
+  const { data, error, isPending } = useQuery(integrationsQuery);
+
+  const integrations = (useChannelConnections(channelId) ?? []).filter(
+    (row) => !kind || row.kind === kind,
+  );
+
+  const inactive = (data ?? []).filter(
+    (row) =>
+      row.channelId === channelId &&
+      (!kind || row.kind === kind) &&
+      (!row.isActive || !row.isConnected),
+  );
+
+  if (error)
+    return (
+      <p role="alert" className="p-3 text-xs text-destructive-text">
+        {error.message}
+      </p>
+    );
+
+  if (isPending) return <Spinner area="lg" />;
+
+  if (integrations.length === 0 && inactive.length === 0) {
+    return (
+      <p className="px-4 py-8 text-center text-sm text-muted-foreground">
+        {kind
+          ? t('no-kind-in-channel', 'None in this channel yet.')
+          : t('no-channel-integrations', 'No conversations come into this channel yet.')}
+      </p>
+    );
+  }
+
+  return (
+    <>
+      <ul className="flex flex-col divide-y">
+        {integrations.map((integration) => (
+          <IntegrationRow key={integration.id} integration={integration} />
+        ))}
+      </ul>
+      {inactive.length > 0 && (
+        <details className="p-3 text-xs">
+          <summary>
+            {t('inactive-connections', 'Archived and disconnected')} · {inactive.length}
+          </summary>
+          <ul>
+            {inactive.map((integration) => (
+              <IntegrationRow key={integration.id} integration={integration} />
+            ))}
+          </ul>
+        </details>
+      )}
+    </>
   );
 };
 

@@ -1,20 +1,21 @@
 import { PostLine } from './PostLine.tsx';
 import { memberQueries } from '@erxes/core-contract/client';
+import type { InferClientOutputs } from '@orpc/client';
+import type { Client } from '@frontline/api';
 import { memberName, useFormat, useMembersById } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { MemberLine } from '~/shared/Person.tsx';
 import { DayChart, Heatmap, PieChart, type SeriesVisual } from './Charts.tsx';
 import type { Visual } from './period.ts';
-import { BarList, type BarRow, MiniTable } from './Tile.tsx';
+import { BarList, type BarRow, MiniTable, RateMeter, percentText } from './Tile.tsx';
 
 /** A table cell: text, a number, a member shown by name, or a post shown by its text. */
 export type Cell =
   | string
   | number
+  | { share: number | null }
   | { member: string | null }
   | { postId: string; conversationId: string };
-
-type HeatCell = { weekday: number; hour: number; total: number; answered: number };
 
 /**
  * What a report card counts, before it is drawn: counts by day per series, a count per row
@@ -29,7 +30,7 @@ export type Figures =
     }
   | { type: 'rows'; rows: BarRow[] }
   | { type: 'table'; heads: [string, ...string[]]; rows: { key: string; cells: Cell[] }[] }
-  | { type: 'heatmap'; cells: HeatCell[] };
+  | { type: 'heatmap'; cells: InferClientOutputs<Client>['reports']['calls']['hours'] };
 
 /** The visuals each kind of figures draws in, the first by default. */
 export const VISUALS = {
@@ -62,6 +63,8 @@ export const useFiguresTable = (figures: Figures | undefined) => {
     if (typeof cell === 'number') return format.number(cell);
 
     if (typeof cell === 'string') return cell;
+
+    if ('share' in cell) return percentText(cell.share);
 
     if ('postId' in cell) return cell.postId;
 
@@ -155,6 +158,14 @@ export const saveTable = async (
 const CellView = ({ cell, text }: { cell: Cell; text: string }) => {
   if (typeof cell !== 'object') return text;
 
+  if ('share' in cell)
+    return (
+      <>
+        {text}
+        <RateMeter share={cell.share} label={text} />
+      </>
+    );
+
   return 'member' in cell ? <MemberLine id={cell.member} /> : <PostLine {...cell} />;
 };
 
@@ -198,7 +209,15 @@ export const FiguresView = ({
         return {
           key: figures.type === 'table' ? (figures.rows[index]?.key ?? first) : `${index}`,
           lead: cells?.[0] === undefined ? first : <CellView cell={cells[0]} text={first} />,
-          numbers: rest,
+          numbers: rest.map((text, i) => {
+            const cell = cells?.[i + 1];
+
+            return cell === undefined ? (
+              text
+            ) : (
+              <CellView key={table.heads[i + 1]} cell={cell} text={text} />
+            );
+          }),
         };
       })}
       empty={empty}

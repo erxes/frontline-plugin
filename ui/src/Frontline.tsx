@@ -1,27 +1,25 @@
 import { addPluginStyles, IconsProvider, RecordPage } from 'erxes-ui';
 import { lazy } from 'react';
-import { Navigate, Route, Routes, useParams } from 'react-router-dom';
+import { Navigate, Outlet, Route, Routes, useParams } from 'react-router-dom';
+import type * as callPages from '@/calls/pages.ts';
+import type * as channelPages from '@/channels/pages.ts';
 import {
   CALL_TYPE,
-  CHANNEL_TYPE,
   ACCOUNT_TYPE,
   FORM_SUBMISSION_TYPE,
-  FORM_TYPE,
   CONVERSATION_TYPE,
   INTEGRATION_TYPE,
-  KB_ARTICLE_TYPE,
   KB_CATEGORY_TYPE,
-  KB_TOPIC_TYPE,
   META_BOT_TYPE,
   PIPELINE_TYPE,
   PLUGIN,
   RESPONSE_TEMPLATE_TYPE,
-  SURVEY_TYPE,
   TICKET_TYPE,
 } from '~/plugin.ts';
 import { FrontlineLayout, SettingsLayout } from './Layout.tsx';
 import { withText } from '~/i18n/withText.ts';
 import { inboxPage, ticketsPage } from '~/pages.ts';
+import { ChannelScope } from '~/shared/channelScope.ts';
 import css from './styles.css?inline';
 
 addPluginStyles(PLUGIN, css);
@@ -39,63 +37,48 @@ const ResponseTemplatesPage = lazy(
   })),
 );
 
-const TopicsPage = lazy(
-  withText(async () => ({ default: (await import('@/knowledgebase/pages.ts')).TopicsPage })),
-);
-
-const ArticlesPage = lazy(
-  withText(async () => ({ default: (await import('@/knowledgebase/pages.ts')).ArticlesPage })),
-);
-
-const CategoriesPage = lazy(
-  withText(async () => ({ default: (await import('@/knowledgebase/pages.ts')).CategoriesPage })),
-);
-
-const TopicSettingsPage = lazy(
-  withText(async () => ({ default: (await import('@/knowledgebase/pages.ts')).TopicSettingsPage })),
-);
-
 const PipelinesPage = lazy(
   withText(async () => ({
     default: (await import('@/pipelines/PipelinesPage.tsx')).PipelinesPage,
   })),
 );
 
+const channelPage = (name: keyof typeof channelPages) =>
+  lazy(withText(async () => ({ default: (await import('@/channels/pages.ts'))[name] })));
+
+const ChannelMembersPage = channelPage('ChannelMembersPage');
+const ChannelsPage = channelPage('ChannelsPage');
+const ChannelSettingsPage = channelPage('ChannelSettingsPage');
+const PersonalChannel = channelPage('PersonalChannel');
+
 const TagsPage = lazy(
   withText(async () => ({ default: (await import('@/settings/TagsPage.tsx')).TagsPage })),
 );
 
-// Help centers route their own list, record and appearance pages, so the page module holds one.
+// The knowledge base, help centers and customer agents route their own pages, so the page module
+// holds one of each.
+const KnowledgeBaseRoutes = lazy(
+  withText(async () => ({
+    default: (await import('@/knowledgebase/KnowledgeBaseRoutes.tsx')).KnowledgeBaseRoutes,
+  })),
+);
+
 const HelpCenterRoutes = lazy(
   withText(async () => ({
     default: (await import('@/helpcenter/HelpCenterRoutes.tsx')).HelpCenterRoutes,
   })),
 );
 
+const AgentRoutes = lazy(
+  withText(async () => ({ default: (await import('@/agents/AgentRoutes.tsx')).AgentRoutes })),
+);
+
 const InboxPage = lazy(inboxPage);
 
-const MessengerSettingsPage = lazy(
+const MessengerPage = lazy(
   withText(async () => ({
-    default: (await import('@/messenger/MessengerSettingsPage.tsx')).MessengerSettingsPage,
+    default: (await import('@/messenger/MessengerPage.tsx')).MessengerPage,
   })),
-);
-
-const IntegrationsPage = lazy(
-  withText(async () => ({
-    default: (await import('@/integrations/IntegrationsPage.tsx')).IntegrationsPage,
-  })),
-);
-
-const ChannelsPage = lazy(
-  withText(async () => ({ default: (await import('@/channels/pages.ts')).ChannelsPage })),
-);
-
-const ChannelMembersPage = lazy(
-  withText(async () => ({ default: (await import('@/channels/pages.ts')).ChannelMembersPage })),
-);
-
-const PersonalChannel = lazy(
-  withText(async () => ({ default: (await import('@/channels/pages.ts')).PersonalChannel })),
 );
 
 const TicketsPage = lazy(ticketsPage);
@@ -104,16 +87,8 @@ const FormsPage = lazy(
   withText(async () => ({ default: (await import('@/forms/FormsPage.tsx')).FormsPage })),
 );
 
-const FormBuilderPage = lazy(
-  withText(async () => ({
-    default: (await import('@/forms/FormBuilderPage.tsx')).FormBuilderPage,
-  })),
-);
-
-const SubmissionsPage = lazy(
-  withText(async () => ({
-    default: (await import('@/forms/SubmissionsPage.tsx')).SubmissionsPage,
-  })),
+const FormPage = lazy(
+  withText(async () => ({ default: (await import('@/forms/FormPage.tsx')).FormPage })),
 );
 
 const ReportsPage = lazy(
@@ -124,10 +99,8 @@ const SurveysPage = lazy(
   withText(async () => ({ default: (await import('@/surveys/SurveysPage.tsx')).SurveysPage })),
 );
 
-const SurveyBuilderPage = lazy(
-  withText(async () => ({
-    default: (await import('@/surveys/SurveyBuilderPage.tsx')).SurveyBuilderPage,
-  })),
+const SurveyPage = lazy(
+  withText(async () => ({ default: (await import('@/surveys/SurveyPage.tsx')).SurveyPage })),
 );
 
 /**
@@ -148,47 +121,38 @@ const Redirect = ({
   return <Navigate to={`/${PLUGIN}/${path}/${value}${rest}`} replace />;
 };
 
-const CallHistoryPage = lazy(
-  withText(async () => ({ default: (await import('@/calls/pages.ts')).CallHistoryPage })),
-);
+const callPage = (name: keyof typeof callPages) =>
+  lazy(withText(async () => ({ default: (await import('@/calls/pages.ts'))[name] })));
 
-const PhonePage = lazy(
-  withText(async () => ({ default: (await import('@/calls/pages.ts')).PhonePage })),
-);
+const CallHistoryPage = callPage('CallHistoryPage');
+const CallbacksPage = callPage('CallbacksPage');
+const PhonePage = callPage('PhonePage');
+const QueuesPage = callPage('QueuesPage');
+const QueuePage = callPage('QueuePage');
 
-const QueuesPage = lazy(
-  withText(async () => ({ default: (await import('@/calls/pages.ts')).QueuesPage })),
-);
-
-const QueuePage = lazy(
-  withText(async () => ({ default: (await import('@/calls/pages.ts')).QueuePage })),
-);
-
-/** The page module web renders under `/frontline/*` (loaded as `frontline_ui/frontline`). */
 /** Frontline's settings, under `/frontline/settings`, in their own sidebar. */
 const settingsRoutes = (
   <Route path="settings" element={<SettingsLayout />}>
     <Route index element={<Navigate to="channels" replace />} />
     <Route path="channels">
       <Route index element={<ChannelsPage />} />
-      <Route path=":id" element={<RecordRoute contentType={CHANNEL_TYPE} />} />
-      <Route path=":id/members" element={<ChannelMembersPage />} />
-      <Route path=":id/response" element={<ResponseTemplatesPage />} />
-      {/* The old link opens that template on its own page. */}
+      {/* A channel's settings, as a team's are in Operation: its sections beside the sidebar. */}
+      <Route path=":id/:section?" element={<ChannelSettingsPage />} />
+      <Route path=":id/integrations/:kind" element={<ChannelSettingsPage />} />
+      {/* A section's whole list, filtered and paged, where its Manage link leads. */}
+      <Route path=":id/members/all" element={<ChannelMembersPage />} />
+      <Route path=":id/pipelines/all" element={<PipelinesPage />} />
+      <Route path=":id/templates/all" element={<ResponseTemplatesPage />} />
+      {/* The old channel pages' links open their record's new place. */}
       <Route
         path=":id/response/:responseId"
         element={<Redirect path="settings/response-templates" param="responseId" />}
       />
-      <Route path=":id/pipelines" element={<PipelinesPage />} />
-      {/* The old channel pages' links open their record's new place. */}
-      <Route path=":id/general" element={<Redirect path="settings/channels" />} />
       <Route
         path=":id/pipelines/:pipelineId/*"
         element={<Redirect path="settings/pipelines" param="pipelineId" />}
       />
-      {[':id/forms/*', ':id/forms/create'].map((path) => (
-        <Route key={path} path={path} element={<Navigate to={`/${PLUGIN}/forms`} replace />} />
-      ))}
+      <Route path=":id/forms/create" element={<Navigate to={`/${PLUGIN}/forms`} replace />} />
       <Route path=":id/forms/:formId" element={<Redirect path="forms" param="formId" />} />
       <Route
         path=":id/forms/submissions/:formId"
@@ -198,18 +162,16 @@ const settingsRoutes = (
         <Route key={path} path={path} element={<Navigate to={`/${PLUGIN}/surveys`} replace />} />
       ))}
       <Route path=":id/surveys/:surveyId" element={<Redirect path="surveys" param="surveyId" />} />
-      {/* The old integration detail page, one per channel and kind, is now the accounts list. */}
+      {/* The old integration detail page, one per channel and kind: a channel's settings list its own now. */}
       <Route
         path="details/:id/:integrationType"
-        element={<Navigate to={`/${PLUGIN}/settings/integrations`} replace />}
+        element={<Redirect path="settings/channels" rest="/integrations" />}
       />
     </Route>
     <Route
       path="personal-channel/*"
       element={<Navigate to={`/${PLUGIN}/personal-channel`} replace />}
     />
-    {/* The old integrations config, Meta's app among it, is core's now; accounts stay here. */}
-    <Route path="config/*" element={<Navigate to={`/${PLUGIN}/settings/integrations`} replace />} />
     <Route path="pipelines/:id" element={<RecordRoute contentType={PIPELINE_TYPE} />} />
     <Route
       path="response-templates/:id"
@@ -218,9 +180,7 @@ const settingsRoutes = (
     <Route path="tags" element={<TagsPage />} />
     {/* Help centers moved out of settings. */}
     <Route path="help-centers/*" element={<Redirect path="help-centers" param="*" />} />
-    <Route path="integrations" element={<IntegrationsPage />} />
-    <Route path="integrations/:id" element={<RecordRoute contentType={ACCOUNT_TYPE} />} />
-    <Route path="meta" element={<Navigate to="../integrations" replace />} />
+    <Route path="accounts/:id" element={<RecordRoute contentType={ACCOUNT_TYPE} />} />
     <Route path="meta/bots/:id" element={<RecordRoute contentType={META_BOT_TYPE} />} />
     {/*
       Any other settings address opens the channels: a record's list without its id, and old links
@@ -229,6 +189,53 @@ const settingsRoutes = (
       leave again.
     */}
     <Route path="*" element={<Navigate to={`/${PLUGIN}/settings/channels`} replace />} />
+  </Route>
+);
+
+/**
+ * Inside a channel: its inbox and tickets, each page narrowed to the channel. A new channel starts
+ * its pages afresh, with none of the last one's rows.
+ */
+const ChannelWorkspace = () => {
+  const { channelId = '' } = useParams();
+
+  return (
+    <ChannelScope value={channelId}>
+      <Outlet key={channelId} />
+    </ChannelScope>
+  );
+};
+
+/** The calls pages, and the old dashboard's addresses that lead to the queues. */
+const callRoutes = (
+  <Route path="calls">
+    <Route index element={<Navigate to="history" replace />} />
+    <Route path="history" element={<CallHistoryPage />} />
+    <Route path="history/:id" element={<RecordRoute contentType={CALL_TYPE} />} />
+    <Route path="callbacks" element={<CallbacksPage />} />
+    <Route path="phone" element={<PhonePage />} />
+    <Route path="queues" element={<QueuesPage />} />
+    <Route path="queues/:id" element={<QueuePage />} />
+    <Route path="dashboard" element={<Navigate to="../queues" replace />} />
+    <Route path="statistics" element={<Navigate to="../queues" replace />} />
+    {/* The old dashboard's queue links open that queue's board. */}
+    <Route path="dashboard/:id" element={<Redirect path="calls/queues" />} />
+    <Route path="statistics/:id" element={<Redirect path="calls/queues" />} />
+    <Route path=":id" element={<Redirect path="calls/queues" />} />
+  </Route>
+);
+
+/** A channel's own pages, each narrowed to it. */
+const channelRoutes = (
+  <Route path="channels/:channelId" element={<ChannelWorkspace />}>
+    <Route index element={<Navigate to="inbox" replace />} />
+    <Route path="inbox" element={<InboxPage />} />
+    <Route path="tickets" element={<TicketsPage />} />
+    {/* A channel's forms sit in its settings. */}
+    <Route
+      path="forms"
+      element={<Redirect path="settings/channels" param="channelId" rest="/forms" />}
+    />
   </Route>
 );
 
@@ -248,8 +255,10 @@ export const Frontline = () => (
             path="conversations/:id"
             element={<RecordRoute contentType={CONVERSATION_TYPE} />}
           />
-          <Route path="messengers/:id" element={<MessengerSettingsPage />} />
+          {/* One route, so moving between sections keeps the page and its unsaved settings. */}
+          <Route path="messengers/:id/:section?" element={<MessengerPage />} />
         </Route>
+        {channelRoutes}
         <Route path="tickets">
           <Route index element={<TicketsPage />} />
           <Route path=":id" element={<RecordRoute contentType={TICKET_TYPE} />} />
@@ -265,14 +274,15 @@ export const Frontline = () => (
             path="submission/:id"
             element={<RecordRoute contentType={FORM_SUBMISSION_TYPE} />}
           />
-          <Route path=":id" element={<RecordRoute contentType={FORM_TYPE} />} />
-          <Route path=":id/builder" element={<FormBuilderPage />} />
-          <Route path=":id/submissions" element={<SubmissionsPage />} />
+          {/* The builder had its own address; it is the page's Fields now. */}
+          <Route path=":id/builder" element={<Redirect path="forms" />} />
+          <Route path=":id/:section?" element={<FormPage />} />
         </Route>
         <Route path="surveys">
           <Route index element={<SurveysPage />} />
-          <Route path=":id" element={<RecordRoute contentType={SURVEY_TYPE} />} />
-          <Route path=":id/builder" element={<SurveyBuilderPage />} />
+          {/* The builder had its own address; it is the page's Questions now. */}
+          <Route path=":id/builder" element={<Redirect path="surveys" />} />
+          <Route path=":id/:section?" element={<SurveyPage />} />
         </Route>
         <Route path="reports">
           <Route index element={<ReportsPage section="conversations" />} />
@@ -282,29 +292,18 @@ export const Frontline = () => (
           <Route path="*" element={<Navigate to={`/${PLUGIN}/reports`} replace />} />
         </Route>
         <Route path="personal-channel" element={<PersonalChannel />} />
-        <Route path="calls">
-          <Route index element={<Navigate to="history" replace />} />
-          <Route path="history" element={<CallHistoryPage />} />
-          <Route path="history/:id" element={<RecordRoute contentType={CALL_TYPE} />} />
-          <Route path="phone" element={<PhonePage />} />
-          <Route path="queues" element={<QueuesPage />} />
-          <Route path="queues/:id" element={<QueuePage />} />
-          <Route path="dashboard" element={<Navigate to="../queues" replace />} />
-          <Route path="statistics" element={<Navigate to="../queues" replace />} />
-          {/* The old dashboard's queue links open that queue's board. */}
-          <Route path="dashboard/:id" element={<Redirect path="calls/queues" />} />
-          <Route path="statistics/:id" element={<Redirect path="calls/queues" />} />
-          <Route path=":id" element={<Redirect path="calls/queues" />} />
-        </Route>
-        <Route path="knowledgebase">
-          <Route index element={<TopicsPage />} />
-          <Route path="category/:id" element={<RecordRoute contentType={KB_CATEGORY_TYPE} />} />
-          <Route path="article/:id" element={<RecordRoute contentType={KB_ARTICLE_TYPE} />} />
-          <Route path=":id" element={<RecordRoute contentType={KB_TOPIC_TYPE} />} />
-          <Route path=":topicId/articles" element={<ArticlesPage />} />
-          <Route path=":topicId/categories" element={<CategoriesPage />} />
-          <Route path=":topicId/kbsettings" element={<TopicSettingsPage />} />
-        </Route>
+        {callRoutes}
+        <Route path="knowledgebase/*" element={<KnowledgeBaseRoutes />} />
+        <Route
+          path="knowledgebase/category/:id"
+          element={<RecordRoute contentType={KB_CATEGORY_TYPE} />}
+        />
+        {/* A topic's settings had their own address; they are the page's Settings now. */}
+        <Route
+          path="knowledgebase/:topicId/kbsettings"
+          element={<Redirect path="knowledgebase" param="topicId" rest="/settings" />}
+        />
+        <Route path="agents/*" element={<AgentRoutes />} />
         <Route path="help-centers/*" element={<HelpCenterRoutes />} />
         <Route path="knowledge-base/*" element={<Redirect path="knowledgebase" param="*" />} />
         {/* Any other address opens the inbox rather than an empty page. */}

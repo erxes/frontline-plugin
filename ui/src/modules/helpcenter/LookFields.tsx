@@ -92,13 +92,14 @@ export const ColorRow = ({ name, label }: { name: TextPath; label: string }) => 
 
 export const ImageRow = ({ name, label }: { name: TextPath; label: string }) => {
   const { control } = useFormContext<Look>();
+  const logo = name === 'styles.mainLogo' || name === 'footer.logo';
 
   return (
     <Form.Field
       control={control}
       name={name}
       render={({ field }) => (
-        <Form.Item>
+        <Form.Item className={logo ? '[&_img]:object-contain' : undefined}>
           <Form.Label>{label}</Form.Label>
           <ImageField
             value={field.value ?? ''}

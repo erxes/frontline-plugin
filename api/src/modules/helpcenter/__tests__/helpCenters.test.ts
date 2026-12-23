@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vite-plus/test';
 import { z } from 'zod';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { serve } from '#/test/http.ts';
 import { clientAs } from '#/test/member.ts';
 import type * as FilesModule from '../../files.ts';
@@ -75,9 +75,11 @@ describe('help centers', () => {
     const search = async (q: string) =>
       (await fetch(`${publicApi.url('')}/help-centers/${center.publicKey}/search?q=${q}`)).json();
 
-    await expect(search('fees%20%26%20REFUNDS')).resolves.toEqual([
-      expect.objectContaining({ id: article.id, title: 'Refunds' }),
-    ]);
+    // Each word matches on its own, in any order, and one is enough.
+    for (const found of ['fees%20%26%20REFUNDS', 'back%20money', 'money%20shipping'])
+      await expect(search(found)).resolves.toEqual([
+        expect.objectContaining({ id: article.id, title: 'Refunds' }),
+      ]);
 
     for (const missed of ['onclick', 'Draft', 'Internal', 'M_ney'])
       await expect(search(missed)).resolves.toEqual([]);
@@ -134,13 +136,20 @@ describe('help centers', () => {
     await owner.forms.setStatus({ ids: [old.id], status: 'archived' });
 
     const embed = await owner.forms.embed({ id: demo.id });
+    const script = new URL(embed.scriptUrl);
 
     // An array matches only with as many items, so the archived form is left out.
     await expect(
       (await fetch(`${publicApi.url('')}/help-centers/${center.publicKey}`)).json(),
     ).resolves.toMatchObject({
       forms: [
-        { id: demo.id, name: 'Demo', url: embed.url, scriptUrl: embed.scriptUrl },
+        {
+          id: demo.id,
+          name: 'Demo',
+          // The form's API, beside the embed script `forms.embed` gives.
+          url: `${script.origin}/api/public/${script.searchParams.get('key')}/forms/${demo.code}`,
+          scriptUrl: embed.scriptUrl,
+        },
         { id: quote.id, title: 'Ask', code: quote.code },
       ],
     });

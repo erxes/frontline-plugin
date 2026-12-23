@@ -27,6 +27,9 @@ export const integrationsQuery = orpc.integrations.list.queryOptions({
   staleTime: REFERENCE_MS,
 });
 
+/** The organisation's customer agents. */
+export const agentsQuery = orpc.agents.list.queryOptions({ input: {}, staleTime: REFERENCE_MS });
+
 /** The organisation's tags of one type, as erxes-ui's tag lookups and `TagsField` take them. */
 export const tagsOf = (type: NonNullable<InferClientInputs<Client>['tags']['list']['type']>) =>
   orpc.tags.list.queryOptions({ input: { type }, staleTime: REFERENCE_MS });

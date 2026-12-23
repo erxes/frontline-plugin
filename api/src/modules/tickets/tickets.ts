@@ -1,21 +1,24 @@
-import { type ConditionGroup, CustomFieldsPatch } from '@erxes/core-contract';
+import type { ConditionGroup } from '@erxes/core-contract';
 import type { PluginMember } from '@erxes/plugin-sdk';
 import { ORPCError } from '@orpc/server';
 import { and, asc, count, eq, ilike, or, sql } from 'drizzle-orm';
 import { createInsertSchema } from 'drizzle-zod';
 import { z } from 'zod';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import type { Tx } from '#/db/client.ts';
 import { channelMembers } from '#/db/schema.ts';
+import { FieldValuesPatch } from '#/db/table.ts';
 import { pipelineStatuses, tickets } from '#/db/tickets.ts';
 import { reads, readsWithCore, writesWithCore } from '#/orpc.ts';
 import { membership } from '../channels/access.ts';
 import { conversationById } from '../inbox/shared.ts';
-import { compileFilter, type FilterFields } from '@erxes/plugin-sdk/filter';
-import { FilterInput, filtersBy, likeText } from '../filter.ts';
+import type { FilterFields } from '@erxes/plugin-sdk/filter';
+import { compileFilter, FilterInput, filtersBy, likeText } from '../filter.ts';
 import { firstPageCount, orderOf, PageInput, PageOutput } from '../paging.ts';
 import { pipelineFor } from '../pipelines/pipelines.ts';
+import { assertDestinations } from '../pipelines/rights.ts';
 import { assertLinks } from './changes.ts';
+import { refreshSla } from './sla.ts';
 import { createdEvent, publish, snapshot } from './events.ts';
 import { checkProperties, propertyFilter } from './properties.ts';
 import {
@@ -25,13 +28,11 @@ import {
   listRows,
   nextNumbers,
   refine,
-  refreshSla,
   resolutionSla,
   ticketsSeenBy,
   seenTicket,
   signalTickets,
   Ticket,
-  ticketById,
   TicketRow,
 } from './shared.ts';
 
@@ -53,6 +54,7 @@ const TICKET_FILTER: FilterFields = {
   'subject.companyId': { type: 'select', expr: tickets.companyId },
   'subject.conversationId': { type: 'select', expr: tickets.conversationId },
   'subject.state': { type: 'select', expr: tickets.state },
+  'subject.isPublic': { type: 'select', expr: sql`${tickets.isPublic}::text` },
   'subject.firstResponseSla': { type: 'select', expr: firstResponseSla },
   'subject.resolutionSla': { type: 'select', expr: resolutionSla },
   'subject.createdBy': { type: 'member', expr: tickets.createdBy },
@@ -116,6 +118,10 @@ const list = readsWithCore(
   }),
   (member, input) => propertyFilter(member.orgId, input.filter),
 )
+  .route({
+    summary:
+      'List tickets of your channels, optionally in one pipeline or status, searched, filtered, sorted and paged',
+  })
   .output(
     z.object({
       tickets: z.array(TicketRow),
@@ -147,6 +153,7 @@ const list = readsWithCore(
 
 /** One ticket, for the members of its channel. */
 const get = reads(PERMISSIONS.channelView)
+  .route({ summary: 'Get one ticket by id, if you are a member of its channel' })
   .input(z.object({ id: z.string() }))
   .output(Ticket)
   .handler(({ input, context: { tx, member } }) => seenTicket(tx, member, input.id));
@@ -169,7 +176,7 @@ export const insertTicket = async (
 
   if (!created) throw new ORPCError('INTERNAL_SERVER_ERROR');
 
-  await refreshSla(tx, [created.id]);
+  await refreshSla(tx, eq(tickets.id, created.id), 'create');
   await publish(
     tx,
     actor,
@@ -192,7 +199,7 @@ type NewTicket = Omit<
  */
 export const fileTicket = async (
   tx: Tx,
-  actor: { orgId: string; userId: string | null },
+  actor: PluginMember | { orgId: string; userId: null },
   pipeline: { id: string; channelId: string },
   input: NewTicket,
 ) => {
@@ -213,6 +220,8 @@ export const fileTicket = async (
     .limit(1);
 
   if (!status) throw new ORPCError('BAD_REQUEST', { message: 'Pick a status of this pipeline' });
+
+  if (actor.userId !== null) await assertDestinations(tx, actor, [status.id]);
 
   return insertTicket(tx, actor, {
     ...input,
@@ -259,10 +268,17 @@ const create = writesWithCore(
       tagIds: true,
       attachments: true,
     })
-    .extend({ propertiesData: CustomFieldsPatch.default({}) }),
+    .extend({ propertiesData: FieldValuesPatch.default({}) }),
   (member, input) =>
-    checkProperties(member.orgId, input.pipelineId, {}, input.propertiesData, { create: true }),
+    checkProperties(member.orgId, input.pipelineId, {}, input.propertiesData, {
+      create: true,
+      userId: member.userId,
+    }),
 )
+  .route({
+    summary:
+      'Create a ticket in a pipeline, in the given status or its first one; notifies its assignees',
+  })
   .output(Ticket)
   .handler(async ({ input, context: { tx, member, fromCore } }) => {
     const pipeline = await pipelineFor(tx, member, input.pipelineId, { change: false });
@@ -276,7 +292,7 @@ const create = writesWithCore(
       await conversationById(tx, member, input.conversationId);
     }
 
-    return ticketById(
+    return seenTicket(
       tx,
       member,
       await fileTicket(tx, member, pipeline, { ...input, propertiesData: fromCore }),

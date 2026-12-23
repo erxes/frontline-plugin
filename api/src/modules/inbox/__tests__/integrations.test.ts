@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vite-plus/test';
 import { z } from 'zod';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { withOrg } from '#/db/client.ts';
 import { conversations, integrations, messages } from '#/db/inbox.ts';
 import { serve } from '#/test/http.ts';
@@ -14,7 +14,7 @@ vi.mock('#/core.ts', async (importOriginal) =>
   ),
 );
 
-const { post } = serve('/api/public/messenger');
+const { get, post } = serve('/api/public/messenger');
 
 const Connected = z.looseObject({ token: z.string() });
 
@@ -33,7 +33,11 @@ const setUp = async (orgId: string) => {
 
   return {
     owner,
-    teammate: clientAs(orgId, [PERMISSIONS.inboxView, PERMISSIONS.channelView], 'teammate'),
+    teammate: clientAs(
+      orgId,
+      [PERMISSIONS.inboxView, PERMISSIONS.inboxAll, PERMISSIONS.channelView],
+      'teammate',
+    ),
     channel,
     integration,
     token: Connected.parse(connected.body).token,
@@ -41,6 +45,39 @@ const setUp = async (orgId: string) => {
 };
 
 describe('integrations', () => {
+  it('lists permitted inboxes and sources without requiring channel management or counts', async () => {
+    const { channel, teammate, owner, integration } = await setUp('org-in-nav');
+    const mine = await teammate.channels.personal();
+
+    expect(await teammate.channels.inboxes({})).toEqual([
+      {
+        id: mine.id,
+        name: 'Personal inbox',
+        icon: null,
+        personal: true,
+        memberIds: ['teammate'],
+        kinds: [],
+      },
+      {
+        id: channel.id,
+        name: 'Support',
+        icon: null,
+        personal: false,
+        memberIds: channel.memberIds,
+        kinds: ['messenger'],
+      },
+    ]);
+    expect((await owner.channels.inboxes({})).map((row) => row.id)).toEqual([channel.id]);
+    expect(await clientAs('org-ib-counts-other').channels.inboxes({})).toEqual([]);
+
+    const agent = clientAs('org-in-nav', [PERMISSIONS.inboxView], 'agent');
+    const other = await owner.channels.create({ name: 'Sales', memberIds: ['agent'] });
+
+    expect(await agent.channels.inboxes({})).toMatchObject([{ id: other.id, memberIds: [] }]);
+    await owner.integrations.update({ id: integration.id, isActive: false });
+    expect(await owner.channels.inboxes({})).toMatchObject([{ kinds: [] }, { kinds: [] }]);
+  });
+
   it('checks a messenger’s settings and lets only channel admins connect one', async () => {
     const { channel, teammate, owner, integration } = await setUp('org-in-a');
 
@@ -63,8 +100,10 @@ describe('integrations', () => {
       expect.objectContaining({ id: integration.id, canManage: false }),
     ]);
 
+    // The channel's integration kinds, as the sidebar lists them under it.
     const kinds = async () =>
-      (await owner.conversations.counts({})).channels.find(({ id }) => id === channel.id)?.kinds;
+      (await teammate.conversations.counts({})).channels.find((row) => row.id === channel.id)
+        ?.kinds;
 
     expect(await kinds()).toEqual([{ kind: 'messenger', unread: 0 }]);
 
@@ -75,6 +114,64 @@ describe('integrations', () => {
 
     await owner.integrations.remove({ id: integration.id });
     expect(await owner.integrations.list({})).toEqual([]);
+  });
+
+  it('narrows the list by channel, kind, archived and name', async () => {
+    const { owner, channel, integration } = await setUp('org-in-filter');
+    const sales = await owner.channels.create({ name: 'Sales' });
+
+    const desk = await owner.integrations.create({
+      channelId: sales.id,
+      kind: 'messenger',
+      name: 'Sales desk',
+    });
+
+    await owner.integrations.update({ id: desk.id, isActive: false });
+
+    const ids = async (input: Parameters<typeof owner.integrations.list>[0]) =>
+      (await owner.integrations.list(input)).map(({ id }) => id);
+
+    expect(await ids({ filter: only('subject.channelId', channel.id) })).toEqual([integration.id]);
+    expect(await ids({ filter: only('subject.kind', 'messenger') })).toEqual([
+      integration.id,
+      desk.id,
+    ]);
+    expect(
+      await ids({
+        filter: JSON.stringify({
+          match: 'all',
+          rules: [{ path: 'subject.isActive', op: 'eq', value: false }],
+        }),
+      }),
+    ).toEqual([desk.id]);
+    expect(await ids({ search: 'desk' })).toEqual([desk.id]);
+    await expect(
+      owner.integrations.list({ filter: only('subject.config', 'x') }),
+    ).rejects.toMatchObject({ code: 'INVALID_FILTER', status: 400 });
+  });
+
+  it('keeps a messenger’s common questions in order and shows visitors the questions only', async () => {
+    const { owner, integration } = await setUp('org-in-faq');
+    const { id, publicKey } = integration;
+
+    const faq = [
+      { id: 'hours', question: 'When are you open?', answer: 'Weekdays, 09:00 to 18:00.' },
+      { id: 'ship', question: 'Do you ship abroad?', answer: 'Yes, to 40 countries.' },
+    ];
+
+    for (const refused of [[faq[0], faq[0]], [{ ...faq[1], question: 'Two\nlines' }]])
+      await expect(
+        owner.integrations.update({ id, config: { faq: refused } }),
+      ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+
+    await owner.integrations.update({ id, config: { faq } });
+
+    expect((await owner.integrations.messenger.settings({ id })).config.faq).toEqual(faq);
+    expect(
+      z
+        .object({ messenger: z.looseObject({ faq: z.unknown() }) })
+        .parse((await get(`/settings?key=${publicKey}`)).body).messenger.faq,
+    ).toEqual(faq.map(({ id: entry, question }) => ({ id: entry, question })));
   });
 
   it('moves an integration with its conversations to another channel an admin picks', async () => {

@@ -1,11 +1,13 @@
 import { ORPCError } from '@orpc/server';
 import { and, count, countDistinct, eq, ilike, inArray, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { PERMISSIONS, SURVEY_EVENTS } from '#/core.ts';
+import { SURVEY_EVENTS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
+import type { Tx } from '#/db/client.ts';
 import { channelMembers } from '#/db/schema.ts';
 import { SurveyStep, surveys, surveyVotes } from '#/db/surveys.ts';
 import { reads, writes } from '#/orpc.ts';
-import { channelFor, membership, seenBy } from '../channels/access.ts';
+import { channelFor, membership, ownersSeeAll, seenBy } from '../channels/access.ts';
 import { changedEvent } from '../events.ts';
 import { Ids, Title } from '../fields.ts';
 import { compileFilter, type FilterFields } from '@erxes/plugin-sdk/filter';
@@ -40,18 +42,53 @@ const SURVEY_FILTER: FilterFields = {
 
 const order = orderOf(surveys);
 
+const Results = z.object({ voterCount: z.number(), options: z.record(z.string(), z.number()) });
+
+/** A null pick for every vote counts voters in the same snapshot, even with no options picked. */
+const resultsFor = async (tx: Tx, ids: string[]) => {
+  const counts = new Map<string, z.infer<typeof Results>>();
+
+  if (ids.length) {
+    const rows = await tx
+      .select({
+        id: sql<string>`${surveyVotes.surveyId}`,
+        optionId: sql<string | null>`pick`,
+        votes: countDistinct(surveyVotes.voterId),
+      })
+      .from(
+        sql`${surveyVotes} cross join lateral unnest(array_append(${surveyVotes.optionIds}, null)) pick`,
+      )
+      .where(inArray(surveyVotes.surveyId, ids))
+      .groupBy(surveyVotes.surveyId, sql`pick`);
+
+    for (const row of rows) {
+      const result = counts.get(row.id) ?? { voterCount: 0, options: {} };
+
+      if (row.optionId === null) result.voterCount = row.votes;
+      else result.options[row.optionId] = row.votes;
+
+      counts.set(row.id, result);
+    }
+  }
+
+  return (id: string) => counts.get(id) ?? { voterCount: 0, options: {} };
+};
+
 /** The surveys of the member's channels, newest first, narrowed by the filter bar. */
 const list = reads(PERMISSIONS.channelView)
+  .route({
+    summary: 'List the surveys of your channels, newest first, filtered, searched and paged',
+  })
   .input(z.object({ ...FilterInput, ...PageInput }))
   .output(
     z.object({
-      surveys: z.array(Survey),
+      surveys: z.array(Survey.extend(Results.shape)),
       ...PageOutput,
     }),
   )
   .handler(async ({ input, context: { tx, member } }) => {
     const matches = and(
-      seenBy(member, surveys.channelId),
+      seenBy(member, surveys.channelId, ownersSeeAll(member)),
       input.search
         ? or(ilike(surveys.title, likeText(input.search)), ilike(questions, likeText(input.search)))
         : undefined,
@@ -73,10 +110,20 @@ const list = reads(PERMISSIONS.channelView)
 
     const { items, nextCursor } = await order.page(tx, rows, input.limit);
 
-    return { surveys: items, nextCursor, totalCount };
+    const forSurvey = await resultsFor(
+      tx,
+      items.map((item) => item.id),
+    );
+
+    return {
+      surveys: items.map((item) => ({ ...item, ...forSurvey(item.id) })),
+      nextCursor,
+      totalCount,
+    };
   });
 
 const get = reads(PERMISSIONS.channelView)
+  .route({ summary: 'Get one survey of a channel you belong to' })
   .input(z.object({ id: z.string() }))
   .output(Survey)
   .handler(async ({ input, context: { tx, member } }) => {
@@ -87,26 +134,15 @@ const get = reads(PERMISSIONS.channelView)
 
 /** How many voters a survey has, and how many of them picked each option, by option id. */
 const results = reads(PERMISSIONS.channelView)
+  .route({ summary: "Count a survey's voters and the voters who picked each option" })
   .input(z.object({ id: z.string() }))
-  .output(z.object({ voterCount: z.number(), options: z.record(z.string(), z.number()) }))
+  .output(Results)
   .handler(async ({ input, context: { tx, member } }) => {
     await surveysFor(tx, member, [input.id], false);
 
-    const [voters] = await tx
-      .select({ value: countDistinct(surveyVotes.voterId) })
-      .from(surveyVotes)
-      .where(eq(surveyVotes.surveyId, input.id));
+    const forSurvey = await resultsFor(tx, [input.id]);
 
-    const options = await tx
-      .select({ optionId: sql<string>`pick`, votes: countDistinct(surveyVotes.voterId) })
-      .from(sql`${surveyVotes} cross join lateral unnest(${surveyVotes.optionIds}) pick`)
-      .where(eq(surveyVotes.surveyId, input.id))
-      .groupBy(sql`pick`);
-
-    return {
-      voterCount: voters?.value ?? 0,
-      options: Object.fromEntries(options.map((row) => [row.optionId, row.votes])),
-    };
+    return forSurvey(input.id);
   });
 
 /** What a survey's settings accept. */
@@ -146,6 +182,7 @@ const distinctIds = (steps: z.output<typeof SurveyStep>[]) => {
 
 /** A new active survey in a channel the caller is an admin of. */
 const create = writes(PERMISSIONS.channelView)
+  .route({ summary: 'Create an active survey in a channel you admin' })
   .input(SurveyFields.partial({ durationHours: true }))
   .output(Survey)
   .handler(async ({ input, context: { tx, member } }) => {
@@ -182,6 +219,7 @@ const create = writes(PERMISSIONS.channelView)
 
 /** Changes the given settings, the questions as a whole, or moves it to another channel. */
 const update = writes(PERMISSIONS.channelView)
+  .route({ summary: "Change a survey's settings or questions, or move it to another channel" })
   .input(SurveyFields.partial().extend({ id: z.string() }))
   .output(Survey)
   .handler(async ({ input: { id, ...fields }, context: { tx, member } }) => {
@@ -217,6 +255,7 @@ const update = writes(PERMISSIONS.channelView)
 
 /** Deletes the surveys with their votes: all of them, or none when one is refused. */
 const remove = writes(PERMISSIONS.channelView)
+  .route({ summary: 'Delete surveys with their votes, all or none' })
   .input(z.object({ ids: Ids }))
   .output(z.object({ ids: z.array(z.string()) }))
   .handler(async ({ input, context: { tx, member } }) => {

@@ -1,4 +1,3 @@
-import { CustomFields } from '@erxes/core-contract';
 import type { PluginMember } from '@erxes/plugin-sdk';
 import { ORPCError } from '@orpc/server';
 import {
@@ -8,7 +7,6 @@ import {
   eq,
   getTableColumns,
   inArray,
-  type SQL,
   type SQLWrapper,
   sql,
 } from 'drizzle-orm';
@@ -16,7 +14,7 @@ import { createSelectSchema } from 'drizzle-zod';
 import { z } from 'zod';
 import type { Tx } from '#/db/client.ts';
 import { channelMembers } from '#/db/schema.ts';
-import { Attachment, StoredFile } from '#/db/table.ts';
+import { Attachment, FieldValues, StoredFile } from '#/db/table.ts';
 import { pipelineStatuses, pipelines, Priority, STATUS_TYPES, tickets } from '#/db/tickets.ts';
 import { canChangeSql, heldInChannels, membership, seenBy } from '../channels/access.ts';
 import { Title } from '../fields.ts';
@@ -30,13 +28,15 @@ const { orgId, ...ticketColumns } = getTableColumns(tickets);
  * Where a ticket stands on one SLA clock: `due` before its time, `overdue` after it, `met` or
  * `missed` once the clock stopped. Null when its pipeline keeps no such clock.
  */
-export const SLA_STATES = ['due', 'overdue', 'met', 'missed'] as const;
+export const SLA_STATES = ['due', 'overdue', 'met', 'missed', 'cancelled', 'archived'] as const;
 
 const slaState = (due: Column, done: Column) =>
   sql<(typeof SLA_STATES)[number] | null>`case
     when ${due} is null then null
     when ${done} is not null then case when ${done} <= ${due} then 'met' else 'missed' end
-    when now() > ${due} then 'overdue'
+    when exists (select 1 from ${pipelineStatuses} where ${pipelineStatuses.id} = ${tickets.statusId} and ${pipelineStatuses.type} = ${STATUS_TYPES.cancelled}) then 'cancelled'
+    when ${tickets.state} = 'archived' then 'archived'
+    when now() >= ${due} then 'overdue'
     else 'due'
   end`;
 
@@ -49,7 +49,7 @@ const SlaState = z.enum(SLA_STATES).nullable();
 /** The row, what the caller may do with it and its SLA, which the query selects. */
 export const Ticket = createSelectSchema(tickets, {
   attachments: () => z.array(StoredFile),
-  propertiesData: () => CustomFields,
+  propertiesData: () => FieldValues,
   priority: () => Priority,
 })
   .omit({ orgId: true })
@@ -110,17 +110,8 @@ export const listRows = (tx: Tx, member: PluginMember) => rowsOf(tx, member, row
 /** The tickets of `ids` as the caller sees them, oldest first. */
 export const ticketsById = (tx: Tx, member: PluginMember, ids: string[]) =>
   ticketRows(tx, member)
-    .where(inArray(tickets.id, ids))
+    .where(and(inArray(tickets.id, ids), ticketsSeenBy(member)))
     .orderBy(asc(tickets.createdAt), asc(tickets.id));
-
-/** One ticket the caller just wrote, as they see it. */
-export const ticketById = async (tx: Tx, member: PluginMember, id: string) => {
-  const [ticket] = await ticketsById(tx, member, [id]);
-
-  if (!ticket) throw new ORPCError('NOT_FOUND', { message: 'No such ticket' });
-
-  return ticket;
-};
 
 export const DATES_OUT_OF_ORDER = "The target date can't be before the start date";
 
@@ -178,7 +169,8 @@ export const ticketsFor = async (
       .from(tickets)
       .leftJoin(channelMembers, membership(member, tickets.channelId))
       .where(and(inArray(tickets.id, ids), ticketsSeenBy(member)))
-      .orderBy(asc(tickets.createdAt), asc(tickets.id)),
+      .orderBy(asc(tickets.createdAt), asc(tickets.id))
+      .for('update', { of: tickets }),
     { change: remove, noun: 'ticket' },
   );
 
@@ -260,70 +252,6 @@ export const firstStatusOf = (pipelineId: string, type: SQLWrapper | number) =>
     where ${pipelineStatuses.pipelineId} = ${pipelineId} and ${pipelineStatuses.type} = ${type}
     order by ${pipelineStatuses.order}, ${pipelineStatuses.createdAt} limit 1
   )`;
-
-/** The ticket's due time on one clock: its creation plus the minutes its pipeline's SLA rule gives its priority. */
-const dueOf = (clock: 'firstResponseMinutes' | 'resolutionMinutes') =>
-  sql`${tickets.createdAt} + (
-    select make_interval(mins => (sla_rule ->> ${sql.raw(`'${clock}'`)})::int)
-    from jsonb_array_elements(${pipelines.slaPolicy} -> 'rules') as sla_rule
-    where (${pipelines.slaPolicy} ->> 'enabled')::boolean
-      and (sla_rule ->> 'priority')::int = ${tickets.priority}
-  )`;
-
-const stage = sql<number>`(
-  select ${pipelineStatuses.type} from ${pipelineStatuses}
-  where ${pipelineStatuses.id} = ${tickets.statusId}
-)`;
-
-const closing = sql.raw(`${STATUS_TYPES.resolved}, ${STATUS_TYPES.closed}`);
-
-/** A notice's stamp, cleared when its clock's due time moves. */
-const unlessMoved = (due: SQL, was: Column, stamp: Column) =>
-  sql`case when ${due} is distinct from ${was} then null else ${stamp} end`;
-
-/**
- * Brings the tickets' SLA in line with their pipeline, priority and status, in one statement:
- * due times from creation, the first response stamped once a ticket leaves a new status, and the
- * resolution stamped while it is resolved or closed and cleared when it reopens. A clock whose
- * due time moves may warn and breach again.
- */
-export const refreshSla = (tx: Tx, ids: string[]) => {
-  const firstResponseDue = dueOf('firstResponseMinutes');
-  const resolutionDue = dueOf('resolutionMinutes');
-
-  return tx
-    .update(tickets)
-    .set({
-      firstResponseDueAt: firstResponseDue,
-      resolutionDueAt: resolutionDue,
-      firstResponseWarnedAt: unlessMoved(
-        firstResponseDue,
-        tickets.firstResponseDueAt,
-        tickets.firstResponseWarnedAt,
-      ),
-      firstResponseBreachedAt: unlessMoved(
-        firstResponseDue,
-        tickets.firstResponseDueAt,
-        tickets.firstResponseBreachedAt,
-      ),
-      resolutionWarnedAt: unlessMoved(
-        resolutionDue,
-        tickets.resolutionDueAt,
-        tickets.resolutionWarnedAt,
-      ),
-      resolutionBreachedAt: unlessMoved(
-        resolutionDue,
-        tickets.resolutionDueAt,
-        tickets.resolutionBreachedAt,
-      ),
-      firstRespondedAt: sql`case when ${stage} > ${STATUS_TYPES.new}
-        then coalesce(${tickets.firstRespondedAt}, now()) else ${tickets.firstRespondedAt} end`,
-      resolvedAt: sql`case when ${stage} in (${closing})
-        then coalesce(${tickets.resolvedAt}, now()) end`,
-    })
-    .from(pipelines)
-    .where(and(eq(pipelines.id, tickets.pipelineId), inArray(tickets.id, ids)));
-};
 
 /**
  * Tells the organisation's open ticket screens to refetch once the change commits, and the

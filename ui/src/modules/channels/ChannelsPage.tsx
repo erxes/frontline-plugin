@@ -5,61 +5,60 @@ import {
   IconCircles,
   IconFileDescription,
   IconForms,
+  IconInbox,
   IconMessageReply,
   IconPlugConnected,
-  IconSitemap,
+  IconGitBranch,
   IconTrash,
   IconUser,
   IconUsers,
 } from '@tabler/icons-react';
 import {
   Button,
+  buttonVariants,
+  cn,
   IconComponent,
   ListFilter,
-  memberName,
   PageContainer,
   RecordTable,
   type RecordTableColumnDef,
   RecordTableInlineCell,
   type TListFilterField,
-  useMembersById,
   useOpenRecord,
   ViewBar,
 } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
 import { FORMS_PATH } from '@/forms/useForms.ts';
-import { MemberLine, PersonAvatar } from '~/shared/Person.tsx';
+import { MemberLine, MemberAvatars } from '~/shared/Person.tsx';
 import { CHANNEL_TYPE } from '~/plugin.ts';
-import { listPath } from '~/shared/listPath.ts';
+import { channelPath, channelSettingsPath } from '~/shared/channelScope.ts';
+import { channelRule, listPath } from '~/shared/listPath.ts';
+import { useInboxCounts } from '~/shared/inboxes.ts';
 import { CreateButton, ListEmpty } from '~/shared/List.tsx';
 import { DeleteButton, RowActions, SelectionBar, TextCell } from '~/shared/Records.tsx';
 import { column as columnOf, CountCell, DateCell, Rows } from '~/shared/Table.tsx';
 import { IntegrationBadges } from './ChannelIntegrations.tsx';
 import { ChannelsHeader } from './ChannelsHeader.tsx';
-import { type Channel, CHANNELS_PATH, useChannels, useDeleteChannels } from './useChannels.ts';
+import { type Channel, useChannels, useDeleteChannels } from './useChannels.ts';
 
 const column = columnOf<Channel>;
 
 /**
- * The channel's icon and name, opening it in core's side panel as a customer's name does. A
- * channel without an icon of its own shows the channels icon, as the inbox's sidebar does.
+ * The channel's icon and name, opening its settings. A channel without an
+ * icon of its own shows the channels icon, as the sidebar does.
  */
-const NameCell = ({ channel }: { channel: Channel }) => {
-  const { open } = useOpenRecord();
-
-  return (
-    <RecordTableInlineCell>
-      <Button
-        variant="ghost"
-        className="w-full justify-start"
-        onClick={() => open({ contentType: CHANNEL_TYPE, contentId: channel.id })}
-      >
-        {channel.icon ? <IconComponent name={channel.icon} /> : <IconCircles />}
-        <span className="truncate">{channel.name}</span>
-      </Button>
-    </RecordTableInlineCell>
-  );
-};
+const NameCell = ({ channel }: { channel: Channel }) => (
+  <RecordTableInlineCell>
+    <Link
+      to={channelSettingsPath(channel.id)}
+      className={cn(buttonVariants({ variant: 'ghost' }), 'w-full justify-start')}
+    >
+      {channel.icon ? <IconComponent name={channel.icon} /> : <IconCircles />}
+      <span className="truncate">{channel.name}</span>
+    </Link>
+  </RecordTableInlineCell>
+);
 
 const MoreCell = ({ channel }: { channel: Channel }) => {
   const { t } = useTranslation('frontline');
@@ -82,34 +81,20 @@ const MoreCell = ({ channel }: { channel: Channel }) => {
   );
 };
 
-/** The first members' avatars, then how many more. */
-const MemberAvatars = ({ ids }: { ids: string[] }) => {
-  const shown = ids.slice(0, 4);
-  const members = useMembersById(shown, memberQueries);
+/**
+ * Each channel's unread conversations, by id, in the channels the member belongs to; `null` for a
+ * channel outside their inbox, which a member who manages every channel sees here.
+ */
+const useUnread = () => {
+  const counts = useInboxCounts().data;
+  const unread = new Map(counts?.channels.map((channel) => [channel.id, channel.unread]));
 
-  return (
-    <RecordTableInlineCell>
-      <span className="flex gap-0.5">
-        {shown.map((id) => {
-          const member = members.get(id);
-          const name = member ? memberName(member) : '';
-
-          return (
-            <span key={id} title={name}>
-              <PersonAvatar name={name} src={member?.avatarUrl} size="lg" />
-            </span>
-          );
-        })}
-      </span>
-      {ids.length > shown.length && (
-        <span className="text-muted-foreground text-xs">+{ids.length - shown.length}</span>
-      )}
-    </RecordTableInlineCell>
-  );
+  return (id: string) => (counts ? (unread.get(id) ?? null) : undefined);
 };
 
 const useColumns = (): RecordTableColumnDef<Channel>[] => {
   const { t } = useTranslation('frontline');
+  const unread = useUnread();
 
   return [
     {
@@ -122,40 +107,49 @@ const useColumns = (): RecordTableColumnDef<Channel>[] => {
     column('name', t('name', 'Name'), IconAlignLeft, 220, (channel) => (
       <NameCell channel={channel} />
     )),
-    column('description', t('description', 'Description'), IconFileDescription, 260, (channel) => (
-      <TextCell value={channel.description} />
-    )),
-    column('members', t('members', 'Members'), IconUsers, 140, (channel) => (
-      <MemberAvatars ids={channel.memberIds} />
-    )),
+    // The inbox narrowed to the channel, where its unread conversations wait.
+    column('unread', t('unread', 'Unread'), IconInbox, 90, (channel) => {
+      const count = unread(channel.id);
+
+      return count === null ? (
+        <RecordTableInlineCell />
+      ) : (
+        <CountCell to={channelPath(channel.id, 'inbox')} count={count} />
+      );
+    }),
     column('integrations', t('integrations', 'Integrations'), IconPlugConnected, 220, (channel) => (
       <IntegrationBadges channelId={channel.id} />
     )),
     // Each count leads to the list of what it counts, as the knowledge base's topics do.
-    column('pipelineCount', t('pipelines', 'Pipelines'), IconSitemap, 110, (channel) => (
+    column('pipelineCount', t('pipelines', 'Pipelines'), IconGitBranch, 110, (channel) => (
       <CountCell
-        to={`${CHANNELS_PATH}/${encodeURIComponent(channel.id)}/pipelines`}
+        to={channelSettingsPath(channel.id, 'pipelines/all')}
         count={channel.pipelineCount}
       />
     )),
     column('formCount', t('forms', 'Forms'), IconForms, 100, (channel) => (
-      <CountCell
-        to={listPath(FORMS_PATH, { path: 'subject.channelId', op: 'in', value: [channel.id] })}
-        count={channel.formCount}
-      />
+      <CountCell to={listPath(FORMS_PATH, channelRule(channel.id))} count={channel.formCount} />
     )),
     column(
       'templateCount',
       t('response-templates', 'Response templates'),
       IconMessageReply,
-      110,
+      170,
       (channel) => (
         <CountCell
-          to={`${CHANNELS_PATH}/${encodeURIComponent(channel.id)}/response`}
+          to={channelSettingsPath(channel.id, 'templates/all')}
           count={channel.templateCount}
         />
       ),
     ),
+    column('members', t('members', 'Members'), IconUsers, 140, (channel) => (
+      <RecordTableInlineCell>
+        <MemberAvatars ids={channel.memberIds} />
+      </RecordTableInlineCell>
+    )),
+    column('description', t('description', 'Description'), IconFileDescription, 260, (channel) => (
+      <TextCell value={channel.description} />
+    )),
     column('createdBy', t('created-by', 'Created by'), IconUser, 180, (channel) => (
       <RecordTableInlineCell>
         <MemberLine id={channel.createdBy} />
@@ -180,19 +174,10 @@ const ChannelsCommandBar = () => {
   );
 };
 
-/**
- * The channels the member works in, by name, under core's list bar: the filter (`F`) on the
- * fields below, whose rules the API applies (`api/src/modules/channels/channels.ts`). A channel
- * opens in core's side panel; Create channel opens a new one there.
- */
-export const ChannelsPage = () => {
+const useFields = (): TListFilterField[] => {
   const { t } = useTranslation('frontline');
-  const { openNew } = useOpenRecord();
-  const { data, isPending, error } = useChannels();
-  const channels = data?.channels ?? [];
-  const columns = useColumns();
 
-  const fields: TListFilterField[] = [
+  return [
     { path: 'subject.name', label: t('name', 'Name'), type: 'text', icon: IconAlignLeft },
     {
       path: 'subject.description',
@@ -206,7 +191,7 @@ export const ChannelsPage = () => {
       path: 'subject.pipelineCount',
       label: t('pipelines', 'Pipelines'),
       type: 'number',
-      icon: IconSitemap,
+      icon: IconGitBranch,
     },
     { path: 'subject.formCount', label: t('forms', 'Forms'), type: 'number', icon: IconForms },
     {
@@ -222,6 +207,19 @@ export const ChannelsPage = () => {
       icon: IconCalendarPlus,
     },
   ];
+};
+
+/**
+ * The channels the member works in, by name, under core's list bar: the filter (`F`) on the
+ * fields above, whose rules the API applies (`api/src/modules/channels/channels.ts`). A channel
+ * opens in core's side panel; Create channel opens a new one there.
+ */
+export const ChannelsPage = () => {
+  const { t } = useTranslation('frontline');
+  const { openNew } = useOpenRecord();
+  const { data, isPending, error } = useChannels();
+  const channels = data?.channels ?? [];
+  const columns = useColumns();
 
   const create = () => openNew(CHANNEL_TYPE);
 
@@ -237,7 +235,7 @@ export const ChannelsPage = () => {
       <ViewBar allLabel={t('all-channels', 'All channels')}>
         <ListFilter
           id="frontline-channels"
-          fields={fields}
+          fields={useFields()}
           members={memberQueries}
           totalCount={isPending ? undefined : channels.length}
         />
@@ -252,6 +250,11 @@ export const ChannelsPage = () => {
             'no-channels-description',
             'A channel groups the inboxes, pipelines and members a team works with.',
           )}
+          action={
+            data?.canCreate && (
+              <Button onClick={create}>{t('create-channel', 'Create channel')}</Button>
+            )
+          }
         />
       ) : (
         <RecordTable.Provider

@@ -6,7 +6,8 @@ import { choicesQuery } from '~/shared/reference.ts';
 import { DayChart } from './Charts.tsx';
 import { useTicketReport } from './queries.ts';
 import { useTicketLinks } from './ticketLinks.ts';
-import { BarList, Stat, Stats, Tile, useSpanText } from './Tile.tsx';
+import { useSpanText } from '~/shared/spanText.ts';
+import { BarList, Stat, Stats, Tile } from './Tile.tsx';
 
 type TicketReport = NonNullable<ReturnType<typeof useTicketReport>['query']['data']>;
 
@@ -35,6 +36,7 @@ export const TicketStats = ({
       <Stat
         label={t('tickets-resolved', 'Resolved')}
         value={format.number(report.resolved)}
+        tone="text-success-text"
         to={links.resolved()}
       />
       <Stat
@@ -45,6 +47,7 @@ export const TicketStats = ({
       <Stat
         label={t('tickets-overdue', 'Overdue now')}
         value={format.number(report.overdue)}
+        tone="text-destructive-text"
         hint={t('past-sla', 'Past an SLA due time')}
         to={links.open({
           match: 'any',

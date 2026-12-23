@@ -1,19 +1,27 @@
-import { IconArrowDown } from '@tabler/icons-react';
-import { Button, cn, ScrollArea, Skeleton, Spinner, toIsoDay, useFormat } from 'erxes-ui';
-import { Fragment, useState } from 'react';
+import { IconArrowDown, IconMessageCircle } from '@tabler/icons-react';
+import { Button, cn, Empty, ScrollArea, Skeleton, toIsoDay, useFormat } from 'erxes-ui';
+import { Fragment, lazy, Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type CustomContainerComponentProps, Virtualizer } from 'virtua';
 import { type Conversation, type Message, useMessages } from './queries.ts';
 import { LoadPage } from '~/shared/List.tsx';
+import { ReplyWindow } from './PrivateMessage.tsx';
 import { takesNotesOnly } from '~/shared/kinds.tsx';
-import { useCustomer } from '~/shared/Person.tsx';
-import type { Sending } from './changes.ts';
-import { focusComposer } from './Composer.tsx';
-import { useQuote } from './composerDraft.ts';
+import { useConversationCustomer } from './ConversationIdentity.tsx';
+import type { Sending, useSendMessage } from './changes.ts';
+import { focusComposer } from './ComposerEditor.tsx';
+import { isCommentThread, useQuote } from './composerDraft.ts';
+import { CommentActions, CommentComposer } from './CommentComposer.tsx';
+import { CallCard } from './ConversationCall.tsx';
+import { type EmailComposeMode, EmailReplyCard } from './EmailReplyCard.tsx';
 import { Bubble, continues, type QuoteLink, quoteText } from './MessageBubble.tsx';
 import { SendingMessage } from './MessageContent.tsx';
 import { PinnedBar } from './PinnedBar.tsx';
 import { useJump, usePrepended, useReader } from './threadScroll.ts';
+
+const FacebookPostPreview = lazy(() =>
+  import('./FacebookPostPreview.tsx').then((module) => ({ default: module.FacebookPostPreview })),
+);
 
 /** The day a run of messages was sent: Today, Yesterday or its date. */
 const DayDivider = ({ date }: { date: Date }) => {
@@ -31,10 +39,13 @@ const DayDivider = ({ date }: { date: Date }) => {
         ? t('yesterday', 'Yesterday')
         : format.date(date);
 
+  // A label on the rule, not between two lines of text, so a day reads at a glance in a long thread.
   return (
-    <div className="mt-3 flex items-center gap-3 text-xs text-muted-foreground">
+    <div className="mt-5 mb-1 flex items-center gap-3">
       <hr className="flex-1" />
-      {label}
+      <span className="rounded-full border bg-background px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
+        {label}
+      </span>
       <hr className="flex-1" />
     </div>
   );
@@ -42,10 +53,19 @@ const DayDivider = ({ date }: { date: Date }) => {
 
 /** Placeholders shaped like a short exchange while the messages load. */
 export const ThreadSkeleton = () => (
-  <div aria-hidden className="flex min-h-0 flex-1 flex-col gap-4 p-4">
-    <Skeleton className="h-12 w-2/5" />
+  <div
+    aria-hidden
+    className="mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col gap-4 px-4 py-6"
+  >
+    <span className="flex gap-2">
+      <Skeleton radius="circle" className="size-8 shrink-0" />
+      <Skeleton className="h-12 w-2/5" />
+    </span>
     <Skeleton className="h-16 w-1/2 self-end" />
-    <Skeleton className="h-10 w-1/3" />
+    <span className="flex gap-2">
+      <Skeleton radius="circle" className="size-8 shrink-0" />
+      <Skeleton className="h-10 w-1/3" />
+    </span>
   </div>
 );
 
@@ -80,7 +100,7 @@ const LatestButton = ({
     <div
       inert={!shown}
       className={cn(
-        'absolute inset-x-0 bottom-3 mx-auto w-fit transition-opacity',
+        'absolute inset-x-0 bottom-4 mx-auto w-fit transition-opacity',
         !shown && 'opacity-0',
       )}
     >
@@ -98,30 +118,6 @@ const LatestButton = ({
 };
 
 /**
- * The thread's top edge: a spinner while earlier messages load, else a button that loads them,
- * for a thread too short to scroll or a page that failed to load.
- */
-const EarlierMessages = ({ thread }: { thread: ReturnType<typeof useMessages> }) => {
-  const { t } = useTranslation('frontline');
-
-  return (
-    <div className="flex h-12 items-center justify-center">
-      {thread.isFetchingNextPage ? (
-        <Spinner aria-label={t('earlier-messages', 'Earlier messages')} />
-      ) : (
-        thread.hasNextPage && (
-          <Button variant="ghost" size="sm" onClick={() => void thread.fetchNextPage()}>
-            {thread.isFetchNextPageError
-              ? t('earlier-messages-failed', 'Earlier messages did not load. Try again')
-              : t('earlier-messages', 'Earlier messages')}
-          </Button>
-        )
-      )}
-    </div>
-  );
-};
-
-/**
  * Quotes in the thread: what each reply answers, from the messages loaded or else the API's copy
  * of its text, and Reply on each message, which puts it over the composer. A note, and a
  * conversation that takes notes only, take no reply.
@@ -133,7 +129,7 @@ const useQuotes = (
 ) => {
   const { t } = useTranslation('frontline');
   const quote = useQuote(conversation.id);
-  const replies = !takesNotesOnly(conversation.kind);
+  const replies = !takesNotesOnly(conversation.kind) && !isCommentThread(conversation);
   const textOf = (text: string) => text || t('a-file', 'A file');
 
   const quoteOf = (message: Message): QuoteLink | undefined => {
@@ -165,10 +161,113 @@ const useQuotes = (
   return { quoteOf, replyOf };
 };
 
+/** One virtual row per message. */
+const MessageRows = ({
+  conversation,
+  thread,
+  customer,
+  shift,
+  rows,
+  viewport,
+  onScroll,
+  onResize,
+  marked,
+  quoteOf,
+  replyOf,
+  sending,
+  email,
+}: {
+  conversation: Conversation;
+  thread: ReturnType<typeof useMessages>;
+  customer: ReturnType<typeof useConversationCustomer>;
+  shift: boolean;
+  rows: ReturnType<typeof useReader>['rows'];
+  viewport: ReturnType<typeof useReader>['viewport'];
+  onScroll: ReturnType<typeof useReader>['onScroll'];
+  onResize: ReturnType<typeof useReader>['onResize'];
+  marked?: string;
+  quoteOf: ReturnType<typeof useQuotes>['quoteOf'];
+  replyOf: ReturnType<typeof useQuotes>['replyOf'];
+  sending?: Sending;
+  email: ReturnType<typeof useEmailCompose>;
+}) => {
+  const { messages } = thread;
+
+  return (
+    <div className="mx-auto w-full max-w-4xl px-4">
+      <Virtualizer
+        ref={rows}
+        scrollRef={viewport}
+        data={messages}
+        shift={shift}
+        as={MessageList}
+        item="li"
+        onScroll={onScroll}
+        onResize={onResize}
+      >
+        {(message, index) => (
+          <Fragment key={message.id}>
+            {/* The thread's edges sit inside its first and last rows, so virtua's offsets count them. */}
+            {/* Earlier messages load as the reader nears the top, and when the thread is too short to scroll. */}
+            {index === 0 && <LoadPage paging={thread} />}
+            {toIsoDay(message.createdAt) !==
+              toIsoDay(messages[index - 1]?.createdAt ?? new Date(0)) && (
+              <DayDivider date={message.createdAt} />
+            )}
+            <Bubble
+              message={message}
+              customer={customer}
+              kind={conversation.kind}
+              first={
+                !continues(message, messages[index - 1]) ||
+                (isCommentThread(conversation) && Boolean(message.externalId) && !message.internal)
+              }
+              marked={message.id === marked}
+              quote={quoteOf(message)}
+              onReply={replyOf(message)}
+              onEmailAction={email.actionOf(message)}
+              emailComposer={email.cardOf(message)}
+              commentActions={isCommentThread(conversation) && <CommentActions message={message} />}
+            />
+            {index === messages.length - 1 && <div aria-hidden className="h-6" />}
+          </Fragment>
+        )}
+      </Virtualizer>
+      {sending && <SendingMessage sending={sending} />}
+    </div>
+  );
+};
+
 type ThreadProps = {
   conversation: Conversation;
+  /** The pane's send mutation, shared with inline email reply cards. */
+  send: ReturnType<typeof useSendMessage>;
   /** The member's message on its way, shown faded under the thread until it is saved. */
   sending?: Sending;
+};
+
+/** Tracks which email message (if any) currently has an inline Reply or Forward card open. */
+const useEmailCompose = (conversation: Conversation, send: ReturnType<typeof useSendMessage>) => {
+  const [active, setActive] = useState<{ messageId: string; mode: EmailComposeMode } | null>(null);
+
+  const actionOf = (message: Message) =>
+    conversation.kind === 'mail' && !message.internal
+      ? (mode: EmailComposeMode) => setActive({ messageId: message.id, mode })
+      : undefined;
+
+  const cardOf = (message: Message) =>
+    active?.messageId === message.id ? (
+      <EmailReplyCard
+        key={`${message.id}:${active.mode}`}
+        mode={active.mode}
+        conversation={conversation}
+        message={message}
+        send={send}
+        onClose={() => setActive(null)}
+      />
+    ) : undefined;
+
+  return { actionOf, cardOf };
 };
 
 /**
@@ -176,15 +275,18 @@ type ThreadProps = {
  * the newest as `useReader` says. Only the messages in view and a few around them render. It
  * suspends until the latest page is in.
  */
-export const MessageThread = ({ conversation, sending }: ThreadProps) => {
+export const MessageThread = ({ conversation, send, sending }: ThreadProps) => {
   const { t } = useTranslation('frontline');
   const thread = useMessages(conversation.id);
   const { messages } = thread;
-  const customer = useCustomer(conversation.customerId);
+  const customer = useConversationCustomer(conversation);
+  const email = useEmailCompose(conversation, send);
   const shift = usePrepended(messages);
   const jumps = useJump(thread);
   const { marked, markedAt, jump } = jumps;
   const { quoteOf, replyOf } = useQuotes(conversation, messages, jumps);
+
+  const facebookPost = conversation.kind === 'facebook-post';
 
   const { rows, viewport, onScroll, onResize, atEnd, unseen, toEnd } = useReader(
     thread,
@@ -194,54 +296,53 @@ export const MessageThread = ({ conversation, sending }: ThreadProps) => {
 
   return (
     <>
+      <ReplyWindow conversation={conversation} messages={messages} />
       <PinnedBar conversationId={conversation.id} onJump={(message) => void jump(message)} />
-      <ScrollArea.Root className="relative min-h-0 flex-1">
+      {conversation.callStatus !== null && <CallCard conversation={conversation} />}
+      {/* Keep the pinned post outside the virtual list so it cannot cover comment actions. */}
+      {facebookPost && (
+        <Suspense fallback={<Skeleton radius="xl" className="mx-4 my-2 h-28" aria-hidden />}>
+          <FacebookPostPreview key={conversation.id} conversation={conversation} />
+        </Suspense>
+      )}
+      <ScrollArea.Root className={cn('relative flex-1', facebookPost ? 'min-h-52' : 'min-h-0')}>
         <ScrollArea.Viewport ref={viewport}>
           {messages.length === 0 && !sending ? (
-            <p className="p-6 text-center text-sm text-muted-foreground">
-              {t('no-messages-yet', 'No messages yet. Write the first one below.')}
-            </p>
+            <Empty className="mt-16">
+              <Empty.Header>
+                <Empty.Media>
+                  <IconMessageCircle />
+                </Empty.Media>
+                <Empty.Description>
+                  {t('no-messages-yet', 'No messages yet. Write the first one below.')}
+                </Empty.Description>
+              </Empty.Header>
+            </Empty>
           ) : (
-            <div className="mx-auto w-full max-w-2xl px-3">
-              <Virtualizer
-                ref={rows}
-                scrollRef={viewport}
-                data={messages}
-                shift={shift}
-                as={MessageList}
-                item="li"
-                onScroll={onScroll}
-                onResize={onResize}
-              >
-                {(message, index) => (
-                  <Fragment key={message.id}>
-                    {/* The thread's edges sit inside its first and last rows, so virtua's offsets count them. */}
-                    {index === 0 && <EarlierMessages thread={thread} />}
-                    {toIsoDay(message.createdAt) !==
-                      toIsoDay(messages[index - 1]?.createdAt ?? new Date(0)) && (
-                      <DayDivider date={message.createdAt} />
-                    )}
-                    <Bubble
-                      message={message}
-                      customer={customer}
-                      kind={conversation.kind}
-                      first={!continues(message, messages[index - 1])}
-                      marked={message.id === marked}
-                      quote={quoteOf(message)}
-                      onReply={replyOf(message)}
-                    />
-                    {index === messages.length - 1 && <div aria-hidden className="h-6" />}
-                  </Fragment>
-                )}
-              </Virtualizer>
-              {sending && <SendingMessage sending={sending} />}
-            </div>
+            <MessageRows
+              conversation={conversation}
+              thread={thread}
+              customer={customer}
+              shift={shift}
+              rows={rows}
+              viewport={viewport}
+              onScroll={onScroll}
+              onResize={onResize}
+              marked={marked}
+              quoteOf={quoteOf}
+              replyOf={replyOf}
+              sending={sending}
+              email={email}
+            />
           )}
           <LoadPage paging={thread} newer />
         </ScrollArea.Viewport>
         <ScrollArea.Bar />
         <LatestButton shown={!atEnd && messages.length > 0} unseen={unseen} onClick={toEnd} />
       </ScrollArea.Root>
+      {isCommentThread(conversation) && (
+        <CommentComposer conversation={conversation} send={send} messages={messages} />
+      )}
     </>
   );
 };

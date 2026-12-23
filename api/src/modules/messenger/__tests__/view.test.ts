@@ -1,6 +1,28 @@
 import { describe, expect, it } from 'vite-plus/test';
 import { MessengerConfig } from '../adapter.ts';
+import { botText } from '../links.ts';
 import { isOnlineAt } from '../view.ts';
+
+it('links only web addresses in bot text', () => {
+  const linked = botText(
+    '[Docs](https://example.org) [unsafe](javascript:alert) https://example.net',
+    (url, label) => ({ url, label }),
+  );
+
+  expect(linked).toContainEqual({ url: 'https://example.org', label: 'Docs' });
+  expect(linked).toContainEqual({ url: 'https://example.net', label: 'https://example.net' });
+  expect(linked).toContain('[unsafe](javascript:alert)');
+});
+
+it('keeps punctuation in the sentence and balanced parentheses in links', () => {
+  const text =
+    'Full docs: https://docs.erxes.io/start. (http://example.org/a_(b)), [FAQ](https://example.org/a_(b)). [bad](javascript:alert(1)) [file](data:text/html,hi)';
+
+  const shown = botText(text, (url, label) => `<${label}|${url}>`).join('');
+  expect(shown).toBe(
+    'Full docs: <https://docs.erxes.io/start|https://docs.erxes.io/start>. (<http://example.org/a_(b)|http://example.org/a_(b)>), <FAQ|https://example.org/a_(b)>. [bad](javascript:alert(1)) [file](data:text/html,hi)',
+  );
+});
 
 /** Whether `config` reads as online at each of `times`, November 2026 UTC days and hours. */
 const on = (config: MessengerConfig, ...times: string[]) =>

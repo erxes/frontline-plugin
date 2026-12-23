@@ -3,7 +3,7 @@ import { ORPCError } from '@orpc/server';
 import { and, count, eq, getTableColumns, inArray, sql } from 'drizzle-orm';
 import { createSelectSchema } from 'drizzle-zod';
 import { z } from 'zod';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import type { Tx } from '#/db/client.ts';
 import { formAnswers, formFields, formSubmissions } from '#/db/forms.ts';
 import { reads, writes } from '#/orpc.ts';
@@ -11,6 +11,8 @@ import { compileFilter, type FilterFields } from '@erxes/plugin-sdk/filter';
 import { FilterInput, likeText } from '../filter.ts';
 import { firstPageCount, orderOf, PageInput, PageOutput } from '../paging.ts';
 import { Answer, typeError } from './answers.ts';
+import { fieldColumns } from './fields.ts';
+import { unanswered } from './logic.ts';
 import { Ids } from '../fields.ts';
 import { formFor, formsFor } from './shared.ts';
 
@@ -65,7 +67,7 @@ export const answered = (search: string) => sql`exists (
  * What the submissions list's filter bar narrows by: `SUBMISSION_FILTER`, and each of the
  * form's fields as `subject.answer.<field id>`.
  */
-const filterFields = async (tx: Tx, formId: string): Promise<FilterFields> => {
+export const submissionFilters = async (tx: Tx, formId: string): Promise<FilterFields> => {
   const fields = await tx
     .select({ id: formFields.id })
     .from(formFields)
@@ -100,6 +102,10 @@ const order = orderOf(formSubmissions);
  * matches any answer's text, ignoring case.
  */
 const list = reads(PERMISSIONS.channelView)
+  .route({
+    summary:
+      "List a form's submissions, newest first, filtered, searched by answer text, and paged",
+  })
   .input(z.object({ formId: z.string(), ...FilterInput, ...PageInput }))
   .output(
     z.object({
@@ -113,7 +119,7 @@ const list = reads(PERMISSIONS.channelView)
     const matches = and(
       eq(formSubmissions.formId, input.formId),
       input.search ? answered(input.search) : undefined,
-      compileFilter(await filterFields(tx, input.formId), input.filter, { me: member.userId }),
+      compileFilter(await submissionFilters(tx, input.formId), input.filter, { me: member.userId }),
     );
 
     const rows = await submissionRows(tx)
@@ -132,6 +138,7 @@ const list = reads(PERMISSIONS.channelView)
 
 /** One submission with its answers. */
 const get = reads(PERMISSIONS.channelView)
+  .route({ summary: 'Get one form submission with its answers' })
   .input(z.object({ id: z.string() }))
   .output(Submission)
   .handler(async ({ input, context: { tx, member } }) =>
@@ -140,13 +147,16 @@ const get = reads(PERMISSIONS.channelView)
 
 /** Corrects one answer, checked against its field's type; `null` clears it. */
 const update = writes(PERMISSIONS.channelView)
+  .route({
+    summary: "Correct one answer of a submission, checked against its field's type; null clears it",
+  })
   .input(z.object({ id: z.string(), fieldId: z.string(), value: Answer.nullable() }))
   .output(Submission)
   .handler(async ({ input, context: { tx, member } }) => {
     const submission = await submissionFor(tx, member, input.id, true);
 
     const [field] = await tx
-      .select()
+      .select(fieldColumns)
       .from(formFields)
       .where(and(eq(formFields.id, input.fieldId), eq(formFields.formId, submission.formId)));
 
@@ -157,12 +167,17 @@ const update = writes(PERMISSIONS.channelView)
       eq(formAnswers.fieldId, input.fieldId),
     );
 
-    if (input.value === null || input.value === '') {
+    if (input.value === null || unanswered(input.value)) {
       await tx.delete(formAnswers).where(where);
     } else {
       const message = typeError(field, input.value);
 
       if (message) throw new ORPCError('BAD_REQUEST', { message });
+
+      const value = field.type === 'number' ? Number(input.value) : input.value;
+
+      if (typeof value === 'number' && !Number.isFinite(value))
+        throw new ORPCError('BAD_REQUEST', { message: 'Enter a number' });
 
       await tx
         .insert(formAnswers)
@@ -170,11 +185,11 @@ const update = writes(PERMISSIONS.channelView)
           orgId: member.orgId,
           submissionId: input.id,
           fieldId: input.fieldId,
-          value: input.value,
+          value,
         })
         .onConflictDoUpdate({
           target: [formAnswers.orgId, formAnswers.submissionId, formAnswers.fieldId],
-          set: { value: input.value },
+          set: { value },
         });
     }
 
@@ -183,6 +198,7 @@ const update = writes(PERMISSIONS.channelView)
 
 /** Deletes the submissions with their answers: all of them, or none when one is refused. */
 const remove = writes(PERMISSIONS.channelView)
+  .route({ summary: 'Delete form submissions with their answers, all or none' })
   .input(z.object({ ids: Ids }))
   .output(z.object({ ids: z.array(z.string()) }))
   .handler(async ({ input, context: { tx, member } }) => {

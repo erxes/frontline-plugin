@@ -102,6 +102,9 @@ test('a member answers with a response template, formats it and attaches files',
   await page.keyboard.press('ControlOrMeta+b');
   await page.keyboard.type(' Sorry for the wait.');
   await attachFiles(page, reply);
+  // Remove takes a file off the reply before it goes.
+  await page.getByRole('button', { name: 'Remove dropped.txt' }).click();
+  await expect(page.getByRole('button', { name: 'Remove dropped.txt' })).toBeHidden();
   await page.getByRole('button', { name: 'Send', exact: true }).click();
 
   const sent = thread.getByRole('article', { name: 'Message' }).last();
@@ -110,6 +113,7 @@ test('a member answers with a response template, formats it and attaches files',
   await expect(sent.locator('strong')).toHaveText('Sorry for the wait.');
   // An attachment shows only in a thread that has one.
   await expectAccessible(page, sent.getByRole('link', { name: 'receipt.txt' }));
+  await expect(sent.getByRole('link', { name: 'dropped.txt' })).toHaveCount(0);
 
   // An image opens whole over the page.
   await sent.getByRole('button', { name: 'View parcel.png' }).click();
@@ -123,6 +127,40 @@ test('a member answers with a response template, formats it and attaches files',
   );
 });
 
+test('a reply suggests the templates that match what the member types', async ({
+  page,
+  api,
+  plugin,
+  request,
+}) => {
+  const { template, conversationId } = await askedWithTemplate({ api, request, plugin });
+
+  await page.goto(`${INBOX}?conversationId=${conversationId}`);
+
+  const reply = page.getByRole('textbox', { name: 'Reply' });
+  const suggestions = page.getByRole('list', { name: 'Response templates' });
+
+  // Words from the template's text find it; Esc hides it until the text changes.
+  await reply.click();
+  await page.keyboard.type('five days');
+  await expectAccessible(page, suggestions.getByRole('button', { name: template }));
+  await page.keyboard.press('Escape');
+  await expect(suggestions).toBeHidden();
+
+  // ↓ and Enter put the template in place of what was typed, and it isn't suggested again.
+  await page.keyboard.press('Backspace');
+  await expect(suggestions.getByRole('button', { name: template })).toBeVisible();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(reply).toContainText('Refunds take five days.');
+  await expect(suggestions).toBeHidden();
+
+  // A note gets no suggestions.
+  await page.getByRole('tab', { name: 'Internal note' }).click();
+  await page.keyboard.type('five days');
+  await expect(suggestions).toBeHidden();
+});
+
 test('a note mentions a teammate, who finds it under Mentions and gets no templates without the channel permission', async ({
   page,
   api,
@@ -131,7 +169,7 @@ test('a note mentions a teammate, who finds it under Mentions and gets no templa
   newMember,
 }) => {
   // The teammate answers the inbox but can't read the channel's templates.
-  const teammate = await newMember(['frontline.inbox.view']);
+  const teammate = await newMember(['frontline.inbox.view', 'frontline.inbox.view_all']);
 
   const { template, question, conversationId } = await askedWithTemplate({ api, request, plugin }, [
     teammate.id,
@@ -153,13 +191,13 @@ test('a note mentions a teammate, who finds it under Mentions and gets no templa
   await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeHidden();
   await expect(card).not.toHaveCSS('background-color', replyTint);
 
-  // It mentions the teammate through `/` and their name, and Ctrl or ⌘ with Enter adds it.
+  // It mentions the teammate through `@` and their name, and Ctrl or ⌘ with Enter adds it.
   const note = page.getByRole('textbox', { name: 'Internal note' });
 
   await expect(note).toBeVisible();
 
   await note.click();
-  await page.keyboard.type(`Please check /${teammate.fullName}`);
+  await page.keyboard.type(`Please check @${teammate.fullName}`);
   await page.getByRole('button', { name: teammate.fullName, exact: true }).click();
   await expect(note).toContainText(`@${teammate.fullName}`);
   await page.keyboard.press('ControlOrMeta+Enter');
@@ -213,7 +251,7 @@ test('a conversation keeps its unsent reply and note apart, through a reload, un
 
   // Another page and a reload later, the note tab comes back with its text, the reply with its own.
   await page.goto(INBOX);
-  await expect(page.getByText('Pick a conversation')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Conversation' })).toBeHidden();
   await page.goto(open);
   await page.reload();
   await expect(note).toContainText('Half a thought');
@@ -264,6 +302,8 @@ test('a reply answers one message, quoted over the composer and over the reply i
   await expect(quoted).toBeHidden();
   await asked.hover();
   await asked.getByRole('button', { name: 'Reply to this message' }).click();
+  // Reply puts the cursor in the reply box, a frame after the click.
+  await expect(page.getByRole('textbox', { name: 'Reply' })).toBeFocused();
   await page.keyboard.type('Yes, in two days');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(quoted).toBeHidden();

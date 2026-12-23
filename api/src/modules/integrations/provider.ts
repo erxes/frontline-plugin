@@ -1,3 +1,4 @@
+import type { MessageBlock } from '#/db/blocks.ts';
 import type { z } from 'zod';
 import type { Tx } from '#/db/client.ts';
 import type { integrationAccounts, PROVIDERS } from '#/db/integrations.ts';
@@ -33,8 +34,25 @@ export interface InboundMessage {
   quotedId?: string;
   /** The manifest event automations start from, published with the message when it is new. */
   event?: string;
+  /**
+   * The customer's own words in a direct chat, which the integration's core agent answers when it
+   * has one: not a tap on a button, a quick reply, a file alone or a comment on a post.
+   */
+  forAgent?: boolean;
+  /** Claim context once with a new message. Only an active agent needs to load its text. */
+  agentContext?: (tx: Tx, integrationId: string) => Promise<(() => Promise<string>) | undefined>;
+  /**
+   * The team's own message to the customer, written outside erxes (such as Meta Business Suite):
+   * kept as already sent, ending the customer's wait, and not heard as the customer's.
+   */
+  fromTeam?: boolean;
   /** Runs in the transaction that keeps the message when it is new, with the row it got. */
   kept?: (tx: Tx, message: { id: string; orgId: string }) => Promise<unknown>;
+  /**
+   * When it was sent, for history loaded after the fact (`ProviderSpec.history`): it is kept at
+   * that moment, and nothing is announced, answered or started for it.
+   */
+  sentAt?: Date;
 }
 
 /** A file in a message the provider holds: read only to keep it. */
@@ -56,6 +74,8 @@ export interface InboundReaction {
 
 /** What one account's webhook events carry. */
 interface Inbound {
+  /** Runs after every entry in the delivery passed signature verification. */
+  beforeMessages?: () => Promise<void>;
   messages: InboundMessage[];
   reactions: InboundReaction[];
 }
@@ -81,9 +101,19 @@ export interface OutboundMessage {
   /** The customer's id at the provider: for mail, their address. */
   to: string;
   text: string;
+  /**
+   * The bot wrote it, such as a core agent's answer, whose `text` is markdown; a provider that
+   * shows plain text flattens it.
+   */
+  byBot: boolean;
   /** The member's rich text, for a provider that sends HTML; the others send `text`. */
   html: string | null;
   attachments: StoredFile[];
+  /**
+   * What a core agent or an automation showed with the text; a provider without a form for them
+   * sends them as text.
+   */
+  blocks: MessageBlock[];
   /** What the provider's own code stored on this message, such as a new mail's subject. */
   providerData: Record<string, unknown> | null;
   /**
@@ -115,15 +145,30 @@ interface ProviderSpec<Config, Secret> {
   send: (account: OpenAccount<Config, Secret>, message: OutboundMessage) => Promise<string>;
   /** Puts the team's reaction on the customer's message at the provider, for one that takes them. */
   react?: (account: OpenAccount<Config, Secret>, reaction: OutboundReaction) => Promise<void>;
-  /** Stops the provider sending events for an account that is being removed. */
-  disconnect?: (account: OpenAccount<Config, Secret>) => Promise<void>;
+  /** Shows the customer that an answer is coming, again every `everyMs` as the provider drops it. */
+  typing?: {
+    everyMs: number;
+    show: (account: OpenAccount<Config, Secret>, threadId: string) => Promise<unknown>;
+  };
+  /** Relay routes can be removed by id even after the account's credentials are gone. */
+  disconnect?: (tx: Tx, row: AccountRow) => Promise<void>;
   /**
    * Points the provider's events at frontline again, as connecting did, for an account whose
    * webhook stopped. `webhookKey` is the key its deliveries name it by.
    */
   repair?: (account: OpenAccount<Config, Secret>, webhookKey: string | null) => Promise<void>;
+  /**
+   * The messages the provider keeps from `since` on, oldest first, each with its `sentAt`, for a
+   * repair to load what its webhook missed.
+   */
+  history?: (account: OpenAccount<Config, Secret>, since: Date) => Promise<InboundMessage[]>;
   /** The name of a person the provider's events give only by id, or null when it has none. */
   whoIs?: (account: OpenAccount<Config, Secret>, externalId: string) => Promise<Person | null>;
+  /**
+   * Where the provider shows the profile picture of a person its events give only by id, or null
+   * when they have none. The link may expire, so the inbox copies the picture to core.
+   */
+  pictureOf?: (account: OpenAccount<Config, Secret>, externalId: string) => Promise<string | null>;
 }
 
 /** A customer's name as a provider gives it. */
@@ -138,8 +183,9 @@ export interface Person {
  */
 export const defineProvider = <Config, Secret>(spec: ProviderSpec<Config, Secret>) => ({
   name: spec.name,
+  disconnect: spec.disconnect,
   open: (row: AccountRow) => {
-    const { react, repair } = spec;
+    const { react, typing, repair, history, pictureOf } = spec;
 
     const account: OpenAccount<Config, Secret> = {
       row,
@@ -152,13 +198,16 @@ export const defineProvider = <Config, Secret>(spec: ProviderSpec<Config, Secret
       check: () => spec.check(account),
       send: (message: OutboundMessage) => spec.send(account, message),
       react: react ? (reaction: OutboundReaction) => react(account, reaction) : null,
-      disconnect: async () => {
-        await spec.disconnect?.(account);
+      typing: typing && {
+        everyMs: typing.everyMs,
+        show: (threadId: string) => typing.show(account, threadId),
       },
       repair: async (webhookKey: string | null) => {
         await repair?.(account, webhookKey);
       },
+      history: history ? (since: Date) => history(account, since) : null,
       whoIs: async (externalId: string) => (await spec.whoIs?.(account, externalId)) ?? null,
+      pictureOf: pictureOf ? (externalId: string) => pictureOf(account, externalId) : null,
     };
   },
 });

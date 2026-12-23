@@ -2,7 +2,7 @@ import type { PluginMember } from '@erxes/plugin-sdk';
 import { ORPCError } from '@orpc/server';
 import { and, asc, eq, isNotNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { withOrg } from '#/db/client.ts';
 import { integrations, messageReactions, messages } from '#/db/inbox.ts';
 import { writesWithCore } from '#/orpc.ts';
@@ -107,6 +107,10 @@ const reactAtProvider = async (member: PluginMember, input: z.output<typeof Reac
  * so its refusal changes nothing.
  */
 const react = writesWithCore(PERMISSIONS.inboxView, ReactInput, reactAtProvider)
+  .route({
+    summary:
+      "React to a customer's message with an emoji, or remove yours; shows at the provider too",
+  })
   .output(z.object({ reactions: z.array(Reaction) }))
   .handler(async ({ input, context: { tx, member, fromCore } }) => {
     const mine = and(

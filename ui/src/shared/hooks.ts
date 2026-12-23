@@ -1,6 +1,31 @@
 import { type QueryClient, type QueryKey, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'erxes-ui';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+
+/** The time, moved on each minute, for clocks such as how long a conversation has waited. */
+export const useMinute = (due?: number | null | number[]) => {
+  const [now, setNow] = useState(() => Date.now());
+
+  const deadline = Array.isArray(due)
+    ? due.reduce((next, time) => (time > now ? Math.min(next, time) : next), Infinity)
+    : due;
+
+  useEffect(() => {
+    if (deadline === null) return;
+    const left = deadline === undefined ? Infinity : deadline - now;
+    const delay = Math.abs(left) < 60_000 ? 1000 : 60_000;
+
+    const timer = setTimeout(
+      () => setNow(Date.now()),
+      deadline && left > 0 ? Math.min(deadline - Date.now(), delay) : delay,
+    );
+
+    return () => clearTimeout(timer);
+  }, [deadline, now]);
+
+  return now;
+};
 
 /** Marks the queries under each key stale, refetching the ones on screen, without waiting. */
 const refetch = (queryClient: QueryClient, keys: QueryKey[]) => {

@@ -2,8 +2,10 @@ import type { InferClientInputs, InferClientOutputs } from '@orpc/client';
 import {
   type InfiniteData,
   type QueryClient,
+  queryOptions,
   useInfiniteQuery,
   useMutation,
+  useQueries,
   useQuery,
   useQueryClient,
   useSuspenseInfiniteQuery,
@@ -12,12 +14,13 @@ import {
 import type { Client } from '@frontline/api';
 import { toast, useLiveSignal } from 'erxes-ui';
 import { parseAsStringLiteral, useQueryState, useQueryStates } from 'nuqs';
-import { useDeferredValue } from 'react';
+import { useDeferredValue, useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { orpc } from '~/orpc.ts';
 import { PLUGIN } from '~/plugin.ts';
 import { useChange, useOptimistic } from '~/shared/hooks.ts';
 import { listParamsOf, PIPELINE_PARAM, useListParams } from '~/shared/listPath.ts';
+import { useChannelScope } from '~/shared/channelScope.ts';
 import { useConfirmDelete } from '~/shared/Records.tsx';
 import { type PageParam, pageOptions, usePaged } from '~/shared/paging.ts';
 import { choicesQuery, FRESH_MS } from '~/shared/reference.ts';
@@ -47,9 +50,17 @@ export const useTicketSort = () =>
     direction: parseAsStringLiteral(['desc', 'asc'] as const).withDefault('desc'),
   });
 
-/** The pipeline the tickets page shows: the one picked into the address, else the first. */
-const shownOf = ({ pipelines }: Choices, picked: string | null) =>
-  pipelines.find((pipeline) => pipeline.id === picked) ?? pipelines[0];
+/**
+ * The pipeline the tickets page shows: the one picked into the address, else the first, of the
+ * channel the page is inside when it is.
+ */
+const shownOf = ({ pipelines }: Choices, picked: string | null, channelId: string | null) => {
+  const own = channelId
+    ? pipelines.filter((pipeline) => pipeline.channelId === channelId)
+    : pipelines;
+
+  return own.find((pipeline) => pipeline.id === picked) ?? own[0];
+};
 
 /** The pipelines and statuses of the member's channels: what a ticket is filed under. */
 export const useChoices = () => {
@@ -65,8 +76,9 @@ export const useChoices = () => {
 export const useTicketPipeline = () => {
   const [picked] = useQueryState(PIPELINE_PARAM);
   const { data } = useQuery(choicesQuery);
+  const channelId = useChannelScope();
 
-  return data && shownOf(data, picked);
+  return data && shownOf(data, picked, channelId);
 };
 
 /**
@@ -76,7 +88,8 @@ export const useTicketPipeline = () => {
 const useShownPick = () => useDeferredValue(useQueryState(PIPELINE_PARAM)[0]);
 
 /** The pipeline whose tickets show, suspending until the choices are in. */
-export const useShownPipeline = () => shownOf(useSuspenseQuery(choicesQuery).data, useShownPick());
+export const useShownPipeline = () =>
+  shownOf(useSuspenseQuery(choicesQuery).data, useShownPick(), useChannelScope());
 
 /**
  * The id of the pipeline whose tickets and statuses show. The pick asks at once, beside the
@@ -85,8 +98,9 @@ export const useShownPipeline = () => shownOf(useSuspenseQuery(choicesQuery).dat
 export const useShownPipelineId = () => {
   const picked = useShownPick();
   const { data } = useQuery(choicesQuery);
+  const channelId = useChannelScope();
 
-  return data ? shownOf(data, picked)?.id : (picked ?? undefined);
+  return data ? shownOf(data, picked, channelId)?.id : (picked ?? undefined);
 };
 
 /** The tickets `input` asks for, in pages. */
@@ -100,41 +114,49 @@ const ticketsOptions = (input: ListInput) =>
 const rowsOf = (page: Outputs['list']) => page.tickets;
 
 /**
- * What the shown pipeline's tickets are asked with, a board column's in its `statusId`. A change
- * is held back while its tickets load, so the old ones stay on screen until the new ones are in.
+ * What the shown pipeline's tickets are asked with. A change is held back while its tickets load,
+ * so the old ones stay on screen until the new ones are in.
  */
-const useListInput = (statusId?: string) => {
+const useListInput = () => {
   const [{ sort, direction }] = useTicketSort();
 
   return {
-    ...useListParams(),
+    ...useListParams(useChannelScope()),
     pipelineId: useShownPipelineId(),
-    statusId,
     sort: useDeferredValue(sort),
     ascending: useDeferredValue(direction) === 'asc',
   };
 };
 
 /**
- * The shown pipeline's tickets the filter bar keeps, in the chosen order, a page at a time. It
- * suspends until the first page is in; render it only once the member has a pipeline.
+ * One status's share of `input`, for its board column or list group. Every status of the pipeline
+ * opens at once, so each asks for a short page.
+ */
+const columnInput = (input: ListInput, statusId: string) => ({ ...input, statusId, limit: 10 });
+
+/**
+ * The shown pipeline's tickets the filter bar keeps, in the chosen order, a page at a time, for
+ * the table. It suspends until the first page is in; render it only once the member has a pipeline.
  */
 export const useTickets = () =>
   usePaged(useSuspenseInfiniteQuery(ticketsOptions(useListInput())), rowsOf);
 
-/** A board column's tickets: those of the shown pipeline in `statusId`, a page at a time. */
-export const useColumnTickets = (statusId: string) => {
-  const input = useListInput(statusId);
+/**
+ * A status's tickets, for its board column or list group: those of the shown pipeline in
+ * `statusId`, a page at a time. A folded group passes `enabled: false` and asks for none.
+ */
+export const useColumnTickets = (statusId: string, enabled = true) => {
+  const input = columnInput(useListInput(), statusId);
 
   return usePaged(
-    useInfiniteQuery({ ...ticketsOptions(input), enabled: Boolean(input.pipelineId) }),
+    useInfiniteQuery({ ...ticketsOptions(input), enabled: enabled && Boolean(input.pipelineId) }),
     rowsOf,
   );
 };
 
 /**
- * How many tickets match the filter bar, for its count and the board's empty state: the first
- * page of the query the list suspends on, asked once for both.
+ * How many tickets match the filter bar, for its count and the empty state of the board and the
+ * grouped list: the first page of the query the table suspends on, asked once for all.
  */
 export const useTicketCount = () =>
   usePaged(useInfiniteQuery(ticketsOptions(useListInput())), rowsOf).totalCount;
@@ -145,7 +167,7 @@ export const useTicketCount = () =>
  */
 export const prefetchTickets = async (queryClient: QueryClient, to: string) => {
   const { params, pipeline } = listParamsOf(to);
-  const pipelineId = shownOf(await queryClient.query(choicesQuery), pipeline)?.id;
+  const pipelineId = shownOf(await queryClient.query(choicesQuery), pipeline, null)?.id;
 
   if (pipelineId)
     await queryClient.infiniteQuery(
@@ -194,8 +216,32 @@ const cachedTicket = (queryClient: QueryClient, id: string) =>
   queryClient
     .getQueriesData<TicketPages>({ queryKey: orpc.tickets.list.key({ type: 'infinite' }) })
     .flatMap(([, data]) => data?.pages ?? [])
-    .flatMap((page) => page.tickets)
-    .find((ticket) => ticket.id === id);
+    .flatMap(rowsOf)
+    .findLast((ticket) => ticket.id === id);
+
+/** Observe only the open groups' loaded pages. The groups themselves fetch them. */
+export const usePickedTickets = (open: string[], ids: string[]) => {
+  const input = useListInput();
+  const picked = new Set(ids);
+
+  return useQueries({
+    queries: ids.length
+      ? open.map((statusId) =>
+          queryOptions<TicketPages>({
+            queryKey: ticketsOptions(columnInput(input, statusId)).queryKey,
+            enabled: false,
+          }),
+        )
+      : [],
+    combine: (groups) =>
+      groups.flatMap(
+        ({ data }, index) =>
+          data?.pages
+            .flatMap(rowsOf)
+            .filter((ticket) => ticket.statusId === open[index] && picked.has(ticket.id)) ?? [],
+      ),
+  });
+};
 
 /** The first page's count moved by `by`; later pages carry none. */
 const recount = (pages: TicketPages['pages'], by: number) =>
@@ -341,6 +387,16 @@ export const useDeleteTickets = () => {
   const { t } = useTranslation('frontline');
   const confirm = useConfirmDelete();
   const change = useTicketChange();
+  // The confirmation dialog has its own root and can outlive the selection that opened it.
+  const mounted = useRef(false);
+
+  useLayoutEffect(() => {
+    mounted.current = true;
+
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const remove = useMutation(
     orpc.tickets.bulkRemove.mutationOptions({
@@ -366,7 +422,8 @@ export const useDeleteTickets = () => {
         count: ids.length,
       }),
     );
-    remove.mutate({ ids }, { onSuccess: done });
+
+    if (mounted.current) remove.mutate({ ids }, { onSuccess: done });
   };
 
   return { deleteTickets, isPending: remove.isPending };
@@ -377,6 +434,8 @@ export const useSlaNames = (): Record<SlaState, string> => {
   const { t } = useTranslation('frontline');
 
   return {
+    cancelled: t('cancelled', 'Cancelled'),
+    archived: t('archived', 'Archived'),
     due: t('sla-due', 'Due'),
     overdue: t('sla-overdue', 'Overdue'),
     met: t('sla-met', 'Met'),

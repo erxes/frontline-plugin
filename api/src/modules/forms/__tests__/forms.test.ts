@@ -1,8 +1,14 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { clientAs } from '#/test/member.ts';
 
 const agent = [PERMISSIONS.channelView];
+
+/** The names of the forms and titles of the surveys `client` lists. */
+const listed = async (client: ReturnType<typeof clientAs>) => ({
+  forms: (await client.forms.list({})).forms.map((row) => row.name).toSorted(),
+  surveys: (await client.surveys.list({})).surveys.map((row) => row.title).toSorted(),
+});
 
 describe('forms', () => {
   it('creates a form in a channel, edits it, lists it and keeps it from other orgs', async () => {
@@ -69,6 +75,31 @@ describe('forms', () => {
     const outsider = clientAs('org-fm-c', agent, 'outsider');
 
     await expect(outsider.forms.list({})).resolves.toMatchObject({ forms: [], totalCount: 0 });
+  });
+
+  it("lists a channel manager's forms and surveys for their channels only, an owner's for all", async () => {
+    const owner = clientAs('org-fm-m');
+    const support = await owner.channels.create({ name: 'Support', memberIds: ['manager'] });
+    const sales = await owner.channels.create({ name: 'Sales' });
+
+    const steps = [
+      { name: 'Rate', question: 'Rate us', options: [{ text: 'Good' }, { text: 'Bad' }] },
+    ];
+
+    for (const channel of [support, sales]) {
+      await owner.surveys.create({ channelId: channel.id, title: channel.name, steps });
+    }
+
+    await owner.forms.create({ channelId: support.id, name: 'Support' });
+    const salesForm = await owner.forms.create({ channelId: sales.id, name: 'Sales' });
+    const manager = clientAs('org-fm-m', undefined, 'manager');
+
+    expect(await listed(manager)).toEqual({ forms: ['Support'], surveys: ['Support'] });
+    await expect(manager.forms.get({ id: salesForm.id })).resolves.toMatchObject({ name: 'Sales' });
+    expect(await listed(clientAs('org-fm-m', undefined, 'founder', 'owner'))).toEqual({
+      forms: ['Sales', 'Support'],
+      surveys: ['Sales', 'Support'],
+    });
   });
 
   it('builds fields with rules, reorders them and drops rules on a removed field', async () => {

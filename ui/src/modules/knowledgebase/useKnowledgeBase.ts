@@ -30,9 +30,21 @@ export type ArticleStatus = Article['status'];
 /** Where the knowledge base lives, as the old plugin had it. */
 export const KB_PATH = '/frontline/knowledgebase';
 
-/** A topic's pages, by the path segment after its id. */
-export const topicPath = (topicId: string, page: 'articles' | 'categories' | 'kbsettings') =>
-  `${KB_PATH}/${encodeURIComponent(topicId)}/${page}`;
+/** A topic page's sections, one address each; its articles are the page's own. */
+export const TOPIC_SECTIONS = ['articles', 'categories', 'settings'] as const;
+
+export type TopicSection = (typeof TOPIC_SECTIONS)[number];
+
+/** A topic's own page, open at `section`. */
+export const topicPath = (topicId: string, section: TopicSection = 'articles') =>
+  `${KB_PATH}/${encodeURIComponent(topicId)}${section === 'articles' ? '' : `/${section}`}`;
+
+/** An article on its own page, where it is written. */
+export const articlePath = (id: string) => `${KB_PATH}/article/${encodeURIComponent(id)}`;
+
+/** Where a new article of the topic is written, in `categoryId` until another is picked. */
+export const newArticlePath = (topicId: string, categoryId = '') =>
+  `${topicPath(topicId)}/articles/new${categoryId && `?category=${encodeURIComponent(categoryId)}`}`;
 
 /** The topic's articles, narrowed to a category and the ones under it, as the filter bar holds it. */
 export const categoryArticlesPath = (topicId: string, categoryId: string) =>
@@ -104,9 +116,11 @@ const everyTopic = orpc.knowledgebase.topics.list.queryOptions({
   staleTime: REFERENCE_MS,
 });
 
+export const useKbAccessQuery = () => useQuery({ ...everyTopic, select: (data) => data.can });
+
 /** What the member may change; nothing until the topics load. */
 export const useKbAccess = () =>
-  useQuery({ ...everyTopic, select: (data) => data.can }).data ?? {
+  useKbAccessQuery().data ?? {
     topics: false,
     categories: false,
     articles: false,

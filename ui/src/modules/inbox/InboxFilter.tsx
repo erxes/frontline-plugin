@@ -1,9 +1,10 @@
+import { memberQueries } from '@erxes/core-contract/client';
+import { CONVERSATION_TYPE } from '~/plugin.ts';
 import {
   IconAt,
   IconCalendarCheck,
   IconCalendarPlus,
   IconCalendarUp,
-  IconCircles,
   IconEye,
   IconMessageQuestion,
   IconPlug,
@@ -14,12 +15,16 @@ import {
   IconUserShare,
   IconUsers,
 } from '@tabler/icons-react';
-import { useQuery } from '@tanstack/react-query';
-import type { TListFilterField } from 'erxes-ui';
+import { ListFilter, type TListFilterField, ViewBar } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
-import { useKindNames } from '~/shared/kinds.tsx';
-import { channelsQuery } from '~/shared/reference.ts';
-import { type Conversation, useIntegrations } from './queries.ts';
+import { inboxKindsOf, useKindNames } from '~/shared/kinds.tsx';
+import {
+  type Conversation,
+  conversationTags,
+  useConversationCount,
+  useIntegrations,
+} from './queries.ts';
+import { useChannelField } from '~/shared/channelField.ts';
 
 /** What each status reads as. */
 export const useStatusNames = (): Record<Conversation['status'], string> => {
@@ -92,11 +97,12 @@ const useYesNoFields = (): TListFilterField[] => {
  */
 export const useInboxFields = (): TListFilterField[] => {
   const { t } = useTranslation('frontline');
-  const channels = useQuery(channelsQuery).data?.channels ?? [];
+  const channelField = useChannelField();
   // Archived integrations leave the pickers, as the old inbox's did.
   const integrations = (useIntegrations().data ?? []).filter(({ isActive }) => isActive);
   const statuses = useStatusNames();
   const kinds = useKindNames();
+  const availableKinds = new Set(integrations.flatMap(({ kind }) => inboxKindsOf(kind)));
 
   return [
     {
@@ -106,13 +112,7 @@ export const useInboxFields = (): TListFilterField[] => {
       icon: IconProgressCheck,
       options: Object.entries(statuses).map(([value, label]) => ({ value, label })),
     },
-    {
-      path: 'subject.channelId',
-      label: t('channel', 'Channel'),
-      type: 'select',
-      icon: IconCircles,
-      options: channels.map((channel) => ({ value: channel.id, label: channel.name })),
-    },
+    ...channelField,
     {
       path: 'subject.integrationId',
       label: t('integration', 'Integration'),
@@ -128,7 +128,7 @@ export const useInboxFields = (): TListFilterField[] => {
       label: t('integration-kind', 'Integration kind'),
       type: 'select',
       icon: IconPlug,
-      options: [...new Set(integrations.map((integration) => integration.kind))].map((kind) => ({
+      options: [...availableKinds].map((kind) => ({
         value: kind,
         label: kinds[kind] ?? kind,
       })),
@@ -155,4 +155,21 @@ export const useInboxFields = (): TListFilterField[] => {
     ...useYesNoFields(),
     ...useDateFields(),
   ];
+};
+
+export const InboxFilter = ({ id }: { id: string }) => {
+  const { t } = useTranslation('frontline');
+
+  return (
+    <ViewBar recordType={CONVERSATION_TYPE} allLabel={t('all-conversations', 'All conversations')}>
+      <ListFilter
+        recordType={CONVERSATION_TYPE}
+        id={id}
+        fields={useInboxFields()}
+        members={memberQueries}
+        tags={conversationTags}
+        totalCount={useConversationCount()}
+      />
+    </ViewBar>
+  );
 };

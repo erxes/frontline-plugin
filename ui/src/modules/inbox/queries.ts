@@ -1,25 +1,24 @@
-import { contactQueries, orpc as core } from '@erxes/core-contract/client';
+import { pageCustomersOptions, usePageCustomers } from '~/shared/customers.ts';
 import type { InferClientOutputs } from '@orpc/client';
 import {
   hashKey,
   type InfiniteData,
   type QueryClient,
   type QueryKey,
-  queryOptions,
   useInfiniteQuery,
   useMutation,
-  useQueries,
   useQuery,
   useQueryClient,
   useSuspenseInfiniteQuery,
   useSuspenseQuery,
 } from '@tanstack/react-query';
 import type { Client } from '@frontline/api';
-import { useLiveSignal } from 'erxes-ui';
+import { useHostSession, useLiveSignal, useMediaQuery } from 'erxes-ui';
 import { parseAsString, useQueryState } from 'nuqs';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { orpc } from '~/orpc.ts';
 import { PLUGIN } from '~/plugin.ts';
+import { channelOfPath, useChannelScope } from '~/shared/channelScope.ts';
 import { useChange } from '~/shared/hooks.ts';
 import { type FilterParams, listParamsOf, useListParams } from '~/shared/listPath.ts';
 import { type PageParam, pageOptions, usePaged } from '~/shared/paging.ts';
@@ -34,7 +33,12 @@ import {
 
 type Outputs = InferClientOutputs<Client>;
 
+export type Counts = Outputs['conversations']['counts'];
+
 export type Conversation = Outputs['conversations']['get'];
+
+/** One run of a conversation's core agent, with its API calls. */
+export type AgentRun = Outputs['conversations']['agentRuns']['runs'][number];
 
 export type Message = Outputs['conversations']['messages']['list']['messages'][number];
 
@@ -44,11 +48,12 @@ export type ListPage = Outputs['conversations']['list'];
 
 export type MessagePages = InfiniteData<Outputs['conversations']['messages']['list'], PageParam>;
 
-export type Counts = Outputs['conversations']['counts'];
-
 /** The open conversation, in the address as the old inbox kept it. */
 export const useOpenConversation = () =>
   useQueryState('conversationId', parseAsString.withDefault(''));
+
+/** Leave room for the sidebar, the conversation list and the reply box. */
+export const useSplitInbox = () => useMediaQuery('(min-width: 1024px)');
 
 /** How long the inbox gathers changes before it refetches once. */
 const REFRESH_MS = 1000;
@@ -76,7 +81,11 @@ const gather = (queryClient: QueryClient) => {
   setTimeout(() => {
     gathering.delete(queryClient);
 
-    for (const queryKey of due.values()) void queryClient.invalidateQueries({ queryKey });
+    for (const queryKey of due.values()) {
+      // A signal during a slow fetch still needs one refresh after that request finishes.
+      if (queryClient.isFetching({ queryKey })) refresh(queryClient, [queryKey]);
+      else void queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false });
+    }
   }, REFRESH_MS);
 
   return due;
@@ -87,7 +96,7 @@ const gather = (queryClient: QueryClient) => {
  * member's own changes with them, become one refetch at its end. Only the queries on screen
  * refetch; the rest wait until they show again.
  */
-const refresh = (queryClient: QueryClient, keys: QueryKey[]) => {
+export const refresh = (queryClient: QueryClient, keys: QueryKey[]) => {
   const due = gathering.get(queryClient) ?? gather(queryClient);
 
   for (const key of keys) due.set(hashKey(key), key);
@@ -96,12 +105,38 @@ const refresh = (queryClient: QueryClient, keys: QueryKey[]) => {
 /** Refetches what the member's own change to a conversation shows in. */
 export const refreshInbox = (queryClient: QueryClient) => refresh(queryClient, CHANGED);
 
-/**
- * Keeps the inbox's lists and counts live as another member, a visitor or a provider changes a
- * conversation. The layout calls it once, for every page under it.
- */
+/** Include the member and grants, even when web reuses its query client. */
+const useScope = () => {
+  const session = useHostSession();
+
+  return hashKey([session?.organization.id, session?.user.id, session?.permissions.toSorted()]);
+};
+
+const scopes = new WeakMap<QueryClient, string>();
+
 export const useInboxSignal = () => {
   const queryClient = useQueryClient();
+
+  const scope = useScope();
+  useLayoutEffect(() => {
+    const previous = scopes.get(queryClient);
+    scopes.set(queryClient, scope);
+
+    if (!previous || previous === scope) return;
+    gathering.get(queryClient)?.clear();
+
+    for (const queryKey of [
+      orpc.conversations.key(),
+      orpc.calls.key(),
+      orpc.reports.key(),
+      orpc.channels.key(),
+      orpc.integrations.key(),
+      orpc.forms.key(),
+      [PLUGIN],
+    ]) {
+      void queryClient.resetQueries({ queryKey });
+    }
+  }, [queryClient, scope]);
 
   useLiveSignal(PLUGIN, 'conversations', () => refresh(queryClient, LISTED));
 };
@@ -118,46 +153,15 @@ export const useConversationSignal = (id: string) => {
   );
 };
 
-/** How long a customer core sent counts as fresh, as core's own customer queries keep them. */
-const CUSTOMER_MS = 60_000;
+const customerIds = (page: ListPage) => page.conversations.map((row) => row.customerId);
 
 /**
- * The customers of one page's conversations, in one request. Each lands where a customer's own
- * query reads it, so the open conversation's thread and sidebar ask for none.
+ * The conversations under the filter bar's `params`, in `channelId`'s inbox or the main one,
+ * latest message first, a page at a time.
  */
-const pageCustomersOptions = (queryClient: QueryClient, page: ListPage) => {
-  const ids = [...new Set(page.conversations.map((row) => row.customerId))].toSorted();
-
-  return queryOptions({
-    queryKey: [PLUGIN, 'page-customers', ids],
-    queryFn: async () => {
-      const { data } = await core.customers.list.call({ ids: ids.join(','), limit: ids.length });
-
-      for (const customer of data)
-        queryClient.setQueryData(contactQueries.customer(customer.id).queryKey, customer);
-
-      return data;
-    },
-    enabled: ids.length > 0,
-    staleTime: CUSTOMER_MS,
-  });
-};
-
-/** The customers of the list's conversations by id, one request a page. */
-const usePageCustomers = (pages: ListPage[]) => {
-  const queryClient = useQueryClient();
-
-  return useQueries({
-    queries: pages.map((page) => pageCustomersOptions(queryClient, page)),
-    combine: (results) =>
-      new Map(results.flatMap((result) => result.data ?? []).map((row) => [row.id, row])),
-  });
-};
-
-/** The conversations under the filter bar's `params`, latest message first, a page at a time. */
-const conversationsOptions = (params: FilterParams) =>
+const conversationsOptions = (params: FilterParams, channelId: string | undefined) =>
   orpc.conversations.list.infiniteOptions({
-    input: ({ cursor }: PageParam) => ({ ...params, cursor }),
+    input: ({ cursor }: PageParam) => ({ ...params, channelId, cursor }),
     ...pageOptions,
     staleTime: FRESH_MS,
   });
@@ -169,9 +173,23 @@ const rowsOf = (page: ListPage) => page.conversations;
  * suspends until the first page is in; a new filter keeps the old rows until the new ones are.
  */
 export const useConversations = () => {
-  const query = usePaged(useSuspenseInfiniteQuery(conversationsOptions(useListParams())), rowsOf);
+  const query = usePaged(
+    useSuspenseInfiniteQuery(conversationsOptions(useListParams(), useChannelScope() ?? undefined)),
+    rowsOf,
+  );
 
-  return { ...query, customers: usePageCustomers(query.data.pages) };
+  return { ...query, customers: usePageCustomers(query.data.pages.map(customerIds)) };
+};
+
+/**
+ * Takes the list back to its first page, as it opened: a long scroll dropped the newest pages,
+ * and paging back up to them one page at a time is slow.
+ */
+export const useRewindConversations = () => {
+  const queryClient = useQueryClient();
+  const { queryKey } = conversationsOptions(useListParams(), useChannelScope() ?? undefined);
+
+  return () => queryClient.resetQueries({ queryKey });
 };
 
 /**
@@ -179,8 +197,13 @@ export const useConversations = () => {
  * suspends on, without asking it again.
  */
 export const useConversationCount = () =>
-  usePaged(useInfiniteQuery({ ...conversationsOptions(useListParams()), enabled: false }), rowsOf)
-    .totalCount;
+  usePaged(
+    useInfiniteQuery({
+      ...conversationsOptions(useListParams(), useChannelScope() ?? undefined),
+      enabled: false,
+    }),
+    rowsOf,
+  ).totalCount;
 
 /**
  * Loads the inbox at `to` before it opens: the first page of its conversations and their
@@ -188,20 +211,21 @@ export const useConversationCount = () =>
  */
 export const prefetchInbox = async (queryClient: QueryClient, to: string) => {
   const [list] = await Promise.all([
-    queryClient.infiniteQuery(conversationsOptions(listParamsOf(to).params)),
+    queryClient.infiniteQuery(conversationsOptions(listParamsOf(to).params, channelOfPath(to))),
     queryClient.query(channelsQuery),
     queryClient.query(integrationsQuery),
   ]);
 
   const page = list.pages[0];
 
-  if (page?.conversations.length) await queryClient.query(pageCustomersOptions(queryClient, page));
+  if (page?.conversations.length)
+    await queryClient.query(pageCustomersOptions(queryClient, customerIds(page)));
 };
 
 export const LISTS = orpc.conversations.list.key({ type: 'infinite' });
 
 /** A conversation's row in a list the cache holds, and when that list loaded. */
-export const listedRow = (queryClient: QueryClient, id: string) => {
+const listedRow = (queryClient: QueryClient, id: string) => {
   for (const [queryKey, data] of queryClient.getQueriesData<InfiniteData<ListPage>>({
     queryKey: LISTS,
   })) {
@@ -297,18 +321,6 @@ export const useLinkPreviews = (message: Message) =>
     staleTime: Infinity,
   });
 
-/**
- * How many conversations wait unread by the member: in all, in each sidebar queue and in each of
- * their channels, kept live by the layout's signal. A refusal isn't asked again, so a member
- * without the inbox sees no outline wait on it.
- */
-export const useInboxCounts = () =>
-  useQuery(
-    orpc.conversations.counts.queryOptions({ input: {}, staleTime: FRESH_MS, retry: false }),
-  );
-
-export type InboxCounts = NonNullable<ReturnType<typeof useInboxCounts>['data']>;
-
 /** The conversation's visitor as the messenger last saw them, kept fresh as they come and go. */
 export const useVisitor = ({ id, customerId }: Pick<Conversation, 'id' | 'customerId'>) => {
   const queryClient = useQueryClient();
@@ -359,13 +371,11 @@ export const useSendTyping = (conversationId: string) => {
 /** The conversation tags, as the filter bar and pickers read them. */
 export const conversationTags = tagsOf('conversation');
 
-export const useCreateTag = () =>
-  useMutation(orpc.tags.create.mutationOptions(useChange(orpc.tags.key())));
-
 /** The integrations of the member's channels: the filter bar's choices and the empty inbox's. */
 export const useIntegrations = () => useQuery(integrationsQuery);
 
 export const useIntegration = (id: string) =>
   useQuery(orpc.integrations.get.queryOptions({ input: { id }, staleTime: REFERENCE_MS }));
 
-export const useIntegrationChange = () => useChange(orpc.integrations.key());
+export const useIntegrationChange = () =>
+  useChange(orpc.integrations.key(), orpc.channels.inboxes.key(), ...LISTED);

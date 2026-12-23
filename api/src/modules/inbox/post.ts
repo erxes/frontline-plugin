@@ -4,8 +4,9 @@ import { eq, getTableColumns, sql } from 'drizzle-orm';
 import { JOBS } from '#/core.ts';
 import type { Tx } from '#/db/client.ts';
 import { conversations, type DELIVERY_STATUSES, integrations, messages } from '#/db/inbox.ts';
-import type { StoredFile } from '#/db/table.ts';
 import { ADAPTERS } from './adapters.ts';
+import { mailHeaderColumns } from '../integrations/providers/mailData.ts';
+import { ANSWERED, waitEnded } from './replyClock.ts';
 import { signalConversations, signalMembers, statusFrom } from './shared.ts';
 
 /** The row without `org_id`, which the caller already knows, and what only adapters read. */
@@ -21,41 +22,37 @@ export const SEND_DEADLINE = sql`interval '15 minutes'`;
 /** Whether the reply waited on its send job past `SEND_DEADLINE`. */
 export const overdue = sql`(${messages.deliveryStatus} in ('queued', 'sending') and ${messages.queuedAt} < now() - ${SEND_DEADLINE})`;
 
+export const fromAgent = sql<boolean>`(${messages.providerData} ->> 'agentId') is not null`;
+
 export const messageColumns = {
+  fromAgent,
   ...columns,
   deliveryStatus: sql<
     (typeof DELIVERY_STATUSES)[number] | null
   >`case when ${overdue} then 'failed' else ${messages.deliveryStatus} end`,
+  ...mailHeaderColumns,
 };
 
-/** What a member, or an automation acting as one, writes into a conversation. */
-export type Written = {
-  /** Set by a caller that may write the same message twice, so the repeat adds nothing. */
-  id?: string;
-  content: string;
-  /** Rich text, sanitized (`html.ts`); null for plain text. */
-  html?: string | null;
-  attachments: StoredFile[];
-  internal: boolean;
-  mentionedUserIds: string[];
-  replyToId: string | null;
-  /** The survey the customer votes on in this message. */
-  surveyId?: string;
-  /** What the adapter reads back when it sends it, such as a new mail's subject. */
-  providerData?: Record<string, unknown>;
-};
+type Message = typeof messages.$inferSelect;
 
 /**
- * Adds the message to `conversation` in `tx`. A reply waits on its adapter's `send` as a queued
- * job, or is sent once it commits when the adapter has none; the conversation leaves `new` and
- * stops waiting on a reply. A note only adds the author to the conversation's participants. A
- * message whose `id` exists already is returned as it is.
+ * Adds `written`, a message from a member or an automation acting as one, to `conversation` in
+ * `tx`. A reply waits on its adapter's `send` as a queued job, or is sent once it commits when
+ * the adapter has none; the conversation leaves `new` and its customer stops waiting, the reply
+ * keeping how long they waited (`replies.ts`). A note only
+ * adds the author to the conversation's participants. A caller that may write the same message
+ * twice sets `id`: a message whose `id` exists already is returned as it is. `html` is sanitized
+ * (`html.ts`).
  */
 export const postMessage = async (
   tx: Tx,
   author: { orgId: string; userId: string },
   conversation: { id: string; customerId: string; integrationId: string },
-  written: Written,
+  written: Pick<
+    Message,
+    'content' | 'attachments' | 'internal' | 'mentionedUserIds' | 'replyToId'
+  > &
+    Partial<Pick<Message, 'id' | 'html' | 'surveyId' | 'providerData' | 'blocks'>>,
 ) => {
   const [integration] = await tx
     .select({ kind: integrations.kind })
@@ -77,6 +74,7 @@ export const postMessage = async (
       conversationId: conversation.id,
       userId: author.userId,
       deliveryStatus: written.internal ? null : queued ? 'queued' : 'sent',
+      ...(!written.internal && waitEnded(conversation.id)),
     })
     .onConflictDoNothing({ target: messages.id })
     .returning(messageColumns);
@@ -111,6 +109,7 @@ export const postMessage = async (
             status: statusFrom('new', 'open'),
             firstRespondedAt: sql`coalesce(${conversations.firstRespondedAt}, now())`,
             firstRespondedBy: sql`coalesce(${conversations.firstRespondedBy}, ${author.userId})`,
+            ...ANSWERED,
           },
     )
     .where(eq(conversations.id, conversation.id));

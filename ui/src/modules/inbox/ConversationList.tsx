@@ -1,4 +1,4 @@
-import { IconRefresh } from '@tabler/icons-react';
+import { IconArrowUp, IconRefresh } from '@tabler/icons-react';
 import {
   Button,
   Checkbox,
@@ -7,25 +7,47 @@ import {
   RecordList,
   ScrollArea,
   Skeleton,
+  useCurrentRecord,
+  useOpenRecord,
   usePageHotkey,
 } from 'erxes-ui';
-import { type KeyboardEvent, startTransition, useEffect, useRef, useState } from 'react';
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+  startTransition,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { type CustomContainerComponentProps, Virtualizer, type VirtualizerHandle } from 'virtua';
+import { useMinute } from '~/shared/hooks.ts';
+import { CONVERSATION_TYPE } from '~/plugin.ts';
 import { LoadPage } from '~/shared/List.tsx';
 import type { Paging } from '~/shared/paging.ts';
 import { usePrefetch } from '~/shared/prefetch.ts';
+import { useInboxScroll } from './inboxLocation.ts';
 import { ConversationRow, ROW, type RowHandlers } from './ConversationRow.tsx';
-import { type Conversation, prefetchConversation, useOpenConversation } from './queries.ts';
+import {
+  type Conversation,
+  prefetchConversation,
+  type useConversations,
+  useOpenConversation,
+  useSplitInbox,
+} from './queries.ts';
 
 /**
  * Opens a conversation as a transition: the open one stays in the pane until the next one's
  * messages are in, instead of a skeleton between them.
  */
 const useSelectConversation = () => {
-  const [, setOpenId] = useOpenConversation();
+  const [openId, setOpenId] = useOpenConversation();
+  const wide = useSplitInbox();
 
-  return (conversation: Conversation) => startTransition(() => void setOpenId(conversation.id));
+  return (conversation: Conversation) =>
+    startTransition(
+      () => void setOpenId(conversation.id, { history: wide || openId ? 'replace' : 'push' }),
+    );
 };
 
 /**
@@ -33,9 +55,11 @@ const useSelectConversation = () => {
  * filter bar, as core's lists have it.
  */
 const Toolbar = ({
+  children,
   conversations,
   refresh,
 }: {
+  children: ReactNode;
   conversations: Conversation[];
   refresh: () => void;
 }) => {
@@ -46,7 +70,8 @@ const Toolbar = ({
   const label = t('refresh', 'Refresh');
 
   return (
-    <div className="flex shrink-0 items-center gap-2 border-b px-3 py-1">
+    // Its checkbox sits over the rows' avatars: their wrapper's and their own inset.
+    <div className="flex h-10 shrink-0 items-center gap-2 border-b px-4.5">
       <span className="grid size-8 place-items-center">
         <Checkbox
           aria-label={t('select-all-conversations', 'Select all conversations')}
@@ -55,7 +80,7 @@ const Toolbar = ({
           onCheckedChange={() => selection.toggleAll(ids)}
         />
       </span>
-      <span className="flex-1" />
+      <div className="flex flex-1 justify-center">{children}</div>
       <IconTip label={label}>
         <Button variant="ghost" tone="muted" size="icon" aria-label={label} onClick={refresh}>
           <IconRefresh />
@@ -69,11 +94,12 @@ const Toolbar = ({
 export const RowSkeletons = () => (
   <ul aria-hidden>
     {['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map((key) => (
-      <li key={key} className="flex gap-3 px-3 py-3">
+      <li key={key} className="flex gap-3 px-4.5 py-3">
         <Skeleton radius="circle" className="size-8 shrink-0" />
-        <span className="flex flex-1 flex-col gap-2">
+        <span className="flex flex-1 flex-col gap-2 pt-0.5">
           <Skeleton className="h-3.5 w-1/2" />
           <Skeleton className="h-3.5 w-full" />
+          <Skeleton className="h-3 w-1/3" />
         </span>
       </li>
     ))}
@@ -84,19 +110,25 @@ export const RowSkeletons = () => (
  * Moves through the list: J or K anywhere on the page, or the arrow keys inside the list, open
  * the next or previous conversation and keep its row in view and focused.
  */
-const useListKeys = (conversations: Conversation[], reveal: (index: number) => void) => {
-  const [openId] = useOpenConversation();
+export const useListKeys = (conversations: Conversation[], openId: string) => {
+  const rows = useRef<VirtualizerHandle>(null);
   const select = useSelectConversation();
+  const record = useCurrentRecord();
+  const { open } = useOpenRecord();
 
   const move = (step: 1 | -1) => {
     const index = conversations.findIndex((conversation) => conversation.id === openId);
     const nextIndex = index === -1 ? 0 : index + step;
     const next = conversations[nextIndex];
 
-    if (!next) return;
+    if (!next || (record && record.contentType !== CONVERSATION_TYPE)) return;
 
     select(next);
-    reveal(nextIndex);
+
+    if (record) open({ contentType: CONVERSATION_TYPE, contentId: next.id });
+
+    if (!rows.current) return;
+    rows.current.scrollToIndex(nextIndex);
     // The row renders once the window has scrolled to it.
     requestAnimationFrame(() =>
       document.querySelector<HTMLElement>(`[${ROW}="${CSS.escape(next.id)}"]`)?.focus(),
@@ -106,12 +138,53 @@ const useListKeys = (conversations: Conversation[], reveal: (index: number) => v
   usePageHotkey('j', () => move(1));
   usePageHotkey('k', () => move(-1));
 
-  return (event: KeyboardEvent) => {
+  const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
 
     event.preventDefault();
     move(event.key === 'ArrowDown' ? 1 : -1);
   };
+
+  return { rows, onKeyDown, openId };
+};
+
+/** How far down the list scrolls before it offers the way back up. */
+const FAR = 600;
+
+/**
+ * Back to the newest conversations, once the list is scrolled far or its newest pages dropped
+ * off: it scrolls to the top, and when those pages are gone loads the first page again at once
+ * instead of paging back up through each.
+ */
+const BackToTop = ({
+  rows,
+  paging,
+  rewind,
+  forget,
+}: {
+  rows: RefObject<VirtualizerHandle | null>;
+  paging: Paging;
+  rewind: () => unknown;
+  forget: () => void;
+}) => {
+  const { t } = useTranslation('frontline');
+
+  const label = t('back-to-top', 'Back to top');
+
+  return (
+    <Button
+      size="sm"
+      onClick={() => {
+        forget();
+        rows.current?.scrollTo(0);
+
+        if (paging.hasPreviousPage) void rewind();
+      }}
+    >
+      <IconArrowUp />
+      {label}
+    </Button>
+  );
 };
 
 /** The list the window renders the rows into, named for screen readers. */
@@ -121,8 +194,7 @@ const RowList = ({ style, children, ref }: CustomContainerComponentProps) => {
   return (
     // As wide as the inbox's column, however it is dragged: erxes-ui's ScrollArea lets its
     // content grow to the widest row, which would push the time and the ends of the previews out
-    // of sight, so the rows' text takes no part in measuring it. The same query box lets a row
-    // drop its channel when the list is dragged narrow.
+    // of sight, so the rows' text takes no part in measuring it.
     <ul
       ref={ref}
       style={style}
@@ -134,73 +206,70 @@ const RowList = ({ style, children, ref }: CustomContainerComponentProps) => {
   );
 };
 
-/** How near its end a scroll loads the list's next page, in pixels. */
-const NEXT_PX = 600;
-
-/** The time, moved on each minute, for the rows' waiting clocks. */
-const useMinute = () => {
-  const [now, setNow] = useState(() => Date.now());
-
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 60_000);
-
-    return () => clearInterval(timer);
-  }, []);
-
-  return now;
-};
-
 /**
  * The conversations on the left of the inbox under their toolbar, the open one marked; the older
- * ones load as the list scrolls near its end, or from the button under it. Only the rows in view and a few around them render, and they read what is
+ * ones load as the list scrolls near its end, or from the button under it, and Back to top returns
+ * to the newest. Only the rows in view and a few around them render, and they read what is
  * open and picked from here, once, instead of each subscribing for itself.
  */
 export const ConversationList = ({
   conversations,
+  navigation,
   customers,
   paging,
   refresh,
+  rewind,
 }: {
   conversations: Conversation[];
+  navigation: ReturnType<typeof useListKeys>;
   customers: ReadonlyMap<string, CustomerContact>;
-  paging: Paging;
+  paging: ReturnType<typeof useConversations>;
   refresh: () => void;
+  rewind: () => unknown;
 }) => {
   const viewport = useRef<HTMLDivElement>(null);
-  const rows = useRef<VirtualizerHandle>(null);
-  const [openId] = useOpenConversation();
+  const { rows, onKeyDown, openId } = navigation;
+
+  const [far, setFar] = useState(false);
+  const { remember, restoring, forget } = useInboxScroll(rows, paging);
+
+  const deadlines = conversations.flatMap(({ replyDueAt, waitingSince, status }) =>
+    replyDueAt && waitingSince && status !== 'resolved' ? [replyDueAt.getTime()] : [],
+  );
+
+  const selection = RecordList.useSelection();
 
   const handlers: RowHandlers = {
     openId,
-    now: useMinute(),
-    selection: RecordList.useSelection(),
+    now: useMinute(deadlines),
+    selection,
+    picking: conversations.some(({ id }) => selection.has(id)),
     select: useSelectConversation(),
     prefetch: usePrefetch(prefetchConversation),
-    onKeyDown: useListKeys(conversations, (index) => rows.current?.scrollToIndex(index)),
+    onKeyDown,
   };
 
   return (
     <div className="flex h-full flex-col">
-      <Toolbar conversations={conversations} refresh={refresh} />
-      <ScrollArea.Root className="min-h-0 flex-1">
-        <ScrollArea.Viewport ref={viewport}>
-          <LoadPage paging={paging} newer />
+      <Toolbar conversations={conversations} refresh={refresh}>
+        {(far || paging.hasPreviousPage) && (
+          <BackToTop rows={rows} paging={paging} rewind={rewind} forget={forget} />
+        )}
+      </Toolbar>
+      <ScrollArea.Root className="relative min-h-0 flex-1">
+        {/* The browser would anchor to the loader below the virtual rows as each page arrives. */}
+        <ScrollArea.Viewport ref={viewport} className="overflow-anchor-none">
+          {!restoring && <LoadPage paging={paging} newer />}
+          <div aria-hidden className="h-1" />
           <Virtualizer
             ref={rows}
             scrollRef={viewport}
             data={conversations}
             as={RowList}
             item="li"
-            onScroll={(offset) => {
-              const handle = rows.current;
-
-              // A page that failed loads again from its button, not on every scroll.
-              if (!handle || !paging.hasNextPage) return;
-
-              if (paging.isFetchingNextPage || paging.isFetchNextPageError) return;
-
-              if (offset + handle.viewportSize > handle.scrollSize - NEXT_PX)
-                void paging.fetchNextPage();
+            onScroll={(top) => {
+              setFar(top > FAR);
+              remember(top);
             }}
           >
             {(conversation) => (

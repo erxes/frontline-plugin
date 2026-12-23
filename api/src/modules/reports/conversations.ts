@@ -12,15 +12,16 @@ import {
   sql,
 } from 'drizzle-orm';
 import { z } from 'zod';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import type { Tx } from '#/db/client.ts';
 import { conversations, conversationTags, integrations, messages } from '#/db/inbox.ts';
-import { channelMembers } from '#/db/schema.ts';
 import { tags } from '#/db/tags.ts';
-import { compileFilter } from '@erxes/plugin-sdk/filter';
+import { compileFilter } from '../filter.ts';
 import { reads } from '#/orpc.ts';
-import { membership, seenBy } from '../channels/access.ts';
-import { conversationFilter } from '../inbox/conversations.ts';
+import { overdueReply } from '../inbox/replyClock.ts';
+import { visibleIntegrations } from '../inbox/shownIn.ts';
+import { conversationFilter } from '../inbox/conversationFilter.ts';
+import { conversationKind } from '../inbox/kinds.ts';
 import {
   averageSeconds,
   Count,
@@ -46,13 +47,29 @@ const ConversationReport = z.object({
   firstResponseSeconds: z.number().nullable(),
   /** From start to resolution, over the conversations resolved in the period. */
   resolutionSeconds: z.number().nullable(),
+  /** How long customers waited for each reply, a member's or the bot's, sent in the period. */
+  replySeconds: z.number().nullable(),
+  /** The period's replies that ended a wait with a target, and those that came by it. */
+  replies: z.object({ withTarget: Count, onTime: Count }),
+  /** Conversations whose customer waits past the reply target now. */
+  overdue: Count,
   days: z.array(z.object({ day: z.string(), started: Count, resolved: Count })),
-  /** The conversations that started in the period, by their integration's kind. */
+  /** The conversations that started in the period, by their inbox kind. */
   sources: z.array(z.object({ kind: z.string(), count: Count })),
   /** The conversations that started in the period, by tag. */
   tags: z.array(TagCount),
-  /** Each member's replies to customers in the period, and the conversations they went to. */
-  members: z.array(z.object({ userId: z.string(), replies: Count, conversations: Count })),
+  /**
+   * Each member's replies to customers in the period, the conversations they went to, and how
+   * long the customers they answered had waited.
+   */
+  members: z.array(
+    z.object({
+      userId: z.string(),
+      replies: Count,
+      conversations: Count,
+      replySeconds: z.number().nullable(),
+    }),
+  ),
 });
 
 /**
@@ -61,12 +78,12 @@ const ConversationReport = z.object({
  */
 const breakdowns = async (tx: Tx, started: SQL | undefined, replied: SQL | undefined) => {
   const sources = await tx
-    .select({ kind: integrations.kind, count: count() })
+    .select({ kind: conversationKind, count: count() })
     .from(conversations)
     .innerJoin(integrations, eq(integrations.id, conversations.integrationId))
     .where(started)
-    .groupBy(integrations.kind)
-    .orderBy(desc(count()), integrations.kind)
+    .groupBy(sql`1`)
+    .orderBy(desc(count()), sql`1`)
     .limit(TOP);
 
   const tagged = await tx
@@ -84,6 +101,7 @@ const breakdowns = async (tx: Tx, started: SQL | undefined, replied: SQL | undef
       userId: sql<string>`${messages.userId}`,
       replies: count(),
       conversations: countDistinct(messages.conversationId),
+      replySeconds: averageSeconds(messages.waitedSeconds),
     })
     .from(messages)
     .where(and(replied, isNotNull(messages.userId), eq(messages.internal, false)))
@@ -99,29 +117,30 @@ const breakdowns = async (tx: Tx, started: SQL | undefined, replied: SQL | undef
  * started and were resolved, how fast, by day, by source and tag, and who answered.
  */
 export const conversationReport = reads(PERMISSIONS.inboxView)
+  .route({
+    summary:
+      'Report conversations started, resolved and answered from/to (ISO date-times) by day in an IANA timeZone, with reply waits and targets met; times in seconds',
+  })
   .input(ReportInput)
   .output(ConversationReport)
   .handler(async ({ input: range, context: { tx, member } }) => {
+    const visible = visibleIntegrations(member);
+    const mine = compileFilter(conversationFilter(member), range.filter, { me: member.userId });
+
     const theirs = tx
       .select({ id: conversations.id })
       .from(conversations)
-      .innerJoin(integrations, eq(integrations.id, conversations.integrationId))
-      .leftJoin(channelMembers, membership(member, conversations.channelId))
-      .where(
-        and(
-          seenBy(member, conversations.channelId),
-          compileFilter(conversationFilter(member), range.filter, { me: member.userId }),
-        ),
-      );
+      .innerJoin(visible, eq(integrations.id, conversations.integrationId))
+      .where(mine);
 
-    const mine = inArray(conversations.id, theirs);
-    const started = and(mine, within(conversations.createdAt, range));
+    const started = within(conversations.createdAt, range);
     const resolved = within(conversations.resolvedAt, range);
 
     const perDay = (column: Column) =>
       tx
         .select({ day: dayOf(column, range), count: count() })
         .from(conversations)
+        .innerJoin(visible, eq(integrations.id, conversations.integrationId))
         .where(and(mine, within(column, range)))
         .groupBy(sql`1`);
 
@@ -135,6 +154,7 @@ export const conversationReport = reads(PERMISSIONS.inboxView)
         started: countWhere(started),
         resolved: countWhere(resolved),
         unresolved: countWhere(ne(conversations.status, 'resolved')),
+        overdue: countWhere(overdueReply),
         firstResponseSeconds: averageSeconds(
           secondsBetween(conversations.createdAt, conversations.firstRespondedAt),
           within(conversations.firstRespondedAt, range),
@@ -145,7 +165,17 @@ export const conversationReport = reads(PERMISSIONS.inboxView)
         ),
       })
       .from(conversations)
+      .innerJoin(visible, eq(integrations.id, conversations.integrationId))
       .where(mine);
+
+    const [answers] = await tx
+      .select({
+        replySeconds: averageSeconds(messages.waitedSeconds),
+        withTarget: countWhere(isNotNull(messages.replyOnTime)),
+        onTime: countWhere(eq(messages.replyOnTime, true)),
+      })
+      .from(messages)
+      .where(and(replied, isNotNull(messages.waitedSeconds)));
 
     const startedOn = countOn(await perDay(conversations.createdAt));
     const resolvedOn = countOn(await perDay(conversations.resolvedAt));
@@ -156,11 +186,14 @@ export const conversationReport = reads(PERMISSIONS.inboxView)
       unresolved: totals?.unresolved ?? 0,
       firstResponseSeconds: totals?.firstResponseSeconds ?? null,
       resolutionSeconds: totals?.resolutionSeconds ?? null,
+      replySeconds: answers?.replySeconds ?? null,
+      replies: { withTarget: answers?.withTarget ?? 0, onTime: answers?.onTime ?? 0 },
+      overdue: totals?.overdue ?? 0,
       days: everyDay(range).map((day) => ({
         day,
         started: startedOn(day),
         resolved: resolvedOn(day),
       })),
-      ...(await breakdowns(tx, started, replied)),
+      ...(await breakdowns(tx, and(started, inArray(conversations.id, theirs)), replied)),
     };
   });

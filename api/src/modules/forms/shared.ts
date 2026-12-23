@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { PluginMember } from '@erxes/plugin-sdk';
 import { ORPCError } from '@orpc/server';
-import { asc, count, eq, getTableColumns, inArray, sql } from 'drizzle-orm';
+import { type AnyColumn, asc, count, eq, getTableColumns, inArray, sql } from 'drizzle-orm';
 import { createSelectSchema } from 'drizzle-zod';
 import { z } from 'zod';
 import { PLUGIN } from '#/config.ts';
@@ -22,7 +22,13 @@ const submissionCount = sql<number>`(
   select ${count()}::int from ${formSubmissions} where ${formSubmissions.formId} = ${forms.id}
 )`;
 
-/** The row, whether the caller may change it and how many submissions it has. */
+/** A column of a form's newest submission, selected beside its row. */
+const newest = (column: AnyColumn) => sql`(
+  select ${column} from ${formSubmissions} where ${formSubmissions.formId} = ${forms.id}
+  order by ${formSubmissions.createdAt} desc limit 1
+)`;
+
+/** The row, whether the caller may change it, how many submissions it has, and its newest one. */
 export const Form = createSelectSchema(forms, {
   steps: () => z.array(FormStep),
   calloutImage: () => StoredFile.nullable(),
@@ -33,12 +39,21 @@ export const Form = createSelectSchema(forms, {
     /** Whether the caller is its channel's admin or manages every channel. */
     canManage: z.boolean(),
     submissionCount: z.number(),
+    /** When the newest submission came, and the customer who sent it. */
+    lastSubmittedAt: z.date().nullable(),
+    lastSubmittedBy: z.string().nullable(),
   });
 
 /** Forms with what the caller may do and their counts. Callers narrow them with `seenBy`. */
 export const formRows = (tx: Tx, member: PluginMember) =>
   tx
-    .select({ ...formColumns, canManage: canChangeSql(member), submissionCount })
+    .select({
+      ...formColumns,
+      canManage: canChangeSql(member),
+      submissionCount,
+      lastSubmittedAt: newest(formSubmissions.createdAt).mapWith(formSubmissions.createdAt),
+      lastSubmittedBy: sql<string | null>`${newest(formSubmissions.customerId)}`,
+    })
     .from(forms)
     .leftJoin(channelMembers, membership(member, forms.channelId))
     .$dynamic();

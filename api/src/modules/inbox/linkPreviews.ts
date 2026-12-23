@@ -6,7 +6,7 @@ import { find } from 'linkifyjs';
 import { LRUCache } from 'lru-cache';
 import { fetch } from 'undici';
 import { z } from 'zod';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { withOrg } from '#/db/client.ts';
 import { messages } from '#/db/inbox.ts';
 import { logger } from '#/logger.ts';
@@ -203,6 +203,9 @@ const list = readsWithCore(
     return { previews: previews.filter((preview) => preview != null) };
   },
 )
+  .route({
+    summary: "Preview each link in a message with its page's title, description, site and image",
+  })
   .output(z.object({ previews: z.array(LinkPreview) }))
   .handler(({ context: { fromCore } }) => fromCore);
 

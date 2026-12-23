@@ -3,7 +3,8 @@ import { type ORPCErrorConstructorMap, ORPCError } from '@orpc/server';
 import { and, asc, eq, getTableColumns, ilike, inArray, isNull, or, sql } from 'drizzle-orm';
 import { createSelectSchema } from 'drizzle-zod';
 import { z } from 'zod';
-import { CHANNEL_EVENTS, CHANNEL_REMOVED, PERMISSIONS } from '#/core.ts';
+import { CHANNEL_EVENTS, CHANNEL_REMOVED } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { type Tx, uniqueViolation } from '#/db/client.ts';
 import { forms } from '#/db/forms.ts';
 import {
@@ -11,6 +12,7 @@ import {
   CHANNEL_ROLES,
   channelMembers,
   channels,
+  ReplyPolicy,
   responseTemplates,
 } from '#/db/schema.ts';
 import { pipelines } from '#/db/tickets.ts';
@@ -39,7 +41,7 @@ const Icon = z.string().max(100).nullable();
 const { orgId, ...channelColumns } = getTableColumns(channels);
 
 /** The row, with its members and what the caller may do, which the query selects. */
-const Channel = createSelectSchema(channels)
+export const Channel = createSelectSchema(channels, { replyPolicy: ReplyPolicy })
   .omit({ orgId: true })
   .extend({
     /** Its members' core user ids, admins first. */
@@ -72,7 +74,7 @@ const nameTaken =
     throw error;
   };
 
-const memberIds = sql<string[]>`coalesce((
+export const memberIds = sql<string[]>`coalesce((
   select array_agg(listed.user_id order by listed.role, listed.created_at desc)
   from ${channelMembers} listed where listed.channel_id = ${channels.id}
 ), '{}')`;
@@ -134,6 +136,10 @@ const channelFilter = (member: PluginMember): FilterFields => ({
  * by the filter bar: `search` matches the name or description, ignoring case.
  */
 const list = reads(PERMISSIONS.channelView)
+  .route({
+    summary:
+      'List your team channels by name, searched and filtered, and whether you may create one',
+  })
   .input(z.object(FilterInput))
   .output(z.object({ channels: z.array(Channel), canCreate: z.boolean() }))
   .handler(async ({ input, context: { tx, member } }) => {
@@ -158,6 +164,7 @@ const list = reads(PERMISSIONS.channelView)
 
 /** One channel; `channels.members` lists its members. */
 const get = reads(PERMISSIONS.channelView)
+  .route({ summary: 'Get one channel by id, with its counts and your role in it' })
   .input(z.object({ id: z.string() }))
   .output(Channel)
   .handler(async ({ input, context: { tx, member } }) => {
@@ -168,6 +175,7 @@ const get = reads(PERMISSIONS.channelView)
 
 /** A new channel, with its creator as its admin and `memberIds` as members. */
 const create = writes(PERMISSIONS.channelManage)
+  .route({ summary: 'Create a channel with you as its admin and the given members' })
   .errors(channelErrors)
   .input(
     z.object({
@@ -210,6 +218,7 @@ const NAMES: [keyof z.infer<typeof Channel>, string][] = [
 
 /** Renames a channel, or changes its description or icon. */
 const update = writes(PERMISSIONS.channelView)
+  .route({ summary: 'Rename a channel you admin, or change its description or icon' })
   .errors(channelErrors)
   .input(
     z.object({
@@ -242,8 +251,44 @@ const update = writes(PERMISSIONS.channelView)
     return changed;
   });
 
+/**
+ * Sets how the channel answers its customers (`ReplyPolicy`): its reply targets and warning,
+ * reassignment of what an assignee leaves unanswered, auto-assignment and its cap, and the away
+ * message. Its admins, or a member who manages every channel, may.
+ */
+const setReplyPolicy = writes(PERMISSIONS.channelView)
+  .route({
+    summary:
+      "Set a channel's reply rules: reply targets, warning, reassignment, auto-assignment and away message",
+  })
+  .input(z.object({ id: z.string(), replyPolicy: ReplyPolicy }))
+  .output(Channel)
+  .handler(async ({ input: { id, replyPolicy }, context: { tx, member } }) => {
+    await channelFor(tx, member, id, { change: true });
+
+    const before = await channelById(tx, member, id);
+
+    await tx.update(channels).set({ replyPolicy }).where(eq(channels.id, id));
+
+    const changed = await channelById(tx, member, id);
+
+    await publishChannelEvents(
+      tx,
+      member,
+      changedEvent(
+        CHANNEL_EVENTS.fieldsChanged.type,
+        [['replyPolicy', 'reply rules']],
+        before,
+        changed,
+      ),
+    );
+
+    return changed;
+  });
+
 /** Deletes the channels and their memberships, all of them or none when the caller may not delete one. */
 const remove = writes(PERMISSIONS.channelView)
+  .route({ summary: 'Delete channels you admin and their memberships, all or none' })
   .input(z.object({ ids: z.array(z.string()).min(1).max(500) }))
   .output(z.object({ ids: z.array(z.string()) }))
   .handler(async ({ input, context: { tx, member } }) => {
@@ -264,6 +309,7 @@ const remove = writes(PERMISSIONS.channelView)
  * which the team list leaves out.
  */
 const personal = writes(PERMISSIONS.channelView)
+  .route({ summary: 'Get your personal inbox channel, created on first call' })
   .output(Channel)
   .handler(async ({ context: { tx, member } }) => {
     const [made] = await tx
@@ -296,4 +342,12 @@ const personal = writes(PERMISSIONS.channelView)
     return row;
   });
 
-export const channelProcedures = { list, get, create, update, remove, personal };
+export const channelProcedures = {
+  list,
+  get,
+  create,
+  update,
+  setReplyPolicy,
+  remove,
+  personal,
+};

@@ -2,14 +2,11 @@ import type { Page } from '@playwright/test';
 import {
   addMessenger,
   confirmDelete,
-  createPipeline,
   expect,
   expectAccessible,
   filterBy,
   Id,
   INBOX,
-  messengerIn,
-  openChannelPipelines,
   openMessenger,
   pick,
   pluginApi,
@@ -17,6 +14,7 @@ import {
   test,
   unique,
 } from './fixtures.ts';
+import { createPipeline, openChannelPipelines, openPipeline } from './pipelines.ts';
 
 const TICKETS = '/frontline/tickets';
 
@@ -31,13 +29,6 @@ test.describe.configure({ mode: 'default' });
 const ticket = (page: Page, name: string) =>
   page.getByRole('button', { name: new RegExp(`^\\S*\\s?${name}$`) });
 
-/** Opens one pipeline's tickets from its link under Tickets in the sidebar. */
-const openPipeline = async (page: Page, pipeline: string) => {
-  await page.goto(TICKETS);
-  await page.getByRole('link', { name: pipeline, exact: true }).click();
-  await expect(page).toHaveURL(/[?&]pipeline=/);
-};
-
 /** Picks the list's display in its Display menu. */
 const display = async (page: Page, name: 'List' | 'Board' | 'Table') => {
   await page.getByRole('button', { name: 'Display' }).click();
@@ -45,11 +36,16 @@ const display = async (page: Page, name: 'List' | 'Board' | 'Table') => {
   await page.keyboard.press('Escape');
 };
 
-test('a member files, changes and filters tickets in the list', async ({ page }) => {
-  const channel = await openChannelPipelines(page);
+test('a member files, changes and filters tickets in the list', async ({ page, api, request }) => {
+  // The channel and pipelines come from the API: pipelines.spec drives their screens.
+  const rpc = await pluginApi(api, request);
+  const channel = `Support ${unique()}`;
+  const { id: channelId } = await rpc('channels/create', { name: channel }, Id);
+  const pipeline = `Returns ${unique()}`;
+
   // The sidebar lists pipelines once there are two, and a shard starts on a fresh database.
-  await createPipeline(page);
-  const pipeline = await createPipeline(page);
+  for (const name of [`Returns ${unique()}`, pipeline])
+    await rpc('pipelines/create', { channelId, name }, Id);
   const panel = recordPanel(page);
   const refund = `Refund ${unique()}`;
   const login = `Login ${unique()}`;
@@ -68,7 +64,7 @@ test('a member files, changes and filters tickets in the list', async ({ page })
   await panel.getByRole('button', { name: 'Create ticket' }).click();
   await expect(panel.getByRole('button', { name: `Name ${refund}` })).toBeVisible();
   await pick(page, panel.getByRole('combobox', { name: 'Priority' }), 'High');
-  await expect(page.getByRole('combobox', { name: `Priority of ${refund}` })).toHaveText('High');
+  await expect(page.getByRole('button', { name: `Priority of ${refund}: High` })).toBeVisible();
   await expect(panel.getByText('Status changed')).toBeVisible();
 
   // An attached image shows as its thumbnail, which opens the file.
@@ -92,11 +88,15 @@ test('a member files, changes and filters tickets in the list', async ({ page })
   await panel.getByLabel('Name').fill(login);
   await panel.getByRole('button', { name: 'Create ticket' }).click();
   await expect(page.getByRole('region', { name: 'New' })).toContainText(login);
+  // Core's panel shows the sent draft until the new ticket opens; a draft started before that is
+  // swapped out under the pointer.
+  await expect(panel.getByRole('button', { name: `Name ${login}` })).toBeVisible();
 
   // Cancel asks before it throws a draft away.
   const draftName = panel.getByRole('textbox', { name: 'Name' });
   await page.getByRole('button', { name: 'Add a ticket to New' }).click();
   await draftName.fill('Dropped');
+  await expect(draftName).toHaveValue('Dropped');
   await panel.getByRole('button', { name: 'Cancel' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Discard' }).click();
   await page.getByRole('button', { name: 'Add a ticket to New' }).click();
@@ -112,6 +112,42 @@ test('a member files, changes and filters tickets in the list', async ({ page })
   await expect(ticket(page, login)).toBeHidden();
   await page.goto(ofPipeline);
   await expect(ticket(page, login)).toBeVisible();
+});
+
+test('a draft opened from another pipeline asks before it drops what the member wrote', async ({
+  page,
+}) => {
+  const channel = await openChannelPipelines(page);
+  const first = await createPipeline(page);
+  const second = await createPipeline(page);
+  const panel = recordPanel(page);
+  const draftName = panel.getByRole('textbox', { name: 'Name' });
+  const filing = panel.getByRole('combobox', { name: 'Pipeline' });
+  const drop = page.getByRole('alertdialog');
+
+  await openPipeline(page, first);
+  await page.getByRole('button', { name: 'Create ticket' }).first().click();
+  await draftName.fill('Kept');
+
+  // Keeping it shows the draft where it was.
+  await openPipeline(page, second);
+  await page.getByRole('button', { name: 'Create ticket' }).first().click();
+  await expect(drop).toContainText('Drop the new ticket you started elsewhere?');
+  await drop.getByRole('button', { name: 'Cancel' }).click();
+  await expect(draftName).toHaveValue('Kept');
+  await expect(filing).toHaveText(`${channel} › ${first}`);
+
+  // Discarding starts a draft in the pipeline it was opened from.
+  await openPipeline(page, second);
+  await page.getByRole('button', { name: 'Create ticket' }).first().click();
+  await drop.getByRole('button', { name: 'Discard' }).click();
+  await expect(draftName).toHaveValue('');
+  await expect(filing).toHaveText(`${channel} › ${second}`);
+
+  // A manual choice sticks even before the member types a name.
+  await pick(page, filing, `${channel} › ${first}`);
+  await draftName.fill('Refiled');
+  await expect(filing).toHaveText(`${channel} › ${first}`);
 });
 
 test('a member changes tickets in one go, sees them on the board and deletes them in the table', async ({
@@ -160,7 +196,7 @@ test('a member changes tickets in one go, sees them on the board and deletes the
   await pick(page, page.getByRole('button', { name: 'Priority', exact: true }), 'Medium');
 
   for (const name of names) {
-    await expect(page.getByRole('combobox', { name: `Priority of ${name}` })).toHaveText('Medium');
+    await expect(page.getByRole('button', { name: `Priority of ${name}: Medium` })).toBeVisible();
   }
 
   // The board lays the pipeline's statuses out as columns, each counting its own; Space picks a
@@ -192,54 +228,63 @@ test('a member changes tickets in one go, sees them on the board and deletes the
   await display(page, 'List');
 });
 
-/** Adds a settings row by its page's Add button and Name field. */
-const addSetting = async (page: Page, path: string, button: string, name: string) => {
-  await page.goto(`/frontline/settings/${path}`);
-  await page.getByRole('button', { name: button }).click();
-  await page.getByRole('dialog').getByLabel('Name', { exact: true }).fill(name);
-  await page.getByRole('dialog').getByRole('button', { name: 'Create' }).click();
-  await expect(page.getByRole('row', { name: new RegExp(name) })).toBeVisible();
-};
-
-test('a member labels a ticket with tags, a department and a property, and filters by them', async ({
-  page,
-  api,
-}) => {
+test('a member filters tickets by tag, department and property', async ({ page, api }) => {
   const tag = `Urgent ${unique()}`;
   const department = `Care ${unique()}`;
   const property = `Plan ${unique()}`;
   const name = `Invoice ${unique()}`;
+  const other = `Refund ${unique()}`;
   const panel = recordPanel(page);
 
-  await addSetting(page, 'tags', 'Add tag', tag);
+  const rpc = await pluginApi(api, page.request);
+  await rpc('tags/create', { type: 'ticket', name: tag }, Id);
   // Departments are core's; frontline copies the new one when core tells it.
   await api.units.create({ kind: 'department', name: department });
-  // Ticket fields are core's custom fields on `frontline.ticket`.
-  const group = await api.fieldGroups.create({ contentType: 'frontline.ticket', name: property });
+  // Ticket fields are core's Data Extensions fields on `frontline.ticket`.
+  const code = `plan${unique()}`;
 
-  await api.fields.create({
-    contentType: 'frontline.ticket',
+  const field = { recordType: 'frontline.ticket', label: property };
+  const group = await api.dataFieldGroups.create({ ...field, code });
+
+  await api.dataFields.create({
+    ...field,
+    key: code,
     groupId: group.id,
-    label: property,
     type: 'select',
-    options: ['Gold', 'Silver'],
+    options: ['Gold', 'Silver'].map((label) => ({ value: label.toLowerCase(), label })),
   });
 
-  const channel = await openChannelPipelines(page);
-  const pipeline = await createPipeline(page);
-
-  await openPipeline(page, pipeline);
-  const ofPipeline = page.url();
+  const channel = `Support ${unique()}`;
+  const pipeline = `Returns ${unique()}`;
+  const { id: channelId } = await rpc('channels/create', { name: channel }, Id);
+  const { id } = await rpc('pipelines/create', { channelId, name: pipeline }, Id);
+  await rpc('tickets/create', { pipelineId: id, name: other }, Id);
+  await page.goto(`${TICKETS}?pipeline=${id}`);
 
   await page.getByRole('button', { name: 'Create ticket' }).first().click();
   await pick(page, panel.getByRole('combobox', { name: 'Pipeline' }), `${channel} › ${pipeline}`);
   await panel.getByLabel('Name').fill(name);
-  await pick(page, panel.getByLabel(property, { exact: true }), 'Gold');
+  const plan = panel.getByLabel(property, { exact: true });
+  const groupToggle = panel.locator('summary').filter({ hasText: property });
+
+  await expect(groupToggle).toBeVisible();
+  await expect(plan).toBeHidden();
+  await groupToggle.click();
+  await plan.click();
+  const search = page.getByPlaceholder(property);
+  await search.fill('Silver');
+  await expect(page.getByRole('option', { name: 'Silver', exact: true })).toBeVisible();
+  await search.press('Enter');
+  await expect(search).toBeHidden();
+  await expect(plan).toContainText('Silver');
+  await pick(page, plan, 'Gold');
   await panel.getByRole('button', { name: 'Create ticket' }).click();
   await expect(panel.getByRole('button', { name: `Name ${name}` })).toBeVisible();
 
+  await expect(panel.getByText(`${property}: Gold`)).toBeVisible();
   await panel.getByRole('button', { name: 'Tags' }).click();
   await page.getByRole('option', { name: tag }).click();
+  await expect(page.getByRole('option', { name: tag })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(panel.getByRole('button', { name: 'Tags' })).toContainText(tag);
   await panel.getByRole('button', { name: 'Department' }).click();
@@ -250,14 +295,19 @@ test('a member labels a ticket with tags, a department and a property, and filte
   await expectAccessible(page, panel.getByText('Contacts'));
 
   // The filter bar narrows the list by the ticket's tag; its card shows the tag and the value.
-  await page.goto(ofPipeline);
+  await panel.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(panel).toBeHidden();
+  await expect(ticket(page, other)).toBeVisible();
   await filterBy(page, 'Tags', tag);
+  await expect(ticket(page, other)).toBeHidden();
   await expect(ticket(page, name)).toBeVisible();
   await display(page, 'Board');
   await expect(page.getByText(`${property}: Gold`)).toBeVisible();
   await display(page, 'List');
   await page.getByRole('button', { name: 'Remove Tags filter' }).click();
+  await expect(ticket(page, other)).toBeVisible();
   await filterBy(page, 'Department', department);
+  await expect(ticket(page, other)).toBeHidden();
   await expect(ticket(page, name)).toBeVisible();
   await page.getByRole('button', { name: 'Remove Department filter' }).click();
   await filterBy(page, property, 'Silver');
@@ -279,6 +329,10 @@ test('a visitor files a ticket from the widget in a pipeline the messenger offer
 
   const key = await addMessenger(page, channel);
 
+  await page
+    .getByRole('navigation', { name: 'Messenger' })
+    .getByRole('link', { name: 'Tickets', exact: true })
+    .click();
   await page.getByRole('checkbox', { name: pipeline }).click();
 
   await page.getByRole('button', { name: 'Save', exact: true }).click();
@@ -310,73 +364,12 @@ test('a visitor files a ticket from the widget in a pipeline the messenger offer
   const reply = `A new zip is on its way ${unique()}`;
 
   await record.getByRole('tab', { name: 'Comments' }).click();
-  await record.getByRole('textbox', { name: 'Comment for the customer' }).fill(reply);
+  await record.getByRole('textbox', { name: 'Comment' }).fill(reply);
   await record.getByRole('button', { name: 'Send to customer' }).click();
   await expect(record.getByRole('listitem').filter({ hasText: reply })).toBeVisible();
 
   await panel.getByText(subject).click();
-  await expect(panel.getByRole('list', { name: 'From the team' })).toContainText(reply);
-});
-
-test("the widget's ticket form asks for a required field, and shows one only as its Logic says", async ({
-  page,
-  api,
-  request,
-  plugin,
-}) => {
-  const rpc = await pluginApi(api, request);
-  const { id: channelId } = await rpc('channels/create', { name: `Support ${unique()}` }, Id);
-  const pipeline = { channelId, name: `Returns ${unique()}` };
-  const { id: pipelineId } = await rpc('pipelines/create', pipeline, Id);
-  const [plan, seats, subject] = [`Plan ${unique()}`, `Seats ${unique()}`, `Team ${unique()}`];
-
-  // A group of this pipeline's alone, so no other spec's ticket asks for its required field.
-  const group = await api.fieldGroups.create({
-    contentType: 'frontline.ticket',
-    name: plan,
-    appliesTo: { pipeline: [pipelineId] },
-  });
-
-  const field = { contentType: 'frontline.ticket', groupId: group.id } as const;
-
-  const { id: planId } = await api.fields.create({
-    ...field,
-    label: plan,
-    type: 'select',
-    options: ['Solo', 'Team'],
-    isRequired: true,
-  });
-
-  await api.fields.create({
-    ...field,
-    label: seats,
-    type: 'number',
-    logic: { action: 'show', rules: [{ fieldId: planId, operator: 'is', value: 'Team' }] },
-  });
-
-  const key = await messengerIn(rpc, { ticketPipelineIds: [pipelineId] }, channelId);
-  await using site = await openMessenger(page.context(), plugin, key);
-  const { shop, panel } = site;
-
-  await panel.getByRole('button', { name: /^Tickets/ }).click();
-  await panel.getByRole('button', { name: 'File a ticket' }).click();
-  await panel.getByRole('textbox', { name: 'Email or phone' }).fill(`${unique()}@example.com`);
-  await panel.getByRole('button', { name: 'Continue' }).click();
-  await panel.getByRole('textbox', { name: 'Subject' }).fill(subject);
-  await expect(panel.getByRole('spinbutton', { name: seats })).toBeHidden();
-  await panel.getByRole('button', { name: 'Send ticket' }).click();
-  await expect(panel.getByRole('alert')).toHaveText('This field is required');
-  await expect(panel.getByRole('combobox', { name: plan })).toHaveAccessibleDescription(
-    'This field is required',
-  );
-  // The refused form, its empty required field marked.
-  await expectAccessible(shop, panel.getByRole('alert'));
-
-  await panel.getByRole('combobox', { name: plan }).selectOption('Team');
-  await expect(panel.getByRole('alert')).toBeHidden();
-  await panel.getByRole('spinbutton', { name: seats }).fill('3');
-  await panel.getByRole('button', { name: 'Send ticket' }).click();
-  await expect(panel.getByRole('list', { name: 'Your tickets' })).toContainText(subject);
+  await expect(panel.getByRole('list', { name: 'Comments' })).toContainText(reply);
 });
 
 test('a member without frontline permissions is refused the tickets', async ({ newMember }) => {

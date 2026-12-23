@@ -39,15 +39,14 @@ without line-by-line review.
 - `vp run check` runs the escape guard, format, lint, types, React Doctor on `ui/`
   (`doctor.config.jsonc`), knip, the docs guard and `pnpm check:generated`, which
   checks that `ui/src/i18n/mn.json`'s keys are sorted and the migrations match the
-  schema. `pnpm exec react-doctor why <file:line>`, run in `ui/`, explains a React
-  Doctor hit.
+  schema. `pnpm exec react-doctor why <file:line>` in `ui/` explains a hit.
 - Other gates: `vp run test` on real Postgres via `DATA_TEST_URL`, which
   runs `pnpm check:migration` (each `MIGRATION.md` tick names code that exists, each drop
-  its `DECISIONS.md` row), `pnpm check:rls`, `pnpm image` then `pnpm budgets`, and `pnpm e2e`. `vp run fix`
-  sorts mn.json, formats and fixes lint. CI's one required status is `Check`.
+  its `DECISIONS.md` row), `pnpm check:rls`, `pnpm image` then `pnpm budgets`, and `pnpm e2e`. CI's one required status is `Check`.
 - `pnpm e2e:stack up` runs core's released images and the plugin image on a
   fresh database, web on :8080. `pnpm e2e` drives Chromium; `a11y*.spec.ts`
-  run axe, light and dark, at most three passes a test. A screen a member reaches gets a spec, its refusal, an axe stop.
+  run axe, dark only on main, at most three passes a test. A screen a member reaches gets a spec, its refusal, an axe stop.
+- One PR per fix, off main, never stacked.
 - `api/src/__tests__/access.test.ts` walks the router: every procedure refuses a
   member without its permission. Build procedures on `reads`/`writes`, never bare `os`.
 - `budgets.json` caps, gzipped, what web loads on every page (`./config`,
@@ -65,13 +64,14 @@ without line-by-line review.
   does the quality section above. Change them in core.
 - The API reaches core through `@erxes/plugin-sdk` (`api/src/core.ts`), the UI
   through `@erxes/core-contract/client` with the member's session. Neither reads
-  `core_*` tables or imports core's app code.
+  `core_*` tables or imports core's app code. Meta pages connect through core's
+  Facebook connection.
 - Members are signed in by core: the UI sends a session token, the API checks it
   with `verifyPluginSession`. The same procedures are REST at `/api/v1`,
   documented at `/api/openapi/member.json`.
-- Skills in `.agents/skills/`: `endpoint` for a procedure, `schema-change` for a
-  table or column, `ui-patterns` for any page (lists, filters, forms, record
-  details look like core's), `verify` before calling a change done.
+- Skills are in `.agents/skills/`; run `verify` before calling a change done.
+- A customer agent is `modules/agents` and the "AI agent" tab of the integration
+  it answers (`inbox/agent.ts`), never automations.
 - This repo ports the old erxes `frontline` plugin. Read `PORTING.md`
   first, then work through the `plugin-migrate` skill.
 - What core promises plugins, and what counts as a breaking change, is core's

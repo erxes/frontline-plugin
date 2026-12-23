@@ -2,17 +2,13 @@ import {
   IconArticle,
   IconBook,
   IconBox,
-  IconChartBar,
   IconChecklist,
-  IconCircleDot,
   IconCircles,
-  IconClockHour4,
   IconFolder,
   IconForms,
   IconSend,
   IconGitBranch,
   IconHelpCircle,
-  IconLock,
   IconMessageCircle,
   IconMessageReply,
   IconMessageShare,
@@ -21,14 +17,15 @@ import {
   IconPhone,
   IconPlugConnected,
   IconTicket,
-  IconWorldWww,
 } from '@tabler/icons-react';
-import type { IUIConfig, TPropertyValue, TRecordDraftProps, TRecordSlotProps } from 'erxes-ui';
-import { type ComponentType, lazy } from 'react';
+import type { IUIConfig } from 'erxes-ui';
+import { lazy } from 'react';
 import { addConfigText } from '~/i18n/configText.ts';
 import { withText } from '~/i18n/withText.ts';
+import { CHANNEL_TABS, PIPELINE_TABS } from '~/recordTabs.ts';
 import { DASHBOARD_WIDGETS } from '~/dashboardWidgets.ts';
 import { INTEGRATION_TILES } from '~/integrationTiles.ts';
+import { dataFieldsOf, readSlots, slots } from '~/recordSlots.ts';
 import {
   ACCOUNT_TYPE,
   CALL_TYPE,
@@ -50,56 +47,20 @@ import {
   TICKET_TYPE,
 } from '~/plugin.ts';
 
-// web loads this module on every page, so it imports only icons and names. Each record type's
-// slots come from one `slots.ts` that loads when the first of them shows: every import here
-// costs `./config` bytes.
-type Slot = ComponentType<TRecordSlotProps>;
-
-type ReadSlots = { Title: Slot; Actions: Slot; Detail: Slot };
-
-type Slots = ReadSlots & { New: ComponentType<TRecordDraftProps> };
-
+// web loads this module on every page, so it imports only icons and names, and lazy slots
+// (`recordSlots.ts`): every import here costs `./config` bytes.
 addConfigText();
-
-/** The slots of a record members read and change but never draft. */
-const readSlots = (loadSlots: () => Promise<ReadSlots>) => {
-  const load = withText(loadSlots);
-
-  return {
-    Title: lazy(async () => ({ default: (await load()).Title })),
-    Actions: lazy(async () => ({ default: (await load()).Actions })),
-    Detail: lazy(async () => ({ default: (await load()).Detail })),
-  };
-};
-
-const slots = (loadSlots: () => Promise<Slots>) => {
-  const load = withText(loadSlots);
-
-  return {
-    ...readSlots(load),
-    New: lazy(async () => ({ default: (await load()).New })),
-  };
-};
 
 const pipeline = withText(() => import('@/pipelines/slots.ts'));
 const ticket = withText(() => import('@/tickets/slots.ts'));
 const ticketComments = withText(() => import('@/ticketComments/TicketComments.tsx'));
 
-/** Custom fields core keeps; the API client loads only when the Properties tab does. */
-const propertiesOf = (records: 'tickets' | 'conversations') => ({
-  type: `${PLUGIN}.${records.slice(0, -1)}`,
-  values: (id: string) => ({
-    queryKey: [PLUGIN, records, 'properties', id],
-    queryFn: async () => (await import('~/orpc.ts')).orpc[records].properties.values.call({ id }),
-  }),
-  save: async (id: string, patch: Record<string, TPropertyValue | null>) =>
-    (await import('~/orpc.ts')).orpc[records].properties.save.call({ id, patch }),
-});
-
 const helpCenter = withText(() => import('@/helpcenter/slots.ts'));
 const kb = withText(() => import('@/knowledgebase/slots.ts'));
 const forms = withText(() => import('@/forms/slots.ts'));
-const surveys = withText(() => import('@/surveys/slots.ts'));
+const integration = withText(() => import('@/inbox/slots.ts'));
+const conversationRelations = withText(() => import('@/inbox/ConversationRelations.tsx'));
+const trackedValues = withText(() => import('@/inbox/TrackedValues.tsx'));
 
 /**
  * What web reads from `./config`: the app tab, the page module under `/frontline/*`, and the
@@ -111,14 +72,17 @@ export const CONFIG: IUIConfig = {
   path: PLUGIN,
   icon: IconBox,
   modules: [{ name: PLUGIN, path: PLUGIN, icon: IconBox }],
+  // Core's Settings link the first page: channels, where an admin adds integrations. The rest
+  // are in Frontline's own settings sidebar (`Layout.tsx`).
+  settings: [{ path: `/${PLUGIN}/settings/channels`, label: 'Channels', icon: IconCircles }],
   recordTypes: [
     {
       contentType: CHANNEL_TYPE,
       title: 'Channel',
       icon: IconCircles,
       detailPath: pageOf('settings/channels'),
-      activity: `${PLUGIN}.channel`,
       ...slots(() => import('@/channels/slots.ts')),
+      tabs: CHANNEL_TABS,
     },
     {
       contentType: RESPONSE_TEMPLATE_TYPE,
@@ -133,26 +97,7 @@ export const CONFIG: IUIConfig = {
       icon: IconGitBranch,
       detailPath: pageOf('settings/pipelines'),
       ...slots(pipeline),
-      tabs: [
-        {
-          value: 'statuses',
-          label: 'Ticket statuses',
-          icon: IconCircleDot,
-          component: lazy(async () => ({ default: (await pipeline()).PipelineStatuses })),
-        },
-        {
-          value: 'sla',
-          label: 'SLA',
-          icon: IconClockHour4,
-          component: lazy(async () => ({ default: (await pipeline()).PipelineSla })),
-        },
-        {
-          value: 'permissions',
-          label: 'Permissions',
-          icon: IconLock,
-          component: lazy(async () => ({ default: (await pipeline()).PipelinePermissions })),
-        },
-      ],
+      tabs: PIPELINE_TABS,
     },
     {
       contentType: KB_TOPIC_TYPE,
@@ -173,7 +118,7 @@ export const CONFIG: IUIConfig = {
       title: 'Article',
       icon: IconArticle,
       detailPath: pageOf('knowledgebase/article'),
-      ...slots(async () => (await kb()).Article),
+      ...readSlots(async () => (await kb()).Article),
       tabs: [
         {
           value: 'content',
@@ -205,8 +150,8 @@ export const CONFIG: IUIConfig = {
         },
       ],
       // Its field groups can be limited to pipelines.
-      properties: {
-        ...propertiesOf('tickets'),
+      dataFields: {
+        ...dataFieldsOf('tickets'),
         limits: [
           {
             key: 'pipeline',
@@ -229,14 +174,6 @@ export const CONFIG: IUIConfig = {
       icon: IconHelpCircle,
       detailPath: pageOf('help-centers'),
       ...slots(helpCenter),
-      tabs: [
-        {
-          value: 'domain',
-          label: 'Domain',
-          icon: IconWorldWww,
-          component: lazy(async () => ({ default: (await helpCenter()).HelpCenterDomain })),
-        },
-      ],
     },
     {
       contentType: FORM_TYPE,
@@ -258,15 +195,7 @@ export const CONFIG: IUIConfig = {
       title: 'Survey',
       icon: IconChecklist,
       detailPath: pageOf('surveys'),
-      ...slots(async () => (await surveys()).SurveySlots),
-      tabs: [
-        {
-          value: 'results',
-          label: 'Results',
-          icon: IconChartBar,
-          component: lazy(async () => ({ default: (await surveys()).SurveyResults })),
-        },
-      ],
+      ...slots(() => import('@/surveys/slots.ts')),
       activity: `${PLUGIN}.survey`,
     },
     {
@@ -274,7 +203,15 @@ export const CONFIG: IUIConfig = {
       title: 'Integration',
       icon: IconMessageCircle,
       detailPath: pageOf('inbox/integrations'),
-      ...slots(() => import('@/inbox/slots.ts')),
+      ...slots(integration),
+      tabs: [
+        {
+          value: 'bot',
+          label: 'AI agent',
+          icon: IconRobot,
+          component: lazy(async () => ({ default: (await integration()).Bot })),
+        },
+      ],
     },
     {
       contentType: META_BOT_TYPE,
@@ -287,7 +224,7 @@ export const CONFIG: IUIConfig = {
       contentType: ACCOUNT_TYPE,
       title: 'Account',
       icon: IconPlugConnected,
-      detailPath: pageOf('settings/integrations'),
+      detailPath: pageOf('settings/accounts'),
       ...slots(() => import('@/integrations/accountSlots.ts')),
     },
     {
@@ -306,10 +243,10 @@ export const CONFIG: IUIConfig = {
       detailPath: pageOf('inbox/conversations'),
       ...slots(() => import('@/inbox/conversationSlots.ts')),
       activity: `${PLUGIN}.conversation`,
-      properties: propertiesOf('conversations'),
+      dataFields: dataFieldsOf('conversations'),
     },
   ],
-  // The softphone on every page, for a member with a SIP line.
+  // The softphone on every page, for a member with a SIP line, and the CallPro ring card.
   floatingWidget: lazy(async () => ({
     default: (await withText(() => import('@/calls/softphone/Softphone.tsx'))()).Softphone,
   })),
@@ -318,8 +255,25 @@ export const CONFIG: IUIConfig = {
       name: 'tickets',
       title: 'Tickets',
       icon: IconTicket,
-      hosts: ['core:customer', 'core:company'],
+      // An ecommerce order's panel lists its customer's tickets.
+      hosts: ['core:customer', 'core:company', 'ecommerce:order'],
       component: lazy(async () => ({ default: (await ticket()).TicketRelations })),
+    },
+    {
+      name: 'conversations',
+      title: 'Conversations',
+      icon: IconMessages,
+      hosts: ['core:customer'],
+      component: lazy(async () => ({
+        default: (await conversationRelations()).ConversationRelations,
+      })),
+    },
+    {
+      name: 'tracked-data',
+      title: 'Tracked data',
+      icon: IconChecklist,
+      hosts: ['core:customer', 'core:company'],
+      component: lazy(async () => ({ default: (await trackedValues()).TrackedValuesTab })),
     },
   ],
   dashboardWidgets: DASHBOARD_WIDGETS,

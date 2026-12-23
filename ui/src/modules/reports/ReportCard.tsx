@@ -1,53 +1,24 @@
 import type { DraggableAttributes, DraggableSyntheticListeners } from '@dnd-kit/core';
 import { IconArrowsHorizontal, IconDeviceFloppy, IconDots, IconTrash } from '@tabler/icons-react';
-import { Button, DragHandle, localTimeZone, Skeleton, TextField, toast } from 'erxes-ui';
-import { type ReactNode, useState, useSyncExternalStore } from 'react';
+import { Button, DragHandle, Skeleton, toast } from 'erxes-ui';
+import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { RetryButton } from '~/shared/List.tsx';
 import { ActionsMenu, useConfirmDelete } from '~/shared/Records.tsx';
-import { DownloadButton, FieldPick, FilterButton, VisualPick } from './CardControls.tsx';
+import { CardTitle, DownloadButton, FieldPick, FilterButton, VisualPick } from './CardControls.tsx';
 import { PeriodPick } from './PeriodPick.tsx';
 import { CardRecords } from './CardRecords.tsx';
-import type { CardBody, CardInput, CardSpec } from './cards.ts';
+import type { CardBody, CardSpec } from './cards.ts';
 import { FiguresView, saveTable, useFiguresTable, VISUALS } from './figures.tsx';
-import {
-  type Look,
-  type SavedChart,
-  useLook,
-  useRemoveChart,
-  useSaveChart,
-  useUpdateChart,
-} from './look.ts';
-import { minuteEnd, rangeOf, type Visual } from './period.ts';
+import { type Look, type SavedChart, useLook, useRemoveChart, useSaveChart } from './look.ts';
+import type { Visual } from './period.ts';
 import { listFilter, useExportRecords } from './records.ts';
-import { everyFewSeconds } from './Tile.tsx';
 
 /** Where a card sits on its page, and its handle's drag props. */
 export type Placement = {
   wide: boolean;
   onWide: (wide: boolean) => void;
   handle: { attributes: DraggableAttributes; listeners: DraggableSyntheticListeners };
-};
-
-/** The card's name: a saved chart's, edited in place for everyone, or the card's own. */
-const CardTitle = ({ spec, chart }: { spec: CardSpec; chart?: SavedChart }) => {
-  const { t } = useTranslation('frontline');
-  const update = useUpdateChart();
-
-  if (!chart) return <h3 className="truncate text-sm font-semibold">{t(...spec.title)}</h3>;
-
-  return (
-    <TextField
-      scope={`frontline-report-charts.${chart.id}.name`}
-      value={chart.name}
-      placeholder={t('chart-name', 'Chart name')}
-      onSave={(name) => {
-        const next = name.trim();
-
-        if (next && next !== chart.name) update.mutate({ id: chart.id, name: next });
-      }}
-    />
-  );
 };
 
 /** The card's menu: save it as a chart everyone sees, its width, and removing a saved one. */
@@ -126,6 +97,7 @@ const CardFrame = ({
   chart,
   look,
   change,
+  resetPeriod,
   placement,
   visuals,
   download,
@@ -135,6 +107,7 @@ const CardFrame = ({
   chart?: SavedChart;
   look: Look;
   change: (patch: Partial<Look>) => void;
+  resetPeriod?: () => void;
   placement: Placement;
   visuals: readonly Visual[];
   download: ReactNode;
@@ -145,41 +118,36 @@ const CardFrame = ({
 
   return (
     <>
-      <header className="flex items-center gap-2 border-b px-3 py-2">
-        <DragHandle
-          aria-label={t('move-chart', 'Move {{name}}', { name })}
-          {...placement.handle.attributes}
-          {...placement.handle.listeners}
-        />
-        <div className="min-w-0 flex-1">
-          <CardTitle spec={spec} chart={chart} />
+      <header className="flex flex-wrap items-center gap-2 border-b px-3 py-2">
+        <div className="flex min-w-0 flex-auto items-center gap-2">
+          <DragHandle
+            aria-label={t('move-chart', 'Move {{name}}', { name })}
+            {...placement.handle.attributes}
+            {...placement.handle.listeners}
+          />
+          <div className="min-w-0 flex-1">
+            <CardTitle spec={spec} chart={chart} />
+          </div>
         </div>
-        <div className="flex shrink-0 items-center justify-end gap-1">
+        <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
           {spec.property && <FieldPick look={look} change={change} />}
           <PeriodPick look={look} change={change} />
+          {resetPeriod && (
+            <Button variant="secondary" size="sm" onClick={resetPeriod}>
+              {t('follow-page-period', 'Use page period')}
+            </Button>
+          )}
           <FilterButton records={spec.records} look={look} change={change} />
           <VisualPick visuals={visuals} look={look} change={change} />
           {download}
           <CardMenu spec={spec} chart={chart} look={look} placement={placement} />
         </div>
       </header>
-      <div className="flex min-h-0 flex-1 flex-col overflow-auto p-3">
+      <div className="flex max-h-96 flex-auto flex-col overflow-auto p-3">
         <div className="my-auto has-[table]:my-0">{children}</div>
       </div>
     </>
   );
-};
-
-/** What the card asks its report or list for: its period's bounds, the browser's zone, its filter. */
-const useInput = (look: Look): CardInput => {
-  const now = useSyncExternalStore(everyFewSeconds, minuteEnd);
-
-  return {
-    ...rangeOf(look.period, now, look),
-    timeZone: localTimeZone() ?? 'UTC',
-    filter: look.filter ? JSON.stringify(look.filter) : undefined,
-    fieldId: look.fieldId,
-  };
 };
 
 type ChartSpec = Exclude<CardSpec, { draws: 'list' }>;
@@ -193,10 +161,12 @@ const Chart = ({
   placement,
   look,
   change,
+  resetPeriod,
   body,
 }: CardProps<ChartSpec> & {
   look: Look;
   change: (patch: Partial<Look>) => void;
+  resetPeriod?: () => void;
   body: CardBody;
 }) => {
   const { t } = useTranslation('frontline');
@@ -209,6 +179,7 @@ const Chart = ({
       chart={chart}
       look={look}
       change={change}
+      resetPeriod={resetPeriod}
       placement={placement}
       visuals={VISUALS[spec.draws]}
       download={
@@ -242,8 +213,7 @@ const Chart = ({
 
 /** A chart card: its report over its own period and filter. */
 const ChartCard = ({ spec, chart, placement }: CardProps<ChartSpec>) => {
-  const { look, change } = useLook(spec, chart);
-  const input = useInput(look);
+  const { look, input, change, resetPeriod } = useLook(spec, chart);
 
   return (
     <spec.Body input={input} filter={look.filter}>
@@ -254,6 +224,7 @@ const ChartCard = ({ spec, chart, placement }: CardProps<ChartSpec>) => {
           placement={placement}
           look={look}
           change={change}
+          resetPeriod={resetPeriod}
           body={body}
         />
       )}
@@ -262,13 +233,14 @@ const ChartCard = ({ spec, chart, placement }: CardProps<ChartSpec>) => {
 };
 
 /** The Facebook page's list keeps to Facebook and Instagram conversations. */
-const META_RULES = [{ path: 'subject.kind', op: 'in' as const, value: ['facebook', 'instagram'] }];
+const META_RULES = [
+  { path: 'subject.kind', op: 'in' as const, value: ['facebook', 'facebook-post', 'instagram'] },
+];
 
 /** A list card: the records its filter keeps in its period, downloaded in full. */
 const ListCard = ({ spec, chart, placement }: CardProps<CardSpec>) => {
   const { t } = useTranslation('frontline');
-  const { look, change } = useLook(spec, chart);
-  const input = useInput(look);
+  const { look, input, change, resetPeriod } = useLook(spec, chart);
   const exportRecords = useExportRecords(spec.records);
   const [exporting, setExporting] = useState(false);
   const name = chart?.name ?? t(...spec.title);
@@ -286,6 +258,7 @@ const ListCard = ({ spec, chart, placement }: CardProps<CardSpec>) => {
       chart={chart}
       look={look}
       change={change}
+      resetPeriod={resetPeriod}
       placement={placement}
       visuals={[]}
       download={
@@ -307,7 +280,13 @@ const ListCard = ({ spec, chart, placement }: CardProps<CardSpec>) => {
         />
       }
     >
-      <CardRecords records={spec.records} filter={filter} empty={t(...spec.empty)} />
+      <CardRecords
+        key={JSON.stringify([look.period, input.from, look.to, look.filter, input.timeZone])}
+        timeZone={input.timeZone}
+        records={spec.records}
+        filter={filter}
+        empty={t(...spec.empty)}
+      />
     </CardFrame>
   );
 };

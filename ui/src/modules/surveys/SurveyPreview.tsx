@@ -2,6 +2,7 @@ import { Button, Checkbox, Label, RadioGroup } from 'erxes-ui';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DevicePreview } from '~/shared/DevicePreview.tsx';
+import { FileList } from '~/shared/Files.tsx';
 import type { Survey, SurveyStep } from './useSurveys.ts';
 
 /** One question's options, one pick or several, kept in the preview only. */
@@ -63,6 +64,7 @@ export const SurveyPreview = ({ survey }: { survey: Survey }) => {
             {step.description && (
               <p className="text-xs text-muted-foreground">{step.description}</p>
             )}
+            <FileList files={step.attachments} />
             <Choices
               step={step}
               picked={picks[step.id] ?? []}

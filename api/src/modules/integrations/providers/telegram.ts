@@ -2,12 +2,15 @@ import { randomBytes } from 'node:crypto';
 import { ORPCError } from '@orpc/server';
 import { z } from 'zod';
 import { config } from '#/config.ts';
-import { PERMISSIONS } from '#/core.ts';
+import { reportSoon } from '../catalog.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { withOrg } from '#/db/client.ts';
 import { attachedFile } from '#/modules/files.ts';
 import { readsWithCore, writesWithCore } from '#/orpc.ts';
 import { AccountRefused, defineProvider, sendInParts } from '../provider.ts';
+import { openSecret } from '../secrets.ts';
 import { providerApi } from '../providerApi.ts';
+import { botText } from './botText.ts';
 import { Account, accountRow, checkInto, Into, intoChannel, saveAccount } from '../store.ts';
 
 const Config = z.object({ username: z.string() });
@@ -139,10 +142,11 @@ export const telegram = defineProvider({
       message.attachments.map((file) => attachedFile(row.orgId, file)),
     );
 
-    const captioned = files.length > 0 && message.text.length <= CAPTION_CHARS;
+    const text = botText(message);
+    const captioned = files.length > 0 && text.length <= CAPTION_CHARS;
 
     // null is the text.
-    const parts = [...(message.text && !captioned ? [null] : []), ...files];
+    const parts = [...(text && !captioned ? [null] : []), ...files];
 
     const reply = message.quotedId && {
       message_id: messageIdOf(message.quotedId),
@@ -155,7 +159,7 @@ export const telegram = defineProvider({
       if (!file) {
         const sent = await call(secret.token, 'sendMessage', Message, {
           chat_id: message.threadId,
-          text: message.text,
+          text,
           ...(quote && { reply_parameters: quote }),
         });
 
@@ -168,7 +172,7 @@ export const telegram = defineProvider({
       form.set('chat_id', message.threadId);
       form.set(field, file);
 
-      if (captioned && file === files[0] && message.text) form.set('caption', message.text);
+      if (captioned && file === files[0] && text) form.set('caption', text);
 
       if (quote) form.set('reply_parameters', JSON.stringify(quote));
 
@@ -191,8 +195,18 @@ export const telegram = defineProvider({
       reaction: latest ? [{ type: 'emoji', emoji: latest }] : [],
     });
   },
-  disconnect: async ({ secret }) => {
-    await call(secret.token, 'deleteWebhook', z.boolean());
+  typing: {
+    everyMs: 4000,
+    show: ({ secret }, threadId) =>
+      call(secret.token, 'sendChatAction', z.boolean(), { chat_id: threadId, action: 'typing' }),
+  },
+  disconnect: async (_tx, row) => {
+    // Retry while the request still holds the token. Disconnect never stores it for later.
+    const { token } = openSecret(row.orgId, row.secret, Secret);
+    await call(token, 'deleteWebhook', z.boolean()).catch(async (error: unknown) => {
+      if (error instanceof AccountRefused) throw error;
+      await call(token, 'deleteWebhook', z.boolean());
+    });
   },
   repair: async ({ secret }, webhookKey) => {
     if (!webhookKey) throw new Error('The bot has no webhook address: connect it again');
@@ -204,8 +218,8 @@ export const telegram = defineProvider({
 /**
  * Connects a bot by its token from BotFather: Telegram checks the token, then posts the bot's
  * updates to a webhook address only frontline knows, signed with a secret of its own. Telegram
- * is asked before the transaction opens, once the channel it joins is checked, so a refusal
- * leaves a connected bot's webhook where it was.
+ * checks the token before the transaction. The account upsert locks out a delayed disconnect
+ * until Telegram accepts the new webhook and the key commits.
  */
 const connect = writesWithCore(
   PERMISSIONS.integrationManage,
@@ -225,11 +239,12 @@ const connect = writesWithCore(
     const key = randomBytes(24).toString('base64url');
     const webhookSecret = randomBytes(32).toString('base64url');
 
-    await setWebhook(input.token, key, webhookSecret);
-
     return { bot, key, webhookSecret };
   },
 )
+  .route({
+    summary: 'Connect a Telegram bot by its BotFather token; Telegram then posts its updates here',
+  })
   .output(Account)
   .handler(
     async ({
@@ -237,10 +252,13 @@ const connect = writesWithCore(
       context: {
         tx,
         member,
+        afterCommit,
         fromCore: { bot, key, webhookSecret },
       },
-    }) =>
-      saveAccount(
+    }) => {
+      afterCommit(() => reportSoon(member.orgId));
+
+      const saved = await saveAccount(
         tx,
         member,
         {
@@ -252,7 +270,12 @@ const connect = writesWithCore(
           webhookKey: key,
         },
         await intoChannel(tx, member, input.channelId),
-      ),
+      );
+
+      await setWebhook(input.token, key, webhookSecret);
+
+      return saved;
+    },
   );
 
 /** A bot's webhook: where updates go, how many wait, and its last failure. */
@@ -292,7 +315,7 @@ const WebhookInfo = z
 
 /** The bot's webhook as Telegram sees it, to tell why updates stopped arriving. */
 const webhookInfo = readsWithCore(
-  PERMISSIONS.integrationView,
+  PERMISSIONS.integrationManage,
   z.object({ id: z.string() }),
   async (member, input) => {
     const row = await withOrg(member.orgId, (tx) => accountRow(tx, input.id));
@@ -307,6 +330,9 @@ const webhookInfo = readsWithCore(
     });
   },
 )
+  .route({
+    summary: "Get a Telegram bot's webhook as Telegram sees it, to find why updates stopped",
+  })
   .output(Webhook)
   .handler(({ context: { fromCore } }) => fromCore);
 

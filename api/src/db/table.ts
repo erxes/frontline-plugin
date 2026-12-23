@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { pgTableCreator, text, timestamp } from 'drizzle-orm/pg-core';
-import { z } from 'zod';
+import { customType, pgTableCreator, text, timestamp } from 'drizzle-orm/pg-core';
+import { type JSONType, z } from 'zod';
 import { CORE_FILE } from '#/coreFile.ts';
 
 /**
@@ -15,6 +15,15 @@ export const id = () =>
   text()
     .primaryKey()
     .$defaultFn(() => randomUUID());
+
+/**
+ * A `jsonb` column that holds any JSON value, a bare string too. Drizzle's `jsonb()` parses a
+ * string it reads once more, so the text "42" would come back as the number 42.
+ */
+export const jsonValue = customType<{ data: JSONType; driverData: JSONType }>({
+  dataType: () => 'jsonb',
+  toDriver: (value) => JSON.stringify(value),
+});
 
 /** Who made the row and when, and when it last changed. */
 export const stamps = () => ({
@@ -46,3 +55,14 @@ export type StoredFile = z.infer<typeof StoredFile>;
 export const Attachment = StoredFile.extend({ url: z.string().regex(CORE_FILE) });
 
 export type Attachment = z.infer<typeof Attachment>;
+
+/**
+ * A record's Data Extensions values by core field id, as a ticket or conversation keeps them
+ * (`dataFields.list` names the fields) and core reads them from the record's view.
+ */
+export const FieldValues = z.record(z.string(), z.json());
+
+export type FieldValues = z.infer<typeof FieldValues>;
+
+/** Changes to a record's values by field id; null clears one. */
+export const FieldValuesPatch = z.record(z.string(), z.json().nullable());

@@ -72,7 +72,7 @@ const usePreviewMessage = (name: string): PreviewMessage => {
 
 /**
  * The messenger as a visitor sees it: the real widget in a page of its own, drawn from the form's
- * unsaved values on a desktop or a phone. It connects no visitor and sends nothing.
+ * unsaved values on a desktop or a phone. What the member writes in it reaches the inbox.
  */
 export const MessengerPreview = ({ messenger }: { messenger: MessengerSettings }) => {
   const { t } = useTranslation('frontline');
@@ -101,7 +101,7 @@ export const MessengerPreview = ({ messenger }: { messenger: MessengerSettings }
   return (
     <section
       aria-label={t('messenger-preview', 'Preview')}
-      className="flex shrink-0 flex-col items-center gap-3 self-center xl:sticky xl:top-6 xl:self-start"
+      className="flex min-w-0 flex-col items-center gap-3 xl:sticky xl:top-6 xl:self-start"
     >
       <ToggleGroup
         value={[device]}
@@ -123,8 +123,9 @@ export const MessengerPreview = ({ messenger }: { messenger: MessengerSettings }
         title={t('messenger-preview-frame', 'Messenger preview')}
         srcDoc={pageOf(messenger.previewUrl)}
         // Its own origin, so the widget reaches nothing of the page; the settings it shows are no secret.
-        // The messenger's links open in a tab of their own, as they do on a website.
-        sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
+        // The messenger's links open in a tab of their own, as they do on a website. Its forms
+        // submit to their own handlers, which write to the inbox as a visitor.
+        sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox"
         className={`max-w-full rounded-lg border bg-muted ${DEVICES[device]}`}
       />
     </section>

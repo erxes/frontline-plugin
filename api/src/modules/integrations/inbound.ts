@@ -1,19 +1,16 @@
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import pLimit from 'p-limit';
 import { MESSAGE_RECEIVED, refusedByCore } from '#/core.ts';
 import { refusedData, type Tx, withOrg } from '#/db/client.ts';
-import {
-  conversations,
-  customerLinks,
-  integrations,
-  messageReactions,
-  messages,
-} from '#/db/inbox.ts';
+import { conversations, customerLinks, messageReactions, messages } from '#/db/inbox.ts';
 import { logger } from '#/logger.ts';
-import { customerFor, receiveIn } from '../inbox/receive.ts';
+import { submitToAgent } from '../inbox/agent.ts';
+import { customerFor } from '../inbox/customers.ts';
+import { receiveIn } from '../inbox/receive.ts';
 import { signalConversations, signalMembers } from '../inbox/shared.ts';
 import { FileRefused, storeFile } from '../files.ts';
-import { markRefused } from './accounts.ts';
+import { markRefused } from './health.ts';
+import { askProfiles } from './pictures.ts';
 import {
   type AccountRow,
   type InboundMessage,
@@ -22,44 +19,32 @@ import {
   type ProviderName,
 } from './provider.ts';
 import { providerOf } from './providers/index.ts';
+import { activeIntegrationOf, stillConnected } from './store.ts';
 
 /** The event a provider's new message publishes, for the providers that have one. */
 const RECEIVED: Partial<Record<ProviderName, { type: string }>> = MESSAGE_RECEIVED;
 
-/** The active integration whose conversations go through `row`, if a channel has one. */
-const integrationOf = async (row: AccountRow) => {
-  const [found] = await withOrg(row.orgId, (tx) =>
-    tx
-      .select({ id: integrations.id })
-      .from(integrations)
-      .where(
-        and(
-          eq(integrations.kind, row.provider),
-          sql`${integrations.config} ->> 'accountId' = ${row.id}`,
-          eq(integrations.isActive, true),
-        ),
-      )
-      .orderBy(integrations.createdAt, integrations.id)
-      .limit(1),
-  );
-
-  return found?.id;
-};
+const integrationOf = (row: AccountRow) => withOrg(row.orgId, (tx) => activeIntegrationOf(tx, row));
 
 /** How many of a delivery's authors are found or made in core at once. */
 const AUTHORS_AT_ONCE = 4;
 
 /**
- * The core customer of each author of `inbound`, by their provider id, each asked for once. An
- * author core refuses, such as a name with a NUL byte, is logged and left out.
+ * The core customer of each author of `inbound`, by their provider id, each asked for once, with
+ * their profile checked in the background. An author core refuses, such as a name with a NUL
+ * byte, is logged and left out.
  */
 const customersOf = async (row: AccountRow, inbound: InboundMessage[]) => {
-  const authors = [...new Map(inbound.map(({ author }) => [author.externalId, author])).values()];
+  const authors = new Map<string, InboundMessage['author']>();
+
+  for (const { author } of inbound)
+    if (author.name || !authors.has(author.externalId)) authors.set(author.externalId, author);
+
   const limit = pLimit(AUTHORS_AT_ONCE);
-  const { whoIs } = providerOf(row.provider).open(row);
+  const { whoIs, pictureOf } = providerOf(row.provider).open(row);
 
   const found = await Promise.all(
-    authors.map((author) =>
+    [...authors.values()].map((author) =>
       limit(async () => {
         const customerId = await customerFor(row.orgId, {
           source: row.provider,
@@ -83,9 +68,13 @@ const customersOf = async (row: AccountRow, inbound: InboundMessage[]) => {
     ),
   );
 
-  return new Map(
+  const customers = new Map(
     found.flatMap(([id, customerId]) => (customerId ? [[id, customerId] as const] : [])),
   );
+
+  if (customers.size && pictureOf) await askProfiles(row, [...customers.keys()], authors);
+
+  return customers;
 };
 
 /** Whether the inbox already has `message`, so a repeated delivery doesn't fetch its files again. */
@@ -158,6 +147,8 @@ const withFiles = async (row: AccountRow, integrationId: string, message: Inboun
  * failure throws after the messages before it are kept, so the provider or the job delivers the
  * rest again; a message delivered twice adds nothing. A message Postgres refuses, or whose author
  * core refuses, would fail every time, so it is logged and skipped. An account no channel uses keeps nothing.
+ * A new message `forAgent` goes to the integration's core agent once it committed; history
+ * (`sentAt`) is kept as it happened and goes to no one.
  */
 export const deliverInbound = async <T extends InboundMessage>(
   row: AccountRow,
@@ -194,7 +185,9 @@ export const deliverInbound = async <T extends InboundMessage>(
       // Core's storage is asked before the transaction opens.
       const { content, attachments } = await withFiles(row, integrationId, message);
 
-      await withOrg(row.orgId, async (tx) => {
+      const kept = await withOrg(row.orgId, async (tx) => {
+        if (!(await stillConnected(tx, row))) return null;
+
         const received = await receiveIn(tx, row.orgId, {
           integrationId,
           customerId,
@@ -205,14 +198,23 @@ export const deliverInbound = async <T extends InboundMessage>(
           attachments,
           providerData: message.providerData,
           event: message.event ?? RECEIVED[row.provider]?.type,
+          fromTeam: message.fromTeam,
+          sentAt: message.sentAt,
         });
 
         await saved?.(tx, message);
 
-        if (!received.changed) return;
+        if (!received.changed) return null;
 
         changed.push(received.changed);
         await message.kept?.(tx, received.message);
+
+        const context =
+          message.forAgent && !message.sentAt
+            ? await message.agentContext?.(tx, integrationId)
+            : undefined;
+
+        return { message: received.message, context };
       }).catch(async (error: unknown) => {
         if (!refusedData(error)) throw error;
 
@@ -222,7 +224,13 @@ export const deliverInbound = async <T extends InboundMessage>(
           'inbound message the inbox cannot store, skipped',
         );
         await withOrg(row.orgId, async (tx) => saved?.(tx, message));
+
+        return null;
       });
+
+      // Once it committed, and only the first time it arrives; history waits on no answer.
+      if (kept && message.forAgent && !message.sentAt)
+        await submitToAgent(row.orgId, kept.message, customerId, kept.context);
     });
   } finally {
     if (changed.length > 0)
@@ -242,6 +250,8 @@ export const deliverReactions = async (row: AccountRow, reactions: InboundReacti
   if (!integrationId) return;
 
   await withOrg(row.orgId, async (tx) => {
+    if (!(await stillConnected(tx, row))) return;
+
     // One transaction: the changes go one after another on its connection.
     const changed = await inOrder(reactions, async (reaction) => {
       const [found] = await tx

@@ -1,4 +1,4 @@
-import { IconBrandFacebook, IconHandClick, IconLetterCase, IconMessage } from '@tabler/icons-react';
+import { IconBrandFacebook, IconHandClick, IconLetterCase } from '@tabler/icons-react';
 import { useMutation } from '@tanstack/react-query';
 import { PanelFormLayout, PanelFormRow, Select, type TRecordDraftProps, textOf } from 'erxes-ui';
 import { type SubmitEvent, useState } from 'react';
@@ -40,7 +40,7 @@ const AccountSelect = ({ value, onChange }: { value: string; onChange: (id: stri
 
 /**
  * A new bot in core's side panel: the page or Instagram account it runs on, its name, and on
- * Messenger the Get Started label and greeting. Its menu and ice breakers are added on the bot.
+ * Messenger the Get Started label. Its menu and ice breakers are added on the bot.
  */
 export const BotNew = ({ defaults, onCreated, onCancel }: TRecordDraftProps) => {
   const { t } = useTranslation('frontline');
@@ -64,7 +64,6 @@ export const BotNew = ({ defaults, onCreated, onCancel }: TRecordDraftProps) => 
       accountId,
       name: textOf(form.get('name')),
       getStartedText: textOf(form.get('getStartedText')) || null,
-      greeting: textOf(form.get('greeting')) || null,
       persistentMenu: [],
       iceBreakers: [],
     });
@@ -87,12 +86,6 @@ export const BotNew = ({ defaults, onCreated, onCancel }: TRecordDraftProps) => 
           name="getStartedText"
           maxLength={30}
           placeholder={t('get-started', 'Get started')}
-        />
-        <TextRow
-          label={t('greeting', 'Greeting')}
-          icon={IconMessage}
-          name="greeting"
-          maxLength={160}
         />
         {create.error && (
           <p role="alert" className="text-xs text-destructive-text">

@@ -3,7 +3,7 @@ import { and, desc, eq, getTableColumns, inArray, isNull, sql } from 'drizzle-or
 import { createSelectSchema } from 'drizzle-zod';
 import { simpleParser } from 'mailparser';
 import { z } from 'zod';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import type { Tx } from '#/db/client.ts';
 import { conversations, integrations, messages } from '#/db/inbox.ts';
 import { emailSuppressions } from '#/db/mail.ts';
@@ -183,6 +183,7 @@ const Suppression = createSelectSchema(emailSuppressions).omit({ orgId: true });
 
 /** The addresses frontline no longer mails, newest first. */
 const list = reads(PERMISSIONS.integrationView)
+  .route({ summary: 'List the email addresses mail is no longer sent to, newest first' })
   .input(z.object({}))
   .output(z.object({ suppressions: z.array(Suppression) }))
   .handler(async ({ context: { tx } }) => {
@@ -196,6 +197,7 @@ const list = reads(PERMISSIONS.integrationView)
 
 /** Lets mail reach the addresses again, all of them or none. */
 const remove = writes(PERMISSIONS.integrationManage)
+  .route({ summary: 'Let mail reach suppressed addresses again; fails unless all of them exist' })
   .input(z.object({ ids: z.array(z.string()).min(1).max(100) }))
   .output(z.object({ ids: z.array(z.string()) }))
   .handler(async ({ input, context: { tx } }) => {

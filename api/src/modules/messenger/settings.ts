@@ -1,6 +1,6 @@
 import { ORPCError } from '@orpc/server';
 import { z } from 'zod';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { reads, writes } from '#/orpc.ts';
 import { integrationById, integrationFor } from '../inbox/integrations.ts';
 import { widgetScript } from '../public.ts';
@@ -15,6 +15,10 @@ const notFound = () => new ORPCError('NOT_FOUND', { message: 'No such messenger'
  * Only a member who may change it sees the secret its website signs visitors with.
  */
 const settings = reads(PERMISSIONS.channelView)
+  .route({
+    summary:
+      "Get a messenger's settings and embed script; the identity secret only if you may change it",
+  })
   .input(z.object({ id: z.string() }))
   .output(
     z.object({
@@ -23,7 +27,10 @@ const settings = reads(PERMISSIONS.channelView)
       channelId: z.string(),
       publicKey: z.string(),
       scriptUrl: z.string(),
-      /** The settings page's preview of the widget, which draws the settings the page posts. */
+      /**
+       * The settings page's preview of the widget, which draws the settings the page posts and
+       * writes to the inbox as a visitor of this messenger.
+       */
       previewUrl: z.string(),
       canManage: z.boolean(),
       identitySecret: z.string().nullable(),
@@ -38,7 +45,7 @@ const settings = reads(PERMISSIONS.channelView)
     return {
       ...row,
       scriptUrl: widgetScript('messenger', { key: row.publicKey }),
-      previewUrl: widgetScript('messenger-preview'),
+      previewUrl: widgetScript('messenger-preview', { key: row.publicKey }),
       identitySecret: row.canManage ? await identitySecretOf(tx, member.orgId, row.id) : null,
       config: MessengerConfig.parse(row.config),
     };
@@ -46,6 +53,10 @@ const settings = reads(PERMISSIONS.channelView)
 
 /** A new identity secret for a messenger the caller may change, in place of the old one. */
 const rotateSecret = writes(PERMISSIONS.channelView)
+  .route({
+    summary:
+      "Replace a messenger's identity secret; visitors signed with the old one stop verifying",
+  })
   .input(z.object({ id: z.string() }))
   .output(z.object({ identitySecret: z.string() }))
   .handler(async ({ input, context: { tx, member } }) => {

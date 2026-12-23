@@ -1,0 +1,1 @@
+ALTER TABLE "frontline_calls" ADD COLUMN "shared_customer_ids" text[] DEFAULT '{}' NOT NULL;

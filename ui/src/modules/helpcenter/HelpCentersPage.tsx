@@ -6,6 +6,9 @@ import {
   IconCalendarUp,
   IconForms,
   IconHelpCircle,
+  IconLanguage,
+  IconMessage,
+  IconExternalLink,
   IconLetterCase,
   IconTrash,
   IconUser,
@@ -14,6 +17,7 @@ import {
 import {
   Badge,
   Button,
+  buttonVariants,
   ListFilter,
   PageContainer,
   RecordTable,
@@ -24,7 +28,7 @@ import {
   ViewBar,
 } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { HELP_CENTER_TYPE } from '~/plugin.ts';
 import { AppHeader } from '~/shared/Header.tsx';
 import { CreateButton, ListEmpty, ListError } from '~/shared/List.tsx';
@@ -39,6 +43,8 @@ import {
   useDeleteHelpCenters,
   useEditHelpCenter,
   useHelpCenters,
+  useMessengerOptions,
+  useSiteLanguage,
   useTopicOptions,
 } from './queries.ts';
 
@@ -46,29 +52,24 @@ const LIST = 'frontline-help-centers';
 
 const column = columnOf<HelpCenter>;
 
-/** The title opens the help center in core's side panel. */
-const TitleCell = ({ center }: { center: HelpCenter }) => {
-  const { open } = useOpenRecord();
-
-  return (
-    <RecordTableInlineCell>
-      <Button
-        variant="ghost"
-        className="w-full justify-start"
-        onClick={() => open({ contentType: HELP_CENTER_TYPE, contentId: center.id })}
-      >
-        <span className="truncate">{center.title}</span>
-      </Button>
-    </RecordTableInlineCell>
-  );
-};
+/** The title opens the help center's own page. */
+const TitleCell = ({ center }: { center: HelpCenter }) => (
+  <RecordTableInlineCell>
+    <Link
+      to={helpCenterPath(center.id)}
+      className={buttonVariants({ variant: 'ghost', className: 'w-full justify-start' })}
+    >
+      <span className="truncate">{center.title}</span>
+    </Link>
+  </RecordTableInlineCell>
+);
 
 /** The topic the help center shows, picked in place by a manager. */
 const TopicCell = ({ center, manage }: { center: HelpCenter; manage: boolean }) => {
   const { t } = useTranslation('frontline');
   const topics = useTopicOptions();
   const edit = useEditHelpCenter(center.id);
-  const name = topics.find((topic) => topic.value === center.kbTopicId)?.label;
+  const name = topics.find((topic) => topic.value === center.kbTopicId)?.label ?? t('none', 'None');
 
   if (!manage)
     return (
@@ -93,7 +94,7 @@ const TopicCell = ({ center, manage }: { center: HelpCenter; manage: boolean }) 
 const DomainCell = ({ center }: { center: HelpCenter }) => {
   const { t } = useTranslation('frontline');
 
-  if (!center.hostname) return <RecordTableInlineCell />;
+  if (!center.hostname) return <RecordTableInlineCell>{t('none', 'None')}</RecordTableInlineCell>;
 
   const active = center.domainStatus === 'active' && center.sslStatus === 'active';
 
@@ -118,7 +119,7 @@ const MoreCell = ({ center, manage }: { center: HelpCenter; manage: boolean }) =
       value: 'appearance',
       icon: <IconBrush />,
       label: t('appearance', 'Appearance'),
-      onSelect: () => void navigate(helpCenterPath(center.id, true)),
+      onSelect: () => void navigate(helpCenterPath(center.id, 'appearance')),
     },
     ...(manage
       ? [
@@ -140,8 +141,10 @@ const MoreCell = ({ center, manage }: { center: HelpCenter; manage: boolean }) =
   );
 };
 
-const useColumns = (manage: boolean): RecordTableColumnDef<HelpCenter>[] => {
+const useColumns = (manage: boolean, domains: boolean): RecordTableColumnDef<HelpCenter>[] => {
   const { t } = useTranslation('frontline');
+  const language = useSiteLanguage();
+  const messengers = useMessengerOptions();
 
   return [
     {
@@ -154,14 +157,53 @@ const useColumns = (manage: boolean): RecordTableColumnDef<HelpCenter>[] => {
     column('title', t('title', 'Title'), IconLetterCase, 240, (center) => (
       <TitleCell center={center} />
     )),
+    column('site', t('hc-site', 'Site'), IconExternalLink, 132, (center) => (
+      <RecordTableInlineCell>
+        <a
+          href={center.siteUrl}
+          title={center.siteUrl}
+          target="_blank"
+          rel="noreferrer"
+          className="flex items-center gap-1 hover:underline"
+        >
+          {t('hc-open-site', 'Open the site')} <IconExternalLink className="size-3.5" />
+        </a>
+      </RecordTableInlineCell>
+    )),
+    column('language', t('hc-site-language', 'Site language'), IconLanguage, 160, (center) => (
+      <RecordTableInlineCell>{language(center.languageCode)}</RecordTableInlineCell>
+    )),
     column('topic', t('kb-topic', 'Knowledge base topic'), IconBook, 200, (center) => (
       <TopicCell center={center} manage={manage} />
     )),
+    column(
+      'channel',
+      t('hc-messenger-channel', 'Messenger channel'),
+      IconMessage,
+      184,
+      (center) => {
+        const messenger = messengers.data?.find((one) => one.value === center.messengerId);
+
+        return (
+          <RecordTableInlineCell>
+            <span className="truncate" title={messenger?.label}>
+              {center.messengerId
+                ? (messenger?.channel ?? t('hc-channel-name-unavailable', 'Name unavailable'))
+                : t('none', 'None')}
+            </span>
+          </RecordTableInlineCell>
+        );
+      },
+    ),
+    ...(domains
+      ? [
+          column('domain', t('domain', 'Domain'), IconWorldWww, 240, (center) => (
+            <DomainCell center={center} />
+          )),
+        ]
+      : []),
     column('forms', t('forms', 'Forms'), IconForms, 100, (center) => (
       <RecordTableInlineCell>{center.formIds.length}</RecordTableInlineCell>
-    )),
-    column('domain', t('domain', 'Domain'), IconWorldWww, 240, (center) => (
-      <DomainCell center={center} />
     )),
     column('createdBy', t('created-by', 'Created by'), IconUser, 200, (center) => (
       <RecordTableInlineCell>
@@ -175,7 +217,7 @@ const useColumns = (manage: boolean): RecordTableColumnDef<HelpCenter>[] => {
 };
 
 /** What the list's filter bar offers; the API applies it (`helpCenters.ts`). */
-const useFields = (): TListFilterField[] => {
+const useFields = (domains: boolean): TListFilterField[] => {
   const { t } = useTranslation('frontline');
 
   return [
@@ -187,7 +229,16 @@ const useFields = (): TListFilterField[] => {
       icon: IconBook,
       options: useTopicOptions(),
     },
-    { path: 'subject.hostname', label: t('domain', 'Domain'), type: 'text', icon: IconWorldWww },
+    ...(domains
+      ? [
+          {
+            path: 'subject.hostname',
+            label: t('domain', 'Domain'),
+            type: 'text' as const,
+            icon: IconWorldWww,
+          },
+        ]
+      : []),
     { path: 'subject.createdBy', label: t('created-by', 'Created by'), type: 'member' },
     {
       path: 'subject.createdAt',
@@ -222,21 +273,22 @@ export const HelpCentersPage = () => {
   const manage = useCanManageHelpCenters();
   const list = useHelpCenters();
   const { rows: centers, totalCount, isPending, error } = list;
-  const columns = useColumns(manage);
+  const domains = Boolean(centers[0]?.domainsAvailable);
+  const columns = useColumns(manage, domains);
 
   return (
     <PageContainer>
       <AppHeader icon={IconHelpCircle} app={{ label: t('help-centers', 'Help centers') }}>
         <CreateButton
           allowed={manage}
-          label={t('add-help-center', 'Add help center')}
+          label={t('create-help-center', 'Create help center')}
           onClick={() => openNew(HELP_CENTER_TYPE)}
         />
       </AppHeader>
       <ViewBar allLabel={t('all-help-centers', 'All help centers')}>
         <ListFilter
           id={LIST}
-          fields={useFields()}
+          fields={useFields(domains)}
           members={memberQueries}
           totalCount={totalCount}
         />
@@ -255,7 +307,7 @@ export const HelpCentersPage = () => {
             manage && (
               // The header's button holds the C shortcut; this one only clicks.
               <Button onClick={() => openNew(HELP_CENTER_TYPE)}>
-                {t('add-help-center', 'Add help center')}
+                {t('create-help-center', 'Create help center')}
               </Button>
             )
           }

@@ -10,6 +10,7 @@ import {
   timestamp,
   unique,
 } from 'drizzle-orm/pg-core';
+import { z } from 'zod';
 import { conversations } from './inbox.ts';
 import { integrationAccounts } from './integrations.ts';
 import { type StoredFile, id, table } from './table.ts';
@@ -65,19 +66,28 @@ export const callOperators = table(
 );
 
 /** What a queue's live board shows, as the PBX last sent it. */
-export type QueueLive = {
-  agents: {
-    extension: string;
-    name: string;
-    status: string;
-    answered: number;
-    abandoned: number;
-    talkSeconds: number;
-    pausedAt: string | null;
-  }[];
-  waiting: { callerId: string; channel: string | null }[];
-  talking: { callerId: string; calleeId: string | null; since: string | null }[];
-};
+export const QueueLive = z.object({
+  agents: z.array(
+    z.object({
+      extension: z.string(),
+      name: z.string(),
+      status: z.string(),
+      answered: z.number().nullable(),
+      abandoned: z.number().nullable(),
+      talkSeconds: z.number().nullable(),
+      /** When the agent last paused, kept after they resume; whether they are paused is `status`. */
+      pausedAt: z.string().nullable(),
+    }),
+  ),
+  waiting: z.array(z.object({ callerId: z.string(), channel: z.string().nullable() })),
+  talking: z.array(
+    z.object({
+      callerId: z.string(),
+      calleeId: z.string().nullable(),
+      since: z.string().nullable(),
+    }),
+  ),
+});
 
 /**
  * A PBX queue frontline shows: its counters for the day and its live board, both as the PBX last
@@ -92,17 +102,17 @@ export const callQueues = table(
     /** The queue's number on the PBX. */
     queue: text().notNull(),
     name: text().notNull().default(''),
-    totalCalls: integer().notNull().default(0),
-    answeredCalls: integer().notNull().default(0),
-    abandonedCalls: integer().notNull().default(0),
-    transferredCalls: integer().notNull().default(0),
+    totalCalls: integer(),
+    answeredCalls: integer(),
+    abandonedCalls: integer(),
+    transferredCalls: integer(),
     /** Seconds. */
-    avgWait: real().notNull().default(0),
-    avgTalk: real().notNull().default(0),
+    avgWait: real(),
+    avgTalk: real(),
     /** Percent of calls answered within the queue's service level. */
-    slaRate: real().notNull().default(0),
+    slaRate: real(),
     statsAt: timestamp({ withTimezone: true }),
-    live: jsonb().$type<QueueLive>(),
+    live: jsonb().$type<z.infer<typeof QueueLive>>(),
     liveAt: timestamp({ withTimezone: true }),
   },
   (t) => [
@@ -141,6 +151,14 @@ export const calls = table(
     conversationId: text().notNull(),
     /** A core customer id. */
     customerId: text().notNull(),
+    /**
+     * Core's customers with the caller's number, when more than one has it: a member confirms or
+     * switches which of them the call is with. Empty when the number is one customer's.
+     */
+    sharedCustomerIds: text()
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
     /** The provider's id for the call: the PBX's linked id, CallPro's call id. */
     callKey: text().notNull(),
     direction: text({ enum: CALL_DIRECTIONS }).notNull(),
@@ -172,7 +190,7 @@ export const calls = table(
       name: 'frontline_calls_account_fkey',
       columns: [t.orgId, t.accountId],
       foreignColumns: [integrationAccounts.orgId, integrationAccounts.id],
-    }).onDelete('cascade'),
+    }).onDelete('restrict'),
     foreignKey({
       name: 'frontline_calls_conversation_fkey',
       columns: [t.orgId, t.conversationId],

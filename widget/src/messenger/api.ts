@@ -3,13 +3,15 @@ import type {
   Identity,
   TicketForms as TicketFormsReply,
   VisitorConversation,
+  VisitorData,
   VisitorMessage,
   VisitorMessages,
+  VisitorNewTicket as NewTicket,
+  VisitorSend,
   VisitorSurvey,
   VisitorTicket,
 } from '@frontline/api/messenger';
 import type { Jsonify } from 'type-fest';
-import type { Article, ArticleSummary, Page, Reactions, Topic } from '../articles/api.ts';
 import { bearer, publicApi, uploadFile } from '../shared/http.ts';
 
 /** What `/connect` answers, as JSON carries it. */
@@ -26,16 +28,17 @@ export type MessagePage = Jsonify<VisitorMessages>;
 
 export type Attachment = Message['attachments'][number];
 
-export type { Identity };
+export type { Identity, NewTicket };
 
 declare global {
   interface Window {
     /**
      * The visitor the website names before the script loads: an `email`, `phone` or `userId`
      * and its `hash`, signed on the website's server. Unsigned, an email or phone only fills in
-     * the visitor's own contact. `/connect` checks it.
+     * the visitor's own contact. `values` fill the customer's fields by key, and any other key
+     * is tracked on them; `company` links the company they work at. `/connect` checks it.
      */
-    frontlineMessenger?: Identity;
+    frontlineMessenger?: Partial<Identity> & VisitorData;
   }
 }
 
@@ -71,13 +74,18 @@ export const messengerApi = (base: URL, key: string) => {
     settings: () =>
       http.get(`settings?key=${encodeURIComponent(key)}`).json<Pick<Connected, 'messenger'>>(),
     /** Connects the visitor, as who they typed, else as whom the website names. */
-    connect: (token: string | null, typed?: Identity) =>
-      http
+    connect: (token: string | null, typed?: Identity) => {
+      const { values, company, ...named } = window.frontlineMessenger ?? {};
+      const identity = typed ?? (named.email || named.phone || named.userId ? named : undefined);
+
+      return http
         .post(
           {
             key,
             token: token ?? undefined,
-            identity: typed ?? window.frontlineMessenger,
+            identity,
+            values,
+            company,
             browser: {
               url: location.href,
               hostname: location.hostname,
@@ -87,7 +95,8 @@ export const messengerApi = (base: URL, key: string) => {
           },
           'connect',
         )
-        .json<Connected>(),
+        .json<Connected>();
+    },
     conversations: (token: string) => as(token).get('conversations').json<Conversation[]>(),
     messages: (token: string, id: string, cursor?: string) =>
       as(token)
@@ -95,8 +104,12 @@ export const messengerApi = (base: URL, key: string) => {
           `conversations/${encodeURIComponent(id)}/messages${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`,
         )
         .json<MessagePage>(),
-    send: (token: string, body: { conversationId?: string; content: string; files: string[] }) =>
-      as(token).post(body, 'messages').json<Message>(),
+    send: (token: string, body: VisitorSend) => as(token).post(body, 'messages').json<Message>(),
+    /** Asks common question `id`, whose answer the API posts right after it. */
+    ask: (token: string, id: string) =>
+      as(token)
+        .post(undefined, `faq/${encodeURIComponent(id)}`)
+        .json<Message>(),
     read: (token: string, id: string) => notify(token, id, 'read'),
     typing: (token: string, id: string) => notify(token, id, 'typing'),
     askForPerson: (token: string, id: string) => notify(token, id, 'person'),
@@ -114,39 +127,7 @@ export const messengerApi = (base: URL, key: string) => {
     fileTicket: (token: string, body: NewTicket) => as(token).post(body, 'tickets').json<Ticket>(),
     /** The API as the visitor with `token`, for the calls a lazy chunk makes itself. */
     as,
-    knowledgeBase: (token: string) => as(token).get('knowledge-base').json<Topic>(),
-    categoryArticles: (token: string, id: string, page: number) =>
-      as(token)
-        .get(`knowledge-base/categories/${encodeURIComponent(id)}/articles?page=${page}`)
-        .json<Page>(),
-    /** One article, with its reactions and how the visitor sets theirs. */
-    article: async (token: string, id: string): Promise<Article> => {
-      const path = `knowledge-base/articles/${encodeURIComponent(id)}`;
-
-      const { reactions, ...article } = await as(token)
-        .get(path)
-        .json<Article & { reactions: Reactions }>();
-
-      const react = (choice: string | null) =>
-        as(token).post({ choice }, `${path}/reaction`).json<Reactions>();
-
-      return reactions.length > 0 ? { ...article, reactable: { reactions, react } } : article;
-    },
-    searchArticles: (token: string, term: string) =>
-      as(token)
-        .get(`knowledge-base/search?q=${encodeURIComponent(term)}`)
-        .json<ArticleSummary[]>(),
   };
-};
-
-/** What a visitor fills in to file a ticket, as `/tickets` takes it. */
-export type NewTicket = {
-  pipelineId: string;
-  name: string;
-  description: string;
-  files: string[];
-  tagIds: string[];
-  propertiesData: Record<string, unknown>;
 };
 
 export type MessengerApi = ReturnType<typeof messengerApi>;

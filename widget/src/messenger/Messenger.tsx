@@ -5,8 +5,8 @@ import type { MessengerApi, Settings } from './api.ts';
 import { Home } from './Home.tsx';
 import { ChatIcon, CloseIcon } from '../shared/icons.tsx';
 import { languageOf, TextProvider, useText, useTextIn } from '../shared/text.ts';
-import { Loading, Thread } from './Thread.tsx';
-import { useLazy } from './lazy.ts';
+import { Thread } from './Thread.tsx';
+import { Loading, useLazy } from './lazy.tsx';
 import { type MessengerState, useMessenger } from './useMessenger.ts';
 
 /** A website opens a messenger it hides the launcher of with this event on `window`. */
@@ -57,27 +57,56 @@ const Page = ({
   open: boolean;
   onView: (view: View) => void;
 }) => {
-  const TicketsTab = useLazy(view.name === 'tickets', loadTickets);
-  const HelpTab = useLazy(view.name === 'articles', loadArticles);
+  const [TicketsTab, retryTickets] = useLazy(view.name === 'tickets', loadTickets);
+  const [HelpTab, retryHelp] = useLazy(view.name === 'articles', loadArticles);
   const home = () => onView({ name: 'home' });
+  const { settings, session } = messenger;
 
-  if (!messenger.settings) return null;
+  if (!settings) return null;
+
+  /**
+   * Asks a common question, then opens the conversation holding it and its answer. A messenger
+   * that wants an email or phone first asks for it on a new conversation instead.
+   */
+  const ask = async (id: string) => {
+    if (!session) return;
+
+    if (settings.requireAuth && !session.identified) {
+      onView({ name: 'thread', id: null });
+
+      return;
+    }
+
+    const asked = await api.ask(session.token, id);
+
+    onView({ name: 'thread', id: asked.conversationId });
+    await messenger.refresh();
+  };
 
   if (view.name === 'home')
     return (
       <Home
-        settings={messenger.settings}
+        settings={settings}
         conversations={messenger.conversations}
         onOpen={(id) => onView({ name: 'thread', id })}
+        onAsk={session ? ask : null}
         onTab={(name) => onView({ name })}
       />
     );
 
   if (view.name === 'tickets')
-    return TicketsTab ? <TicketsTab api={api} messenger={messenger} onBack={home} /> : <Loading />;
+    return TicketsTab ? (
+      <TicketsTab api={api} messenger={messenger} onBack={home} />
+    ) : (
+      <Loading retry={retryTickets} />
+    );
 
   if (view.name === 'articles')
-    return HelpTab ? <HelpTab api={api} messenger={messenger} onBack={home} /> : <Loading />;
+    return HelpTab ? (
+      <HelpTab api={api} messenger={messenger} onBack={home} />
+    ) : (
+      <Loading retry={retryHelp} />
+    );
 
   return (
     <Thread
@@ -102,7 +131,7 @@ const Connection = ({
   messenger: MessengerState;
   open: boolean;
 }) => {
-  const { t, messageOf } = useText();
+  const { messageOf } = useText();
   const [failure, setFailure] = useState<{ error: unknown } | null>(null);
 
   useEffect(() => {
@@ -112,14 +141,7 @@ const Connection = ({
 
   if (!failure || session) return null;
 
-  return (
-    <p class="fl-retry" role="alert">
-      <span class="fl-error">{messageOf(failure.error)}</span>
-      <button type="button" class="fl-link" onClick={() => setFailure(null)}>
-        {t('Try again')}
-      </button>
-    </p>
-  );
+  return <Loading message={messageOf(failure.error)} retry={() => setFailure(null)} />;
 };
 
 /**
@@ -199,6 +221,7 @@ export const Shell = ({
   children: ComponentChildren;
 }) => {
   const open = shown === true;
+  const [missing, setMissing] = useState<string | null>(null);
   const { panel, toggle } = useFollowingFocus(shown);
   const text = useTextIn(languageOf(settings.language));
 
@@ -210,7 +233,7 @@ export const Shell = ({
   return (
     <TextProvider value={text}>
       <div
-        class={`fl fl-hero-${settings.heroStyle} ${schemeOf(settings.backgroundColor)}`}
+        class={`fl fl-nav-${settings.navigation} fl-hero-${settings.heroStyle} ${schemeOf(settings.backgroundColor)}`}
         lang={settings.language}
         style={{
           '--fl-color': settings.color,
@@ -249,8 +272,12 @@ export const Shell = ({
           >
             {open ? (
               <CloseIcon />
-            ) : settings.launcherLogo ? (
-              <img src={settings.launcherLogo} alt="" />
+            ) : settings.launcherLogo && missing !== settings.launcherLogo ? (
+              <img
+                onError={() => setMissing(settings.launcherLogo)}
+                src={settings.launcherLogo}
+                alt=""
+              />
             ) : (
               <ChatIcon />
             )}

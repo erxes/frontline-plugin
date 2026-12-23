@@ -1,5 +1,6 @@
 import {
   IconAlertTriangle,
+  IconBrandFacebook,
   IconCalendarCheck,
   IconCircles,
   IconDots,
@@ -26,15 +27,23 @@ import {
 } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
+import { InstallCode } from '~/shared/InstallCode.tsx';
+import { useCanConnect } from './ConnectMenu.tsx';
+import { integrationPage } from './keys.ts';
+import { Link } from 'react-router-dom';
 import { orpc } from '~/orpc.ts';
 import { INTEGRATION_TYPE } from '~/plugin.ts';
 import { InfoRow } from '~/shared/Panel.tsx';
 import { ActionsMenu } from '~/shared/Records.tsx';
 import { StatusBadge } from './parts.tsx';
+import { CallProSettings } from './CallProSettings.tsx';
+import { MetaPermissions } from './MetaPermissions.tsx';
 import { PbxSettings } from './PbxSettings.tsx';
 import {
   type Account,
+  isMeta,
   useAccount,
+  useCanAddToChannel,
   useRepairAccount,
   useProviderNames,
   useRemoveAccount,
@@ -55,9 +64,12 @@ export const AccountActions = ({ contentId }: TRecordSlotProps) => {
   const { openNew } = useOpenRecord();
   const account = useAccount(contentId).data;
   const repair = useRepairAccount();
+  const canAdd = useCanAddToChannel(contentId);
   const remove = useRemoveAccount();
 
-  if (!account) return null;
+  const canManage = useCanConnect();
+
+  if (!account || !canManage) return null;
 
   return (
     <ActionsMenu
@@ -67,17 +79,21 @@ export const AccountActions = ({ contentId }: TRecordSlotProps) => {
         </Button>
       }
       actions={[
-        {
-          value: 'channel',
-          icon: <IconCircles />,
-          label: t('add-to-channel', 'Add to a channel'),
-          onSelect: () =>
-            openNew(INTEGRATION_TYPE, {
-              kind: account.provider,
-              accountId: account.id,
-              name: account.name,
-            }),
-        },
+        ...(canAdd
+          ? [
+              {
+                value: 'channel',
+                icon: <IconCircles />,
+                label: t('add-to-channel', 'Add to a channel'),
+                onSelect: () =>
+                  openNew(INTEGRATION_TYPE, {
+                    kind: account.provider,
+                    accountId: account.id,
+                    name: account.name,
+                  }),
+              },
+            ]
+          : []),
         {
           value: 'repair',
           icon: <IconRefresh />,
@@ -151,14 +167,15 @@ const TelegramWebhook = ({ account }: { account: Account }) => {
   return (
     <PanelSection title={t('webhook', 'Webhook')}>
       <InfoRow icon={IconLink} label={t('address', 'Address')}>
-        <span className="truncate">{webhook.url}</span>
+        <InstallCode secret code={webhook.url} label={t('webhook-address', 'Webhook address')} />
       </InfoRow>
       <InfoRow icon={IconListNumbers} label={t('waiting-updates', 'Waiting updates')}>
         {webhook.pendingUpdateCount}
       </InfoRow>
       {webhook.lastErrorMessage && (
         <InfoRow icon={IconAlertTriangle} label={t('last-error', 'Last error')}>
-          {webhook.lastErrorAt && format.dateTime(webhook.lastErrorAt)} {webhook.lastErrorMessage}
+          {webhook.lastErrorAt && format.dateTime(webhook.lastErrorAt)}{' '}
+          {t('webhook-repair', 'Check the webhook address and run Repair.')}
         </InfoRow>
       )}
     </PanelSection>
@@ -166,37 +183,83 @@ const TelegramWebhook = ({ account }: { account: Account }) => {
 };
 
 /**
- * A phone account's webhook, where its bridge posts calls, and for a Grandstream PBX its settings,
+ * A phone account's webhook, where pbx-relay or a bridge run by hand posts its calls, a warning
+ * when no channel takes them, and for a Grandstream PBX its settings,
  * the queues frontline follows and the members who answer it by extension.
  */
 const PhoneSettings = ({ account }: { account: Account }) => {
   const { t } = useTranslation('frontline');
 
-  const settings = useQuery(
+  const { data: settings, error } = useQuery(
     orpc.integrations.call.settings.queryOptions({ input: { accountId: account.id } }),
-  ).data;
+  );
+
+  if (error)
+    return (
+      <p role="alert" className="p-3 text-xs text-destructive-text">
+        {t(
+          'phone-settings-failed',
+          'Cannot load the phone settings. Check the line and reconnect it.',
+        )}
+      </p>
+    );
 
   if (!settings) return <Spinner area="lg" />;
 
   return (
     <>
-      <PanelSection title={t('webhook', 'Webhook')}>
-        <InfoRow icon={IconLink} label={t('address', 'Address')}>
-          {settings.webhookUrl ? (
-            <span className="truncate">{settings.webhookUrl}</span>
-          ) : (
-            <span className="text-muted-foreground">
-              {t('webhook-missing', 'None yet: connect the line again for one')}
-            </span>
+      {!settings.inChannel && (
+        <p role="alert" className="flex items-center gap-2 p-3 text-xs text-destructive-text">
+          <IconAlertTriangle className="size-4 shrink-0" />
+          {t(
+            'phone-in-no-channel',
+            'In no channel, so its calls are dropped: add it to a channel to keep them',
           )}
-        </InfoRow>
-        {settings.webhookSecret && (
-          <InfoRow icon={IconKey} label={t('secret', 'Secret')}>
-            <span className="truncate font-mono">{settings.webhookSecret}</span>
+        </p>
+      )}
+      <PanelSection title={t('webhook', 'Webhook')}>
+        {settings.relayed ? (
+          <InfoRow icon={IconLink} label={t('address', 'Address')}>
+            {t('pbx-relayed', 'pbx-relay forwards its calls and queues here')}
           </InfoRow>
+        ) : (
+          <PostAddress settings={settings} />
         )}
       </PanelSection>
       {account.provider === 'call' && <PbxSettings account={account} settings={settings} />}
+      {account.provider === 'callpro' && <CallProSettings account={account} settings={settings} />}
+    </>
+  );
+};
+
+/** Where a bridge run by hand, or CallPro, posts a line's events, and the secret it signs with. */
+const PostAddress = ({
+  settings,
+}: {
+  settings: { webhookUrl: string | null; webhookSecret: string | null };
+}) => {
+  const { t } = useTranslation('frontline');
+
+  return (
+    <>
+      <InfoRow icon={IconLink} label={t('address', 'Address')}>
+        {settings.webhookUrl ? (
+          <InstallCode
+            secret
+            code={settings.webhookUrl}
+            label={t('webhook-address', 'Webhook address')}
+          />
+        ) : (
+          <span className="text-muted-foreground">
+            {t('webhook-missing', 'None yet: connect the line again for one')}
+          </span>
+        )}
+      </InfoRow>
+      {settings.webhookSecret && (
+        <InfoRow icon={IconKey} label={t('secret', 'Secret')}>
+          <InstallCode secret code={settings.webhookSecret} label={t('secret', 'Secret')} />
+        </InfoRow>
+      )}
     </>
   );
 };
@@ -206,6 +269,7 @@ export const AccountDetail = ({ contentId }: TRecordSlotProps) => {
   const { t } = useTranslation('frontline');
   const format = useFormat();
   const names = useProviderNames();
+  const canManage = useCanConnect();
   const account = useAccount(contentId);
 
   if (account.isPending) return <Spinner area="lg" />;
@@ -226,16 +290,38 @@ export const AccountDetail = ({ contentId }: TRecordSlotProps) => {
           {names[data.provider]}
         </InfoRow>
         <InfoRow icon={IconHeartbeat} label={t('status', 'Status')}>
-          <StatusBadge status={data.status} />
-          {data.error}
+          <StatusBadge status={data.status} checkedAt={data.checkedAt} />
+          {data.status === 'broken' &&
+            (canManage ? (
+              <Link className="underline" to={integrationPage(data.provider)}>
+                {t(
+                  'repair-account-path',
+                  'Settings › Integrations › {{provider}} · Check the connection and run Repair.',
+                  { provider: names[data.provider] },
+                )}
+              </Link>
+            ) : (
+              t('ask-to-repair', 'Ask an integration manager to repair this account.')
+            ))}
         </InfoRow>
         <InfoRow icon={IconCalendarCheck} label={t('checked-at', 'Checked at')}>
           {data.checkedAt ? format.dateTime(data.checkedAt) : t('never', 'Never')}
         </InfoRow>
+        {isMeta(data) && (
+          <InfoRow icon={IconBrandFacebook} label={t('connected-through', 'Connected through')}>
+            {data.connectionId
+              ? t('facebook-connection', "erxes's Facebook connection")
+              : t(
+                  'facebook-connection-before',
+                  "Frontline's own login: connect again to move it to erxes's Facebook connection",
+                )}
+          </InfoRow>
+        )}
       </PanelSection>
-      {data.provider === 'telegram' && <TelegramWebhook account={data} />}
-      {data.provider === 'discord' && <DiscordInvite account={data} />}
-      {(data.provider === 'call' || data.provider === 'callpro') && (
+      {canManage && isMeta(data) && <MetaPermissions account={data} />}
+      {canManage && data.provider === 'telegram' && <TelegramWebhook account={data} />}
+      {canManage && data.provider === 'discord' && <DiscordInvite account={data} />}
+      {canManage && (data.provider === 'call' || data.provider === 'callpro') && (
         <PhoneSettings account={data} />
       )}
     </div>

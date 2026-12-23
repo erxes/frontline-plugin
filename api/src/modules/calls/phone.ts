@@ -2,15 +2,20 @@ import type { PluginMember } from '@erxes/plugin-sdk';
 import { ORPCError } from '@orpc/server';
 import { and, desc, eq, inArray, isNotNull, or, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
-import { core, PERMISSIONS } from '#/core.ts';
+import { core } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { type Tx, withOrg } from '#/db/client.ts';
 import { callOperators, calls } from '#/db/calls.ts';
-import { integrationAccounts } from '#/db/integrations.ts';
+import { conversations } from '#/db/inbox.ts';
+import { connectedAccount, integrationAccounts } from '#/db/integrations.ts';
 import { reads, readsWithCore, writesWithCore } from '#/orpc.ts';
 import { call, pbxOf } from '../integrations/providers/call/call.ts';
+import { EXTENSION } from '../integrations/providers/call/lines.ts';
 import { pbxAction, pbxFailed } from '../integrations/providers/call/pbx.ts';
 import { openSecret } from '../integrations/secrets.ts';
-import { hasCallWith } from './calls.ts';
+import { tagIdsOf } from '../inbox/shared.ts';
+import { callCountWith } from './calls.ts';
+import { IceServer, turnIceServers } from './turn.ts';
 
 /**
  * The softphone core mounts on every page (`floatingWidget`): the member's SIP lines, the
@@ -26,7 +31,12 @@ const operatorLines = (tx: Tx, member: PluginMember, where: SQL) =>
     .from(callOperators)
     .innerJoin(integrationAccounts, eq(integrationAccounts.id, callOperators.accountId))
     .where(
-      and(eq(callOperators.userId, member.userId), eq(integrationAccounts.provider, 'call'), where),
+      and(
+        connectedAccount,
+        eq(callOperators.userId, member.userId),
+        eq(integrationAccounts.provider, 'call'),
+        where,
+      ),
     )
     .orderBy(integrationAccounts.name);
 
@@ -44,10 +54,13 @@ const lineFor = (member: PluginMember, accountId: string) =>
 
 /**
  * The lines the caller's softphone signs in to: each extension with a SIP password, on the PBX's
- * WebRTC socket (`wss://<host>/ws`, the UCM's HTTPS port), relayed through the PBX's TURN server
- * when it has one.
+ * WebRTC socket (`wss://<host>/ws`, the UCM's HTTPS port).
  */
 const lines = reads(PERMISSIONS.callView)
+  .route({
+    summary:
+      'List your softphone lines: each PBX extension with its SIP password and WebSocket URL',
+  })
   .input(z.object({}))
   .output(
     z.array(
@@ -57,13 +70,6 @@ const lines = reads(PERMISSIONS.callView)
         extension: z.string(),
         password: z.string(),
         webSocketUrl: z.string(),
-        iceServers: z.array(
-          z.object({
-            urls: z.string(),
-            username: z.string().optional(),
-            credential: z.string().optional(),
-          }),
-        ),
       }),
     ),
   )
@@ -71,9 +77,10 @@ const lines = reads(PERMISSIONS.callView)
     const rows = await operatorLines(tx, member, isNotNull(callOperators.sipSecret));
 
     return rows.flatMap(({ operator, account }) => {
-      if (!operator.sipSecret) return [];
+      // An extension saved before extensions were checked can be anything; it can't sign in.
+      if (!operator.sipSecret || !EXTENSION.test(operator.extension)) return [];
 
-      const { config, secret } = call.open(account).account;
+      const { config } = call.open(account).account;
 
       return {
         accountId: account.id,
@@ -81,18 +88,19 @@ const lines = reads(PERMISSIONS.callView)
         extension: operator.extension,
         password: openSecret(member.orgId, operator.sipSecret, SipSecret).password,
         webSocketUrl: `wss://${config.host}/ws`,
-        iceServers: config.turnUrl
-          ? [
-              {
-                urls: config.turnUrl,
-                username: config.turnUsername || undefined,
-                credential: secret.turnPassword || undefined,
-              },
-            ]
-          : [],
       };
     });
   });
+
+/**
+ * The ICE servers the softphone dials and answers through: the install's Cloudflare TURN
+ * credentials, which expire, so the softphone asks again well before they do. Apart from the
+ * lines, whose refetch would sign the phone in again.
+ */
+const iceServers = readsWithCore(PERMISSIONS.callView, z.object({}), turnIceServers)
+  .route({ summary: 'Get the TURN servers your softphone calls through; their credentials expire' })
+  .output(z.array(IceServer))
+  .handler(({ context: { fromCore } }) => fromCore);
 
 const PbxAccounts = z.object({
   account: z
@@ -130,6 +138,9 @@ const extensions = readsWithCore(
       }));
   },
 )
+  .route({
+    summary: "List the PBX's other extensions you can transfer a call to, with their status",
+  })
   .output(z.array(z.object({ extension: z.string(), name: z.string(), status: z.string() })))
   .handler(({ context: { fromCore } }) => fromCore);
 
@@ -175,14 +186,19 @@ const transfer = writesWithCore(
     return { extension: input.extension };
   },
 )
+  .route({ summary: 'Transfer the call you are on to another extension of the same PBX' })
   .output(z.object({ extension: z.string() }))
   .handler(({ context: { fromCore } }) => fromCore);
 
 /**
  * The caller's latest call that is ringing or on, by the member or their extension, with the
- * conversation its notes go to. Null until the PBX reports it.
+ * conversation its notes go to and that conversation's tags. Null until the PBX reports it.
  */
 const current = reads(PERMISSIONS.callView)
+  .route({
+    summary:
+      'Get your call ringing or on at a PBX, with its conversation; null until the PBX reports it',
+  })
   .input(z.object({ accountId: z.string() }))
   .output(
     z
@@ -191,6 +207,7 @@ const current = reads(PERMISSIONS.callView)
         conversationId: z.string(),
         customerId: z.string(),
         customerPhone: z.string(),
+        tagIds: z.array(z.string()),
       })
       .nullable(),
   )
@@ -203,8 +220,10 @@ const current = reads(PERMISSIONS.callView)
         conversationId: calls.conversationId,
         customerId: calls.customerId,
         customerPhone: calls.customerPhone,
+        tagIds: tagIdsOf,
       })
       .from(calls)
+      .innerJoin(conversations, eq(conversations.id, calls.conversationId))
       .where(
         and(
           eq(calls.accountId, input.accountId),
@@ -237,18 +256,27 @@ const customerName = async (member: PluginMember, { customerId }: { customerId: 
   return /\p{L}/u.test(name) ? name : null;
 };
 
-/** Who is on a call, by name, for a phone that shows only the number: a call the caller sees. */
+/**
+ * Who is on a call, for a phone that shows only the number: their name, and how many calls with
+ * them the member may know of, this one too. Only for a customer of a call the member sees.
+ */
 const caller = readsWithCore(
   PERMISSIONS.callView,
   z.object({ customerId: z.string() }),
   customerName,
 )
-  .output(z.object({ name: z.string().nullable() }))
+  .route({
+    summary:
+      "Get the name of a customer you have a call with, null when it's only a number, and your calls with them",
+  })
+  .output(z.object({ name: z.string().nullable(), calls: z.number() }))
   .handler(async ({ input, context: { tx, member, fromCore } }) => {
-    if (!(await hasCallWith(tx, member, input.customerId)))
+    const callCount = await callCountWith(tx, member, input.customerId);
+
+    if (callCount === 0)
       throw new ORPCError('NOT_FOUND', { message: 'No call of yours is with this customer' });
 
-    return { name: fromCore };
+    return { name: fromCore, calls: callCount };
   });
 
-export const phoneProcedures = { lines, extensions, transfer, current, caller };
+export const phoneProcedures = { lines, iceServers, extensions, transfer, current, caller };

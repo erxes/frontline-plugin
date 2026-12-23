@@ -38,12 +38,17 @@ export const unique = () => randomBytes(3).toString('hex');
 export const recordPanel = (page: Page) => page.locator('aside[data-record-side-panel]');
 
 /**
- * Waits for the page called `name`: the last crumb of its header, its one heading. A link
- * keeps the page it leaves on screen until the next one renders, so text both pages show
- * proves nothing about where the browser is.
+ * Waits for the page called `name`: the last crumb of its header, the breadcrumb's link marked
+ * as the current page. A link keeps the page it leaves on screen until the next one renders, so
+ * text both pages show proves nothing about where the browser is.
  */
 export const expectPage = (page: Page, name: string) =>
-  expect(page.getByRole('heading', { level: 1, name, exact: true })).toBeVisible();
+  expect(
+    page
+      .getByRole('navigation', { name: 'Breadcrumb' })
+      .locator('[aria-current="page"]')
+      .getByRole('link', { name, exact: true }),
+  ).toBeVisible();
 
 /** A list page with record `id` of `contentType` open in core's side panel, or a new one drafted. */
 export const recordPath = (list: string, contentType: string, id = 'new') =>
@@ -57,7 +62,10 @@ export const confirmDelete = async (page: Page) => {
   await confirm.getByRole('button', { name: 'Delete' }).click();
 };
 
-/** Creates a channel, with `memberName` in it when given, and leaves it open in the side panel. */
+/**
+ * Creates a channel without its starter messenger and pipeline, with `memberName` in it when
+ * given, and leaves its settings open inside it, at its integrations.
+ */
 export const createChannel = async (page: Page, memberName?: string) => {
   const channel = `Support ${unique()}`;
   const panel = recordPanel(page);
@@ -66,40 +74,19 @@ export const createChannel = async (page: Page, memberName?: string) => {
   await panel.getByLabel('Name').fill(channel);
 
   if (memberName) {
-    await panel.getByPlaceholder('Search members').fill(memberName);
-    await panel.getByRole('option', { name: memberName }).click();
+    // Members are picked from the list behind Add; a click back in the draft closes it.
+    await panel.getByRole('button', { name: 'Add', exact: true }).click();
+    await page.getByPlaceholder('Members', { exact: true }).fill(memberName);
+    await page.getByRole('option', { name: memberName }).click();
+    await panel.getByLabel('Name').click();
   }
 
+  await panel.getByRole('switch', { name: 'Website messenger' }).click();
+  await panel.getByRole('switch', { name: 'Ticket pipeline' }).click();
   await panel.getByRole('button', { name: 'Create channel' }).click();
-  await expect(panel.getByRole('link', { name: /Manage channel pipelines/ })).toBeVisible();
+  await expect(page).toHaveURL(/\/frontline\/settings\/channels\/[^/]+\/integrations$/);
 
   return channel;
-};
-
-/** Creates a channel, with `memberName` in it when given, and opens its pipelines list. */
-export const openChannelPipelines = async (page: Page, memberName?: string) => {
-  const channel = await createChannel(page, memberName);
-
-  await recordPanel(page)
-    .getByRole('link', { name: /Manage channel pipelines/ })
-    .click();
-  await expect(page.getByText('No pipelines yet')).toBeVisible();
-
-  return channel;
-};
-
-/** Drafts a pipeline in core's side panel from the list's header and saves it into the record. */
-export const createPipeline = async (page: Page, name = `Returns ${unique()}`) => {
-  const panel = recordPanel(page);
-
-  await page.getByRole('button', { name: 'Create pipeline' }).click();
-  // The draft replaces whatever record the panel held, whose fields also match Name.
-  await expect(panel.getByRole('button', { name: 'Create pipeline' })).toBeVisible();
-  await panel.getByLabel('Name').fill(name);
-  await panel.getByRole('button', { name: 'Create pipeline' }).click();
-  await expect(panel.getByRole('button', { name: `Name ${name}` })).toBeVisible();
-
-  return name;
 };
 
 /**
@@ -159,13 +146,25 @@ const sessionOf = async (api: ReturnType<typeof coreClient>) => {
   return { token, apiUrl };
 };
 
+/**
+ * Readies a browser context for a test: counts its requests for `expectAccessible`, and answers
+ * Google Fonts with nothing. Web's lazy stylesheet `@import`s Inter from there and its page loads
+ * once that stylesheet does, so a slow answer from Google left the page blank until the timeout.
+ */
+const prepare = async (context: BrowserContext) => {
+  trackRequests(context);
+  await context.route(/^https:\/\/fonts\.(googleapis|gstatic)\.com\//, (route) =>
+    route.fulfill({ contentType: 'text/css', body: '' }),
+  );
+};
+
 export const test = base.extend<{
   api: ReturnType<typeof coreClient>;
   newMember: NewMember;
   plugin: string;
 }>({
   context: async ({ context }, use) => {
-    trackRequests(context);
+    await prepare(context);
     await use(context);
   },
   api: async ({ page, baseURL }, use) => {
@@ -188,7 +187,7 @@ export const test = base.extend<{
 
       const context = await browser.newContext({ baseURL, colorScheme });
 
-      trackRequests(context);
+      await prepare(context);
       contexts.push(context);
 
       const page = await context.newPage();
@@ -264,6 +263,7 @@ type MessengerConfig = {
   welcome?: string;
   knowledgeBaseTopicId?: string;
   ticketPipelineIds?: string[];
+  requireAuth?: boolean;
 };
 
 /**
@@ -313,8 +313,11 @@ export const INBOX = '/frontline/inbox';
 
 /** Opens `select` and picks `option` in it. */
 export const pick = async (page: Page, select: Locator, option: string) => {
+  const choice = page.getByRole('option', { name: option, exact: true });
+
   await select.click();
-  await page.getByRole('option', { name: option, exact: true }).click();
+  await choice.click();
+  await expect(choice).toBeHidden();
 };
 
 /** Narrows the list with the filter bar: `field` is one of `option`. */
@@ -343,21 +346,22 @@ export const moveByKeys = async (handle: Locator, key: string, item: string, to:
 };
 
 /**
- * Adds a website messenger to `channel` from the inbox's header, which opens its settings page,
+ * Adds a website messenger to `channel` from the inbox's header, which opens its page on Install,
  * and returns its key.
  */
 export const addMessenger = async (page: Page, channel: string) => {
   const panel = recordPanel(page);
   const name = `Website ${unique()}`;
 
-  await page.getByRole('button', { name: 'Add messenger' }).first().click();
+  // The inbox opens the new messenger's panel only when it is empty; the panel's own URL always does.
+  await page.goto(recordPath(INBOX, 'frontline:integration'));
   await pick(page, panel.getByRole('combobox', { name: 'Channel' }), channel);
   await panel.getByLabel('Name').fill(name);
   await panel.getByLabel('Welcome message').fill('Hi, how can we help?');
   await panel.getByRole('button', { name: 'Add messenger' }).click();
   await expect(page).toHaveURL(/\/frontline\/inbox\/messengers\/[\w-]+$/);
 
-  // The key is 32 random bytes, base64url, in the Install card's script line.
+  // The key is 32 random bytes, base64url, in the Install section's script line.
   const install = page.getByLabel('Messenger install code');
 
   await expect(install).toContainText('/widget/messenger.js?key=');

@@ -1,10 +1,10 @@
 import { eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { tickets } from '#/db/tickets.ts';
 import { writes } from '#/orpc.ts';
 import { changeEvents, publish, snapshot } from './events.ts';
-import { signalTickets, Ticket, ticketById, ticketsFor } from './shared.ts';
+import { signalTickets, Ticket, seenTicket, ticketsFor } from './shared.ts';
 
 /**
  * Adds the caller to the ticket's followers or takes them off, in SQL, so two members following
@@ -12,6 +12,7 @@ import { signalTickets, Ticket, ticketById, ticketsFor } from './shared.ts';
  * doesn't apply.
  */
 const follow = writes(PERMISSIONS.channelView)
+  .route({ summary: 'Follow or unfollow a ticket, to hear or stop hearing of its changes' })
   .input(z.object({ id: z.string(), following: z.boolean() }))
   .output(Ticket)
   .handler(async ({ input: { id, following }, context: { tx, member } }) => {
@@ -30,7 +31,7 @@ const follow = writes(PERMISSIONS.channelView)
     // Who follows a ticket is the team's: its screens refetch, the customer's tab has nothing new.
     await signalTickets(tx, member, []);
 
-    return ticketById(tx, member, id);
+    return seenTicket(tx, member, id);
   });
 
 export const followProcedures = { follow };

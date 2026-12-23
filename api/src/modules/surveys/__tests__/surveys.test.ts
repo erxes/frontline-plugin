@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vite-plus/test';
 import { z } from 'zod';
 import type * as CoreModule from '#/core.ts';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { serve } from '#/test/http.ts';
 import { clientAs } from '#/test/member.ts';
 
@@ -147,7 +147,12 @@ describe('surveys', () => {
   it('sends a survey to a messenger visitor, takes their vote and opens its ticket', async () => {
     const owner = clientAs('org-sv-send');
     const channel = await owner.channels.create({ name: 'Support', memberIds: ['teammate'] });
-    const teammate = clientAs('org-sv-send', [PERMISSIONS.inboxView, ...agent], 'teammate');
+
+    const teammate = clientAs(
+      'org-sv-send',
+      [PERMISSIONS.inboxView, PERMISSIONS.inboxAll, ...agent],
+      'teammate',
+    );
 
     const { publicKey } = await owner.integrations.create({
       channelId: channel.id,
@@ -214,9 +219,24 @@ describe('surveys', () => {
 
     expect(await vote(['nope'])).toBe(400);
     expect(await vote([good?.id, bad?.id])).toBe(400);
+    expect(await vote([])).toBe(204);
+    await expect(owner.surveys.results({ id: survey.id })).resolves.toEqual({
+      voterCount: 1,
+      options: {},
+    });
     expect(await vote([bad?.id])).toBe(204);
     // A second vote replaces the first and opens no second ticket.
     expect(await vote([bad?.id])).toBe(204);
+
+    const counts = { voterCount: 1, options: { [bad?.id ?? '']: 1 } };
+
+    await expect(owner.surveys.results({ id: survey.id })).resolves.toEqual(counts);
+    await expect(owner.surveys.list({})).resolves.toMatchObject({
+      surveys: [
+        { id: elsewhere.id, voterCount: 0, options: {} },
+        { id: survey.id, ...counts },
+      ],
+    });
 
     expect(Shown.parse((await messenger.get(`/surveys/${sent.id}`, token)).body)).toMatchObject({
       optionIds: [bad?.id],

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { clientAs } from '#/test/member.ts';
 
 describe('response templates', () => {
@@ -40,6 +40,19 @@ describe('response templates', () => {
     await expect(owner.responseTemplates.get({ id: greeting.id })).rejects.toMatchObject({
       code: 'NOT_FOUND',
     });
+  });
+
+  it('searches and returns the visible words in imported replies', async () => {
+    const owner = clientAs('org-rt-html');
+    const { id: channelId } = await owner.channels.create({ name: 'Returns' });
+    await owner.responseTemplates.create({
+      channelId,
+      name: 'Reply',
+      content: '<p>Returns&nbsp;&amp; exchanges &#39;today&#39;</p>',
+    });
+    await owner.responseTemplates.create({ channelId, name: 'Welcome', content: '<p>Hello</p>' });
+    const result = await owner.responseTemplates.list({ channelId, search: 'Returns & exchanges' });
+    expect(result.templates).toMatchObject([{ content: "Returns & exchanges 'today'" }]);
   });
 
   it("narrows templates by the filter bar's rules and searches the content's words", async () => {

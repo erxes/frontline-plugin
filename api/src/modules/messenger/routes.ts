@@ -11,22 +11,14 @@ import { voteRoutes } from '../surveys/votes.ts';
 import { integrationChanges } from './adapter.ts';
 import { articleRoutes } from './articles.ts';
 import { fileRoutes } from './files.ts';
-import { messengerOf, tokenOf, visitorOf } from './session.ts';
+import { messengerOf, tokenFor, tokenOf, visitorOf } from './session.ts';
 import { streaming, subscribe } from './stream.ts';
 import { ticketRoutes } from './tickets.ts';
 import { asVisitor, messengerIntegration, threadRoutes, visitorConversations } from './threads.ts';
 import { Identity, signedCustomer } from './identity.ts';
 import { visitorView } from './view.ts';
-import {
-  fillIn,
-  newVisitor,
-  recordVisit,
-  saveVisitorData,
-  setOnline,
-  supportersOf,
-  verify,
-  VisitorData,
-} from './visitors.ts';
+import { fillIn, newVisitor, recordVisit, setOnline, supportersOf, verify } from './visitors.ts';
+import { saveVisitorData, VisitorData } from './visitorData.ts';
 
 const Connect = VisitorData.extend({
   key: z.string().min(1).max(200),
@@ -38,9 +30,16 @@ const Connect = VisitorData.extend({
 
 export type { Identity } from './identity.ts';
 
-export type { VisitorConversation, VisitorMessage, VisitorMessages } from './threads.ts';
+export type { VisitorData } from './visitorData.ts';
 
-export type { TicketForms, VisitorTicket } from './tickets.ts';
+export type {
+  VisitorConversation,
+  VisitorMessage,
+  VisitorMessages,
+  VisitorSend,
+} from './threads.ts';
+
+export type { TicketForms, VisitorNewTicket, VisitorTicket } from './tickets.ts';
 
 export type { ArticleReactions } from '../knowledgebase/reactions.ts';
 
@@ -129,17 +128,22 @@ const connect = async (req: Request, res: Response) => {
 
     const anonymous = async () => kept ?? (await newVisitor(found));
 
+    const filled =
+      !signed && input.identity ? await fillIn(await anonymous(), input.identity) : null;
+
     const visitor = signed
       ? await verify(kept, found, signed)
-      : input.identity
-        ? await fillIn(await anonymous(), input.identity)
-        : await anonymous();
+      : (filled?.visitor ?? (await anonymous()));
 
-    await recordVisit(visitor, { browser: input.browser, remoteAddress: req.ip }, true);
+    await recordVisit(
+      visitor,
+      { browser: input.browser, remoteAddress: req.ip, ...filled?.taken },
+      true,
+    );
     await saveVisitorData(visitor, input);
 
     const reply: Connected = {
-      token: visitor === known && input.token ? input.token : await tokenOf(visitor),
+      token: visitor === known ? await tokenFor(visitor, input.token) : await tokenOf(visitor),
       identified: visitor.identified,
       messenger: messengerView(shown),
       conversations: await visitorConversations(visitor),
@@ -205,8 +209,10 @@ const stream = async (req: Request, res: Response) => {
     }
 
     const stop = await subscribe(visitor.orgId, visitor.customerId, ({ id, event }) => {
+      // Merged into another customer: the browser opens the stream again, which follows the merge.
+      if (event === 'merged') res.end();
       // Until the stream opens, the messenger's first read covers what happens.
-      if (res.headersSent) res.write(`event: ${event}\ndata: ${JSON.stringify({ id })}\n\n`);
+      else if (res.headersSent) res.write(`event: ${event}\ndata: ${JSON.stringify({ id })}\n\n`);
     });
 
     const online = setOnline(visitor, true);
@@ -260,6 +266,7 @@ export const messengerRoutes = () => {
   router.get('/conversations', threadRoutes.conversations);
   router.get('/conversations/:id/messages', threadRoutes.conversationMessages);
   router.post('/messages', sendIpLimit, threadRoutes.send);
+  router.post('/faq/:id', sendIpLimit, threadRoutes.ask);
   router.post('/conversations/:id/read', threadRoutes.markRead);
   router.post('/conversations/:id/typing', threadRoutes.typing);
   router.post('/conversations/:id/person', threadRoutes.askForPerson);

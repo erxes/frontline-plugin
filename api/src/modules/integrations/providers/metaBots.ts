@@ -1,16 +1,23 @@
 import { randomUUID } from 'node:crypto';
 import type { PluginMember } from '@erxes/plugin-sdk';
 import { ORPCError } from '@orpc/server';
-import { eq, getTableColumns, sql } from 'drizzle-orm';
+import { and, eq, getTableColumns, sql } from 'drizzle-orm';
 import { createSelectSchema } from 'drizzle-zod';
 import { z } from 'zod';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { type Tx, uniqueViolation, withOrg } from '#/db/client.ts';
-import { integrationAccounts } from '#/db/integrations.ts';
-import { BOT_ACCOUNT_INDEX, BotMenuItem, IceBreaker, metaBots } from '#/db/meta.ts';
+import { connectedAccount, integrationAccounts } from '#/db/integrations.ts';
+import {
+  BOT_ACCOUNT_INDEX,
+  BotMenuItem,
+  IceBreaker,
+  META_PROVIDERS,
+  type MetaProvider,
+  metaBots,
+} from '#/db/meta.ts';
 import { logger } from '#/logger.ts';
 import { reads, writes, writesWithCore } from '#/orpc.ts';
-import { askMeta, metaAccount } from './meta.ts';
+import { askMeta, metaAccount } from './metaGraph.ts';
 import { clearProfile, pushProfile } from './metaProfile.ts';
 
 const { orgId, ...botColumns } = getTableColumns(metaBots);
@@ -23,7 +30,7 @@ const Bot = createSelectSchema(metaBots, {
   .omit({ orgId: true })
   .extend({
     accountName: z.string(),
-    provider: z.enum(['facebook', 'instagram']),
+    provider: z.enum(META_PROVIDERS),
   });
 
 const botRows = (tx: Tx) =>
@@ -31,10 +38,13 @@ const botRows = (tx: Tx) =>
     .select({
       ...botColumns,
       accountName: integrationAccounts.name,
-      provider: sql<'facebook' | 'instagram'>`${integrationAccounts.provider}`,
+      provider: sql<MetaProvider>`${integrationAccounts.provider}`,
     })
     .from(metaBots)
-    .innerJoin(integrationAccounts, eq(integrationAccounts.id, metaBots.accountId))
+    .innerJoin(
+      integrationAccounts,
+      and(connectedAccount, eq(integrationAccounts.id, metaBots.accountId)),
+    )
     .$dynamic();
 
 const botById = async (tx: Tx, id: string) => {
@@ -50,7 +60,6 @@ const Settings = z.object({
   persistentMenu: z.array(BotMenuItem).max(20),
   iceBreakers: z.array(IceBreaker).max(4),
   getStartedText: z.string().trim().max(30).nullable(),
-  greeting: z.string().trim().max(160).nullable(),
 });
 
 /** What a bot Meta took records. */
@@ -66,6 +75,7 @@ const botFor = (member: PluginMember, id: string) =>
 
 /** The organisation's bots, by name. */
 const list = reads(PERMISSIONS.integrationView)
+  .route({ summary: "List your organization's Facebook and Instagram bots by name" })
   .output(z.object({ bots: z.array(Bot) }))
   .handler(async ({ context: { tx } }) => ({
     bots: await botRows(tx).orderBy(metaBots.name, metaBots.id),
@@ -73,6 +83,7 @@ const list = reads(PERMISSIONS.integrationView)
 
 /** One bot. */
 const get = reads(PERMISSIONS.integrationView)
+  .route({ summary: 'Get one Facebook or Instagram bot' })
   .input(z.object({ id: z.string() }))
   .output(Bot)
   .handler(({ input, context: { tx } }) => botById(tx, input.id));
@@ -104,6 +115,10 @@ const create = writesWithCore(
     return { id };
   },
 )
+  .route({
+    summary:
+      'Set up a bot on a Facebook page or Instagram account; Meta saves its profile first, one bot per page',
+  })
   .output(Bot)
   .handler(async ({ input, context: { tx, member, fromCore } }) => {
     await tx
@@ -125,7 +140,7 @@ const create = writesWithCore(
   });
 
 /**
- * Changes the bot's menu, ice breakers, button label or greeting. Meta takes them first, outside
+ * Changes the bot's menu, ice breakers or button label. Meta takes them first, outside
  * the transaction, so Meta's refusal changes nothing.
  */
 const update = writesWithCore(
@@ -137,6 +152,9 @@ const update = writesWithCore(
     await askMeta(pushProfile(bot.provider, token, { ...bot, ...settings }));
   },
 )
+  .route({
+    summary: "Change a bot's menu, ice breakers or button label; saved at Meta first",
+  })
   .output(Bot)
   .handler(async ({ input: { id, ...settings }, context: { tx } }) => {
     await tx
@@ -160,6 +178,7 @@ const sync = writesWithCore(
     );
   },
 )
+  .route({ summary: "Save a bot's profile at Meta again and mark it healthy or broken" })
   .output(Bot)
   .handler(async ({ input, context: { tx, fromCore: error } }) => {
     await tx
@@ -175,6 +194,7 @@ const sync = writesWithCore(
  * doesn't keep the bot: it is removed anyway and logged.
  */
 const remove = writes(PERMISSIONS.integrationManage)
+  .route({ summary: 'Remove a bot and clear its profile at Meta' })
   .input(z.object({ id: z.string() }))
   .output(z.object({ id: z.string() }))
   .handler(async ({ input, context: { tx, afterCommit } }) => {

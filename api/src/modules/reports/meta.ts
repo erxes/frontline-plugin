@@ -1,13 +1,12 @@
 import { and, count, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { conversations, integrations, messages } from '#/db/inbox.ts';
-import { channelMembers } from '#/db/schema.ts';
-import { compileFilter } from '@erxes/plugin-sdk/filter';
+import { compileFilter } from '../filter.ts';
 import { reads } from '#/orpc.ts';
-import { membership, seenBy } from '../channels/access.ts';
-import { conversationFilter } from '../inbox/conversations.ts';
-import { COMMENT_THREAD } from '../integrations/providers/metaWebhook.ts';
+import { visibleIntegrations } from '../inbox/shownIn.ts';
+import { conversationFilter } from '../inbox/conversationFilter.ts';
+import { COMMENT_THREAD } from '../integrations/threads.ts';
 import { Count, countWhere, dayOf, everyDay, ReportInput, TOP, within } from './shared.ts';
 
 const MetaReport = z.object({
@@ -59,17 +58,19 @@ const sum = <Row>(rows: Row[], pick: (row: Row) => number) =>
  * comments under posts, in total and by day.
  */
 export const metaReport = reads(PERMISSIONS.inboxView)
+  .route({
+    summary:
+      'Report Facebook and Instagram chats, messages and post comments from/to (ISO date-times) by day in an IANA timeZone',
+  })
   .input(ReportInput)
   .output(MetaReport)
   .handler(async ({ input: range, context: { tx, member } }) => {
     const theirs = tx
       .select({ id: conversations.id })
       .from(conversations)
-      .innerJoin(integrations, eq(integrations.id, conversations.integrationId))
-      .leftJoin(channelMembers, membership(member, conversations.channelId))
+      .innerJoin(visibleIntegrations(member), eq(integrations.id, conversations.integrationId))
       .where(
         and(
-          seenBy(member, conversations.channelId),
           compileFilter(conversationFilter(member), range.filter, { me: member.userId }),
           inArray(integrations.kind, ['facebook', 'instagram']),
         ),

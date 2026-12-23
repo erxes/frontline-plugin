@@ -2,10 +2,11 @@ import type { Locator } from '@playwright/test';
 import {
   addMessenger,
   createChannel,
-  createPipeline,
   expect,
+  Id,
   INBOX,
-  openChannelPipelines,
+  messengerIn,
+  pluginApi,
   recordPanel,
   test,
   unique,
@@ -21,23 +22,24 @@ const typeDay = async (field: Locator, day: string) => {
 };
 
 test('a member makes a ticket from the open conversation, which shows it and which it links back to', async ({
+  api,
   page,
   plugin,
   request,
   newMember,
 }) => {
   // The teammate answers the inbox but can't file tickets.
-  const teammate = await newMember(['frontline.inbox.view']);
-  const channel = await openChannelPipelines(page, teammate.fullName);
-  const pipeline = await createPipeline(page);
+  const teammate = await newMember(['frontline.inbox.view', 'frontline.inbox.view_all']);
+  const rpc = await pluginApi(api, request);
+  const channel = { name: `Support ${unique()}`, memberIds: [teammate.id] };
+  const { id: channelId } = await rpc('channels/create', channel, Id);
+  const pipeline = `Returns ${unique()}`;
+  await rpc('pipelines/create', { channelId, name: pipeline }, Id);
+  const key = await messengerIn(rpc, {}, channelId);
   const panel = recordPanel(page);
   const suffix = unique();
   const name = `Ada ${suffix}`;
   const question = `Where is my parcel ${suffix}`;
-
-  await page.goto(INBOX);
-
-  const key = await addMessenger(page, channel);
 
   const visitor = await visitorOf(request, plugin, key, {
     email: `ada-${suffix}@e2e.test`,
@@ -70,10 +72,12 @@ test('a member makes a ticket from the open conversation, which shows it and whi
   await panel.getByRole('button', { name: 'Create ticket' }).click();
   await expect(panel.getByRole('button', { name: `Name ${question}` })).toBeVisible();
 
-  // The header shows the conversation's ticket, which opens in core's panel and links back.
+  // The header counts the conversation's tickets and lists them; one opens in core's panel and
+  // links back.
   await panel.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(panel).toBeHidden();
-  await header.getByRole('button', { name: `Open ticket ${question}` }).click();
+  await header.getByRole('button', { name: 'Tickets: 1' }).click();
+  await page.getByRole('button', { name: `Open ticket ${question}` }).click();
   await expect(panel.getByRole('button', { name: `Name ${question}` })).toBeVisible();
   await panel.getByRole('link', { name: 'Open in the inbox', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`conversationId=${conversationId}`));
@@ -117,14 +121,13 @@ test('a conversation opens on its own page with its customer and status, resolve
   await page.getByRole('option', { name: 'Resolve' }).click();
   await expect(page.getByText('Resolved', { exact: true })).toBeVisible();
 
+  // Its page has the Data Extensions fields core keeps; the inbox shows the customer in core's
+  // panel instead.
+  await page.getByRole('tab', { name: 'Fields' }).click();
+  await expect(page.getByRole('tabpanel', { name: 'Fields' })).toBeVisible();
+
   await page.getByRole('link', { name: /Open in the inbox/ }).click();
   await expect(page).toHaveURL(new RegExp(`conversationId=${conversationId}`));
-
-  // The inbox opens the same record in core's panel, with the custom fields core keeps.
-  await page.getByRole('button', { name: 'Details and properties' }).click();
-  await expect(recordPanel(page).getByText(name).first()).toBeVisible();
-  await page.getByRole('tab', { name: 'Properties' }).click();
-  await expect(page.getByRole('tabpanel', { name: 'Properties' })).toBeVisible();
 
   // A member without the inbox permission reads none of it.
   const outsider = await newMember(['frontline.channel.view']);

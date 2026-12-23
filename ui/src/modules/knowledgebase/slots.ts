@@ -6,7 +6,6 @@ import {
   ArticleDetailSlot,
   ArticleTitleSlot,
 } from './ArticlePanel.tsx';
-import { ArticleNew } from './ArticleNew.tsx';
 import { CategoryNew } from './CategoryNew.tsx';
 import { CategoryActions, CategoryDetail, CategoryTitle } from './CategoryPanel.tsx';
 import { TopicNew } from './TopicNew.tsx';
@@ -30,7 +29,6 @@ export const Article = {
   Title: ArticleTitleSlot,
   Actions: ArticleActions,
   Detail: ArticleDetailSlot,
-  New: ArticleNew,
 };
 
 export { ArticleContent };

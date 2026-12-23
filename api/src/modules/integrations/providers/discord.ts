@@ -2,11 +2,14 @@ import { enqueueJob } from '@erxes/plugin-sdk';
 import { ORPCError } from '@orpc/server';
 import { RouteBases, Routes } from 'discord-api-types/v10';
 import { z } from 'zod';
-import { JOBS, PERMISSIONS } from '#/core.ts';
+import { JOBS } from '#/core.ts';
+import { reportSoon } from '../catalog.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { writesWithCore } from '#/orpc.ts';
 import { attachedFile } from '#/modules/files.ts';
 import { AccountRefused, defineProvider } from '../provider.ts';
 import { providerApi } from '../providerApi.ts';
+import { botText } from './botText.ts';
 import { Account, Into, intoChannel, saveAccount } from '../store.ts';
 
 const Secret = z.object({ token: z.string() });
@@ -66,7 +69,8 @@ export const discord = defineProvider({
     body.set(
       'payload_json',
       JSON.stringify({
-        content: message.text,
+        // Discord shows markdown, so a bot's answer goes as written.
+        content: botText(message, { markdown: true }),
         attachments: files.map((file, id) => ({ id, filename: file.name })),
         ...(message.quotedId && {
           message_reference: { message_id: message.quotedId, fail_if_not_exists: false },
@@ -89,6 +93,11 @@ export const discord = defineProvider({
       { method: emojis.includes(emoji) ? 'PUT' : 'DELETE' },
     );
   },
+  typing: {
+    everyMs: 8000,
+    show: ({ secret }, threadId) =>
+      rest(secret.token, Routes.channelTyping(threadId), { method: 'POST' }),
+  },
 });
 
 /**
@@ -110,6 +119,7 @@ const connect = writesWithCore(
       });
     }),
 )
+  .route({ summary: "Connect a Discord bot by its token from Discord's developer portal" })
   .output(Account)
   .handler(
     async ({
@@ -117,9 +127,12 @@ const connect = writesWithCore(
       context: {
         tx,
         member,
+        afterCommit,
         fromCore: [bot, application],
       },
     }) => {
+      afterCommit(() => reportSoon(member.orgId));
+
       const account = await saveAccount(
         tx,
         member,

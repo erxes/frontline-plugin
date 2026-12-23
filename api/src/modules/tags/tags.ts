@@ -1,14 +1,14 @@
 import { type ORPCErrorConstructorMap, ORPCError } from '@orpc/server';
-import { and, asc, eq, getTableColumns, ilike, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, getTableColumns, ilike, inArray, or, sql } from 'drizzle-orm';
 import { createInsertSchema, createSelectSchema, createUpdateSchema } from 'drizzle-zod';
 import { z } from 'zod';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { type Tx, uniqueViolation } from '#/db/client.ts';
 import { TAG_NAME_INDEX, TAG_TYPES, tags } from '#/db/tags.ts';
 import { forms } from '#/db/forms.ts';
 import { tickets } from '#/db/tickets.ts';
 import { reads, writes } from '#/orpc.ts';
-import { Color, Title } from '../fields.ts';
+import { Color, Title, Ids } from '../fields.ts';
 import { compileFilter, type FilterFields } from '@erxes/plugin-sdk/filter';
 import { FilterInput, likeText } from '../filter.ts';
 import { inOrder } from '../integrations/provider.ts';
@@ -17,7 +17,12 @@ const { orgId, ...tagColumns } = getTableColumns(tags);
 
 const Tag = createSelectSchema(tags).omit({ orgId: true });
 
-const refine = { name: () => Title, colorCode: () => Color.nullable() };
+const refine = {
+  groupName: () => z.string().trim().max(100),
+  description: () => z.string().trim().max(1000),
+  name: () => Title,
+  colorCode: () => Color.nullable(),
+};
 
 const tagErrors = {
   TAG_NAME_TAKEN: {
@@ -45,6 +50,12 @@ const tagById = async (tx: Tx, id: string) => {
   return row;
 };
 
+export const TagChange = z.object({
+  ids: Ids,
+  tagId: z.string().min(1),
+  action: z.enum(['add', 'remove']),
+});
+
 /** Refuses ids that aren't tags of `type`, so a record holds only real tags. */
 export const assertTags = async (tx: Tx, type: (typeof TAG_TYPES)[number], ids: string[]) => {
   if (ids.length === 0) return;
@@ -59,6 +70,8 @@ export const assertTags = async (tx: Tx, type: (typeof TAG_TYPES)[number], ids: 
 };
 
 const TAG_FILTER: FilterFields = {
+  'subject.groupName': { type: 'select', expr: tags.groupName },
+  'subject.description': { type: 'text', expr: tags.description },
   'subject.name': { type: 'text', expr: tags.name },
   'subject.type': { type: 'select', expr: tags.type },
   'subject.createdBy': { type: 'member', expr: tags.createdBy },
@@ -68,11 +81,16 @@ const TAG_FILTER: FilterFields = {
 /**
  * The tags of one type, or every type for the settings page, by name, narrowed by the filter
  * bar, as core's `tags.list` gives them so erxes-ui's tag pickers and filters take the query. A
- * member who reads channels or works the inbox reads them, since both tag what they see.
+ * member who reads channels, works the inbox or sees calls reads them, since each tags what they
+ * see: a call's tags are its conversation's.
  */
-const TAG_READERS = [PERMISSIONS.channelView, PERMISSIONS.inboxView];
+const TAG_READERS = [PERMISSIONS.channelView, PERMISSIONS.inboxView, PERMISSIONS.callView];
 
 const list = reads(TAG_READERS)
+  .route({
+    summary:
+      'List tags of one type (ticket, conversation or form) or all, by name, searched and filtered',
+  })
   .input(z.object({ type: z.enum(TAG_TYPES).optional(), ...FilterInput }))
   .output(z.object({ data: z.array(Tag) }))
   .handler(async ({ input, context: { tx, member } }) => ({
@@ -82,24 +100,32 @@ const list = reads(TAG_READERS)
       .where(
         and(
           input.type ? eq(tags.type, input.type) : undefined,
-          input.search ? ilike(tags.name, likeText(input.search)) : undefined,
+          input.search
+            ? or(
+                ilike(tags.name, likeText(input.search)),
+                ilike(tags.groupName, likeText(input.search)),
+                ilike(tags.description, likeText(input.search)),
+              )
+            : undefined,
           compileFilter(TAG_FILTER, input.filter, { me: member.userId }),
         ),
       )
-      .orderBy(asc(sql`lower(${tags.name})`), tags.type),
+      .orderBy(asc(sql`lower(${tags.groupName})`), asc(sql`lower(${tags.name})`), tags.type),
   }));
 
 const get = reads(TAG_READERS)
+  .route({ summary: 'Get one tag by id' })
   .input(z.object({ id: z.string() }))
   .output(Tag)
   .handler(({ input, context: { tx } }) => tagById(tx, input.id));
 
 const create = writes(PERMISSIONS.settingsManage)
+  .route({ summary: 'Create a tag of a type with a name unique to it and an optional colour' })
   .errors(tagErrors)
   .input(
     createInsertSchema(tags, refine)
-      .pick({ type: true, name: true, colorCode: true })
-      .partial({ colorCode: true }),
+      .pick({ type: true, name: true, groupName: true, description: true, colorCode: true })
+      .partial({ groupName: true, description: true, colorCode: true }),
   )
   .output(Tag)
   .handler(async ({ input, context: { tx, member }, errors }) => {
@@ -115,10 +141,11 @@ const create = writes(PERMISSIONS.settingsManage)
   });
 
 const update = writes(PERMISSIONS.settingsManage)
+  .route({ summary: "Edit a tag's name, group, description or colour" })
   .errors(tagErrors)
   .input(
     createUpdateSchema(tags, refine)
-      .pick({ name: true, colorCode: true })
+      .pick({ name: true, groupName: true, description: true, colorCode: true })
       .extend({ id: z.string() }),
   )
   .output(Tag)
@@ -131,6 +158,7 @@ const update = writes(PERMISSIONS.settingsManage)
 
 /** Deletes the tags and takes them off every ticket and form, in one transaction. */
 const remove = writes(PERMISSIONS.settingsManage)
+  .route({ summary: 'Delete tags and take them off every ticket and form' })
   .input(z.object({ ids: z.array(z.string()).min(1).max(500) }))
   .output(z.object({ ids: z.array(z.string()) }))
   .handler(async ({ input, context: { tx } }) => {

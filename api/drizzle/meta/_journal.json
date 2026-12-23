@@ -302,6 +302,174 @@
       "when": 1795090471065,
       "tag": "0044_message_queued_at",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1795416933144,
+      "tag": "0045_contact_merges",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1795430433998,
+      "tag": "0046_core_facebook_connection",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1795498037361,
+      "tag": "0047_integration_agent",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1795498163184,
+      "tag": "0048_message_blocks",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1795618737900,
+      "tag": "0049_reply_policy",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1795688865145,
+      "tag": "0050_customer_pictures",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1795691048787,
+      "tag": "0051_agent_take_back",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1795850664168,
+      "tag": "0052_record_fields",
+      "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1796166857457,
+      "tag": "0053_form_conversations",
+      "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1796703807393,
+      "tag": "0054_integration_accounts",
+      "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1796813251602,
+      "tag": "0055_meta_bot_no_greeting",
+      "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1796892343772,
+      "tag": "0056_customer_agents",
+      "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1796903773989,
+      "tag": "0057_call_shared_customers",
+      "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1796922342939,
+      "tag": "0058_agent_carried",
+      "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1796973580349,
+      "tag": "0059_meta_private_replies",
+      "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1797229977877,
+      "tag": "0060_one_account_per_channel",
+      "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1797233051176,
+      "tag": "0061_public_tickets",
+      "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1797235213959,
+      "tag": "0062_open_paper_doll",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1797236990585,
+      "tag": "0063_high_abomination",
+      "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1797244682074,
+      "tag": "0064_ticket_sla_started_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1797303669967,
+      "tag": "0065_tired_toad_men",
+      "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1797329145356,
+      "tag": "0066_salty_vision",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1797400933448,
+      "tag": "0067_form_text_from_html",
+      "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1797407111277,
+      "tag": "0068_tracked_values",
+      "breakpoints": true
     }
   ]
 }

@@ -5,7 +5,7 @@ const SETTINGS = '/frontline/settings';
 
 /** Opens the page's Add sheet with `button`, fills its Name and creates the row. */
 const addNamed = async (page: Page, button: string, name: string) => {
-  await page.getByRole('button', { name: button }).click();
+  await page.getByRole('button', { name: button }).first().click();
   const sheet = page.getByRole('dialog');
 
   await sheet.getByLabel('Name', { exact: true }).fill(name);
@@ -38,33 +38,46 @@ test('the owner adds, finds and deletes tags', async ({ page }) => {
   await expect(page.getByRole('row', { name: new RegExp(tag) })).toBeHidden();
 });
 
+test('core’s Settings open Frontline’s at its channels, where an admin adds integrations', async ({
+  page,
+}) => {
+  await page.goto('/settings');
+  await page.getByRole('link', { name: 'Frontline', exact: true }).click();
+  await expect(page).toHaveURL(`${SETTINGS}/channels`);
+  await expect(page.getByRole('button', { name: 'Create channel' }).first()).toBeVisible();
+});
+
 test('the sidebar opens every Frontline page, and Settings opens its own sidebar', async ({
   page,
 }) => {
-  // Each link, its page and the page's heading. Tickets is headed by its first pipeline.
-  const pages: [string, string, string?][] = [
+  // Each link, its page and the page's heading, and the group it folds under. Tickets is headed by
+  // its first pipeline.
+  const pages: [string, string, string?, string?][] = [
     ['Inbox', '/frontline/inbox', 'Inbox'],
     ['Tickets', '/frontline/tickets'],
     ['Forms', '/frontline/forms', 'Forms'],
     ['Surveys', '/frontline/surveys', 'Surveys'],
-    ['Knowledge Base', '/frontline/knowledgebase', 'Knowledge Base'],
+    ['Knowledge base', '/frontline/knowledgebase', 'Knowledge base'],
     ['Help centers', '/frontline/help-centers', 'Help centers'],
-    ['Overview', '/frontline/reports', 'Overview'],
-    ['History', '/frontline/calls/history', 'Call history'],
+    ['Overview', '/frontline/reports', 'Overview', 'Reports'],
+    ['History', '/frontline/calls/history', 'Call history', 'Calls'],
     ['Queues', '/frontline/calls/queues', 'Queues'],
   ];
 
   const settings = {
     Tags: `${SETTINGS}/tags`,
-    Integrations: `${SETTINGS}/integrations`,
     Channels: `${SETTINGS}/channels`,
   };
 
   await page.goto('/frontline/tickets');
 
-  for (const [name, path, heading] of pages) {
-    // A link with unread items says how many: "Inbox 12 unread".
-    await page.getByRole('link', { name: new RegExp(`^${name}( \\d+ unread)?$`) }).click();
+  for (const [name, path, heading, group] of pages) {
+    // A folded group opens before its link shows; it stays open on its own pages.
+
+    if (group) await page.getByRole('button', { name: group, exact: true }).click();
+
+    // A link with counts says how many: "Inbox 12 unread", "History 14 calls".
+    await page.getByRole('link', { name: new RegExp(`^${name}( \\d+ (unread|calls?))?$`) }).click();
     await expect(page).toHaveURL(new RegExp(`${path}(/|\\?|$)`));
 
     if (heading) await expectPage(page, heading);
@@ -86,18 +99,18 @@ test('the sidebar opens every Frontline page, and Settings opens its own sidebar
   // link stays in frontline's settings, so the app's tab never keeps a page that leaves the app.
   await page.goto(`${SETTINGS}/departments`);
   await expect(page).toHaveURL(`${SETTINGS}/channels`);
-  await page.getByRole('link', { name: 'Branches and departments', exact: true }).click();
+  await page.getByRole('link', { name: 'Structure', exact: true }).click();
   await expect(page).toHaveURL('/settings/structure');
 
   await page.goto(`${SETTINGS}/ticket-properties`);
   await expect(page).toHaveURL(`${SETTINGS}/channels`);
-  await page.getByRole('link', { name: 'Ticket properties', exact: true }).click();
-  await expect(page).toHaveURL('/settings/properties/frontline.ticket');
+  await page.getByRole('link', { name: 'Ticket fields', exact: true }).click();
+  await expect(page).toHaveURL('/settings/data-model/fields/frontline.ticket');
 
   // A record's address without its id opens the channels, not a blank page.
   await page.goto(`${SETTINGS}/response-templates`);
   await expect(page).toHaveURL(`${SETTINGS}/channels`);
-  await expect(page.getByRole('button', { name: 'Create channel' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Create channel' }).first()).toBeVisible();
 
   // The knowledge base under its spelled-out name opens it, and an unknown page the inbox.
   await page.goto('/frontline/knowledge-base');
@@ -110,7 +123,9 @@ test('the sidebar opens every Frontline page, and Settings opens its own sidebar
     'channels/c-1/pipelines/p-1/statuses': `${SETTINGS}/pipelines/p-1`,
     'channels/c-1/forms/create': '/frontline/forms',
     'channels/c-1/surveys/s-1': '/frontline/surveys/s-1',
-    'config/meta': `${SETTINGS}/integrations`,
+    // Accounts live in core's Integrations now; frontline's old pages for them open the channels.
+    'config/meta': `${SETTINGS}/channels`,
+    accounts: `${SETTINGS}/channels`,
   };
 
   for (const [from, to] of Object.entries(old)) {
@@ -137,9 +152,9 @@ test('a channel member reads the settings, and a member without frontline permis
 
   await stranger.page.goto(`${SETTINGS}/tags`);
   await expect(
-    // Tags label conversations too, so the inbox's readers read them.
+    // Tags label conversations and so calls too, so the inbox's and calls' readers read them.
     stranger.page.getByText(
-      'You need the frontline.channel.view or frontline.inbox.view permission',
+      'You need the frontline.channel.view or frontline.inbox.view or frontline.call.view permission',
     ),
   ).toBeVisible();
 });

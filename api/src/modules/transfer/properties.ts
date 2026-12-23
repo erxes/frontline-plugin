@@ -1,55 +1,39 @@
-import { type CustomValue, type Field, groupApplies } from '@erxes/core-contract';
-import { core, TICKET_TIMELINE } from '#/core.ts';
+import { type DataExtensionField, groupApplies } from '@erxes/core-contract';
+import type { JSONType } from 'zod';
+import { ticketOption } from '../tickets/conditions.ts';
+import { type TicketField, ticketFieldsOf } from '../tickets/properties.ts';
 import { labelledOf, refuse, tickOf } from './shared.ts';
 
 /**
- * Core's ticket fields, in their order, each with the pipelines its group applies to, asked for
- * only when the file has a Properties column. Fields are each organisation's own, so they share
- * one column, as a form's answers do.
+ * Core's ticket fields, asked for only when the file has a Properties column. Fields are each
+ * organisation's own, so they share one column, as a form's answers do.
  */
-export const ticketFieldsFor = async (orgId: string, wanted: boolean) => {
-  if (!wanted) return [];
+export const ticketFieldsFor = async (orgId: string, wanted: boolean) =>
+  wanted ? ticketFieldsOf(orgId) : [];
 
-  const client = core.forOrg(orgId);
-
-  const [fields, groups] = await Promise.all([
-    client.fields.list({ contentType: TICKET_TIMELINE }),
-    client.fieldGroups.list({ contentType: TICKET_TIMELINE }),
-  ]);
-
-  const appliesTo = new Map(groups.data.map((group) => [group.id, group.appliesTo]));
-
-  return fields.data.map((field) => ({
-    ...field,
-    appliesTo: appliesTo.get(field.groupId ?? '') ?? {},
-  }));
-};
-
-type TicketField = Awaited<ReturnType<typeof ticketFieldsFor>>[number];
-
-const textOf = (value: CustomValue) => {
-  if (Array.isArray(value)) return value.join(', ');
+const textOf = (value: JSONType): string => {
+  if (Array.isArray(value)) return value.map(textOf).join(', ');
 
   if (typeof value === 'boolean') return value ? 'yes' : 'no';
 
-  return String(value);
+  return typeof value === 'object' && value !== null ? JSON.stringify(value) : String(value);
 };
 
 /** A ticket's field values as `Label: value` items. */
-export const propertyCells = (fields: Field[], values: Record<string, CustomValue>) =>
+export const propertyCells = (fields: DataExtensionField[], values: Record<string, JSONType>) =>
   fields.flatMap((field) => {
     const value = values[field.id];
 
-    return value === undefined ? [] : [`${field.label}: ${textOf(value)}`];
+    return value === undefined || value === null ? [] : [`${field.label}: ${textOf(value)}`];
   });
 
-const LIST_TYPES: ReadonlySet<string> = new Set(['multiselect', 'check', 'list']);
+const NUMBER_TYPES: ReadonlySet<string> = new Set(['number', 'percent', 'rating']);
 
-/** One field's value from its text, by the field's type; empty clears it. */
-const valueOf = (field: Field, text: string): CustomValue | null => {
+/** One field's value from its text, by the field's type; empty clears it. Core checks the rest. */
+const valueOf = (field: DataExtensionField, text: string): JSONType => {
   if (!text) return null;
 
-  if (field.type === 'number') {
+  if (NUMBER_TYPES.has(field.type)) {
     const number = Number(text);
 
     if (Number.isNaN(number)) throw refuse(`${field.label} is a number, not ${text}`);
@@ -59,12 +43,18 @@ const valueOf = (field: Field, text: string): CustomValue | null => {
 
   if (field.type === 'boolean') return tickOf(text, field.label);
 
-  return LIST_TYPES.has(field.type) ? text.split(/,\s*/).filter(Boolean) : text;
+  const option = (raw: string) => ticketOption(field.options, raw)?.value ?? raw;
+
+  if (field.type === 'select') return option(text);
+
+  if (field.type === 'multiSelect') return text.split(/,\s*/).filter(Boolean).map(option);
+
+  return field.type === 'textList' ? text.split(/,\s*/).filter(Boolean) : text;
 };
 
 /**
  * A Properties cell as a patch of the values of the fields `pipelineId` shows, for core's
- * `fields.check`, so two pipelines' fields with one label don't mix.
+ * `dataValues.check`, so two pipelines' fields with one label don't mix.
  */
 export const propertyPatchOf = (cell: string, fields: TicketField[], pipelineId: string) =>
   Object.fromEntries(

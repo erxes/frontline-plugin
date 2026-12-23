@@ -12,6 +12,10 @@ export const widgetScript = (name: string, query: Record<string, string> = {}) =
   return `${config.publicUrl}/widget/${name}.js${search ? `?${search}` : ''}`;
 };
 
+/** The page that shows a form on its own, to share as a link: on the widgets domain when one is set. */
+export const formPageUrl = (key: string, code: string) =>
+  `${config.widgetsDomain ?? config.publicUrl}/forms/${encodeURIComponent(key)}/${encodeURIComponent(code)}`;
+
 /** The kind of key that opens an organisation's form embeds, its `targetId` the organisation. */
 const ORGANIZATION_KEY = 'organization';
 

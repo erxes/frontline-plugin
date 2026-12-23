@@ -40,7 +40,12 @@
           "sender": { "id": "page-1" },
           "recipient": { "id": "psid-1" },
           "timestamp": 1763180000003,
-          "message": { "mid": "m_echo", "is_echo": true, "text": "Sent from the page" }
+          "message": {
+            "mid": "m_echo",
+            "is_echo": true,
+            "app_id": "test-meta-app",
+            "text": "Sent from the page"
+          }
         }
       ]
     }

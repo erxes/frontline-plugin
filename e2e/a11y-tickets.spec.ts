@@ -1,5 +1,7 @@
+import { z } from 'zod';
 import {
   createChannel,
+  expect,
   expectAccessible,
   Id,
   INBOX,
@@ -13,6 +15,7 @@ import {
   unique,
   visitorOf,
 } from './fixtures.ts';
+import { channelSections } from './channelSettings.ts';
 
 /*
  * The channels, pipelines, tickets and settings screens through axe, in light and dark, by
@@ -38,9 +41,43 @@ test('a channel and its members', async ({ page }) => {
   await page.goto(recordPath(`${SETTINGS}/channels`, 'frontline:channel'));
   await expectAccessible(page, panel.getByLabel('Name'));
   await createChannel(page);
-  await expectAccessible(page, panel.getByRole('link', { name: /Manage channel members/ }));
-  await panel.getByRole('link', { name: /Manage channel members/ }).click();
+  await expectAccessible(page, channelSections(page));
+  await channelSections(page).getByRole('link', { name: 'Members' }).click();
+  await expectAccessible(page, page.getByRole('link', { name: 'Manage channel members' }));
+  await page.getByRole('link', { name: 'Manage channel members' }).click();
   await expectAccessible(page, page.getByRole('combobox', { name: 'Role: Admin' }));
+});
+
+test('channel account health opens for account viewers only', async ({
+  page,
+  api,
+  request,
+  newMember,
+}) => {
+  const viewer = await newMember(['frontline.channel.view']);
+  const rpc = await pluginApi(api, request);
+
+  const { id: channelId } = await rpc(
+    'channels/create',
+    { name: unique(), memberIds: [viewer.id] },
+    Id,
+  );
+
+  const phone = `7558${String(Date.now()).slice(-4)}`;
+  await rpc('integrations/callpro/connect', { phone, channelId }, Id);
+  const path = `${SETTINGS}/channels/${channelId}/integrations/callpro`;
+  const name = `Account health for ${phone}`;
+
+  await page.goto(path);
+  const health = page.getByRole('button', { name });
+  await expectAccessible(page, health);
+  await health.click();
+  await expectAccessible(page, recordPanel(page).getByText('Checked at'));
+
+  await viewer.page.goto(path);
+  await expect(viewer.page.getByRole('button', { name: new RegExp(phone) })).toBeVisible();
+  await expect(viewer.page.getByRole('button', { name })).toBeHidden();
+  await expect(viewer.page.getByText('Active', { exact: true })).toBeHidden();
 });
 
 test("a channel's response templates", async ({ page, api, request }) => {
@@ -49,7 +86,7 @@ test("a channel's response templates", async ({ page, api, request }) => {
   const panel = recordPanel(page);
   const content = panel.getByRole('textbox', { name: 'Content' });
 
-  await page.goto(`${SETTINGS}/channels/${id}/response`);
+  await page.goto(`${SETTINGS}/channels/${id}/templates/all`);
   await page.getByRole('button', { name: 'Create response template' }).first().click();
   await panel.getByLabel('Name').fill('Greeting');
   await content.fill('Hello, thanks for writing to us.');
@@ -63,7 +100,7 @@ test("a pipeline's draft and the pipeline it saves", async ({ page, api, request
   const { id } = await rpc('channels/create', { name: `Support ${unique()}` }, Id);
   const panel = recordPanel(page);
 
-  await page.goto(`${SETTINGS}/channels/${id}/pipelines`);
+  await page.goto(`${SETTINGS}/channels/${id}/pipelines/all`);
   await page.getByRole('button', { name: 'Create pipeline' }).first().click();
   await panel.getByLabel('Name').fill(`Returns ${unique()}`);
   await expectAccessible(page, panel.getByLabel('Name'));
@@ -73,7 +110,7 @@ test("a pipeline's draft and the pipeline it saves", async ({ page, api, request
 
 test("a pipeline's statuses, SLA and permissions", async ({ page, api, request }) => {
   const pipeline = await pipelineIn(await pluginApi(api, request));
-  const list = `${SETTINGS}/channels/${pipeline.channelId}/pipelines`;
+  const list = `${SETTINGS}/channels/${pipeline.channelId}/pipelines/all`;
   const panel = recordPanel(page);
 
   await page.goto(recordPath(list, 'frontline:pipeline', pipeline.id));
@@ -85,6 +122,58 @@ test("a pipeline's statuses, SLA and permissions", async ({ page, api, request }
   await panel.getByRole('tab', { name: 'Permissions' }).click();
   await panel.getByRole('switch', { name: 'New is private' }).click();
   await expectAccessible(page, panel.getByText('Who sees it'));
+});
+
+test("a pipeline's public tickets", async ({ page, api, request }) => {
+  const pipeline = await pipelineIn(await pluginApi(api, request));
+  const list = `${SETTINGS}/channels/${pipeline.channelId}/pipelines/all`;
+  const label = `Street ${unique()}`;
+  const recordType = 'frontline.ticket';
+
+  const group = await api.dataFieldGroups.create({
+    recordType,
+    label,
+    code: `street${unique()}`,
+    appliesTo: { pipeline: [pipeline.id] },
+  });
+
+  const key = `street${unique()}`;
+
+  await api.dataFields.create({ recordType, groupId: group.id, key, label, type: 'text' });
+
+  const panel = recordPanel(page);
+  const confirm = page.getByRole('alertdialog').getByRole('button', { name: 'Show publicly' });
+
+  await page.goto(recordPath(list, 'frontline:pipeline', pipeline.id));
+  await panel.getByRole('tab', { name: 'Permissions' }).click();
+  await panel.getByRole('switch', { name: /^Show tickets of/ }).click();
+  await expectAccessible(page, confirm);
+  await confirm.click();
+  await expectAccessible(page, panel.getByText(/\/api\/public\//));
+  await expectAccessible(page, panel.getByRole('switch', { name: `Show ${label} publicly` }));
+});
+
+test("a pipeline's portals and a ticket to show publicly", async ({ page, api, request }) => {
+  const rpc = await pluginApi(api, request);
+  const pipeline = await pipelineIn(rpc);
+  const list = `${SETTINGS}/channels/${pipeline.channelId}/pipelines/all`;
+  const portal = { name: `City app ${unique()}` };
+  const panel = recordPanel(page);
+
+  await api.portals.create(portal);
+  await rpc('pipelines/update', { id: pipeline.id, publicTickets: true }, z.unknown());
+
+  const ticket = await rpc('tickets/create', { pipelineId: pipeline.id, name: 'Light' }, Id);
+
+  await page.goto(recordPath(list, 'frontline:pipeline', pipeline.id));
+  await panel.getByRole('tab', { name: 'Permissions' }).click();
+
+  const customers = { name: `Customers of ${portal.name} file tickets` };
+
+  await panel.getByRole('switch', customers).scrollIntoViewIfNeeded();
+  await expectAccessible(page, panel.getByRole('switch', customers));
+  await page.goto(recordPath('/frontline/tickets', 'frontline:ticket', ticket.id));
+  await expectAccessible(page, panel.getByRole('switch', { name: 'Show publicly' }));
 });
 
 test("a ticket's draft, the ticket it saves and its activity", async ({ page, api, request }) => {
@@ -113,6 +202,14 @@ test("a ticket's comments for its customer", async ({ page, api, request }) => {
   await page.goto(recordPath('/frontline/tickets', 'frontline:ticket', id));
   await panel.getByRole('tab', { name: 'Comments' }).click();
   await expectAccessible(page, panel.getByText('A new zip is on its way.'));
+
+  // On a public ticket, with a comment everyone reads.
+  await rpc('pipelines/update', { id: pipeline.id, publicTickets: true }, Id);
+  await rpc('tickets/addComment', { ticketId: id, body: 'Anyone else?', isPublic: true }, Id);
+  await page.reload();
+  await panel.getByRole('tab', { name: 'Comments' }).click();
+  await panel.getByRole('switch', { name: 'Show publicly' }).click();
+  await expectAccessible(page, panel.getByText('Anyone else?'));
 });
 
 test('a ticket drafted from a conversation', async ({ page, api, plugin, request }) => {
@@ -145,13 +242,19 @@ test('tickets in the list, the board and the table', async ({ page, api, request
   await rpc('pipelines/create', { channelId: pipeline.channelId, name: unique() }, Id);
   await rpc('tickets/create', { pipelineId: pipeline.id, name }, Id);
   await page.goto(`/frontline/tickets?pipeline=${pipeline.id}`);
-  await expectAccessible(page, page.getByRole('region', { name: 'New' }).getByText(name));
+
+  // The row's name: its pickers' screen-reader names hold it too.
+  const row = page.getByRole('region', { name: 'New' }).getByRole('button', {
+    name: new RegExp(`^\\S*\\s?${name}$`),
+  });
+
+  await expectAccessible(page, row);
 
   for (const display of ['Board', 'Table']) {
     await page.getByRole('button', { name: 'Display' }).click();
     await page.getByRole('button', { name: display, exact: true }).click();
     await page.keyboard.press('Escape');
-    await expectAccessible(page, page.getByText(name));
+    await expectAccessible(page, page.getByRole('button', { name, exact: true }));
   }
 });
 
@@ -160,17 +263,16 @@ test('tags and their sheet', async ({ page }) => {
   const tag = `VIP ${unique()}`;
 
   await page.goto(`${SETTINGS}/tags`);
-  await page.getByRole('button', { name: 'Add tag' }).click();
+  await page.getByRole('button', { name: 'Add tag' }).first().click();
   await sheet.getByLabel('Name', { exact: true }).fill(tag);
   await expectAccessible(page, sheet.getByLabel('Name', { exact: true }));
   await sheet.getByRole('button', { name: 'Create' }).click();
   await expectAccessible(page, page.getByRole('row', { name: new RegExp(tag) }));
 });
 
-test('the integrations, and a Telegram bot drafted', async ({ page }) => {
-  await page.goto(`${SETTINGS}/integrations`);
-  await expectAccessible(page, page.getByRole('button', { name: 'Connect' }));
-  await page.getByRole('button', { name: 'Connect' }).click();
-  await page.getByRole('menuitem', { name: 'Telegram bot' }).click();
+test("Telegram's accounts in core's Integrations, and a Telegram bot drafted", async ({ page }) => {
+  await page.goto('/settings/integrations/frontline.telegram?tab=accounts');
+  await expectAccessible(page, page.getByRole('button', { name: 'Connect', exact: true }));
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
   await expectAccessible(page, recordPanel(page).getByLabel('Bot token'));
 });

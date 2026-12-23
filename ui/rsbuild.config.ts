@@ -10,7 +10,9 @@ import { SHARED } from 'erxes-ui/federation';
 
 export default defineConfig({
   plugins: [
-    pluginReact(),
+    // Web's released build shares react/jsx-runtime but not jsx-dev-runtime, so dev compiles JSX
+    // as production does; web reloads on a change instead of Fast Refresh.
+    pluginReact({ swcReactOptions: { development: false }, fastRefresh: false }),
     // The React Compiler memoizes components and hooks; it runs on our source before SWC.
     pluginBabel({
       include: /[\\/]src[\\/]/,
@@ -37,6 +39,22 @@ export default defineConfig({
   output: { assetPrefix: 'auto' },
   dev: { assetPrefix: true, lazyCompilation: false },
   server: { port: Number(process.env.UI_PORT) || 3099, cors: { origin: '*' } },
-  // src/styles.css: the plugin's own Tailwind utilities.
-  tools: { postcss: (_options, { addPlugins }) => addPlugins(tailwindcss()) },
+  tools: {
+    // src/styles.css: the plugin's own Tailwind utilities.
+    postcss: (_options, { addPlugins }) => addPlugins(tailwindcss()),
+    // `?url` on a script or a wasm binary emits it as a file of its own and gives its address,
+    // as an AudioWorklet module and its binary need (softphone/microphone.ts).
+    rspack: {
+      module: {
+        rules: [
+          {
+            test: /\.(?:js|wasm)$/,
+            resourceQuery: /[?&]url(?:&|=|$)/,
+            type: 'asset/resource',
+            generator: { filename: 'static/media/[name].[contenthash:8][ext]' },
+          },
+        ],
+      },
+    },
+  },
 });

@@ -1,4 +1,4 @@
-import { sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { check, jsonb, text, timestamp, unique } from 'drizzle-orm/pg-core';
 import { id, stamps, table } from './table.ts';
 
@@ -16,7 +16,7 @@ export const PROVIDERS = [
   'callpro',
 ] as const;
 
-export const ACCOUNT_STATUSES = ['healthy', 'broken'] as const;
+export const ACCOUNT_STATUSES = ['healthy', 'broken', 'disconnected'] as const;
 
 /** One account is connected once per organisation. A second connect fails with 23505. */
 export const ACCOUNT_EXTERNAL_INDEX = 'frontline_integration_accounts_org_provider_external_key';
@@ -39,6 +39,13 @@ export const integrationAccounts = table(
     config: jsonb().$type<Record<string, unknown>>().notNull().default({}),
     /** Tokens and passwords, sealed by `sealSecret` (`modules/integrations/secrets.ts`). */
     secret: text().notNull(),
+    /**
+     * The core connection the account came through (`integrations.usable`): a Facebook page or
+     * Instagram account connected with the organisation's Facebook connection. Its app's secret
+     * checks the account's webhook signatures. Null for other providers, and for pages connected
+     * before frontline used core's connection.
+     */
+    connectionId: text(),
     /** Where a pull left off, such as the last mail uid seen. */
     syncState: jsonb().$type<Record<string, unknown>>().notNull().default({}),
     status: text({ enum: ACCOUNT_STATUSES }).notNull().default('healthy'),
@@ -54,6 +61,21 @@ export const integrationAccounts = table(
       'frontline_integration_accounts_provider_check',
       sql`${t.provider} in ('facebook', 'instagram', 'telegram', 'discord', 'mail', 'call', 'callpro')`,
     ),
-    check('frontline_integration_accounts_status_check', sql`${t.status} in ('healthy', 'broken')`),
+    check(
+      'frontline_integration_accounts_status_check',
+      sql`${t.status} in ('healthy', 'broken', 'disconnected')`,
+    ),
   ],
 );
+
+export const connectedAccount = sql`${integrationAccounts.status} <> 'disconnected'`;
+
+/** Each connect seals with a fresh nonce, so a late job cannot write through a reconnect. */
+export const currentConnection = (
+  row: Pick<typeof integrationAccounts.$inferSelect, 'id' | 'secret'>,
+) =>
+  and(
+    connectedAccount,
+    eq(integrationAccounts.id, row.id),
+    eq(integrationAccounts.secret, row.secret),
+  );

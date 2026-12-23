@@ -15,7 +15,7 @@ const once = <T>(load: () => Promise<T>) => {
 // The pages a sidebar link loads before it's clicked: their routes' `lazy` and the links that
 // point at them share each loader, so the chunk loads once.
 export const inboxPage = once(
-  withText(async () => ({ default: (await import('@/inbox/InboxPage.tsx')).InboxPage })),
+  withText(async () => ({ default: (await import('@/inbox/InboxRoute.tsx')).InboxRoute })),
 );
 
 export const ticketsPage = once(

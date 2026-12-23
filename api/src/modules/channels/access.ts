@@ -3,7 +3,8 @@ import { ORPCError } from '@orpc/server';
 import { and, asc, type Column, eq, inArray, isNotNull, ne, notExists, sql } from 'drizzle-orm';
 import { alias, QueryBuilder } from 'drizzle-orm/pg-core';
 import { PLUGIN } from '#/config.ts';
-import { CHANNEL_EVENTS, CHANNEL_TIMELINE, PERMISSIONS } from '#/core.ts';
+import { CHANNEL_EVENTS, CHANNEL_TIMELINE } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import type { Tx } from '#/db/client.ts';
 import { type CHANNEL_ROLES, channelMembers, channels } from '#/db/schema.ts';
 import { publishEvents, type RecordEvent } from '../events.ts';
@@ -27,6 +28,8 @@ export const askedMember = (orgId: string, userId: string, role = 'member') => {
     can: (action) => all || action === PERMISSIONS.channelView,
     tier: null,
     access: 'full',
+    saas: false,
+    bundles: [],
     canChange: () => true,
   } satisfies PluginMember;
 };
@@ -48,11 +51,11 @@ const owned = alias(channels, 'frontline_owned_channels');
 /**
  * The rows `member` sees, by `channelId`, the channel the query joined their `membership` of:
  * their channels', or every channel's for one who manages them all, but no one else's personal
- * inbox, as `ownsOrShared` says.
+ * inbox, as `ownsOrShared` says. With `ownOnly`, only their channels', whatever their role.
  */
-export const seenBy = (member: PluginMember, channelId: Column) =>
+export const seenBy = (member: PluginMember, channelId: Column, { ownOnly = false } = {}) =>
   and(
-    managesAll(member) ? undefined : isNotNull(channelMembers.userId),
+    managesAll(member) && !ownOnly ? undefined : isNotNull(channelMembers.userId),
     notExists(
       new QueryBuilder()
         .select({ id: owned.id })
@@ -60,6 +63,15 @@ export const seenBy = (member: PluginMember, channelId: Column) =>
         .where(and(eq(owned.id, channelId), ne(owned.ownerId, member.userId))),
     ),
   );
+
+/**
+ * The forms and surveys lists show every channel's only to the organisation's owners and admins,
+ * as the old plugin did. Anyone else sees their own channels', channel managers too, and opens
+ * any other by its link.
+ */
+export const ownersSeeAll = (member: PluginMember) => ({
+  ownOnly: !holdsEveryPermission(member.role),
+});
 
 /** Whether `member` may change the channel whose `membership` row the query joined. */
 export const canChangeSql = (member: PluginMember) =>

@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vite-plus/test';
 import { z } from 'zod';
 import { config } from '#/config.ts';
 import type * as CoreModule from '#/core.ts';
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { createApp } from '#/server.ts';
 import { clientAs } from '#/test/member.ts';
 import { fakeCoreSessions } from '#/test/session.ts';
@@ -14,12 +14,14 @@ const plan = vi.hoisted(() => ({ access: 'full' as 'full' | 'off' | 'read_only' 
 
 vi.mock('#/core.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof CoreModule>();
+  const { ticketFieldCalls } = await import('#/test/coreUnits.ts');
 
   return {
     ...actual,
     core: {
       ...actual.core,
       forOrg: () => ({
+        ...ticketFieldCalls,
         saas: {
           pluginPlan: async () => ({
             saas: true,
@@ -110,13 +112,15 @@ describe('server', () => {
       })
       .parse(await response.json());
 
-    expect(doc.paths['/v1/integrations/meta/posts/create']?.post?.summary).toBe(
-      'Publish a Facebook page post',
+    expect(doc.paths['/v1/integrations/meta/posts/create']?.post?.summary).toMatch(
+      /Publish a post on a Facebook page/,
     );
-    expect(doc.paths['/v1/integrations/meta/posts/comment']?.post?.summary).toBe(
-      'Comment on a Facebook page post or Instagram media',
+    expect(doc.paths['/v1/integrations/meta/posts/comment']?.post?.summary).toMatch(
+      /Comment under a post on a connected Facebook page or Instagram account/,
     );
-    expect(doc.paths['/v1/integrations/accounts/list']?.post?.summary).toMatch(/Facebook pages/);
+    expect(doc.paths['/v1/integrations/accounts/list']?.post?.summary).toMatch(
+      /connected accounts/,
+    );
   });
 
   it('serves the procedures as REST to a member with a session token', async () => {
@@ -221,7 +225,15 @@ describe('server', () => {
       importId: randomUUID(),
       mode: 'create',
       rows: [
-        { rowNumber: 2, values: { name: 'Refund', pipeline: 'Main', priority: 'High' } },
+        {
+          rowNumber: 2,
+          values: {
+            name: 'Refund',
+            pipeline: 'Main',
+            priority: 'High',
+            properties: 'Size: Small; Labels: M, VIP',
+          },
+        },
         { rowNumber: 3, values: { name: 'Late', pipeline: 'Nowhere' } },
         { rowNumber: 4, values: { name: 'Odd', pipeline: 'Main', customer: 'Bob' } },
       ],
@@ -244,7 +256,7 @@ describe('server', () => {
 
     expect(await once()).toEqual(first);
     expect((await owner.tickets.list({ pipelineId: pipeline.id })).tickets).toMatchObject([
-      { name: 'Refund', priority: 3 },
+      { name: 'Refund', priority: 3, propertiesData: { size: 'S', labels: ['M', 'vip'] } },
     ]);
 
     const page = await post('export', {

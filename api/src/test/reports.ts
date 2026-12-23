@@ -1,4 +1,4 @@
-import { PERMISSIONS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { withOrg } from '#/db/client.ts';
 import { conversations } from '#/db/inbox.ts';
 import { clientAs } from '#/test/member.ts';

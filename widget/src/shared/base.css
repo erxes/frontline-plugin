@@ -89,11 +89,17 @@
   outline: none;
 }
 
-/* A panel's scrolling part, which doesn't hand its scroll on to the page behind. */
+/* A panel's scrolling part, which doesn't hand its scroll on to the page behind. It scrolls by
+   wheel, touch and keys without a scrollbar, which would cut into the panel's rounded edge. */
 .fl-scroll {
   flex: 1;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.fl-scroll::-webkit-scrollbar {
+  display: none;
 }
 
 /* On a phone the messenger's and knowledge base's open panel fills the screen, so its own Close

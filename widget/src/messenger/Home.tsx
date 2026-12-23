@@ -1,3 +1,5 @@
+import { botText } from '@frontline/api/messenger/links';
+import { useState } from 'preact/hooks';
 import type { Conversation, Settings } from './api.ts';
 import { hoursOf, statusOf, timeOf } from './hours.ts';
 import { ChatIcon } from '../shared/icons.tsx';
@@ -21,7 +23,15 @@ const Hero = ({ settings }: { settings: Settings }) => {
 
   return (
     <header class="fl-hero">
-      {settings.logo && <img class="fl-logo" src={settings.logo} alt="" />}
+      {settings.logo && (
+        <img
+          key={settings.logo}
+          class="fl-logo"
+          onError={(event) => (event.currentTarget.hidden = true)}
+          src={settings.logo}
+          alt=""
+        />
+      )}
       <h2>{settings.greetingTitle || settings.name}</h2>
       {settings.greetingMessage && <p>{settings.greetingMessage}</p>}
       <div class="fl-team">
@@ -63,7 +73,11 @@ const Chats = ({
           {conversations.map((conversation) => (
             <li key={conversation.id}>
               <button type="button" onClick={() => onOpen(conversation.id)}>
-                <span class="fl-preview">{conversation.content || t('Attachment')}</span>
+                <span class="fl-preview">
+                  {conversation.content
+                    ? botText(conversation.content, (_, label) => label)
+                    : t('Attachment')}
+                </span>
                 <span class="fl-meta">
                   {timeOf(conversation.lastMessageAt, settings.language, t)}
                   {conversation.unreadCount > 0 && (
@@ -80,18 +94,66 @@ const Chats = ({
 };
 
 /**
+ * The messenger's common questions, each a button that asks it. Until the visitor is connected,
+ * `onAsk` is null and the buttons wait; while one is asked, the others wait too.
+ */
+const Questions = ({
+  faq,
+  onAsk,
+}: {
+  faq: Settings['faq'];
+  onAsk: ((id: string) => Promise<void>) | null;
+}) => {
+  const { t, messageOf } = useText();
+  const [asking, setAsking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const ask = (id: string) => {
+    if (!onAsk) return;
+
+    setAsking(true);
+    setError(null);
+    onAsk(id)
+      .catch((failure: unknown) => setError(messageOf(failure)))
+      .finally(() => setAsking(false));
+  };
+
+  return (
+    <div class="fl-card">
+      <h3>{t('Common questions')}</h3>
+      <ul class="fl-list">
+        {faq.map((entry) => (
+          <li key={entry.id}>
+            <button type="button" disabled={!onAsk || asking} onClick={() => ask(entry.id)}>
+              {entry.question}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {error && (
+        <p class="fl-error" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+};
+
+/**
  * The messenger's first page: the greeting, a button to write, the visitor's conversations,
- * their tickets, the help articles, the online hours, the website's own pages and links.
+ * the common questions, their tickets, the help articles, the online hours, the website's own pages and links.
  */
 export const Home = ({
   settings,
   conversations,
   onOpen,
+  onAsk,
   onTab,
 }: {
   settings: Settings;
   conversations: Conversation[];
   onOpen: (id: string | null) => void;
+  onAsk: ((id: string) => Promise<void>) | null;
   onTab: (name: 'tickets' | 'articles') => void;
 }) => {
   const { t } = useText();
@@ -103,6 +165,9 @@ export const Home = ({
       <div class="fl-body">
         {settings.showChat && (
           <Chats settings={settings} conversations={conversations} onOpen={onOpen} />
+        )}
+        {settings.showChat && settings.faq.length > 0 && (
+          <Questions faq={settings.faq} onAsk={onAsk} />
         )}
         {settings.tickets && (
           <button type="button" class="fl-card fl-app" onClick={() => onTab('tickets')}>
