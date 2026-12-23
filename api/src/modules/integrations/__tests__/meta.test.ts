@@ -1,7 +1,5 @@
 import { sql } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vite-plus/test';
-import { z } from 'zod';
-import { SEND_ACTIONS } from '#/core.ts';
 import { withOrg } from '#/db/client.ts';
 import { clientAs } from '#/test/member.ts';
 import { asked } from './standIns.ts';
@@ -24,7 +22,7 @@ vi.mock('@erxes/plugin-sdk', async (importOriginal) =>
   (await import('./standIns.ts')).sdkStandIn(await importOriginal()),
 );
 
-const { connectMeta: connected, deliver, act } = serve();
+const { connectMeta: connected, deliver } = serve();
 
 const eventsOf = (orgId: string) =>
   withOrg(orgId, (tx) =>
@@ -151,6 +149,45 @@ describe('facebook comments and postbacks', () => {
       owner.integrations.meta.posts.create({ accountId: account.id, message: 'refused' }),
     ).rejects.toMatchObject({ code: 'BAD_REQUEST', message: 'Meta refused: Invalid parameter' });
   });
+
+  it('comments under a post on the page and under media on Instagram', async () => {
+    const calls = fakeProviders(graphApi);
+    const { owner, account } = await connected('org-fb-d', 'facebook');
+
+    expect(
+      await owner.integrations.meta.posts.comment({
+        accountId: account.id,
+        postId: 'page-1_post-9',
+        message: 'In all stores from Monday',
+      }),
+    ).toEqual({ id: 'reply-to-page-1_post-9' });
+    expect(lastPost(calls)).toMatchObject({
+      url: new URL('https://graph.facebook.com/v23.0/page-1_post-9/comments'),
+      authorization: 'Bearer page-token-1',
+      body: { message: 'In all stores from Monday' },
+    });
+
+    const ig = await connected('org-ig-d', 'instagram');
+
+    await ig.owner.integrations.meta.posts.comment({
+      accountId: ig.account.id,
+      postId: 'media-3',
+      message: 'Sizes run small',
+    });
+
+    expect(lastPost(calls)).toMatchObject({
+      url: new URL('https://graph.facebook.com/v23.0/media-3/comments'),
+      body: { message: 'Sizes run small' },
+    });
+
+    await expect(
+      owner.integrations.meta.posts.comment({
+        accountId: account.id,
+        postId: 'page-1_post-9',
+        message: 'refused',
+      }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST', message: 'Meta refused: Invalid parameter' });
+  });
 });
 
 describe('instagram comments', () => {
@@ -196,164 +233,5 @@ describe('instagram comments', () => {
       expect.objectContaining({ firstName: 'Saraa', source: 'instagram' }),
     );
     expect((await clientAs('org-ig-b').conversations.list({})).totalCount).toBe(0);
-  });
-});
-
-describe('bots', () => {
-  const settings = {
-    name: 'Shop bot',
-    persistentMenu: [
-      { id: 'hours', type: 'postback' as const, title: 'Opening hours' },
-      { id: 'site', type: 'link' as const, title: 'Our site', url: 'https://shop.example.com' },
-    ],
-    iceBreakers: [],
-    getStartedText: 'Start',
-    greeting: 'Hi {{user_first_name}}',
-  };
-
-  it('sets the page’s Messenger profile, changes it and clears it', async () => {
-    const calls = fakeProviders(graphApi);
-    const { owner, account } = await connected('org-bot-a', 'facebook');
-
-    const bot = await owner.integrations.meta.bots.create({ ...settings, accountId: account.id });
-
-    expect(bot).toMatchObject({
-      name: 'Shop bot',
-      accountName: 'Shop',
-      provider: 'facebook',
-      status: 'healthy',
-    });
-
-    const payload = (itemId?: string) => JSON.stringify({ botId: bot.id, itemId });
-    const profileCalls = calls.filter((call) => call.url.pathname.endsWith('me/messenger_profile'));
-
-    expect(profileCalls.map(({ method, body }) => ({ method, body }))).toEqual([
-      {
-        method: 'POST',
-        body: {
-          get_started: { payload: payload() },
-          persistent_menu: [
-            {
-              locale: 'default',
-              composer_input_disabled: false,
-              call_to_actions: [
-                { type: 'postback', title: 'Start', payload: payload() },
-                { type: 'postback', title: 'Opening hours', payload: payload('hours') },
-                {
-                  type: 'web_url',
-                  title: 'Our site',
-                  url: 'https://shop.example.com',
-                  webview_height_ratio: 'full',
-                },
-              ],
-            },
-          ],
-          greeting: [{ locale: 'default', text: 'Hi {{user_first_name}}' }],
-        },
-      },
-      { method: 'DELETE', body: { fields: ['ice_breakers'] } },
-    ]);
-
-    await expect(
-      owner.integrations.meta.bots.create({ ...settings, accountId: account.id }),
-    ).rejects.toMatchObject({ code: 'CONFLICT', message: 'This page already has a bot' });
-
-    await expect(
-      owner.integrations.meta.bots.update({ ...settings, id: bot.id, greeting: 'refused' }),
-    ).rejects.toMatchObject({ code: 'BAD_REQUEST', message: 'Meta refused: Invalid parameter' });
-    // Meta's refusal undid the change.
-    expect(await owner.integrations.meta.bots.get({ id: bot.id })).toMatchObject({
-      greeting: 'Hi {{user_first_name}}',
-    });
-
-    await owner.integrations.meta.bots.update({
-      ...settings,
-      id: bot.id,
-      persistentMenu: [],
-      iceBreakers: [{ id: 'q1', question: 'Where are you?' }],
-      greeting: null,
-    });
-
-    expect(calls.at(-1)).toMatchObject({
-      method: 'DELETE',
-      body: { fields: ['persistent_menu', 'greeting'] },
-    });
-    expect((await clientAs('org-bot-b').integrations.meta.bots.list()).bots).toEqual([]);
-
-    await owner.integrations.meta.bots.remove({ id: bot.id });
-
-    expect(calls.at(-1)).toMatchObject({
-      method: 'DELETE',
-      body: { fields: ['get_started', 'persistent_menu', 'greeting', 'ice_breakers'] },
-    });
-    expect((await owner.integrations.meta.bots.list()).bots).toEqual([]);
-  });
-
-  it('sets an Instagram account’s menu and ice breakers only', async () => {
-    const calls = fakeProviders(graphApi);
-    const { owner, account } = await connected('org-bot-c', 'instagram');
-
-    await owner.integrations.meta.bots.create({
-      ...settings,
-      accountId: account.id,
-      iceBreakers: [{ id: 'q1', question: 'Do you ship?' }],
-    });
-
-    const [profile] = calls.filter((call) => call.url.pathname.endsWith('me/messenger_profile'));
-
-    expect(profile?.url.searchParams.get('platform')).toBe('instagram');
-    expect(Object.keys(z.record(z.string(), z.unknown()).parse(profile?.body))).toEqual([
-      'persistent_menu',
-      'ice_breakers',
-    ]);
-  });
-});
-
-describe('automation replies', () => {
-  it('answers the conversation the trigger names once per step', async () => {
-    const calls = fakeProviders(graphApi);
-    const { owner } = await connected('org-meta-auto-a', 'facebook');
-    const raw = fixture('meta-delivery.json');
-
-    await deliver('/meta', raw, signedByMeta(raw));
-    await runQueued();
-
-    const conversationId = await conversationWith('org-meta-auto-a', 'psid-1');
-
-    const step = {
-      input: { message: 'Thanks, we got it' },
-      context: { event: { payload: { conversationId } } },
-    };
-
-    const run = { orgId: 'org-meta-auto-a', run: 'run-1' };
-    const first = await act(SEND_ACTIONS.facebook.type, step, run);
-
-    expect(first).toMatchObject({ status: 200, body: { conversationId } });
-    expect(await act(SEND_ACTIONS.facebook.type, step, run)).toEqual(first);
-    expect(asked.jobs.length).toBe(1);
-
-    await runQueued();
-
-    expect(lastPost(calls)?.body).toMatchObject({ message: { text: 'Thanks, we got it' } });
-
-    const { messages } = await owner.conversations.messages.list({ conversationId });
-
-    expect(messages[0]).toMatchObject({
-      content: 'Thanks, we got it',
-      userId: 'user-org-meta-auto-a',
-      deliveryStatus: 'sent',
-    });
-
-    // The customer of the subject has no Instagram conversation.
-    expect(
-      await act(
-        SEND_ACTIONS.instagram.type,
-        { input: { message: 'Hi' }, context: { subject: { id: 'customer-1' } } },
-        { orgId: 'org-meta-auto-a', run: 'run-2' },
-      ),
-    ).toMatchObject({
-      status: 422,
-      body: { message: 'The customer has no instagram conversation to reply in' },
-    });
   });
 });

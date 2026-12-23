@@ -173,4 +173,33 @@ const create = writesWithCore(
   .output(z.object({ id: z.string() }))
   .handler(({ context: { fromCore } }) => fromCore);
 
-export const metaPostProcedures = { list, get, create };
+/** Comments under one of the account's posts or media, text only. */
+const comment = writesWithCore(
+  PERMISSIONS.integrationManage,
+  z.object({
+    accountId: z.string(),
+    postId: z.string().trim().min(1),
+    message: z.string().trim().min(1).max(2200),
+  }),
+  async (member, input) => {
+    const { token } = await accountFor(member, input.accountId);
+
+    return Created.parse(
+      await askMeta(
+        graph(`${input.postId}/comments`, token, {
+          method: 'POST',
+          body: { message: input.message },
+        }),
+      ),
+    );
+  },
+)
+  .route({
+    summary: 'Comment on a Facebook page post or Instagram media',
+    description:
+      "Adds the account's comment under one of its posts; `postId` is a post id from `integrations.meta.posts.list`, and `accountId` an account from `integrations.accounts.list`.",
+  })
+  .output(z.object({ id: z.string() }))
+  .handler(({ context: { fromCore } }) => ({ id: fromCore.id }));
+
+export const metaPostProcedures = { list, get, create, comment };

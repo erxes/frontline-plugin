@@ -113,6 +113,9 @@ describe('server', () => {
     expect(doc.paths['/v1/integrations/meta/posts/create']?.post?.summary).toBe(
       'Publish a Facebook page post',
     );
+    expect(doc.paths['/v1/integrations/meta/posts/comment']?.post?.summary).toBe(
+      'Comment on a Facebook page post or Instagram media',
+    );
     expect(doc.paths['/v1/integrations/accounts/list']?.post?.summary).toMatch(/Facebook pages/);
   });
 
