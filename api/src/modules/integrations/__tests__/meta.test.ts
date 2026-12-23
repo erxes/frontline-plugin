@@ -247,4 +247,3 @@ describe('instagram comments', () => {
     expect((await clientAs('org-ig-b').conversations.list({})).totalCount).toBe(0);
   });
 });
-
