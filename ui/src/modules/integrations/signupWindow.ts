@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { prepareSignup, signUp } from './embeddedSignup.ts';
-import { CLOSE, localOrigin, READY, START, WindowCopy } from './localSignup.ts';
+import { CLOSE, localOrigin, READY, START, WindowCopy } from './signupPopup.ts';
 import './signupWindow.css';
 
 const Start = z.object({
@@ -74,10 +74,18 @@ const disconnected = () => {
   show('Open WhatsApp signup from your erxes window.');
 };
 
+/** The one window this page answers: the address the API wrote in, or the development one. */
+const trustedOrigin = () => {
+  const written = document.querySelector<HTMLMetaElement>('meta[name="signup-opener"]')?.content;
+
+  return written ? decodeURIComponent(written) : localOrigin;
+};
+
 const initialize = () => {
   const opener: unknown = window.opener;
+  const trusted = trustedOrigin();
 
-  if (!localOrigin || location.protocol !== 'https:' || window.top !== window || !isOpener(opener))
+  if (!trusted || location.protocol !== 'https:' || window.top !== window || !isOpener(opener))
     return disconnected();
 
   const timeout = setTimeout(() => {
@@ -88,7 +96,7 @@ const initialize = () => {
   const receive = (event: MessageEvent<unknown>) => {
     const port = event.ports[0];
 
-    if (event.origin !== localOrigin || event.source !== opener || !port) return;
+    if (event.origin !== trusted || event.source !== opener || !port) return;
     const app = Start.safeParse(event.data).data;
 
     if (!app) return;
@@ -104,7 +112,7 @@ const initialize = () => {
   };
 
   window.addEventListener('message', receive);
-  opener.postMessage(READY, localOrigin);
+  opener.postMessage(READY, trusted);
 };
 
 initialize();

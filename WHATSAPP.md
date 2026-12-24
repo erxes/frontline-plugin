@@ -20,6 +20,17 @@ Frontline uses Meta Embedded Signup and Graph API v25.0. Each WhatsApp Business 
 
 Keep the normal `DATA_URL`, `CORE_URL`, `PLUGIN_SECRET` and web configuration from [.env.example](.env.example). In the Meta app, set the callback to `${PUBLIC_URL}/api/public/webhooks/whatsapp`, enter the verify token and subscribe to the WABA `messages` field. Forward the original request body and signature header unchanged. Keep query strings and request bodies out of proxy logs.
 
+### One signup address for many organisations
+
+Meta loads its JavaScript SDK only on domains listed one by one, so an installation that gives each organisation its own subdomain runs signup in a popup at one address. Set both variables and add only that address to **Allowed Domains for the JavaScript SDK**.
+
+| Variable                  | Value                                                                                      |
+| ------------------------- | ------------------------------------------------------------------------------------------ |
+| `WHATSAPP_SIGNUP_ORIGIN`  | The signup site, usually the origin of `PUBLIC_URL`, which serves the signup page          |
+| `WHATSAPP_SIGNUP_OPENERS` | The erxes addresses it answers, comma separated; `https://*.erxes.example` for all of them |
+
+erxes opens `/ui/whatsapp-signup.html?opener=<its address>`. The API writes the address into the page only when it is on the list, and the page takes the request from that window alone. The code returns through a private port to the member's own tab. List only addresses whose pages you control: whoever receives the code can connect the number.
+
 ### Development on localhost
 
 Meta can refuse Facebook login over HTTP even when localhost is an allowed redirect. To keep the current local erxes session, run only signup over HTTPS.
@@ -28,7 +39,7 @@ Meta can refuse Facebook login over HTTP even when localhost is an allowed redir
 2. Serve `/ui/whatsapp-signup.html` on that origin from the UI dev server’s `/whatsapp-signup.html`. Serve its scripts and styles through the same HTTPS origin. Forward the webhook path separately to Frontline. A tunnel that serves only these paths can keep the API’s local `PUBLIC_URL` and use the tunnel origin for Meta’s callback. Update Meta’s allowed domains and callback when the tunnel changes.
 3. In local erxes select **Connect → Open secure signup**. If zrok shows a confirmation, check the domain and choose **Visit Share**. Select **Continue with Meta** in the HTTPS window. Allow popups on both origins. Choose the business and number in Meta, then finish the connection in the original tab.
 
-The development window requires its exact loopback opener. It checks the origin and window, accepts one private message port, and detaches the opener before loading Meta. The one-time code and selected IDs return through that port. The local tab calls the authenticated API. The window receives no erxes session or access token. Production builds omit this window.
+The development window requires its exact loopback opener. It checks the origin and window, accepts one private message port, and detaches the opener before loading Meta. The one-time code and selected IDs return through that port. The local tab calls the authenticated API. The window receives no erxes session or access token. Production builds ignore `PUBLIC_WHATSAPP_LOCAL_ORIGIN`.
 
 ## Connect and reply
 

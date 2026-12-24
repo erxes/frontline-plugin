@@ -71,7 +71,7 @@ const load = () =>
     }
   });
 
-export const prepareSignup = async (app: App) => {
+export const prepareSignup = async (app: Pick<App, 'appId' | 'graphVersion'>) => {
   const sdk = await load();
   sdk.init({ appId: app.appId, version: app.graphVersion, xfbml: false, cookie: false });
 

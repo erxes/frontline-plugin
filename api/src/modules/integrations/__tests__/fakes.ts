@@ -146,6 +146,8 @@ export const serve = () => {
 
   return {
     get,
+    /** A file of the built UI, which the app serves beside `/api`. */
+    ui: (path: string) => fetch(`${base.replace(/\/api$/, '')}/ui${path}`),
     /**
      * Connects `orgId`'s pages through its Facebook connection in core, and gives a channel to
      * the page or the account.

@@ -5,6 +5,7 @@ import { build } from 'vite-plus';
 import { expect, expectAccessible, test } from './fixtures.ts';
 
 const local = 'http://localhost:3500';
+const workspace = 'https://acme.xos.e2e.test';
 const site = 'https://signup.e2e.test';
 const signup = site + '/ui/whatsapp-signup.html';
 const sdk = 'https://connect.facebook.net/en_US/sdk.js';
@@ -27,7 +28,7 @@ const serveSignup = async (context: BrowserContext) => {
       write: false,
       cssMinify: false,
       lib: {
-        entry: { launch: resolve(root, 'localSignup.ts'), popup: resolve(root, 'signupWindow.ts') },
+        entry: { launch: resolve(root, 'signupPopup.ts'), popup: resolve(root, 'signupWindow.ts') },
         formats: ['es'],
         fileName: (_, name) => name + '.js',
         cssFileName: 'theme',
@@ -48,43 +49,48 @@ const serveSignup = async (context: BrowserContext) => {
   }
 
   const html = await readFile(resolve(root, 'signupWindow.html'), 'utf8');
-  await context.route(signup, (route) =>
-    route.fulfill({
+  await context.route(signup + '?*', (route) => {
+    const opener = new URL(route.request().url()).searchParams.get('opener');
+    const written = opener === workspace ? encodeURIComponent(workspace) : '';
+
+    return route.fulfill({
       contentType: 'text/html',
       body: html.replace(
         '</head>',
-        '<link rel="stylesheet" href="/theme.css"><script type="module" src="/popup.js"></script></head>',
+        `${written && `<meta name="signup-opener" content="${written}">`}<link rel="stylesheet" href="/theme.css"><script type="module" src="/popup.js"></script></head>`,
       ),
-    }),
-  );
-  await context.route(/^http:\/\/localhost:350[01]\/$/, (route) =>
-    route.fulfill({
-      contentType: 'text/html',
-      body: `<button>Open secure signup</button><output></output>
+    });
+  });
+  await context.route(
+    /^(http:\/\/localhost:350[01]|https:\/\/[a-z]+\.xos\.e2e\.test)\/$/,
+    (route) =>
+      route.fulfill({
+        contentType: 'text/html',
+        body: `<button>Open secure signup</button><output></output>
         <script type="module">
-          import { localSignup } from '/launch.js';
+          import { popupSignup } from '/launch.js';
           const output = document.querySelector('output');
           const app = { appId: '123', configId: '456', graphVersion: 'v25.0' };
           const copy = { title: 'WhatsApp Business', description: 'Select a number', loading: 'Loading',
             open: 'Continue with Meta', reopen: 'Retry', help: 'Finish in Meta', cancelled: 'Cancelled', failed: 'Failed' };
           document.querySelector('button').onclick = async () => {
             try {
-              const result = await localSignup('${site}', app, copy, new AbortController().signal);
+              const result = await popupSignup('${site}', app, copy, new AbortController().signal);
               output.textContent = JSON.stringify(result);
             } catch (error) {
               output.textContent = error.reason ?? 'cancelled';
             }
           };
         </script>`,
-    }),
+      }),
   );
 };
 
-const openSignup = async (page: Page) => {
+const openSignup = async (page: Page, opener = local) => {
   const opened = page.waitForEvent('popup');
   await page.getByRole('button', { name: 'Open secure signup' }).click();
   const popup = await opened;
-  await expect(popup).toHaveURL(signup);
+  await expect(popup).toHaveURL(`${signup}?opener=${encodeURIComponent(opener)}`);
 
   return popup;
 };
@@ -125,13 +131,44 @@ test('localhost can reopen HTTPS signup and receive the grant only on its privat
   await expect.poll(() => popup.isClosed()).toBe(true);
 });
 
+test('an HTTPS workspace gets its grant from the one signup address, and no other site does', async ({
+  context,
+  page,
+}) => {
+  await serveSignup(context);
+  await context.route(sdk, (route) =>
+    route.fulfill({
+      contentType: 'application/javascript',
+      body: `window.FB={init(){},login(callback) {
+        callback({authResponse:{code:'single-use'}});
+        window.dispatchEvent(new MessageEvent('message',{origin:'https://www.facebook.com',data:{
+          type:'WA_EMBEDDED_SIGNUP',event:'FINISH',data:{waba_id:'12'}
+        }}));
+      }};
+      window.fbAsyncInit();`,
+    }),
+  );
+  await page.goto(workspace);
+  const popup = await openSignup(page, workspace);
+  await popup.getByRole('button', { name: 'Continue with Meta' }).click();
+  await expect(page.getByRole('status')).toHaveText('{"code":"single-use","wabaId":"12"}');
+
+  await page.goto('https://other.xos.e2e.test');
+  const refused = await openSignup(page, 'https://other.xos.e2e.test');
+  // This development build still waits for localhost, then gives up.
+  await expect(refused.getByRole('status')).toContainText('from your erxes window', {
+    timeout: 20_000,
+  });
+  await expect(refused.getByRole('button')).toBeHidden();
+});
+
 test('the signup page refuses a direct visit and reports a blocked window or unavailable SDK', async ({
   context,
   page,
 }) => {
   await serveSignup(context);
   await context.route(sdk, (route) => route.abort());
-  await page.goto(signup);
+  await page.goto(signup + '?direct');
   await expect(page.getByRole('button')).toBeHidden();
   await expect(page.getByRole('status')).toContainText('from your erxes window');
   await page.goto('http://localhost:3501');

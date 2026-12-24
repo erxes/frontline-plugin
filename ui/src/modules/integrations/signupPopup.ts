@@ -5,7 +5,8 @@ export const READY = 'frontline:whatsapp-ready';
 export const START = 'frontline:whatsapp-start';
 export const CLOSE = 'frontline:whatsapp-close';
 
-// Only a development build can return a code to one explicitly trusted loopback origin.
+// Only a development build can return a code to one explicitly trusted loopback origin. Every
+// other opener is HTTPS and on the API's list (api opener.ts).
 const configured: unknown = import.meta.env.DEV
   ? import.meta.env.PUBLIC_WHATSAPP_LOCAL_ORIGIN
   : undefined;
@@ -36,20 +37,23 @@ export class SignupWindowError extends Error {
 }
 
 /** Only this attempt's HTTPS window gets a private port. No session or grant goes in a URL. */
-export const localSignup = (
+export const popupSignup = (
   origin: string,
   { appId, configId, graphVersion }: App,
   copy: z.output<typeof WindowCopy>,
   signal: AbortSignal,
 ) =>
   new Promise<z.output<typeof SignupResult>>((resolve, reject) => {
-    if (!localOrigin || location.origin !== localOrigin || new URL(origin).protocol !== 'https:') {
+    const trusted = location.protocol === 'https:' || location.origin === localOrigin;
+
+    if (!trusted || new URL(origin).protocol !== 'https:') {
       reject(new SignupWindowError('unavailable'));
 
       return;
     }
 
     const url = new URL('/ui/whatsapp-signup.html', origin);
+    url.searchParams.set('opener', location.origin);
     const popup = window.open(url, '_blank', 'popup,width=560,height=640');
 
     if (!popup) {

@@ -68,6 +68,8 @@ export default defineConfig({
             WHATSAPP_EMBEDDED_SIGNUP_CONFIG_ID: '456',
             WHATSAPP_VERIFY_TOKEN: 'test-whatsapp-verify',
             WHATSAPP_SIGNUP_ORIGIN: 'https://signup.e2e.test',
+            WHATSAPP_SIGNUP_OPENERS: 'https://web.e2e.test, https://*.xos.e2e.test',
+            UI_DIR: resolve(import.meta.dirname, 'api/src/test/ui'),
             META_APP_ID: 'test-meta-app',
             META_APP_SECRET: 'test-meta-app-secret',
             META_VERIFY_TOKEN: 'test-meta-verify',
