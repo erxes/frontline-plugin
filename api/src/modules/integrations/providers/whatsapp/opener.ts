@@ -1,5 +1,5 @@
 import express from 'express';
-import { readFile } from 'node:fs/promises';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { config } from '#/config.ts';
 
@@ -21,19 +21,20 @@ const matches = (pattern: string, origin: string) => {
  */
 export const signupPage = (dir: string) => {
   const router = express.Router();
-  router.get(`/${PAGE}`, async (req, res, next) => {
-    const { opener } = req.query;
+  const file = join(dir, PAGE);
+  // Read once: the built page does not change while the process runs.
+  const page = existsSync(file) ? readFileSync(file, 'utf8') : null;
 
-    if (
-      typeof opener !== 'string' ||
-      !config.whatsapp.signupOpeners.some((pattern) => matches(pattern, opener))
-    ) {
+  router.get(`/${PAGE}`, (req, res, next) => {
+    // A repeated parameter arrives as an array, which names no opener.
+    const opener = typeof req.query.opener === 'string' ? req.query.opener : '';
+
+    if (!page || !config.whatsapp.signupOpeners.some((pattern) => matches(pattern, opener))) {
       next();
 
       return;
     }
 
-    const page = await readFile(join(dir, PAGE), 'utf8');
     const meta = `<meta name="signup-opener" content="${encodeURIComponent(opener)}">`;
 
     res
