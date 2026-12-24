@@ -190,7 +190,14 @@ export const conversations = table(
   ],
 );
 
-export const DELIVERY_STATUSES = ['queued', 'sending', 'sent', 'failed'] as const;
+export const DELIVERY_STATUSES = [
+  'queued',
+  'sending',
+  'sent',
+  'delivered',
+  'read',
+  'failed',
+] as const;
 
 /**
  * A message of a conversation: from the customer (`customerId`), a member (`userId`) or neither
@@ -256,6 +263,7 @@ export const messages = table(
       columns: [t.replyToId],
       foreignColumns: [t.id],
     }).onDelete('set null'),
+    unique('frontline_messages_org_id_key').on(t.orgId, t.id),
     uniqueIndex('frontline_messages_org_conversation_external_key').on(
       t.orgId,
       t.conversationId,
@@ -277,7 +285,7 @@ export const messages = table(
     check('frontline_messages_author_check', sql`${t.customerId} is null or ${t.userId} is null`),
     check(
       'frontline_messages_delivery_status_check',
-      sql`${t.deliveryStatus} in ('queued', 'sending', 'sent', 'failed')`,
+      sql`${t.deliveryStatus} in ('queued', 'sending', 'sent', 'delivered', 'read', 'failed')`,
     ),
   ],
 );
@@ -388,26 +396,5 @@ export const conversationTags = table(
       foreignColumns: [tags.orgId, tags.id],
     }).onDelete('cascade'),
     index('frontline_conversation_tags_org_tag_idx').on(t.orgId, t.tagId),
-  ],
-);
-
-export const AVAILABILITIES = ['available', 'away'] as const;
-
-/**
- * Whether a member takes conversations now. Auto-assignment and reassignment pass over one who
- * is away; a member with no row is available.
- */
-export const memberAvailability = table(
-  'member_availability',
-  {
-    orgId: text().notNull(),
-    /** A core user id. */
-    userId: text().notNull(),
-    status: text({ enum: AVAILABILITIES }).notNull(),
-    changedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [
-    primaryKey({ name: 'frontline_member_availability_pkey', columns: [t.orgId, t.userId] }),
-    check('frontline_member_availability_status_check', sql`${t.status} in ('available', 'away')`),
   ],
 );

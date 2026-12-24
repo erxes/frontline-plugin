@@ -3,6 +3,8 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { DatabaseError, Pool } from 'pg';
 import { config, PLUGIN } from '#/config.ts';
 import * as agentSchema from './agents.ts';
+import * as availabilitySchema from './availability.ts';
+import * as whatsappSchema from './whatsapp.ts';
 import * as formSchema from './forms.ts';
 import * as helpCenterSchema from './helpcenter.ts';
 import * as inboxSchema from './inbox.ts';
@@ -37,6 +39,8 @@ export const db = drizzle({
     ...publicSchema,
     ...agentSchema,
     ...inboxSchema,
+    ...availabilitySchema,
+    ...whatsappSchema,
     ...messengerSchema,
     ...integrationSchema,
     ...mailSchema,

@@ -91,7 +91,7 @@ export const fakeProviders = (answer: (call: ProviderCall) => unknown) => {
     if (url.hostname === 'files.core.test')
       return new Response(request.method === 'GET' ? FILE_BYTES : null);
 
-    const answered = answer(call);
+    const answered = await answer(call);
 
     return answered instanceof Response ? answered : Response.json(answered);
   });

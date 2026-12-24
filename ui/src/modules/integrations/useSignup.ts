@@ -1,0 +1,135 @@
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { toast } from 'erxes-ui';
+import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { orpc } from '~/orpc.ts';
+import { prepareSignup, signUp } from './embeddedSignup.ts';
+import { localOrigin, localSignup, SignupWindowError } from './localSignup.ts';
+
+const api = orpc.integrations.whatsapp;
+
+const discard = (id: string) =>
+  api.cancel.call({ id }).catch((error: unknown) => {
+    if (error instanceof Error) toast({ variant: 'destructive', title: error.message });
+  });
+
+const useSignupText = () => {
+  const { t } = useTranslation('frontline');
+
+  return {
+    title: t('kind-whatsapp', 'WhatsApp Business'),
+    description: t(
+      'wa-setup',
+      'Choose your WhatsApp Business Account and phone number in Meta’s signup window.',
+    ),
+    loading: t('wa-loading', 'Loading Meta signup…'),
+    open: t('wa-continue', 'Continue with Meta'),
+    reopen: t('wa-reopen', 'Open Meta again'),
+    help: t(
+      'wa-window-help',
+      'Finish signup in the Meta window. If it did not open, allow pop-ups for this site and select Open Meta again.',
+    ),
+    cancelled: t('wa-cancelled', 'Signup was cancelled or incomplete. Start again.'),
+    blocked: t(
+      'wa-blocked',
+      'Your browser blocked the signup window. Allow pop-ups for this site and try again.',
+    ),
+    unavailable: t(
+      'wa-unavailable',
+      'Could not load secure signup. Check the HTTPS site and allow scripts from connect.facebook.net, then try again.',
+    ),
+    failed: t('wa-sdk', 'Could not load Meta signup. Try again.'),
+  };
+};
+
+export const useSignup = () => {
+  const copy = useSignupText();
+  const session = useRef<AbortController | null>(null);
+  const pendingId = useRef<string | null>(null);
+  const config = useQuery({ ...api.config.queryOptions({ input: {} }), retry: false });
+
+  const secureSite = window.location.protocol === 'http:' ? config.data?.signupOrigin : undefined;
+  const localSite = location.origin === localOrigin ? secureSite : undefined;
+
+  const sdk = useQuery({
+    queryKey: ['frontline', 'whatsapp-sdk', config.data?.appId, config.data?.graphVersion],
+    enabled: Boolean(config.data) && !secureSite,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: async () => config.data && prepareSignup(config.data),
+  });
+
+  const [phase, setPhase] = useState<
+    'idle' | 'waiting' | 'cancelled' | SignupWindowError['reason']
+  >('idle');
+
+  const finish = useMutation({
+    gcTime: 0,
+    retry: false,
+    mutationFn: async (result: Awaited<ReturnType<typeof signUp>>) => {
+      const pending = await api.finish.call(result);
+
+      if (session.current?.signal.aborted) {
+        await discard(pending.id);
+
+        return;
+      }
+
+      pendingId.current = pending.id;
+
+      return { pending, selected: result.phoneNumberId ?? pending.phones[0]?.id };
+    },
+  });
+
+  // FB.login must run in the click handler while the browser still allows a popup.
+  const open = async () => {
+    if (!config.data || finish.isPending) return;
+
+    session.current?.abort();
+    const controller = new AbortController();
+    session.current = controller;
+    setPhase('waiting');
+    finish.reset();
+
+    const request = localSite
+      ? localSignup(localSite, config.data, copy, controller.signal)
+      : sdk.data && signUp(sdk.data, config.data.configId, controller.signal);
+
+    const result = await request?.catch((error: unknown) =>
+      error instanceof SignupWindowError ? error.reason : null,
+    );
+
+    if (controller.signal.aborted) return;
+
+    if (!result || typeof result === 'string') {
+      setPhase(result ?? 'cancelled');
+
+      return;
+    }
+
+    setPhase('idle');
+    finish.mutate(result);
+  };
+
+  useEffect(
+    () => () => {
+      session.current?.abort();
+
+      if (pendingId.current) void discard(pendingId.current);
+    },
+    [],
+  );
+
+  const problem = phase === 'idle' || phase === 'waiting' ? undefined : copy[phase];
+
+  return {
+    open,
+    copy,
+    secureSite: localSite ? undefined : secureSite,
+    local: Boolean(localSite),
+    finish,
+    ready: Boolean(localSite || sdk.data),
+    waiting: phase === 'waiting',
+    error: config.error?.message ?? (sdk.error ? copy.failed : problem) ?? finish.error?.message,
+  };
+};

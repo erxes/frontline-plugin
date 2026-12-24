@@ -52,6 +52,7 @@ const customersOf = async (row: AccountRow, inbound: InboundMessage[]) => {
           externalId: author.externalId,
           firstName: author.name || author.externalId,
           email: author.email,
+          phone: author.phone,
           whoIs: author.name ? undefined : () => whoIs(author.externalId),
         }).catch((error: unknown) => {
           if (!refusedByCore(error)) throw error;
@@ -202,6 +203,7 @@ export const deliverInbound = async <T extends InboundMessage>(
           event: message.event ?? RECEIVED[row.provider]?.type,
           fromTeam: message.fromTeam,
           sentAt: message.sentAt,
+          occurredAt: message.occurredAt,
         });
 
         await saved?.(tx, message);

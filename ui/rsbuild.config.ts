@@ -31,8 +31,14 @@ export default defineConfig({
       ),
     }),
   ],
-  // No page of its own: web loads ./config and ./frontline from remoteEntry.js.
-  source: { entry: {} },
+  // Only local development needs a separate HTTPS window. Deployed web uses the SDK directly.
+  source: {
+    entry:
+      process.env.NODE_ENV === 'production'
+        ? {}
+        : { 'whatsapp-signup': './src/modules/integrations/signupWindow.ts' },
+  },
+  html: { template: './src/modules/integrations/signupWindow.html' },
   // As tsconfig.json's paths: @/ is a feature in src/modules, ~/ anything else in src.
   resolve: { alias: { '@': './src/modules', '~': './src' } },
   // Chunks load from wherever remoteEntry.js came from, not from web's origin.

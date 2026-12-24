@@ -56,12 +56,18 @@ export default defineConfig({
           // config.ts needs these; tests never reach core.
           env: {
             CORE_URL: 'http://127.0.0.1:9',
+            CORE_UI_URL: 'https://web.e2e.test',
             PLUGIN_SECRET: 'test-secret-'.padEnd(32, 'x'),
             SECRETS_KEY: Buffer.from('test-secrets-key-32-bytes-long!!').toString('base64'),
             CALL_API_USER: 'erxes',
             CALL_API_PASSWORD: 'secret',
             CF_TURN_KEY_ID: 'turn-key',
             CF_TURN_API_TOKEN: 'turn-token',
+            WHATSAPP_APP_ID: '123',
+            WHATSAPP_APP_SECRET: 'test-whatsapp-app-secret',
+            WHATSAPP_EMBEDDED_SIGNUP_CONFIG_ID: '456',
+            WHATSAPP_VERIFY_TOKEN: 'test-whatsapp-verify',
+            WHATSAPP_SIGNUP_ORIGIN: 'https://signup.e2e.test',
             META_APP_ID: 'test-meta-app',
             META_APP_SECRET: 'test-meta-app-secret',
             META_VERIFY_TOKEN: 'test-meta-verify',

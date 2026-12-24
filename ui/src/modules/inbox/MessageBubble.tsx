@@ -103,7 +103,7 @@ const Marks = ({ message }: { message: Message }) => {
  * Under each of the team's replies that hasn't reached the customer: on its way while its
  * provider is asked, or not delivered, with a button that sends it again.
  */
-const Delivery = ({ message }: { message: Message }) => {
+const Delivery = ({ message, kind }: { message: Message; kind: string }) => {
   const { t } = useTranslation('frontline');
   const retry = useRetryMessage();
 
@@ -112,6 +112,19 @@ const Delivery = ({ message }: { message: Message }) => {
       <span className="flex items-center gap-1 text-xs text-muted-foreground">
         <IconClock className="size-3" aria-hidden />
         {t('sending', 'Sending')}
+      </span>
+    );
+
+  if (kind === 'whatsapp' && message.deliveryStatus && message.deliveryStatus !== 'failed')
+    return (
+      <span className="text-xs text-muted-foreground">
+        {
+          {
+            sent: t('wa-sent', 'Sent'),
+            delivered: t('wa-delivered', 'Delivered'),
+            read: t('wa-read', 'Read'),
+          }[message.deliveryStatus]
+        }
       </span>
     );
 
@@ -235,6 +248,28 @@ type BubbleProps = {
   commentActions?: ReactNode;
 };
 
+const ReplyDetails = ({ message }: { message: Message }) => (
+  <>
+    {message.replyButtons && (
+      <div className="flex flex-wrap gap-1">
+        {message.replyButtons.map((label) => (
+          <Badge key={label}>{label}</Badge>
+        ))}
+      </div>
+    )}
+    {message.latitude != null && message.longitude != null && (
+      <a
+        className="text-xs underline"
+        target="_blank"
+        rel="noreferrer"
+        href={`https://maps.google.com/?q=${message.latitude},${message.longitude}`}
+      >
+        {message.latitude}, {message.longitude}
+      </a>
+    )}
+  </>
+);
+
 const isFormCard = (message: Message) =>
   Boolean(message.customerId) && !message.internal && message.blocks.some((b) => b.kind === 'form');
 
@@ -307,8 +342,9 @@ export const Bubble = ({
             onReply={onReply}
           />
         ) : null}
+        <ReplyDetails message={message} />
         {comment && commentActions}
-        {!fromCustomer && !message.internal && <Delivery message={message} />}
+        {!fromCustomer && !message.internal && <Delivery message={message} kind={kind} />}
         <Carried message={message} />
         {isMail && onEmailAction ? (
           <EmailActionRow message={message} kind={kind} onAction={onEmailAction} />

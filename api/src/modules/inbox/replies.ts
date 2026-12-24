@@ -1,6 +1,7 @@
+import { memberAvailability } from '#/db/availability.ts';
 import { and, asc, eq, inArray, isNotNull, isNull, ne, not, or, sql } from 'drizzle-orm';
 import type { Tx } from '#/db/client.ts';
-import { conversations, integrations, memberAvailability } from '#/db/inbox.ts';
+import { conversations, integrations } from '#/db/inbox.ts';
 import { channelMembers, channels, ReplyPolicy } from '#/db/schema.ts';
 import { inOrder } from '../integrations/provider.ts';
 import { assignConversations } from './assign.ts';
