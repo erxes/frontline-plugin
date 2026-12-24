@@ -159,7 +159,7 @@ const customerIds = (page: ListPage) => page.conversations.map((row) => row.cust
  * The conversations under the filter bar's `params`, in `channelId`'s inbox or the main one,
  * latest message first, a page at a time.
  */
-const conversationsOptions = (params: FilterParams, channelId: string | undefined) =>
+export const conversationsOptions = (params: FilterParams, channelId: string | undefined) =>
   orpc.conversations.list.infiniteOptions({
     input: ({ cursor }: PageParam) => ({ ...params, channelId, cursor }),
     ...pageOptions,

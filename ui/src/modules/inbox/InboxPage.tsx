@@ -21,7 +21,7 @@ import { channelsQuery } from '~/shared/reference.ts';
 import { CONVERSATION_TYPE, INTEGRATION_TYPE, PLUGIN } from '~/plugin.ts';
 import { AppHeader } from '~/shared/Header.tsx';
 import { AvailabilityToggle } from './Availability.tsx';
-import { ListEmpty, ListError } from '~/shared/List.tsx';
+import { ListError } from '~/shared/List.tsx';
 import { useListParams } from '~/shared/listPath.ts';
 import { QueryBoundary } from '~/shared/QueryBoundary.tsx';
 import { BulkBar } from './BulkBar.tsx';
@@ -30,6 +30,7 @@ import { Composer } from './Composer.tsx';
 import { isCommentThread } from './composerDraft.ts';
 import { ConversationHeader, useListShown } from './ConversationHeader.tsx';
 import { ConversationList, RowSkeletons, useListKeys } from './ConversationList.tsx';
+import { InboxEmpty } from './InboxEmpty.tsx';
 import { InboxFilter } from './InboxFilter.tsx';
 import { MessageThread, ThreadSkeleton } from './MessageThread.tsx';
 import {
@@ -151,25 +152,6 @@ const ConversationPane = ({ id }: { id: string }) => {
     <QueryBoundary fallback={<PaneSkeleton />}>
       <OpenConversation id={id} />
     </QueryBoundary>
-  );
-};
-
-/** No conversation yet, or none the filters match; a channel admin can add a messenger. */
-const InboxEmpty = ({ onConnect }: { onConnect?: () => void }) => {
-  const { t } = useTranslation('frontline');
-
-  return (
-    <ListEmpty
-      icon={<IconInbox />}
-      title={t('no-conversations-yet', 'No conversations yet')}
-      description={t(
-        'no-conversations-description',
-        'Conversations from your channels’ messengers and integrations land here.',
-      )}
-      action={
-        onConnect && <Button onClick={onConnect}>{t('add-messenger', 'Add messenger')}</Button>
-      }
-    />
   );
 };
 
