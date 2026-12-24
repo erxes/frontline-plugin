@@ -93,7 +93,7 @@ const NumberFields = ({
 };
 
 const SignupPrompt = ({
-  signup: { open, secureSite, local, copy, finish, ready, waiting, error },
+  signup: { open, secureSite, popup, copy, finish, ready, waiting, error },
   onCancel,
 }: Pick<TRecordDraftProps, 'onCancel'> & { signup: ReturnType<typeof useSignup> }) => {
   const { t } = useTranslation('frontline');
@@ -124,14 +124,14 @@ const SignupPrompt = ({
   return (
     <div className="flex flex-col gap-3 p-4">
       <p className="text-sm">
-        {local
+        {popup
           ? t(
               'wa-local',
               'Keep erxes open. In the secure window, select Continue with Meta to sign in to Facebook.',
             )
           : copy.description}
       </p>
-      {ready && !local && window.location.protocol !== 'https:' && (
+      {ready && !popup && window.location.protocol !== 'https:' && (
         <p role="note" className="text-sm text-muted-foreground">
           {t(
             'wa-https',
@@ -143,7 +143,7 @@ const SignupPrompt = ({
         <IconBrandWhatsapp />
         {finish.isPending
           ? t('wa-checking', 'Checking your WhatsApp account…')
-          : local
+          : popup
             ? waiting
               ? t('wa-reopen-secure', 'Reopen secure signup')
               : t('wa-open-secure', 'Open secure signup')
@@ -155,7 +155,7 @@ const SignupPrompt = ({
       </Button>
       {waiting && (
         <output className="text-sm text-muted-foreground">
-          {local
+          {popup
             ? t(
                 'wa-local-wait',
                 'Complete signup in the other window. Your WhatsApp numbers will appear here.',

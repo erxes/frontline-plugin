@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { orpc } from '~/orpc.ts';
 import { prepareSignup, signUp } from './embeddedSignup.ts';
-import { localOrigin, localSignup, SignupWindowError } from './localSignup.ts';
+import { localOrigin, popupSignup, SignupWindowError } from './signupPopup.ts';
 
 const api = orpc.integrations.whatsapp;
 
@@ -12,6 +12,15 @@ const discard = (id: string) =>
   api.cancel.call({ id }).catch((error: unknown) => {
     if (error instanceof Error) toast({ variant: 'destructive', title: error.message });
   });
+
+/** Where signup runs: in a popup at the signup site, or here, or on another site to open. */
+const signupSites = (config: Awaited<ReturnType<typeof api.config.call>> | undefined) => {
+  const site = config?.signupOrigin === location.origin ? undefined : config?.signupOrigin;
+  const insecure = location.protocol === 'http:';
+  const popup = insecure ? location.origin === localOrigin : config?.signupWindow;
+
+  return { popupSite: popup ? site : undefined, secureSite: insecure && !popup ? site : undefined };
+};
 
 const useSignupText = () => {
   const { t } = useTranslation('frontline');
@@ -48,12 +57,11 @@ export const useSignup = () => {
   const pendingId = useRef<string | null>(null);
   const config = useQuery({ ...api.config.queryOptions({ input: {} }), retry: false });
 
-  const secureSite = window.location.protocol === 'http:' ? config.data?.signupOrigin : undefined;
-  const localSite = location.origin === localOrigin ? secureSite : undefined;
+  const { popupSite, secureSite } = signupSites(config.data);
 
   const sdk = useQuery({
     queryKey: ['frontline', 'whatsapp-sdk', config.data?.appId, config.data?.graphVersion],
-    enabled: Boolean(config.data) && !secureSite,
+    enabled: Boolean(config.data) && !popupSite && !secureSite,
     staleTime: Infinity,
     retry: false,
     queryFn: async () => config.data && prepareSignup(config.data),
@@ -91,8 +99,8 @@ export const useSignup = () => {
     setPhase('waiting');
     finish.reset();
 
-    const request = localSite
-      ? localSignup(localSite, config.data, copy, controller.signal)
+    const request = popupSite
+      ? popupSignup(popupSite, config.data, copy, controller.signal)
       : sdk.data && signUp(sdk.data, config.data.configId, controller.signal);
 
     const result = await request?.catch((error: unknown) =>
@@ -125,10 +133,10 @@ export const useSignup = () => {
   return {
     open,
     copy,
-    secureSite: localSite ? undefined : secureSite,
-    local: Boolean(localSite),
+    secureSite,
+    popup: Boolean(popupSite),
     finish,
-    ready: Boolean(localSite || sdk.data),
+    ready: Boolean(popupSite || sdk.data),
     waiting: phase === 'waiting',
     error: config.error?.message ?? (sdk.error ? copy.failed : problem) ?? finish.error?.message,
   };

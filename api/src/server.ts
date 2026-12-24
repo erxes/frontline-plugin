@@ -45,6 +45,7 @@ import { transferRoutes } from '#/modules/transfer/routes.ts';
 import { firstIssue, everyIssue, logFailure } from '#/orpcErrors.ts';
 import { portalDoc, portalRoutes } from '#/modules/portal/routes.ts';
 import { router } from '#/router.ts';
+import { signupPage } from './modules/integrations/providers/whatsapp/opener.ts';
 
 // The same procedures twice: RPC for the plugin UI, REST (documented below) for scripts. The UI
 // shows a member the first issue's own words; a script gets every issue and where, as zod's
@@ -303,7 +304,7 @@ export const createApp = () => {
   app.use('/api/transfer', transferRoutes());
   app.use('/api/timelines', timelineRoutes());
 
-  if (config.uiDir) app.use('/ui', ...builtFiles(config.uiDir, 'static'));
+  if (config.uiDir) app.use('/ui', signupPage(config.uiDir), ...builtFiles(config.uiDir, 'static'));
 
   return app;
 };

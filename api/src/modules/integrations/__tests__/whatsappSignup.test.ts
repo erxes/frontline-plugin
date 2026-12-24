@@ -11,7 +11,7 @@ vi.mock('@erxes/plugin-sdk', async (original) =>
   (await import('./standIns.ts')).sdkStandIn(await original()),
 );
 
-serve();
+const { ui } = serve();
 
 it('exchanges the code server-side and scopes pending sessions to the member', async () => {
   const calls = fakeProviders(business('11'));
@@ -21,6 +21,7 @@ it('exchanges the code server-side and scopes pending sessions to the member', a
     configId: '456',
     graphVersion: 'v25.0',
     signupOrigin: 'https://signup.e2e.test',
+    signupWindow: true,
   });
   const pending = await signup('alpha', '11');
   expect(pending.phones).toHaveLength(2);
@@ -185,4 +186,29 @@ it('rolls back a failed subscription and leaves the WABA available to another wo
   await expect(api.whatsapp.connect({ id, phoneNumberId: '1016' })).rejects.toMatchObject({
     code: 'CONFLICT',
   });
+});
+
+/** The opener the served signup page was told to answer, if any. */
+const writtenFor = async (opener: string) => {
+  const response = await ui(`/whatsapp-signup.html?opener=${encodeURIComponent(opener)}`);
+
+  return /name="signup-opener" content="([^"]*)"/.exec(await response.text())?.[1];
+};
+
+it('tells the signup page to answer only the erxes addresses on its list', async () => {
+  for (const opener of ['https://web.e2e.test', 'https://acme.xos.e2e.test']) {
+    expect(await writtenFor(opener)).toBe(encodeURIComponent(opener));
+  }
+
+  for (const opener of [
+    'http://acme.xos.e2e.test',
+    'https://xos.e2e.test',
+    'https://a.b.xos.e2e.test',
+    'https://acmexos.e2e.test',
+    'https://acme.xos.e2e.test.evil.test',
+    'https://evil.test/.xos.e2e.test',
+    'https://web.e2e.test.evil.test',
+  ]) {
+    expect(await writtenFor(opener)).toBeUndefined();
+  }
 });

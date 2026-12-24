@@ -97,10 +97,19 @@ const Env = z.object({
   WHATSAPP_APP_SECRET: z.string().optional(),
   WHATSAPP_EMBEDDED_SIGNUP_CONFIG_ID: z.string().optional(),
   WHATSAPP_VERIFY_TOKEN: z.string().optional(),
-  /** A dedicated HTTPS signup site can serve a locally signed-in member. */
+  /** One HTTPS site, on Meta's JavaScript SDK domain list, that runs Embedded Signup. */
   WHATSAPP_SIGNUP_ORIGIN: z
     .url({ protocol: /^https$/ })
     .refine((value) => new URL(value).origin === value, 'Expected an HTTPS origin without a path')
+    .optional(),
+  /**
+   * The erxes addresses that site hands a signup back to, comma separated, such as
+   * `https://*.erxes.example`: `*` stands for one subdomain label.
+   */
+  WHATSAPP_SIGNUP_OPENERS: z
+    .string()
+    .transform((value) => value.split(',').map((item) => item.trim()))
+    .pipe(z.array(z.string().regex(/^https:\/\/(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?$/)))
     .optional(),
   /**
    * The install's Meta app, the one core's Facebook connections sign in through unless an
@@ -207,6 +216,7 @@ export const config = {
     configId: env.WHATSAPP_EMBEDDED_SIGNUP_CONFIG_ID,
     verifyToken: env.WHATSAPP_VERIFY_TOKEN,
     signupOrigin: env.WHATSAPP_SIGNUP_ORIGIN,
+    signupOpeners: env.WHATSAPP_SIGNUP_OPENERS ?? [],
   },
   meta: {
     appId: env.META_APP_ID,

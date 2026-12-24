@@ -36,6 +36,7 @@ const config = reads(manage)
       configId: z.string(),
       graphVersion: z.string(),
       signupOrigin: z.url({ protocol: /^https$/ }).optional(),
+      signupWindow: z.boolean(),
     }),
   )
   .handler(() => {
@@ -45,7 +46,11 @@ const config = reads(manage)
       server.whatsapp.signupOrigin ??
       (server.coreUiOrigin.startsWith('https://') ? server.coreUiOrigin : undefined);
 
-    return { appId, configId, graphVersion, signupOrigin };
+    const signupWindow = Boolean(
+      server.whatsapp.signupOrigin && server.whatsapp.signupOpeners.length,
+    );
+
+    return { appId, configId, graphVersion, signupOrigin, signupWindow };
   });
 
 const finish = writesWithCore(
