@@ -34,7 +34,7 @@ export const messageColumns = {
   replyButtons: sql<
     string[] | null
   >`case when jsonb_typeof(${messages.providerData}->'replyButtons')='array'
-    then array(select jsonb_array_elements_text(${messages.providerData}->'replyButtons')) end`,
+    then ${messages.providerData}->'replyButtons' end`,
   latitude: sql<
     number | null
   >`case when jsonb_typeof(${messages.providerData}->'latitude')='number' then (${messages.providerData}->>'latitude')::float8 end`,

@@ -78,7 +78,7 @@ export const whatsappWebhooks = () => {
       typeof challenge === 'string' &&
       sameText(verifyToken, req.query['hub.verify_token'])
     )
-      res.type('text/plain').send(challenge);
+      res.type('text/plain').send(encodeURIComponent(challenge));
     else res.sendStatus(403);
   });
   router.post(
