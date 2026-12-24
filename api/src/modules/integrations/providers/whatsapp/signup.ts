@@ -13,6 +13,7 @@ import {
   appSettings,
   exchange,
   graphVersion,
+  inspect,
   MetaId,
   numberDetails,
   Phone,
@@ -24,6 +25,8 @@ import {
   validateToken,
 } from './graph.ts';
 import { available, claimNumber, phoneKey } from './ownership.ts';
+import type { PluginMember } from '@erxes/plugin-sdk';
+import type { Tx } from '#/db/client.ts';
 
 const manage = PERMISSIONS.integrationManage;
 
@@ -53,6 +56,49 @@ const config = reads(manage)
     return { appId, configId, graphVersion, signupOrigin, signupWindow };
   });
 
+const Pending = createSelectSchema(signups)
+  .omit({ secret: true, orgId: true, userId: true })
+  .extend({ phones: z.array(Phone) });
+
+/** Seals the token for this member until they pick a number. */
+const hold = async (
+  tx: Tx,
+  member: PluginMember,
+  { token, phones, business }: Awaited<ReturnType<typeof inspect>>,
+  phoneNumberId?: string,
+) => {
+  const choices = phones.filter((phone) => phone.status !== 'BANNED');
+
+  if (!choices.length || (phoneNumberId && !choices.some((phone) => phone.id === phoneNumberId)))
+    throw new ORPCError('BAD_REQUEST', {
+      message: 'The selected business account has no matching available number.',
+    });
+  await available(tx, member.orgId, business.id);
+
+  const [pending] = await tx
+    .insert(signups)
+    .values({
+      orgId: member.orgId,
+      userId: member.userId,
+      wabaId: business.id,
+      businessName: business.name,
+      businessId: business.owner_business_info?.id ?? null,
+      secret: sealSecret(member.orgId, { token }),
+      expiresAt: sql`now() + interval '15 minutes'`,
+    })
+    .returning({
+      id: signups.id,
+      wabaId: signups.wabaId,
+      businessId: signups.businessId,
+      businessName: signups.businessName,
+      expiresAt: signups.expiresAt,
+    });
+
+  if (!pending) throw new ORPCError('INTERNAL_SERVER_ERROR');
+
+  return { ...pending, phones: choices };
+};
+
 const finish = writesWithCore(
   manage,
   z.object({
@@ -63,55 +109,19 @@ const finish = writesWithCore(
   async (_member, input) => exchange(input.code, input.wabaId).catch(setupError),
 )
   .route({ summary: 'Exchange the Embedded Signup code and list verified business phone numbers' })
-  .output(
-    createSelectSchema(signups)
-      .omit({ secret: true, orgId: true, userId: true })
-      .extend({ phones: z.array(Phone) }),
-  )
-  .handler(
-    async ({
-      input,
-      context: {
-        tx,
-        member,
-        fromCore: { token, phones, business },
-      },
-    }) => {
-      const choices = phones.filter((phone) => phone.status !== 'BANNED');
-
-      if (
-        !choices.length ||
-        (input.phoneNumberId && !choices.some((phone) => phone.id === input.phoneNumberId))
-      )
-        throw new ORPCError('BAD_REQUEST', {
-          message: 'The selected business account has no matching available number.',
-        });
-      await available(tx, member.orgId, input.wabaId);
-
-      const [pending] = await tx
-        .insert(signups)
-        .values({
-          orgId: member.orgId,
-          userId: member.userId,
-          wabaId: input.wabaId,
-          businessName: business.name,
-          businessId: business.owner_business_info?.id ?? null,
-          secret: sealSecret(member.orgId, { token }),
-          expiresAt: sql`now() + interval '15 minutes'`,
-        })
-        .returning({
-          id: signups.id,
-          wabaId: signups.wabaId,
-          businessId: signups.businessId,
-          businessName: signups.businessName,
-          expiresAt: signups.expiresAt,
-        });
-
-      if (!pending) throw new ORPCError('INTERNAL_SERVER_ERROR');
-
-      return { ...pending, phones: choices };
-    },
+  .output(Pending)
+  .handler(({ input, context: { tx, member, fromCore } }) =>
+    hold(tx, member, fromCore, input.phoneNumberId),
   );
+
+const withToken = writesWithCore(
+  manage,
+  z.object({ token: z.string().trim().min(1).max(4096), wabaId: MetaId }),
+  async (_member, input) => inspect(input.token, input.wabaId).catch(setupError),
+)
+  .route({ summary: 'List business phone numbers with a system user token of this app' })
+  .output(Pending)
+  .handler(({ context: { tx, member, fromCore } }) => hold(tx, member, fromCore));
 
 const mine = (id: string, userId: string) => and(eq(signups.id, id), eq(signups.userId, userId));
 
@@ -181,4 +191,4 @@ const connect = writes(manage)
     return account;
   });
 
-export const whatsappProcedures = { config, finish, connect, cancel };
+export const whatsappProcedures = { config, finish, withToken, connect, cancel };

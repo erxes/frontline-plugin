@@ -61,6 +61,14 @@ WebP stickers are receive-only. Core’s file policy and Meta’s codec requirem
 
 **Repair** checks the grant, verifies the number, renews the WABA subscription and refreshes the number details. **Reconnect WhatsApp** runs signup for the same WABA and number when access expires or registration is required. **Disconnect** removes local access and routing, clears the stored token and keeps history. Frontline attempts to unsubscribe the app when the last number disconnects. Check Meta if that call fails. Deleting a channel integration is a separate action that also deletes its conversations.
 
+## Numbers of the app's own business
+
+Meta does not let the business that owns the app onboard itself through Embedded Signup. For its
+numbers, select **Connect with a system user token** and enter the WhatsApp Business Account ID and a
+token of a system user in that business, generated for this app with `whatsapp_business_management`
+and `whatsapp_business_messaging`. Frontline refuses personal and Page tokens, and tokens of another
+app. Number selection, registration and webhooks then work as after signup.
+
 ## API and webhooks
 
 Use a core-issued bearer token. The typed oRPC client and JSON endpoints share the member contract at `/api/openapi/member.json`. All paths below accept POST under `/api/v1/`. The four signup procedures of `integrations.whatsapp` require `frontline.integration.manage`; `templates` and `sendTemplate` require access to the conversation. Attaching to a channel also requires admin access to that channel.

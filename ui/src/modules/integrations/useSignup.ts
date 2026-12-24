@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { toast } from 'erxes-ui';
-import { useEffect, useRef, useState } from 'react';
+import { type RefObject, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { orpc } from '~/orpc.ts';
 import { prepareSignup, signUp } from './embeddedSignup.ts';
@@ -20,6 +20,15 @@ const signupSites = (config: Awaited<ReturnType<typeof api.config.call>> | undef
   const popup = insecure ? location.origin === localOrigin : config?.signupWindow;
 
   return { popupSite: popup ? site : undefined, secureSite: insecure && !popup ? site : undefined };
+};
+
+/** Ends the attempt in flight, so only the newest one can finish. */
+const restart = (session: RefObject<AbortController | null>) => {
+  session.current?.abort();
+  const controller = new AbortController();
+  session.current = controller;
+
+  return controller;
 };
 
 const useSignupText = () => {
@@ -74,8 +83,12 @@ export const useSignup = () => {
   const finish = useMutation({
     gcTime: 0,
     retry: false,
-    mutationFn: async (result: Awaited<ReturnType<typeof signUp>>) => {
-      const pending = await api.finish.call(result);
+    mutationFn: async (
+      result: Awaited<ReturnType<typeof signUp>> | Parameters<typeof api.withToken.call>[0],
+    ) => {
+      const pending = await ('token' in result
+        ? api.withToken.call(result)
+        : api.finish.call(result));
 
       if (session.current?.signal.aborted) {
         await discard(pending.id);
@@ -85,7 +98,9 @@ export const useSignup = () => {
 
       pendingId.current = pending.id;
 
-      return { pending, selected: result.phoneNumberId ?? pending.phones[0]?.id };
+      const picked = 'token' in result ? undefined : result.phoneNumberId;
+
+      return { pending, selected: picked ?? pending.phones[0]?.id };
     },
   });
 
@@ -93,9 +108,7 @@ export const useSignup = () => {
   const open = async () => {
     if (!config.data || finish.isPending) return;
 
-    session.current?.abort();
-    const controller = new AbortController();
-    session.current = controller;
+    const controller = restart(session);
     setPhase('waiting');
     finish.reset();
 
@@ -119,6 +132,12 @@ export const useSignup = () => {
     finish.mutate(result);
   };
 
+  const submitToken = (input: Parameters<typeof api.withToken.call>[0]) => {
+    restart(session);
+    setPhase('idle');
+    finish.mutate(input);
+  };
+
   useEffect(
     () => () => {
       session.current?.abort();
@@ -132,6 +151,7 @@ export const useSignup = () => {
 
   return {
     open,
+    submitToken,
     copy,
     secureSite,
     popup: Boolean(popupSite),

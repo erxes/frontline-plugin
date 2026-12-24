@@ -113,6 +113,24 @@ test('Embedded Signup selects the number, requests a PIN only for pending number
   expect((await discarded).postDataJSON()).toMatchObject({ json: { id: 'pending' } });
 });
 
+test('a system user token lists numbers, and a refusal stays on the form', async ({ page }) => {
+  const panel = recordPanel(page);
+  await page.route('**/rpc/integrations/whatsapp/config', (route) =>
+    route.fulfill({ json: { json: { appId: '123', configId: '456', graphVersion: 'v25.0' } } }),
+  );
+  await page.route('https://connect.facebook.net/en_US/sdk.js', (route) => route.abort());
+  await page.goto(accounts);
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await panel.getByRole('button', { name: 'Connect with a system user token' }).click();
+  await panel.getByLabel('WABA ID').fill('12');
+  const token = panel.getByLabel('System user token');
+  await expect(token).toHaveAttribute('type', 'password');
+  await token.fill('not-a-token');
+  await panel.getByRole('button', { name: 'Find numbers' }).click();
+  await expect(panel.getByRole('alert')).toContainText('Configure WhatsApp Embedded Signup');
+  await expectAccessible(page, token);
+});
+
 test('HTTP setup offers the configured HTTPS site before loading Meta', async ({ page }) => {
   const panel = recordPanel(page);
   let loaded = false;

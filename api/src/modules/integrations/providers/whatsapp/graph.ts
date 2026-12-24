@@ -213,6 +213,11 @@ export const exchange = async (code: string, wabaId: string) => {
       .json(),
   );
 
+  return inspect(token, wabaId);
+};
+
+/** The business account and numbers a token reaches, once Meta vouches for the grant. */
+export const inspect = async (token: string, wabaId: string) => {
   await validateToken(token, wabaId);
 
   const business = Business.parse(
