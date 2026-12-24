@@ -32,6 +32,7 @@ export const useProviderNames = (): Record<Provider, string> => {
   return {
     facebook: t('facebook-page', 'Facebook page'),
     instagram: t('instagram-account', 'Instagram account'),
+    whatsapp: t('kind-whatsapp', 'WhatsApp Business'),
     telegram: t('telegram-bot', 'Telegram bot'),
     discord: t('discord-bot', 'Discord bot'),
     mail: t('mailbox', 'Mailbox'),

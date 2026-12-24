@@ -9,6 +9,7 @@ import { type Mode, ModeBar, Toolbar } from './ComposerBars.tsx';
 import { type Quote, useDraft } from './composerDraft.ts';
 import { cardLook, focusComposer, ReplyEditor } from './ComposerEditor.tsx';
 import { TemplateSuggestions, useTemplateSuggestions } from './TemplateSuggestions.tsx';
+import { WhatsAppComposer, useWhatsAppReply } from './WhatsAppComposer.tsx';
 import { useSendShortcut } from './useSendShortcut.ts';
 
 /** The pane's send, which its thread shows while it goes. */
@@ -77,12 +78,14 @@ const submitOf =
     send,
     draft,
     held,
+    reply,
     renew,
   }: {
     conversation: Conversation;
     send: Send;
     draft: ReturnType<typeof useDraft>;
     held: boolean;
+    reply: ReturnType<typeof useWhatsAppReply>;
     renew: () => void;
   }) =>
   (event?: SubmitEvent<HTMLFormElement>) => {
@@ -102,9 +105,13 @@ const submitOf =
         html,
         attachments,
         internal: note,
+        ...reply.options,
         replyToId: note ? undefined : draft.replyToId,
       },
       {
+        onSuccess: () => {
+          if (reply.enabled) reply.change('text');
+        },
         onError: () => {
           draft.restore({ html, attachments, quote, note });
           renew();
@@ -138,18 +145,7 @@ const Quoted = ({ quote, onRemove }: { quote: Quote; onRemove: () => void }) => 
   );
 };
 
-/**
- * The reply box, a card under the thread as wide as it: Reply or Internal note on its top strip,
- * the editor, then one toolbar with Send. A reply goes to the customer; an internal note stays
- * with the team and can mention teammates, and it turns the card yellow and its button to Add
- * note, so it can't pass for a reply. As the member types a reply, the channel's templates that
- * match it show over the editor, and Enter on one puts it in place of the text. `/` opens the formatting, the channel's response templates
- * and, in a note, the teammates; `:` the emoji. Enter starts a new paragraph and Shift+Enter a new
- * line; Ctrl or ⌘ with Enter sends, and the cursor stays in the box. Files attach from the
- * paperclip, a paste or a drop, and Send waits for them. What is written stays as the
- * conversation's draft until it goes.
- */
-export const Composer = ({ conversation, send, comment }: ComposerProps) => {
+const useComposer = ({ conversation, send, comment }: ComposerProps) => {
   const draft = useDraft(conversation, comment);
   const { html, attachments, note, setHtml } = draft;
   const mode: Mode = note ? 'note' : 'reply';
@@ -161,7 +157,14 @@ export const Composer = ({ conversation, send, comment }: ComposerProps) => {
   // A message waits for its files, so none is sent without one still uploading.
   // The send is the pane's, so one still going in another conversation holds nothing here.
   const busy = files.uploading || Boolean(sendingTo(send, conversation.id));
-  const held = empty || busy;
+
+  const reply = useWhatsAppReply(
+    !note && conversation.kind === 'whatsapp',
+    attachments,
+    editorText(html),
+  );
+
+  const held = empty || busy || Boolean(reply.error);
 
   const switchTab = (toNote: boolean) => {
     if (comment) comment.switchTab(toNote);
@@ -177,7 +180,7 @@ export const Composer = ({ conversation, send, comment }: ComposerProps) => {
     focusComposer();
   };
 
-  const submit = submitOf({ conversation, send, draft, held, renew });
+  const submit = submitOf({ conversation, send, draft, held, reply, renew });
 
   const shortcut = useSendShortcut({ send: submit });
 
@@ -187,6 +190,59 @@ export const Composer = ({ conversation, send, comment }: ComposerProps) => {
     enabled: !note,
     onPick: (content) => restart(paragraphs(editorText(content))),
   });
+
+  return {
+    draft,
+    html,
+    attachments,
+    note,
+    setHtml,
+    mode,
+    version,
+    sendTyping,
+    files,
+    busy,
+    reply,
+    held,
+    switchTab,
+    restart,
+    submit,
+    shortcut,
+    suggestions,
+  };
+};
+
+/**
+ * The reply box, a card under the thread as wide as it: Reply or Internal note on its top strip,
+ * the editor, then one toolbar with Send. A reply goes to the customer; an internal note stays
+ * with the team and can mention teammates, and it turns the card yellow and its button to Add
+ * note, so it can't pass for a reply. As the member types a reply, the channel's templates that
+ * match it show over the editor, and Enter on one puts it in place of the text. `/` opens the formatting, the channel's response templates
+ * and, in a note, the teammates; `:` the emoji. Enter starts a new paragraph and Shift+Enter a new
+ * line; Ctrl or ⌘ with Enter sends, and the cursor stays in the box. Files attach from the
+ * paperclip, a paste or a drop, and Send waits for them. What is written stays as the
+ * conversation's draft until it goes.
+ */
+export const Composer = ({ conversation, send, comment }: ComposerProps) => {
+  const {
+    draft,
+    html,
+    attachments,
+    note,
+    setHtml,
+    mode,
+    version,
+    sendTyping,
+    files,
+    busy,
+    reply,
+    held,
+    switchTab,
+    restart,
+    submit,
+    shortcut,
+    suggestions,
+  } = useComposer({ conversation, send, comment });
 
   return (
     <div className={comment ? undefined : 'mx-auto w-full max-w-4xl shrink-0 px-4 pt-2 pb-4'}>
@@ -210,6 +266,7 @@ export const Composer = ({ conversation, send, comment }: ComposerProps) => {
           />
         )}
         {!note && draft.quote && <Quoted quote={draft.quote} onRemove={draft.unquote} />}
+        {reply.enabled && <WhatsAppComposer reply={reply} conversationId={conversation.id} />}
         <TemplateSuggestions {...suggestions} />
         <ReplyEditor
           // A new editor per mode names itself for it, and one after each send starts empty.

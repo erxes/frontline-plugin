@@ -49,6 +49,10 @@ export const MetaAccounts = () => (
   />
 );
 
+export const WhatsAppAccounts = () => (
+  <ProviderAccounts providers={['whatsapp']} connect={<FormConnect provider="whatsapp" />} />
+);
+
 /** The Telegram bots connected. */
 export const TelegramAccounts = () => (
   <ProviderAccounts providers={['telegram']} connect={<FormConnect provider="telegram" />} />

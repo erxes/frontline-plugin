@@ -1,3 +1,4 @@
+import { randomUUIDv7 } from 'node:crypto';
 import { ORPCError } from '@orpc/server';
 import { and, eq, sql } from 'drizzle-orm';
 import { PLUGIN } from '#/config.ts';
@@ -64,6 +65,20 @@ export type Incoming = {
    * with no event, reply clock, away message, assignment or arrival.
    */
   sentAt?: Date;
+  occurredAt?: Date;
+};
+
+const receivedTimes = ({ sentAt, occurredAt }: Incoming) => ({
+  // The inbox orders timestamp ties by ID. Providers can stamp a whole batch in one second.
+  id: occurredAt ? randomUUIDv7() : undefined,
+  createdAt: sentAt ?? occurredAt,
+  queuedAt: sentAt,
+});
+
+const threadColumns = {
+  id: conversations.id,
+  customerId: conversations.customerId,
+  operator: conversations.operator,
 };
 
 /** The conversation `incoming` belongs to, locked, or a new one with its `started` event. */
@@ -87,11 +102,7 @@ const conversationOf = async (tx: Tx, orgId: string, incoming: Incoming) => {
 
   if (match) {
     const [found] = await tx
-      .select({
-        id: conversations.id,
-        customerId: conversations.customerId,
-        operator: conversations.operator,
-      })
+      .select(threadColumns)
       .from(conversations)
       .where(
         and(
@@ -110,6 +121,8 @@ const conversationOf = async (tx: Tx, orgId: string, incoming: Incoming) => {
 
   // Two messages of a new thread can arrive at once: the one that loses the insert waits for the
   // winner to commit, then joins its conversation.
+  const startedAt = incoming.sentAt ?? incoming.occurredAt;
+
   const [created] = await tx
     .insert(conversations)
     .values({
@@ -118,25 +131,17 @@ const conversationOf = async (tx: Tx, orgId: string, incoming: Incoming) => {
       integrationId: incoming.integrationId,
       customerId: incoming.customerId,
       externalId: incoming.externalConversationId,
-      ...(incoming.sentAt && { createdAt: incoming.sentAt, lastMessageAt: incoming.sentAt }),
+      ...(startedAt && { createdAt: startedAt, lastMessageAt: startedAt }),
     })
     .onConflictDoNothing({
       target: [conversations.orgId, conversations.integrationId, conversations.externalId],
     })
-    .returning({
-      id: conversations.id,
-      customerId: conversations.customerId,
-      operator: conversations.operator,
-    });
+    .returning(threadColumns);
 
   if (!created) {
     const [joined] = match
       ? await tx
-          .select({
-            id: conversations.id,
-            customerId: conversations.customerId,
-            operator: conversations.operator,
-          })
+          .select(threadColumns)
           .from(conversations)
           .where(and(match, eq(conversations.integrationId, incoming.integrationId)))
           .for('update')
@@ -198,7 +203,7 @@ export const receiveIn = async (tx: Tx, orgId: string, incoming: Incoming) => {
       externalId: incoming.externalId,
       providerData: incoming.providerData,
       replyToId,
-      ...(incoming.sentAt && { createdAt: incoming.sentAt, queuedAt: incoming.sentAt }),
+      ...receivedTimes(incoming),
       ...(incoming.fromTeam && {
         customerId: null,
         userId: incoming.sentBy,

@@ -1,4 +1,3 @@
-import { createHmac } from 'node:crypto';
 import { z } from 'zod';
 import { config } from '#/config.ts';
 import { COMMENT_RECEIVED } from '#/core.ts';
@@ -11,7 +10,7 @@ import type {
   Routed,
   WebhookSource,
 } from '../provider.ts';
-import { sameText } from '../secrets.ts';
+import { signedWith } from '../secrets.ts';
 import { COMMENT_THREAD } from '../threads.ts';
 import { accountOf, metaKey } from '../store.ts';
 import { knownVerifyToken, metaAppIdsOf, metaSecretsOf } from './metaConnection.ts';
@@ -106,14 +105,6 @@ const Delivery = z.object({
     }),
   ),
 });
-
-/**
- * Meta signs the body it sent with the secret of the app the account connected through
- * (`X-Hub-Signature-256`): the install's, or the organisation's own that its core connection
- * signed in through.
- */
-const signedWith = (secret: string, raw: string, signature: unknown) =>
-  sameText(`sha256=${createHmac('sha256', secret).update(raw).digest('hex')}`, signature);
 
 /** Whether the account's apps signed the delivery: the install's, or its connection's. */
 const signedFor = async (

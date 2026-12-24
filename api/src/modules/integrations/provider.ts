@@ -23,7 +23,7 @@ export interface InboundMessage {
   /** The provider's id for the message, so a repeated delivery adds nothing. */
   messageId: string;
   /** The customer who wrote it, by their id at the provider, and their email if it has one. */
-  author: { externalId: string; name?: string; email?: string };
+  author: { externalId: string; name?: string; email?: string; phone?: string };
   text: string;
   /** What only the provider's own code reads back, such as a mail's subject. */
   providerData?: Record<string, unknown>;
@@ -55,6 +55,8 @@ export interface InboundMessage {
    * that moment, and nothing is announced, answered or started for it.
    */
   sentAt?: Date;
+  /** Original time of a live message, which still triggers inbox activity. */
+  occurredAt?: Date;
 }
 
 /** A file in a message the provider holds: read only to keep it. */
@@ -98,6 +100,7 @@ export interface OutboundReaction {
 
 /** A reply the inbox sends through an account. */
 export interface OutboundMessage {
+  messageId: string;
   /** The conversation's id at the provider. */
   threadId: string;
   /** The customer's id at the provider: for mail, their address. */
@@ -228,6 +231,12 @@ export const inOrder = <T, R>(items: T[], step: (item: T) => Promise<R>) =>
  * account is broken until a repair or a new connect, so a reply fails at once rather than retry.
  */
 export class AccountRefused extends Error {}
+
+/** A send the provider may already have accepted. A member must decide whether to try again. */
+export class SendUnconfirmed extends Error {}
+
+/** A definite refusal that retrying the same request cannot fix. */
+export class SendRejected extends Error {}
 
 /**
  * Sends a reply's `parts` one at a time, in order, and resolves to the provider's id of each. It

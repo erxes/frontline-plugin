@@ -1,3 +1,4 @@
+import { WhatsAppDetails } from './WhatsAppDetails.tsx';
 import {
   IconAlertTriangle,
   IconBrandFacebook,
@@ -32,7 +33,7 @@ import { useCanConnect } from './ConnectMenu.tsx';
 import { integrationPage } from './keys.ts';
 import { Link } from 'react-router-dom';
 import { orpc } from '~/orpc.ts';
-import { INTEGRATION_TYPE } from '~/plugin.ts';
+import { ACCOUNT_TYPE, INTEGRATION_TYPE } from '~/plugin.ts';
 import { InfoRow } from '~/shared/Panel.tsx';
 import { ActionsMenu } from '~/shared/Records.tsx';
 import { StatusBadge } from './parts.tsx';
@@ -91,6 +92,17 @@ export const AccountActions = ({ contentId }: TRecordSlotProps) => {
                     accountId: account.id,
                     name: account.name,
                   }),
+              },
+            ]
+          : []),
+        ...(account.provider === 'whatsapp'
+          ? [
+              {
+                value: 'reconnect',
+                icon: <IconKey />,
+                label: t('wa-reconnect', 'Reconnect WhatsApp'),
+                onSelect: () =>
+                  openNew(ACCOUNT_TYPE, { provider: 'whatsapp', reconnectId: account.id }),
               },
             ]
           : []),
@@ -318,6 +330,7 @@ export const AccountDetail = ({ contentId }: TRecordSlotProps) => {
           </InfoRow>
         )}
       </PanelSection>
+      {data.provider === 'whatsapp' && <WhatsAppDetails data={data} />}
       {canManage && isMeta(data) && <MetaPermissions account={data} />}
       {canManage && data.provider === 'telegram' && <TelegramWebhook account={data} />}
       {canManage && data.provider === 'discord' && <DiscordInvite account={data} />}

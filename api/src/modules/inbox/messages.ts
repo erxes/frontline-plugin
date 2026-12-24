@@ -22,6 +22,7 @@ import {
 } from '../integrations/providers/metaPrivateReplyResult.ts';
 import { notifyMembers } from '../notify.ts';
 import { orderOf, PageInput } from '../paging.ts';
+import { refuseSentTemplate, ReplyOptions, replyOptions } from './replyOptions.ts';
 import { Content, Html, withAgentHtml, writtenText } from './html.ts';
 import { takeOver } from './assign.ts';
 import { messageColumns, postMessage, queueSend } from './post.ts';
@@ -42,7 +43,13 @@ export const Message = createSelectSchema(messages, {
   blocks: () => z.array(MessageBlock),
 })
   .omit({ orgId: true, providerData: true })
-  .extend({ ...MailHeaderFields, fromAgent: z.boolean() });
+  .extend({
+    ...MailHeaderFields,
+    fromAgent: z.boolean(),
+    latitude: z.number().nullable(),
+    longitude: z.number().nullable(),
+    replyButtons: z.array(z.string()).nullable(),
+  });
 
 /** The message `id` of a conversation the caller sees, locked, or NOT_FOUND. */
 const messageFor = async (tx: Tx, member: PluginMember, id: string) => {
@@ -193,6 +200,7 @@ const create = writes(PERMISSIONS.inboxView)
       internal: z.boolean().default(false),
       mentionedUserIds: z.array(z.string()).max(50).default([]),
       replyToId: z.string().nullable().default(null),
+      ...ReplyOptions.shape,
       mailTo: MailRecipientsInput.optional(),
       mailCc: MailRecipientsInput.optional(),
       mailBcc: MailRecipientsInput.optional(),
@@ -229,6 +237,8 @@ const create = writes(PERMISSIONS.inboxView)
 
     if (!input.internal) await takeOver(tx, [conversation.id]);
 
+    const options = replyOptions(input, text.content);
+
     const mailData =
       !input.internal &&
       (input.mailTo?.length ||
@@ -256,7 +266,7 @@ const create = writes(PERMISSIONS.inboxView)
       internal: input.internal,
       mentionedUserIds,
       replyToId: input.replyToId,
-      providerData: mailData,
+      providerData: options ?? mailData,
     });
 
     afterCommit(() =>
@@ -286,6 +296,8 @@ const update = writes(PERMISSIONS.inboxView)
 
     if (message.userId !== member.userId)
       throw new ORPCError('FORBIDDEN', { message: 'Only its author can change a message' });
+
+    await refuseSentTemplate(tx, input.id);
 
     const [updated] = await tx
       .update(messages)

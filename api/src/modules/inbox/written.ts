@@ -34,16 +34,25 @@ export const customerWrote = async (
   tx: Tx,
   conversationId: string,
   message: Written,
-  incoming: { outgoing?: boolean },
+  incoming: { outgoing?: boolean; occurredAt?: Date },
 ) => {
   const waiting = await waitingOf(tx, conversationId);
+
+  // A retried provider file can arrive after a newer message in the same delivery.
+  const newer =
+    incoming.occurredAt &&
+    sql`${conversations.lastMessageAt} > ${incoming.occurredAt.toISOString()}::timestamptz`;
 
   await tx
     .update(conversations)
     .set({
-      content: message.content,
+      content: newer
+        ? sql`case when ${newer} then ${conversations.content} else ${message.content} end`
+        : message.content,
       messageCount: sql`${conversations.messageCount} + 1`,
-      lastMessageAt: message.createdAt,
+      lastMessageAt: newer
+        ? sql`greatest(${conversations.lastMessageAt},${message.createdAt.toISOString()}::timestamptz)`
+        : message.createdAt,
       customerRespondedLast: !incoming.outgoing,
       readBy: sql`'{}'`,
       status: statusFrom('resolved', 'open'),

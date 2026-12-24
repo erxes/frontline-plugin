@@ -31,6 +31,16 @@ export const messageColumns = {
     (typeof DELIVERY_STATUSES)[number] | null
   >`case when ${overdue} then 'failed' else ${messages.deliveryStatus} end`,
   ...mailHeaderColumns,
+  replyButtons: sql<
+    string[] | null
+  >`case when jsonb_typeof(${messages.providerData}->'replyButtons')='array'
+    then array(select jsonb_array_elements_text(${messages.providerData}->'replyButtons')) end`,
+  latitude: sql<
+    number | null
+  >`case when jsonb_typeof(${messages.providerData}->'latitude')='number' then (${messages.providerData}->>'latitude')::float8 end`,
+  longitude: sql<
+    number | null
+  >`case when jsonb_typeof(${messages.providerData}->'longitude')='number' then (${messages.providerData}->>'longitude')::float8 end`,
 };
 
 type Message = typeof messages.$inferSelect;
@@ -64,6 +74,13 @@ export const postMessage = async (
   if (!written.internal && adapter?.notesOnly)
     throw new ORPCError('BAD_REQUEST', { message: 'This conversation takes internal notes only' });
 
+  if (
+    (written.providerData?.latitude !== undefined || written.providerData?.replyButtons) &&
+    !adapter?.structured
+  )
+    throw new ORPCError('BAD_REQUEST', {
+      message: 'This conversation does not support locations or reply buttons.',
+    });
   const queued = !written.internal && Boolean(adapter?.send);
 
   const [message] = await tx

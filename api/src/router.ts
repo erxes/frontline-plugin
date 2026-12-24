@@ -38,6 +38,8 @@ import { metaConnectProcedures } from '#/modules/integrations/providers/metaConn
 import { permissions } from '#/modules/integrations/providers/metaPermissions.ts';
 import { metaPostProcedures } from '#/modules/integrations/providers/metaPosts.ts';
 import { privateReply } from '#/modules/integrations/providers/metaReplies.ts';
+import { whatsappProcedures } from '#/modules/integrations/providers/whatsapp/signup.ts';
+import { templateProcedures } from '#/modules/integrations/providers/whatsapp/templates.ts';
 import { telegramProcedures } from '#/modules/integrations/providers/telegram.ts';
 import { callbackProcedures } from '#/modules/calls/callbacks.ts';
 import { callCustomerProcedures } from '#/modules/calls/callCustomer.ts';
@@ -119,6 +121,7 @@ export const router = {
       posts: metaPostProcedures,
       bots: metaBotProcedures,
     },
+    whatsapp: { ...whatsappProcedures, ...templateProcedures },
     telegram: telegramProcedures,
     discord: discordProcedures,
     mail: mailProcedures,

@@ -229,7 +229,7 @@ const remove = writes(PERMISSIONS.integrationManage)
         status: 'disconnected',
         secret: '',
         connectionId: null,
-        syncState: sql`case when ${integrationAccounts.provider} in ('call','telegram','facebook','instagram')
+        syncState: sql`case when ${integrationAccounts.provider} in ('call','telegram','facebook','instagram','whatsapp')
           then '{"cleanup":true}'::jsonb else '{}'::jsonb end`,
         error: null,
         checkedAt: null,
