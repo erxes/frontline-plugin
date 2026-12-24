@@ -44,6 +44,35 @@ it('exchanges the code server-side and scopes pending sessions to the member', a
   });
 });
 
+it('connects a number with a system user token and never returns it', async () => {
+  const calls = fakeProviders(business('18', '1018'));
+  const owner = clientAs('token');
+  const api = owner.integrations.whatsapp;
+  const input = { token: 'business-token', wabaId: '18' };
+  await expect(clientAs('token', []).integrations.whatsapp.withToken(input)).rejects.toMatchObject({
+    code: 'FORBIDDEN',
+  });
+  const pending = await api.withToken(input);
+  expect(pending.phones).toHaveLength(2);
+  expect(JSON.stringify(pending)).not.toContain('business-token');
+  expect(calls.some((call) => call.url.pathname.endsWith('/oauth/access_token'))).toBe(false);
+  await expect(
+    clientAs('beta').integrations.whatsapp.connect({ id: pending.id, phoneNumberId: '1018' }),
+  ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  const account = await api.connect({ id: pending.id, phoneNumberId: '1018' });
+  expect(account.externalId).toBe('1018');
+  expect(JSON.stringify(await owner.integrations.accounts.list({}))).not.toContain(
+    'business-token',
+  );
+});
+
+it('refuses a personal token', async () => {
+  fakeProviders(business('19', '1019', { type: 'USER' }));
+  await expect(
+    clientAs('personal').integrations.whatsapp.withToken({ token: 'mine', wabaId: '19' }),
+  ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+});
+
 it.each([
   { is_valid: false },
   { type: 'USER' },

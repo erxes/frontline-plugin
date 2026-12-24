@@ -17,6 +17,7 @@ import { orpc } from '~/orpc.ts';
 import { ChannelRow, useNewRecordChannel } from '~/shared/ChannelSelect.tsx';
 import { integrationPage } from './keys.ts';
 import { useSignup } from './useSignup.ts';
+import { TokenForm } from './WhatsAppToken.tsx';
 
 const api = orpc.integrations.whatsapp;
 
@@ -92,34 +93,46 @@ const NumberFields = ({
   );
 };
 
+const SecureSitePrompt = ({
+  secureSite,
+  onCancel,
+}: Pick<TRecordDraftProps, 'onCancel'> & { secureSite: string }) => {
+  const { t } = useTranslation('frontline');
+
+  return (
+    <div className="flex flex-col gap-3 p-4">
+      <p className="text-sm">
+        {t(
+          'wa-secure-site',
+          'Continue on the HTTPS site to open Meta signup. Sign in to erxes there and select Connect.',
+        )}
+      </p>
+      <a
+        className={buttonVariants()}
+        href={new URL(integrationPage('whatsapp'), secureSite).href}
+        rel="noreferrer"
+      >
+        <IconBrandWhatsapp />
+        {t('wa-open-https', 'Open WhatsApp setup over HTTPS')}
+      </a>
+      <Button type="button" variant="ghost" onClick={onCancel}>
+        {t('cancel', 'Cancel')}
+      </Button>
+    </div>
+  );
+};
+
 const SignupPrompt = ({
   signup: { open, secureSite, popup, copy, finish, ready, waiting, error },
   onCancel,
-}: Pick<TRecordDraftProps, 'onCancel'> & { signup: ReturnType<typeof useSignup> }) => {
+  onToken,
+}: Pick<TRecordDraftProps, 'onCancel'> & {
+  signup: ReturnType<typeof useSignup>;
+  onToken: () => void;
+}) => {
   const { t } = useTranslation('frontline');
 
-  if (secureSite)
-    return (
-      <div className="flex flex-col gap-3 p-4">
-        <p className="text-sm">
-          {t(
-            'wa-secure-site',
-            'Continue on the HTTPS site to open Meta signup. Sign in to erxes there and select Connect.',
-          )}
-        </p>
-        <a
-          className={buttonVariants()}
-          href={new URL(integrationPage('whatsapp'), secureSite).href}
-          rel="noreferrer"
-        >
-          <IconBrandWhatsapp />
-          {t('wa-open-https', 'Open WhatsApp setup over HTTPS')}
-        </a>
-        <Button type="button" variant="ghost" onClick={onCancel}>
-          {t('cancel', 'Cancel')}
-        </Button>
-      </div>
-    );
+  if (secureSite) return <SecureSitePrompt secureSite={secureSite} onCancel={onCancel} />;
 
   return (
     <div className="flex flex-col gap-3 p-4">
@@ -168,6 +181,10 @@ const SignupPrompt = ({
           {error}
         </p>
       )}
+      <Button type="button" variant="outline" onClick={onToken}>
+        <IconKey />
+        {t('wa-token-connect', 'Connect with a system user token')}
+      </Button>
       <Button variant="ghost" onClick={onCancel}>
         {t('cancel', 'Cancel')}
       </Button>
@@ -180,6 +197,7 @@ export const WhatsAppNew = ({ defaults, onCancel, onCreated }: TRecordDraftProps
   const signup = useSignup();
   const { finish } = signup;
   const [picked, pick] = useState('');
+  const [byToken, setByToken] = useState(false);
   const [channel, setChannel] = useState(() => textOf(defaults.channelId));
   const channelId = useNewRecordChannel(channel);
   const reconnectId = textOf(defaults.reconnectId) || undefined;
@@ -209,7 +227,19 @@ export const WhatsAppNew = ({ defaults, onCancel, onCreated }: TRecordDraftProps
     if (pending && !connect.isPending) connect.mutate(event.currentTarget);
   };
 
-  if (!pending) return <SignupPrompt signup={signup} onCancel={onCancel} />;
+  if (!pending)
+    return byToken ? (
+      <TokenForm signup={signup} onCancel={() => setByToken(false)} />
+    ) : (
+      <SignupPrompt
+        signup={signup}
+        onCancel={onCancel}
+        onToken={() => {
+          finish.reset();
+          setByToken(true);
+        }}
+      />
+    );
 
   return (
     <form className="flex min-h-0 flex-1 flex-col" onSubmit={submit}>
