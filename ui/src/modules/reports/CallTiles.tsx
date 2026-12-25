@@ -68,11 +68,7 @@ export const CallStats = ({ report }: { report: CallReport }) => {
         label={t('called-back', 'Called back within {{count}} h', { count: report.callbackHours })}
         value={format.number(report.calledBack)}
         share={report.missed ? report.calledBack / report.missed : null}
-        hint={
-          report.callbackSeconds === null
-            ? undefined
-            : t('callbacks-after', 'After {{span}}', { span: span(report.callbackSeconds) })
-        }
+        hint={t('callbacks-after', 'After {{span}}', { span: span(report.callbackSeconds) })}
       />
     </Stats>
   );
