@@ -106,11 +106,11 @@ agent tab picks it (`frontline_integrations.agent_id`). Core's engine runs it
 (`frontline_agent_knowledge`). An attached knowledge base gives its published public articles; a
 private one only when it is attached itself. The `agents.move` job copies core's old agents, with
 their ids, skills and remembered facts. An integration whose agent it hasn't copied still goes to core's. While a
-conversation's `operator` is `bot`, each visitor message, and each direct text message on
-Facebook or Instagram, goes to the agent, keyed by the conversation id. The customer
+conversation's `operator` is `bot`, each visitor message, and each direct text message or button tap
+on Facebook or Instagram, goes to the agent, keyed by the conversation id. The customer
 goes with it when the website signed the visitor in, and always on Meta, which names the sender.
-Comments, button taps and quick replies don't go: the page's Meta bots and automations answer
-those. `core.plugin_agent.finished` posts the answer as a bot message, and `core.plugin_agent.failed`
+Comments don't go, nor does a tap on a button or quick reply an automation offered in that
+conversation: automations answer those. `core.plugin_agent.finished` posts the answer as a bot message, and `core.plugin_agent.failed`
 hands the conversation to a person (`api/src/modules/inbox/agent.ts`). The answer's `blocks`
 (pictures, product cards, links and payment links) are stored in `frontline_messages.blocks` and
 drawn under the message in the widget and the inbox. On Meta they go as Messenger's own image,

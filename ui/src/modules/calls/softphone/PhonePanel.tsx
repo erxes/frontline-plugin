@@ -10,7 +10,7 @@ import {
   IconPlayerPlay,
 } from '@tabler/icons-react';
 import { Badge, type BadgeProps, Button, Empty, Select, cn } from 'erxes-ui';
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { durationText } from '@/calls/queries.ts';
 import { PersonAvatar } from '~/shared/Person.tsx';
@@ -38,10 +38,11 @@ const useSeconds = (since: Date | null) => {
   return since ? Math.max(0, (now - since.getTime()) / 1000) : null;
 };
 
-export const StatusDot = ({ status }: { status: PhoneStatus }) => (
+export const StatusDot = ({ status, className }: { status: PhoneStatus; className?: string }) => (
   <span
     className={cn(
       'size-2 shrink-0 rounded-full',
+      className,
       status === 'ready' && 'bg-success',
       status === 'connecting' && 'bg-warning',
       status === 'offline' && 'bg-destructive',
@@ -209,6 +210,55 @@ const NoNote = () => {
 };
 
 /**
+ * The phone's line, or a pick of the member's lines when they have more than one, and where the
+ * phone is in a call's life. The pick locks while a call is on.
+ */
+export const LineHeader = ({
+  phone,
+  line,
+  lines,
+  pickLine,
+  children,
+}: Pick<LivePhone, 'phone' | 'line' | 'lines'> & {
+  pickLine: (accountId: string) => void;
+  children?: ReactNode;
+}) => {
+  const { t } = useTranslation('frontline');
+
+  const lineName = ({ name, extension }: Line) =>
+    t('phone-line-name', '{{name}}, ext. {{extension}}', { name, extension });
+
+  return (
+    <div className="flex items-center justify-between gap-2">
+      {lines.length > 1 ? (
+        <Select
+          disabled={Boolean(phone.call)}
+          value={line.accountId}
+          onValueChange={(next) => next && pickLine(next)}
+        >
+          <Select.Trigger aria-label={t('phone-line', 'Line')}>
+            <Select.Value>{() => lineName(line)}</Select.Value>
+          </Select.Trigger>
+          <Select.Content>
+            {lines.map((other) => (
+              <Select.Item key={other.accountId} value={other.accountId}>
+                {lineName(other)}
+              </Select.Item>
+            ))}
+          </Select.Content>
+        </Select>
+      ) : (
+        <p className="min-w-0 truncate text-sm font-medium">{lineName(line)}</p>
+      )}
+      <div className="flex shrink-0 items-center gap-1">
+        <PhoneState phone={phone} />
+        {children}
+      </div>
+    </div>
+  );
+};
+
+/**
  * The Phone page: the phone on the left, its line and where it is in the call, then the dial pad
  * or the call with its tools; on the right the note of each call talked on, newest first, until
  * the member closes it. On a narrow screen the notes go under the phone.
@@ -220,38 +270,13 @@ export const PhonePanel = ({
 }) => {
   const { t } = useTranslation('frontline');
 
-  const lineName = ({ name, extension }: Line) =>
-    t('phone-line-name', '{{name}}, ext. {{extension}}', { name, extension });
-
   return (
     <div className="mx-auto grid w-full max-w-5xl gap-4 p-4 lg:grid-cols-5 lg:items-start">
       <section
         aria-label={t('softphone', 'Phone')}
         className="flex min-w-0 flex-col gap-4 rounded-lg border bg-background p-5 lg:col-span-2"
       >
-        <div className="flex items-center justify-between gap-2">
-          {lines.length > 1 ? (
-            <Select
-              disabled={Boolean(phone.call)}
-              value={line.accountId}
-              onValueChange={(next) => next && pickLine(next)}
-            >
-              <Select.Trigger aria-label={t('phone-line', 'Line')}>
-                <Select.Value>{() => lineName(line)}</Select.Value>
-              </Select.Trigger>
-              <Select.Content>
-                {lines.map((other) => (
-                  <Select.Item key={other.accountId} value={other.accountId}>
-                    {lineName(other)}
-                  </Select.Item>
-                ))}
-              </Select.Content>
-            </Select>
-          ) : (
-            <p className="min-w-0 truncate text-sm font-medium">{lineName(line)}</p>
-          )}
-          <PhoneState phone={phone} />
-        </div>
+        <LineHeader phone={phone} line={line} lines={lines} pickLine={pickLine} />
         {phone.call ? (
           <OnCall phone={phone} call={phone.call} line={line} caller={caller} current={current} />
         ) : (

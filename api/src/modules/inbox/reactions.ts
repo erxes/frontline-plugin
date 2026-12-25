@@ -6,6 +6,7 @@ import { PERMISSIONS } from '#/permissions.ts';
 import { withOrg } from '#/db/client.ts';
 import { integrations, messageReactions, messages } from '#/db/inbox.ts';
 import { writesWithCore } from '#/orpc.ts';
+import { refuseSupport } from '../support.ts';
 import { ADAPTERS } from './adapters.ts';
 import { conversationById, signalMembers } from './shared.ts';
 
@@ -39,6 +40,8 @@ const ReactInput = z.object({ id: z.string(), emoji: Emoji, remove: z.boolean().
  * holds no connection.
  */
 const reactAtProvider = async (member: PluginMember, input: z.output<typeof ReactInput>) => {
+  refuseSupport(member);
+
   const { adapter, reach, conversationId } = await withOrg(member.orgId, async (tx) => {
     const [message] = await tx
       .select({

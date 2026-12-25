@@ -22,6 +22,8 @@ import { ActionsMenu } from '~/shared/Records.tsx';
 import { useLeaveGuard } from '~/shared/Settings.tsx';
 import { AnswersCard } from './AnswersCard.tsx';
 import { ApprovalNotice } from './ApprovalNotice.tsx';
+import { EvalsButton } from './evals/EvalsButton.tsx';
+import { JobCard } from './JobCard.tsx';
 import { KnowledgeCard } from './KnowledgeCard.tsx';
 import { MoreOptions } from './MoreOptions.tsx';
 import {
@@ -35,6 +37,7 @@ import {
   useAgents,
   useDeleteAgent,
 } from './queries.ts';
+import { starterOf, useStarters } from './starters.ts';
 import { TryCard } from './TryCard.tsx';
 import { WordsCard } from './WordsCard.tsx';
 
@@ -71,17 +74,54 @@ const Page = ({
   );
 };
 
-/** On how many integrations it answers, of every channel. */
-const AnswersBadge = ({ id }: { id: string }) => {
+/**
+ * Whether the agent is ready to answer, and where it does: a seller without a portal, or an agent
+ * with nothing to answer from, needs work first. It is live where it answers on autopilot; where
+ * it only drafts in shadow, it sends customers nothing.
+ */
+const AgentStatus = ({ agent }: { agent: Agent }) => {
   const { t } = useTranslation('frontline');
-  const count = useAgents().data?.find((agent) => agent.id === id)?.integrationCount;
+  const starter = starterOf(useStarters(), agent.instructions);
+  const listed = useAgents().data?.find(({ id }) => id === agent.id);
+  const count = listed?.integrationCount;
+  const live = listed?.autopilotCount ?? 0;
 
-  if (count === undefined) return null;
+  const missing =
+    starter?.portal && !agent.portalId
+      ? t('agent-status-portal', 'Missing portal')
+      : agent.knowledge.length === 0 && !agent.portalId && !agent.web
+        ? t('agent-status-knowledge', 'No knowledge')
+        : null;
 
-  return count > 0 ? (
-    <Badge variant="success">{t('agent-answers-count', '● Answers on {{count}}', { count })}</Badge>
-  ) : (
-    <Badge variant="muted">{t('agent-answers-none', 'Not answering')}</Badge>
+  return (
+    <span className="flex items-center gap-2">
+      {missing && <Badge variant="warning">{missing}</Badge>}
+      {live > 0 && (
+        <Badge variant="success">
+          {t('agent-status-live', {
+            defaultValue_one: '● Live on {{count}} integration',
+            defaultValue_other: '● Live on {{count}} integrations',
+            count: live,
+          })}
+        </Badge>
+      )}
+      {live === 0 && count !== undefined && count > 0 && (
+        <Badge variant="info">
+          {t('agent-status-drafting', {
+            defaultValue_one: 'Drafting on {{count}} integration',
+            defaultValue_other: 'Drafting on {{count}} integrations',
+            count,
+          })}
+        </Badge>
+      )}
+      {count === 0 && (
+        <Badge variant={missing ? 'muted' : 'info'}>
+          {missing
+            ? t('agent-status-off', 'Not live')
+            : t('agent-status-ready', 'Ready, not live yet')}
+        </Badge>
+      )}
+    </span>
   );
 };
 
@@ -168,10 +208,11 @@ const AgentEditor = ({ agent }: { agent: Agent }) => {
       actions={
         <>
           <span className="max-sm:hidden">
-            <AnswersBadge id={agent.id} />
+            <AgentStatus agent={agent} />
           </span>
           {editable && (
             <>
+              <EvalsButton agentId={agent.id} />
               <AgentMenu id={agent.id} />
               <Button type="submit" form={FORM} disabled={saving || !isDirty}>
                 {saving ? t('saving', 'Saving…') : t('save', 'Save')}
@@ -187,6 +228,7 @@ const AgentEditor = ({ agent }: { agent: Agent }) => {
           <Form {...form}>
             <form id={FORM} className="contents" onSubmit={(event) => void submit(event)}>
               <fieldset disabled={!editable} className="contents">
+                <JobCard />
                 <WordsCard />
                 <KnowledgeCard agent={agent} editable={editable} />
                 <AnswersCard agent={agent} editable={editable} />

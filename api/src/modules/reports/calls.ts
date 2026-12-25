@@ -8,7 +8,7 @@ import { compileFilter } from '../filter.ts';
 import { reads } from '#/orpc.ts';
 import { CALL_FILTER } from '../calls/calls.ts';
 import { conversationSeenBy } from '../inbox/shownIn.ts';
-import { CallService, incoming, missed, offered, serviceOf } from './callService.ts';
+import { CallService, incoming, inMenu, missed, offered, serviceOf } from './callService.ts';
 import {
   averageSeconds,
   Count,
@@ -56,6 +56,7 @@ const CallReport = z
       z.object({
         weekday: z.number().int(),
         hour: z.number().int(),
+        /** Missed calls that ended in the phone menu, and those a queue lost. */
         menu: Count,
         lostInQueue: Count,
         total: Count,
@@ -103,7 +104,7 @@ const breakdowns = async (tx: Tx, theirs: SQL, range: Range) => {
     .select({
       weekday: sql<number>`extract(isodow from ${local})::int`,
       hour: sql<number>`extract(hour from ${local})::int`,
-      menu: countWhere(and(missed, sql`${calls.queue} is null`)),
+      menu: countWhere(and(missed, inMenu)),
       lostInQueue: countWhere(and(missed, isNotNull(calls.queue))),
       total: count(),
       answered: countWhere(answered),

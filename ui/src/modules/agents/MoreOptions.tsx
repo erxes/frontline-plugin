@@ -3,7 +3,6 @@ import { useQuery } from '@tanstack/react-query';
 import { Collapsible, Form, Select, Switch } from 'erxes-ui';
 import { useFormContext, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { InfoTip } from './InfoTip.tsx';
 import type { AgentFields } from './queries.ts';
 
 /** The Select's value for none, or the organisation's own. */
@@ -64,49 +63,6 @@ const ModelField = () => {
   );
 };
 
-/** The portal whose customers it sells to: a store, hotel or tour site. */
-const PortalField = () => {
-  const { t } = useTranslation('frontline');
-  const { setValue, control } = useFormContext<AgentFields>();
-  const portalId = useWatch({ control, name: 'portalId' });
-  const portals = useQuery(core.portals.list.queryOptions()).data?.data ?? [];
-  const label = t('agent-portal', 'Portal');
-
-  const picked = portals.find((portal) => portal.id === portalId);
-
-  return (
-    <Form.Item>
-      <span className="flex h-5 items-center gap-1">
-        <Form.Label>{label}</Form.Label>
-        <InfoTip
-          label={t('agent-portal-tip', 'Shows signed-in customers their own orders and bookings')}
-        />
-      </span>
-      <Select
-        value={portalId ?? NONE}
-        onValueChange={(next) =>
-          setValue('portalId', typeof next === 'string' && next !== NONE ? next : null, {
-            shouldDirty: true,
-          })
-        }
-      >
-        <Select.Trigger aria-label={label}>
-          <Select.Value>{picked?.name ?? portalId ?? t('none', 'None')}</Select.Value>
-        </Select.Trigger>
-        <Select.Content>
-          <Select.Item value={NONE}>{t('none', 'None')}</Select.Item>
-          {portalId && !picked && <Select.Item value={portalId}>{portalId}</Select.Item>}
-          {portals.map((portal) => (
-            <Select.Item key={portal.id} value={portal.id}>
-              {portal.name}
-            </Select.Item>
-          ))}
-        </Select.Content>
-      </Select>
-    </Form.Item>
-  );
-};
-
 /** Whether it may look things up on the web. */
 const WebField = () => {
   const { t } = useTranslation('frontline');
@@ -130,7 +86,7 @@ const WebField = () => {
   );
 };
 
-/** The model, portal and web search, folded until asked for; most agents need none. */
+/** The model and web search, folded until asked for; most agents need neither. */
 export const MoreOptions = () => {
   const { t } = useTranslation('frontline');
 
@@ -146,7 +102,6 @@ export const MoreOptions = () => {
         <Collapsible.Panel>
           <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
             <ModelField />
-            <PortalField />
             <WebField />
           </div>
         </Collapsible.Panel>

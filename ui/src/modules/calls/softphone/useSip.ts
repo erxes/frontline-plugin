@@ -15,6 +15,7 @@ import {
   useState,
 } from 'react';
 import { useIceServers } from '@/calls/queries.ts';
+import { type Microphone, openMicrophone, prepareMicrophone } from './microphone.ts';
 
 export type Line = InferClientOutputs<Client>['calls']['phone']['lines'][number];
 
@@ -32,7 +33,22 @@ export type PhoneCall = {
   held: boolean;
 };
 
-const AUDIO_ONLY = { audio: true, video: false };
+/** Says the browser gave the phone no microphone, so the call can't be taken or made. */
+const noMicrophone = () => {
+  toast({
+    variant: 'destructive',
+    title: getI18n().t('phone-no-microphone', {
+      ns: 'frontline',
+      defaultValue: 'The browser gave the phone no microphone',
+    }),
+  });
+};
+
+/** Closes the call's microphone, and its noise filter, once the call ends either way. */
+const closeOnEnd = (session: RTCSession, microphone: Microphone) => {
+  session.on('ended', microphone.close);
+  session.on('failed', microphone.close);
+};
 
 /** The remote side's audio, as soon as the peer connection carries it. */
 const playRemote = (session: RTCSession, audio: RefObject<HTMLAudioElement | null>) => {
@@ -106,6 +122,8 @@ const follow = (
   });
   playRemote(session, audio);
   sendOnceGathered(session);
+
+  if (direction === 'incoming') prepareMicrophone();
   session.on('confirmed', () => update({ talking: true, since: new Date() }));
   session.on('ended', end);
   session.on('failed', (event) => {
@@ -116,15 +134,6 @@ const follow = (
     // A call the member made says why it went nowhere: busy, unavailable, rejected.
     if (direction === 'outgoing' && originator !== 'local') toast({ title: cause });
   });
-  session.on('getusermediafailed', () =>
-    toast({
-      variant: 'destructive',
-      title: getI18n().t('phone-no-microphone', {
-        ns: 'frontline',
-        defaultValue: 'The browser gave the phone no microphone',
-      }),
-    }),
-  );
 };
 
 const sipAddress = (line: Line) => `sip:${line.extension}@${new URL(line.webSocketUrl).hostname}`;
@@ -159,6 +168,29 @@ const useDial = (
 
   const host = new URL(line.webSocketUrl).hostname;
 
+  /** Places the call with the noise-filtered microphone, if the phone is still free for it. */
+  const place = async (ua: UA, number: string) => {
+    const free = () => !busy.current && agent.current === ua && ua.isRegistered();
+
+    if (!free()) return;
+
+    const microphone = await openMicrophone().catch(noMicrophone);
+
+    if (!microphone) return;
+
+    // Another call may have come in while the browser opened the microphone.
+    if (!free()) {
+      microphone.close();
+
+      return;
+    }
+
+    closeOnEnd(
+      ua.call(`sip:${number}@${host}`, { mediaStream: microphone.stream, pcConfig: pcConfig() }),
+      microphone,
+    );
+  };
+
   return (raw: string) => {
     const number = raw.replace(/[\s().-]/g, '');
     const ua = agent.current;
@@ -171,13 +203,41 @@ const useDial = (
         extension: line.extension,
       }),
       options: { okLabel: t('call', 'Call') },
-    }).then(() => {
-      if (busy.current || agent.current !== ua || !ua.isRegistered()) return null;
+    }).then(() => place(ua, number));
+  };
+};
 
-      return ua.call(`sip:${number}@${host}`, {
-        mediaConstraints: AUDIO_ONLY,
-        pcConfig: pcConfig(),
-      });
+/**
+ * Answers the ringing call with the noise-filtered microphone. A second Answer (a double click, or
+ * the desktop app too) while the microphone opens does nothing, and a call the caller ended
+ * meanwhile closes it again.
+ */
+const useAnswer = (call: PhoneCall | null, pcConfig: () => RTCConfiguration) => {
+  const answering = useRef(false);
+
+  const take = async (session: RTCSession) => {
+    const microphone = await openMicrophone().catch(noMicrophone);
+
+    if (!microphone) return;
+
+    if (!session.isInProgress()) {
+      microphone.close();
+
+      return;
+    }
+
+    closeOnEnd(session, microphone);
+    session.answer({ mediaStream: microphone.stream, pcConfig: pcConfig() });
+  };
+
+  return () => {
+    const session = call?.session;
+
+    if (!session?.isInProgress() || answering.current) return;
+
+    answering.current = true;
+    void take(session).finally(() => {
+      answering.current = false;
     });
   };
 };
@@ -252,11 +312,7 @@ export const useSip = (line: Line, audio: RefObject<HTMLAudioElement | null>) =>
     call,
     callCount,
     dial: useDial(line, agent, busy, pcConfig),
-    // A second Answer (a double click, or the desktop app too) finds the call already answering.
-    answer: () => {
-      if (call?.session.isInProgress())
-        call.session.answer({ mediaConstraints: AUDIO_ONLY, pcConfig: pcConfig() });
-    },
+    answer: useAnswer(call, pcConfig),
     hangUp: () => call?.session.terminate(),
     press: (digit: string) => call?.session.sendDTMF(digit),
     toggleMute: () => {

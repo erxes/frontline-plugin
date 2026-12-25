@@ -9,6 +9,7 @@ import {
 import { Badge, Button, cn, Editor, editorText, toIsoDay, useFormat } from 'erxes-ui';
 import { type ReactNode, type SubmitEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useIsSupport } from '~/shared/support.ts';
 import { SentSurvey } from '~/modules/surveys/SurveyMessage.tsx';
 import { MemberLine, PersonAvatar } from '~/shared/Person.tsx';
 import { isChat } from '~/shared/kinds.tsx';
@@ -103,9 +104,10 @@ const Marks = ({ message }: { message: Message }) => {
  * Under each of the team's replies that hasn't reached the customer: on its way while its
  * provider is asked, or not delivered, with a button that sends it again.
  */
-const Delivery = ({ message }: { message: Message }) => {
+const Delivery = ({ message, kind }: { message: Message; kind: string }) => {
   const { t } = useTranslation('frontline');
   const retry = useRetryMessage();
+  const support = useIsSupport();
 
   if (message.deliveryStatus === 'queued' || message.deliveryStatus === 'sending')
     return (
@@ -115,21 +117,36 @@ const Delivery = ({ message }: { message: Message }) => {
       </span>
     );
 
+  if (kind === 'whatsapp' && message.deliveryStatus && message.deliveryStatus !== 'failed')
+    return (
+      <span className="text-xs text-muted-foreground">
+        {
+          {
+            sent: t('wa-sent', 'Sent'),
+            delivered: t('wa-delivered', 'Delivered'),
+            read: t('wa-read', 'Read'),
+          }[message.deliveryStatus]
+        }
+      </span>
+    );
+
   if (message.deliveryStatus !== 'failed') return null;
 
   return (
     <span className="flex items-center gap-1 text-xs text-destructive-text">
       <IconAlertTriangle className="size-3" aria-hidden />
       {t('not-delivered', 'Not delivered')}
-      <Button
-        variant="ghost"
-        size="xs"
-        disabled={retry.isPending}
-        onClick={() => retry.mutate({ id: message.id })}
-      >
-        <IconRefresh />
-        {t('send-again', 'Send again')}
-      </Button>
+      {!support && (
+        <Button
+          variant="ghost"
+          size="xs"
+          disabled={retry.isPending}
+          onClick={() => retry.mutate({ id: message.id })}
+        >
+          <IconRefresh />
+          {t('send-again', 'Send again')}
+        </Button>
+      )}
     </span>
   );
 };
@@ -235,6 +252,28 @@ type BubbleProps = {
   commentActions?: ReactNode;
 };
 
+const ReplyDetails = ({ message }: { message: Message }) => (
+  <>
+    {message.replyButtons && (
+      <div className="flex flex-wrap gap-1">
+        {message.replyButtons.map((label) => (
+          <Badge key={label}>{label}</Badge>
+        ))}
+      </div>
+    )}
+    {message.latitude != null && message.longitude != null && (
+      <a
+        className="text-xs underline"
+        target="_blank"
+        rel="noreferrer"
+        href={`https://maps.google.com/?q=${message.latitude},${message.longitude}`}
+      >
+        {message.latitude}, {message.longitude}
+      </a>
+    )}
+  </>
+);
+
 const isFormCard = (message: Message) =>
   Boolean(message.customerId) && !message.internal && message.blocks.some((b) => b.kind === 'form');
 
@@ -307,8 +346,9 @@ export const Bubble = ({
             onReply={onReply}
           />
         ) : null}
+        <ReplyDetails message={message} />
         {comment && commentActions}
-        {!fromCustomer && !message.internal && <Delivery message={message} />}
+        {!fromCustomer && !message.internal && <Delivery message={message} kind={kind} />}
         <Carried message={message} />
         {isMail && onEmailAction ? (
           <EmailActionRow message={message} kind={kind} onAction={onEmailAction} />

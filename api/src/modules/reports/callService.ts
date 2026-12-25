@@ -31,10 +31,8 @@ const Served = z.object({
 });
 
 export const CallService = z.object({
-  /** Missed calls the organisation called back within `callbackHours`, and how soon. */
+  /** Missed calls whose caller answered a callback within `callbackHours`, and how soon. */
   calledBack: Count,
-  /** Called back and answered. */
-  reached: Count,
   callbackSeconds: z.number().nullable(),
   callbackHours: Count,
   shortHangupSeconds: Count,
@@ -100,17 +98,21 @@ const callbacks = async (tx: Tx, theirs: SQL) => {
 
   return {
     calledBack: row?.calledBack ?? 0,
-    reached: row?.calledBack ?? 0,
     callbackSeconds: row?.callbackSeconds ?? null,
     callbackHours: CALLBACK_HOURS,
   };
 };
 
-// An IVR-only CDR never rang an operator. Lines without CDRs start ringing immediately.
+/**
+ * A call whose legs never reached a queue or an operator, so it ended in the phone menu. Lines
+ * without legs have no menu and start ringing at once.
+ */
+export const inMenu = sql`(${calls.queuedAt} is null and exists (
+  select 1 from ${callLegs} where ${callLegs.callId} = ${calls.id}
+))`;
+
 const waitSeconds = sql<number>`case
-  when ${calls.queuedAt} is null and exists (
-    select 1 from ${callLegs} where ${callLegs.callId} = ${calls.id}
-  ) then 0
+  when ${inMenu} then 0
   else greatest(0, extract(epoch from ${missedAt} - coalesce(${calls.queuedAt}, ${calls.startedAt}))::int)
 end`;
 

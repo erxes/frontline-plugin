@@ -5,7 +5,8 @@ import { PRIORITY_NAMES } from '#/db/tickets.ts';
 /**
  * What core's customer filter reads from frontline (the manifest's `relations`): each
  * customer's conversations, tickets and form submissions, from the views of
- * `drizzle/0018_customer_relations.sql`. "Conversations: count ≥ 1 where Source is
+ * `drizzle/0018_customer_relations.sql`, and the values a website tracked on customers and
+ * companies, from `drizzle/0068_tracked_values.sql`. "Conversations: count ≥ 1 where Source is
  * Instagram", "Tickets: latest Created in the last 7 days where Stage is Open". Choices are the
  * views' labels, as the UI names them.
  */
@@ -80,4 +81,28 @@ export const RELATIONS = [
       { key: 'submitted_at', label: 'Submitted', type: 'date', measures: ['min', 'max'] },
     ],
   },
+  ...(['customer', 'company'] as const).map((contentType) => ({
+    key: 'tracked_values',
+    contentType,
+    label: 'Tracked data',
+    view: `frontline_${contentType}_tracked_values`,
+    permission: PERMISSIONS.inboxView,
+    fields: [
+      { key: 'key', label: 'Key', type: 'text' as const },
+      { key: 'value', label: 'Value', type: 'text' as const },
+      {
+        key: 'number',
+        label: 'Number',
+        type: 'number' as const,
+        measures: ['min' as const, 'max' as const],
+      },
+      {
+        key: 'date',
+        label: 'Date',
+        type: 'date' as const,
+        measures: ['min' as const, 'max' as const],
+      },
+      { key: 'updated_at', label: 'Updated', type: 'date' as const, measures: ['max' as const] },
+    ],
+  })),
 ] satisfies NonNullable<PluginManifest['relations']>;

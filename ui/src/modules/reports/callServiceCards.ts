@@ -92,11 +92,10 @@ export const CALL_SERVICE_CARDS = cardsOf(
             : [
                 ['missed', t('missed-calls', 'Missed'), report.missed],
                 ['attempts', t('callback-attempts', 'Called back'), report.calledBack],
-                ['reached', t('callbacks-reached-count', 'Reached on callback'), report.reached],
                 [
                   'recovery',
                   t('recovery-rate', 'Recovery rate'),
-                  shareOf(report.reached, report.missed),
+                  shareOf(report.calledBack, report.missed),
                 ],
                 ['pending', t('callbacks-pending', 'Still to call back'), report.service.pending],
                 [

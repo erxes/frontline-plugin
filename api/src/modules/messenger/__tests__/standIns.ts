@@ -3,7 +3,8 @@ import { ORPCError } from '@orpc/server';
 import type * as CoreModule from '#/core.ts';
 
 // Tests never reach core. Ann is a customer already, on the silver plan, and no one else may
-// have her email; another email or phone finds a new lead. Changes to customers, messages to core's agents and the conversations an agent
+// have her email; another email or phone finds a new lead. Customers have the fields `plan` and
+// `city`, companies `industry`; the companies made and linked are kept for the test to read. Changes to customers, messages to core's agents and the conversations an agent
 // restarted are kept for the test to read. An agent's runs are the messages it got, each answered
 // and its one API call refused. `vi.mock` loads this module before the app, so it imports nothing
 // of the app's.
@@ -12,6 +13,8 @@ export const core = {
   refused: 'Is anyone there?',
   customers: 0,
   updates: [] as { id: string; primaryEmail?: string; values?: Record<string, unknown> }[],
+  companies: [] as { id: string; primaryName: string; values?: Record<string, unknown> }[],
+  links: [] as { id: string; companyId: string }[],
   submitted: [] as Record<string, unknown>[],
   restarted: [] as Record<string, unknown>[],
   // The agents made in core, or null while the owner hasn't approved that frontline reads them.
@@ -77,9 +80,10 @@ export const coreStandIn = (actual: typeof CoreModule) => ({
           primaryEmail === 'ann@example.com'
             ? { customer: { id: 'customer-ann' }, created: false }
             : { customer: { id: `lead-${primaryEmail}` }, created: true },
+        // Every field's key, as core answers a customer's values.
         get: async ({ id }: { id: string }) => ({
           id,
-          values: id === 'customer-ann' ? { plan: 'silver' } : {},
+          values: { plan: id === 'customer-ann' ? 'silver' : null, city: null },
         }),
         // Ann's email is hers: core refuses it on any other customer, as its unique index does.
         update: async (change: (typeof core.updates)[number]) => {
@@ -93,6 +97,29 @@ export const coreStandIn = (actual: typeof CoreModule) => ({
           core.updates.push(change);
 
           return { id: change.id };
+        },
+        linkCompany: async (link: { id: string; companyId: string }) => {
+          core.links.push(link);
+
+          return { ok: true };
+        },
+      },
+      companies: {
+        list: async () => ({ data: core.companies }),
+        create: async (input: { primaryName: string; values?: Record<string, unknown> }) => {
+          const company = { ...input, id: `company-${core.companies.length + 1}` };
+
+          core.companies.push(company);
+
+          return company;
+        },
+        get: async ({ id }: { id: string }) => ({ id, values: { industry: null } }),
+        update: async ({ id, values }: { id: string; values: Record<string, unknown> }) => {
+          const company = core.companies.find((each) => each.id === id);
+
+          if (company) company.values = values;
+
+          return { id };
         },
       },
       notifications: { create: async () => ({ ok: true }) },

@@ -1,6 +1,7 @@
 import { IconMoodSmile } from '@tabler/icons-react';
 import { Button, DropdownMenu, Toggle } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
+import { useIsSupport } from '~/shared/support.ts';
 import { type Message } from './queries.ts';
 import { useReact } from './changes.ts';
 
@@ -37,7 +38,8 @@ export const Reactions = ({
 
   const react = useReact();
 
-  const emojis = message.customerId ? EMOJIS_OF[kind] : undefined;
+  const support = useIsSupport();
+  const emojis = message.customerId && !support ? EMOJIS_OF[kind] : undefined;
 
   if (!emojis && message.reactions.length === 0) return null;
 

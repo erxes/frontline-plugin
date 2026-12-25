@@ -1,85 +1,17 @@
 import { describe, expect, it, vi } from 'vite-plus/test';
 import { z } from 'zod';
-import type * as CoreModule from '#/core.ts';
 import { PERMISSIONS } from '#/permissions.ts';
+import { fakeCoreSessions } from '#/test/session.ts';
 import { serve } from '#/test/http.ts';
 import { clientAs } from '#/test/member.ts';
+import { created } from './listStandIns.ts';
 
-type Values = Record<string, unknown>;
-
-// Tests never reach core: each visitor becomes a customer of this stand-in, a search finds the
-// customers a test sets, `ada@e2e.test` is a customer already, Acme is a company already, a
-// field check applies the patch, and notifications go nowhere. Changes to customers and new
-// companies are kept for the test to read.
-const created = vi.hoisted(() => ({
-  customers: 0,
-  searches: new Map<string, string[]>(),
-  updates: [] as { id: string; primaryEmail?: string; values?: Values }[],
-  companies: [] as { primaryName: string; values?: Values }[],
-  links: [] as { id: string; companyId: string }[],
-}));
-
-vi.mock('#/core.ts', async (importOriginal) => {
-  const actual = await importOriginal<typeof CoreModule>();
-
-  return {
-    ...actual,
-    core: {
-      ...actual.core,
-      forOrg: () => ({
-        customers: {
-          create: async () => {
-            created.customers += 1;
-
-            return { id: `customer-${created.customers}` };
-          },
-          // Core's matches, `limit` at a time, among `ids` when they're given.
-          list: async ({ search, ids, limit }: { search: string; ids?: string; limit: number }) => {
-            const all = created.searches.get(search) ?? [];
-            const hits = ids ? all.filter((id) => ids.split(',').includes(id)) : all;
-
-            return {
-              data: hits.slice(0, limit).map((id) => ({ id })),
-              pageInfo: { hasNextPage: hits.length > limit },
-            };
-          },
-          findOrCreate: async ({ primaryEmail }: { primaryEmail?: string }) =>
-            primaryEmail === 'ada@e2e.test'
-              ? { customer: { id: 'customer-ada' }, created: false }
-              : { customer: { id: `lead-${primaryEmail}` }, created: true },
-          update: async (input: { id: string; primaryEmail?: string; values?: Values }) => {
-            created.updates.push(input);
-
-            return { id: input.id };
-          },
-          linkCompany: async (input: { id: string; companyId: string }) => {
-            created.links.push(input);
-
-            return { ok: true };
-          },
-        },
-        companies: {
-          list: async () => ({ data: [{ id: 'company-acme', primaryName: 'Acme' }] }),
-          create: async (input: { primaryName: string; values?: Values }) => {
-            created.companies.push(input);
-
-            return { id: `company-${input.primaryName}`, primaryName: input.primaryName };
-          },
-        },
-        dataValues: {
-          check: async ({ current, patch }: { current: Values; patch: Values }) => ({
-            values: Object.fromEntries(
-              Object.entries({ ...current, ...patch }).filter(([, value]) => value !== null),
-            ),
-          }),
-        },
-        notifications: { create: async () => ({ ok: true }) },
-      }),
-    },
-  };
-});
+vi.mock('#/core.ts', async (importOriginal) =>
+  (await import('./listStandIns.ts')).coreStandIn(await importOriginal()),
+);
 
 const { post } = serve('/api/public/messenger');
+const api = serve('/api');
 
 const Connected = z.looseObject({ token: z.string() });
 
@@ -371,5 +303,43 @@ describe('inbox list', () => {
       { id: typedNew?.id, companyId: 'company-Globex' },
       { id: typedAda?.id, companyId: 'company-Initech' },
     ]);
+  });
+  it('only confirms a visible conversation to Sales for the member who opened it', async () => {
+    const org = 'org-deal';
+    const { ids } = await setUp(org, ['Quote']);
+    const id = ids[0] ?? '';
+    const agent = [PERMISSIONS.inboxView, PERMISSIONS.inboxAll, PERMISSIONS.channelView];
+    const outsider = clientAs(org, agent, 'outsider');
+    await expect(outsider.conversations.dealSource({ id })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    const tokens = await fakeCoreSessions();
+    const session = await tokens.session(org, 'teammate', agent);
+
+    const response = await api.post('/v1/conversations/dealSource', { id }, session);
+    expect(response.status).toBe(200);
+
+    const { conversationProof: proof } = z
+      .object({ conversationProof: z.string() })
+      .parse(response.body);
+
+    const call = await tokens.sign(
+      'erxes-plugin-call+jwt',
+      {
+        org,
+        plugin: 'sales',
+        permissions: [PERMISSIONS.inboxView],
+        tier: 'pro',
+        access: 'full',
+        saas: false,
+        bundles: [],
+      },
+      'plugin:sales',
+    );
+
+    const denied = await api.post('/deal-source', { proof, userId: 'outsider' }, call);
+    expect(denied.status).toBe(403);
+    const linked = await api.post('/deal-source', { proof, userId: 'teammate' }, call);
+    expect(linked.body).toEqual({ conversationId: id });
   });
 });

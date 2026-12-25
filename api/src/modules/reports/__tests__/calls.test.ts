@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vite-plus/test';
-import { calls } from '#/db/calls.ts';
+import { callLegs, calls } from '#/db/calls.ts';
 import { withOrg } from '#/db/client.ts';
 import { integrationAccounts } from '#/db/integrations.ts';
 import { answeredBy, at, conversation, PERIOD, setUp } from '#/test/reports.ts';
@@ -78,6 +78,12 @@ describe('call report', () => {
         call('k5', at('2026-02-10T02:00:00Z')),
         call('k6', sunday, { conversationId: otherLine }),
       ]);
+
+      // The caller who hung up after 2 s was still in the PBX's phone menu.
+      const [menu] = await tx.select({ id: calls.id }).from(calls).where(eq(calls.callKey, 'k8'));
+      await tx
+        .insert(callLegs)
+        .values({ orgId, callId: menu?.id ?? '', legId: 'k8', cdr: { lastapp: 'BackGround' } });
     });
 
     const filter = JSON.stringify({
@@ -138,7 +144,6 @@ describe('call report', () => {
         { queue: '6502', total: 2, answered: 0, missed: 2, waitSeconds: null, talkSeconds: null },
       ],
       calledBack: 1,
-      reached: 1,
       callbackSeconds: 3585,
       callbackHours: 24,
       // The hang-up after 2 s was never offered; the called-back call counts as served.
@@ -185,7 +190,6 @@ describe('call report', () => {
     const after = await teammate.reports.calls(PERIOD);
     expect(after).toMatchObject({
       calledBack: 0,
-      reached: 0,
       waitSeconds: 10,
       service: { breached: 2 },
     });
