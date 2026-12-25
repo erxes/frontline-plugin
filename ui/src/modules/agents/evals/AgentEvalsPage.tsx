@@ -1,6 +1,6 @@
 import { IconHistory, IconPlayerPlay, IconRobot } from '@tabler/icons-react';
 import { useMutation } from '@tanstack/react-query';
-import { Button, PageContainer, ScrollArea } from 'erxes-ui';
+import { Button, PageContainer, ScrollArea, useMediaQuery } from 'erxes-ui';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router-dom';
@@ -12,7 +12,12 @@ import { CasesCard } from './CasesCard.tsx';
 import { ResultsCard } from './ResultsCard.tsx';
 import { evalsPath, minePath, underWay, useEvalChange, useEvalRuns } from './queries.ts';
 
-/** An agent's evals page under its header: the agent, then `page`, with `actions` at the right. */
+type Level = { label: string; to: string };
+
+/**
+ * An agent's evals page under its header: the agent, then `page`, with `actions` at the right. A
+ * phone has room for `page` alone beside them.
+ */
 export const EvalsFrame = ({
   agentId,
   page,
@@ -20,24 +25,29 @@ export const EvalsFrame = ({
   children,
 }: {
   agentId: string;
-  page: { label: string; to: string }[];
+  page: [Level, ...Level[]];
   actions?: ReactNode;
   children: ReactNode;
 }) => {
   const { t } = useTranslation('frontline');
   const name = useAgent(agentId).data?.name ?? '…';
+  const wide = useMediaQuery('(min-width: 640px)');
+  const [first, ...rest] = page;
 
   return (
     <PageContainer>
       <AppHeader
         icon={IconRobot}
-        app={{ label: t('ai-agents', 'AI agents'), to: AGENTS_PATH }}
-        levels={[{ label: name, to: agentPath(agentId) }, ...page]}
+        app={wide ? { label: t('ai-agents', 'AI agents'), to: AGENTS_PATH } : first}
+        levels={wide ? [{ label: name, to: agentPath(agentId) }, ...page] : rest}
       >
         {actions}
       </AppHeader>
       <ScrollArea className="min-h-0 flex-1">
-        <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 p-6">{children}</div>
+        {/* As wide as the page, whatever its widest line: a scroll area grows with its content. */}
+        <div className="w-0 min-w-full">
+          <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 p-6">{children}</div>
+        </div>
       </ScrollArea>
     </PageContainer>
   );

@@ -138,9 +138,11 @@ const CaseRow = ({ evalCase }: { evalCase: EvalCase }) => {
       <div className="flex items-start gap-2">
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="truncate text-sm font-medium">{evalCase.title}</span>
-          <p className="line-clamp-3 text-sm whitespace-pre-wrap">{evalCase.customerMessage}</p>
+          <p className="line-clamp-3 text-sm wrap-break-word whitespace-pre-wrap">
+            {evalCase.customerMessage}
+          </p>
           {evalCase.referenceAnswer && (
-            <p className="line-clamp-2 text-xs whitespace-pre-wrap text-muted-foreground">
+            <p className="line-clamp-2 text-xs wrap-break-word whitespace-pre-wrap text-muted-foreground">
               {t('eval-member-answered', 'A member answered: {{answer}}', {
                 answer: evalCase.referenceAnswer,
               })}

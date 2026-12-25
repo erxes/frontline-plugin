@@ -73,10 +73,12 @@ const CandidateRow = ({
       <Checkbox id={id} checked={picked} onCheckedChange={(next) => onPick(next)} />
       <div className="grid min-w-0 flex-1 grid-cols-1 gap-3 md:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-1">
-          <Label htmlFor={id}>
-            <span className="truncate">{candidate.title}</span>
-          </Label>
-          <p className="line-clamp-4 text-sm whitespace-pre-wrap">{candidate.customerMessage}</p>
+          <label htmlFor={id} className="truncate text-sm font-medium">
+            {candidate.title}
+          </label>
+          <p className="line-clamp-4 text-sm wrap-break-word whitespace-pre-wrap">
+            {candidate.customerMessage}
+          </p>
           <div className="flex flex-wrap items-center gap-1.5">
             <Badge variant="muted">{labels.outcome(candidate.expectedOutcome)}</Badge>
             <CheckChips checks={candidate.checks} />
@@ -86,7 +88,7 @@ const CandidateRow = ({
           <span className="text-xs font-medium text-muted-foreground">
             {t('eval-member-reference', "Member's answer")}
           </span>
-          <p className="line-clamp-4 text-sm whitespace-pre-wrap text-muted-foreground">
+          <p className="line-clamp-4 text-sm wrap-break-word whitespace-pre-wrap text-muted-foreground">
             {candidate.referenceAnswer}
           </p>
         </div>
