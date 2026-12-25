@@ -176,6 +176,23 @@ describe('an agent made in core', () => {
   });
 });
 
+const upTo50 = {
+  procedure: 'shop:portal:refund',
+  action: 'allow',
+  limitAmount: 5000,
+  limitCurrency: 'USD',
+} as const;
+
+/** What core is told of the agent `instance` in `conversation`, before each change it makes too. */
+const setupOf = async (orgId: string, instance: string, conversation: string) => {
+  const request = { orgId, key: 'customer', instance, conversation };
+  const signature = await tokens.agent(JSON.stringify(request), orgId);
+
+  return z
+    .object({ customerId: z.string().nullable().optional(), actions: z.unknown() })
+    .parse((await api.post('/agents/customer/setup', request, signature)).body);
+};
+
 describe('an agent with a portal', () => {
   it('acts for the customer who signed in, whoever they are merged into, and no one else', async () => {
     const orgId = orgOf();
@@ -183,13 +200,8 @@ describe('an agent with a portal', () => {
     const instance = await answeredBy(owner, integrationId);
 
     /** Whom core is told the agent acts for in conversation `id`. */
-    const actsFor = async (conversation: string) => {
-      const request = { orgId, key: 'customer', instance, conversation };
-      const signature = await tokens.agent(JSON.stringify(request), orgId);
-      const { body } = await api.post('/agents/customer/setup', request, signature);
-
-      return z.object({ customerId: z.string().nullable() }).parse(body).customerId;
-    };
+    const actsFor = async (conversation: string) =>
+      (await setupOf(orgId, instance, conversation)).customerId;
 
     const hers = await write((await connect({ key, identity: signed() })).token, 'My order?');
     const stranger = await write(token, 'Hello?');
@@ -211,6 +223,31 @@ describe('an agent with a portal', () => {
     await write((await connect({ key, identity: signed() })).token, 'Thanks', hers);
     await teammate.conversations.setOperator({ ids: [hers], operator: 'bot' });
     expect((await teammate.conversations.get({ id: hers })).operator).toBe('person');
+  });
+
+  it('holds to its rules on autopilot, asks for all in shadow, and does nothing once a person has the chat', async () => {
+    const orgId = orgOf();
+    const { owner, teammate, token, id: integrationId } = await setUp(orgId);
+    const agentId = await answeredBy(owner, integrationId);
+    const id = await write(token, 'My money back?');
+    const rulesIn = async (key: string) => (await setupOf(orgId, agentId, key)).actions;
+
+    await owner.agents.update({ id: agentId, actionRules: [upTo50] });
+    expect(await rulesIn(id)).toEqual({ test: false, otherwise: 'ask', rules: [upTo50] });
+    expect(await rulesIn('try-member')).toMatchObject({ test: true, rules: [upTo50] });
+    expect(await rulesIn('eval-run-case')).toMatchObject({ test: true });
+
+    await owner.integrations.setAgent({ id: integrationId, mode: 'shadow' });
+    expect(await rulesIn(id)).toMatchObject({ rules: [{ ...upTo50, action: 'ask' }] });
+    await owner.integrations.setAgent({ id: integrationId, mode: 'autopilot' });
+
+    await teammate.conversations.assign({ ids: [id], assigneeId: 'teammate' });
+    expect(await rulesIn(id)).toEqual({ test: false, otherwise: 'never', rules: [] });
+    expect(await rulesIn('gone')).toMatchObject({ otherwise: 'never' });
+
+    await expect(
+      owner.agents.update({ id: agentId, actionRules: [upTo50, upTo50] }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
   });
 });
 

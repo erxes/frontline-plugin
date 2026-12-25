@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { PERMISSIONS } from '#/permissions.ts';
 import { serve } from '#/test/http.ts';
 import { clientAs } from '#/test/member.ts';
+import { core } from './standIns.ts';
 
 export const messenger = serve('/api/public/messenger');
 export const api = serve('/api');
@@ -102,4 +103,63 @@ export const coreEvent = (
     { id, type, organizationId: orgId, createdAt: at, data },
     'core-event',
   );
+};
+
+/** The agent of each organisation's messenger. */
+export const agents = new Map<string, string>();
+
+/** Core delivers its event `type` about the organisation's agent in conversation `conversation`. */
+export const agentEvent = (
+  orgId: string,
+  id: string,
+  type: string,
+  conversation: string,
+  rest: Record<string, unknown>,
+) => {
+  const instance = agents.get(orgId);
+  const payload = { plugin: 'frontline', key: 'customer', instance, conversation, ...rest };
+
+  return coreEvent(orgId, type, payload, { id });
+};
+
+/** The agent's `answer`, and the `blocks` it showed below it, in the conversation `key`. */
+export const agentFinished = (
+  orgId: string,
+  eventId: string,
+  key: string,
+  answer: string,
+  blocks: Record<string, unknown>[] = [],
+) => agentEvent(orgId, eventId, 'core.plugin_agent.finished', key, { answer, blocks });
+
+/** The agent asks to refund $70 in the conversation, as core keeps it and tells frontline. */
+export const agentAsks = (orgId: string, conversation: string, id: string) => {
+  const expiresAt = new Date(Date.now() + 86_400_000).toISOString();
+
+  const call = {
+    procedure: 'shop:portal:refund',
+    summary: 'Refund an order',
+    amount: 7000,
+    currency: 'USD',
+    customerId: null,
+    expiresAt,
+  };
+
+  core.approvals.push({
+    ...call,
+    id,
+    key: 'customer',
+    instance: agents.get(orgId) ?? '',
+    conversation,
+    input: { order: 'A1', amount: 7000, currency: 'USD' },
+    status: 'waiting',
+    reason: null,
+    decidedBy: null,
+    decidedAt: null,
+    createdAt: new Date().toISOString(),
+  });
+
+  return agentEvent(orgId, `ev-${id}`, 'core.plugin_agent.approval_requested', conversation, {
+    ...call,
+    approvalId: id,
+  });
 };

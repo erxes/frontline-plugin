@@ -36,6 +36,7 @@ import {
   followConnection,
 } from '#/modules/integrations/providers/metaConnect.ts';
 import { onAgentEvent } from '#/modules/inbox/agent.ts';
+import { onAgentRequest } from '#/modules/inbox/agentRequests.ts';
 import { messengerRoutes } from '#/modules/messenger/routes.ts';
 import { forgetDeleted } from '#/modules/contacts/deletes.ts';
 import { applyMerge } from '#/modules/contacts/merges.ts';
@@ -205,6 +206,7 @@ const coreEvents: express.RequestHandler = async (req, res) => {
   }
 
   await onAgentEvent(event);
+  await onAgentRequest(event);
 
   res.sendStatus(204);
 };

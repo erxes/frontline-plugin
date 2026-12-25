@@ -20,6 +20,7 @@ import { ListError } from '~/shared/List.tsx';
 import { useCan } from '~/shared/permissions.ts';
 import { ActionsMenu } from '~/shared/Records.tsx';
 import { useLeaveGuard } from '~/shared/Settings.tsx';
+import { ActionsCard } from './ActionsCard.tsx';
 import { AnswersCard } from './AnswersCard.tsx';
 import { ApprovalNotice } from './ApprovalNotice.tsx';
 import { EvalsButton } from './evals/EvalsButton.tsx';
@@ -229,6 +230,7 @@ const AgentEditor = ({ agent }: { agent: Agent }) => {
             <form id={FORM} className="contents" onSubmit={(event) => void submit(event)}>
               <fieldset disabled={!editable} className="contents">
                 <JobCard />
+                <ActionsCard />
                 <WordsCard />
                 <KnowledgeCard agent={agent} editable={editable} />
                 <AnswersCard agent={agent} editable={editable} />

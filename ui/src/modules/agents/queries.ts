@@ -19,6 +19,9 @@ export type Agent = Outputs['get'];
 
 export type Knowledge = Agent['knowledge'][number];
 
+/** Something an agent on a portal can change. */
+export type AgentAction = Outputs['actions'][number];
+
 /** What the agent answered in Try it: its text, blocks, model and API calls. */
 export type TryAnswer = Outputs['try'];
 
@@ -44,7 +47,7 @@ export const useAgentChange = () => useChange(orpc.agents.key(), orpc.integratio
 /** The fields an agent's form edits. */
 export type AgentFields = Pick<
   Agent,
-  'name' | 'instructions' | 'provider' | 'model' | 'web' | 'portalId'
+  'name' | 'instructions' | 'provider' | 'model' | 'web' | 'portalId' | 'actionRules'
 >;
 
 export const BLANK: AgentFields = {
@@ -54,15 +57,25 @@ export const BLANK: AgentFields = {
   model: null,
   web: false,
   portalId: null,
+  actionRules: [],
 };
 
-export const fieldsOf = ({ name, instructions, provider, model, web, portalId }: Agent) => ({
+export const fieldsOf = ({
   name,
   instructions,
   provider,
   model,
   web,
   portalId,
+  actionRules,
+}: Agent) => ({
+  name,
+  instructions,
+  provider,
+  model,
+  web,
+  portalId,
+  actionRules,
 });
 
 type SetAgent = InferClientInputs<Client>['integrations']['setAgent'];

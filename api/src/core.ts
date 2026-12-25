@@ -75,6 +75,7 @@ export const SEND_ATTEMPTS = 5;
 export const INBOX_NOTIFICATIONS = {
   assigned: 'frontline.conversation.assigned',
   mentioned: 'frontline.conversation.mentioned',
+  approval: 'frontline.agent.approval_requested',
 } as const;
 
 /** What a provider's new message publishes, so an automation can start from it. */
@@ -207,6 +208,7 @@ export const OWN_AGENT_EVENTS = {
   finished: 'core.plugin_agent.finished',
   failed: 'core.plugin_agent.failed',
   handedOff: 'core.plugin_agent.handed_off',
+  approvalRequested: 'core.plugin_agent.approval_requested',
 } as const;
 
 /** Tells whoever connected an account that the provider stopped accepting it. */
@@ -279,6 +281,11 @@ export const JOBS = {
    * itself for the rest (`modules/agents/evalRun.ts`).
    */
   agentEvalRun: { name: 'agents.eval-run', retry: { attempts: 5, delay: 30, maxDelay: 120 } },
+  /** Gives a person the conversation whose agent's request nobody answered in time. */
+  agentApprovalExpired: {
+    name: 'inbox.agent-approval-expired',
+    retry: { attempts: 5, delay: 60, maxDelay: 1800 },
+  },
   /** Sends a channel's away message to a customer who wrote while every member was away. */
   awayReply: { name: 'inbox.away-reply', retry: { attempts: 3, delay: 10, maxDelay: 60 } },
   /** Re-reads pending help center domains from Cloudflare until they are served. */
