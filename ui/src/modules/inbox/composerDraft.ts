@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { DraftAttachment, draftsOf, useDraft as useSavedDraft } from '~/shared/drafts.ts';
 import type { Attachment } from '~/shared/Files.tsx';
 import { takesNotesOnly } from '~/shared/kinds.tsx';
+import { useIsSupport } from '~/shared/support.ts';
 import type { Conversation } from './queries.ts';
 
 export const isCommentThread = ({ kind, externalId }: Conversation) =>
@@ -60,8 +61,9 @@ type Sent = { html: string; attachments: Attachment[]; quote: Quote | null; note
 export const useDraft = (conversation: Conversation, comment?: { id: string; note: boolean }) => {
   const key = comment ? `${conversation.id}:${comment.id}` : conversation.id;
   const { value, save, clear } = useSavedDraft(conversationDrafts, key, NO_DRAFT);
+  const support = useIsSupport();
   // Email replies go through the inline Reply/Forward card on each email, so the bottom box stays Internal note.
-  const notesOnly = takesNotesOnly(conversation.kind) || conversation.kind === 'mail';
+  const notesOnly = support || takesNotesOnly(conversation.kind) || conversation.kind === 'mail';
   const note = notesOnly || (comment?.note ?? value.note);
   const part = note ? value.internal : value.reply;
 

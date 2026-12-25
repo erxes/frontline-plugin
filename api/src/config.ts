@@ -92,6 +92,25 @@ const Env = z.object({
    */
   CF_TURN_KEY_ID: z.string().trim().min(1).optional(),
   CF_TURN_API_TOKEN: z.string().trim().min(1).optional(),
+  /** Dedicated app for WhatsApp Embedded Signup and signed business events. */
+  WHATSAPP_APP_ID: z.string().optional(),
+  WHATSAPP_APP_SECRET: z.string().optional(),
+  WHATSAPP_EMBEDDED_SIGNUP_CONFIG_ID: z.string().optional(),
+  WHATSAPP_VERIFY_TOKEN: z.string().optional(),
+  /** One HTTPS site, on Meta's JavaScript SDK domain list, that runs Embedded Signup. */
+  WHATSAPP_SIGNUP_ORIGIN: z
+    .url({ protocol: /^https$/ })
+    .refine((value) => new URL(value).origin === value, 'Expected an HTTPS origin without a path')
+    .optional(),
+  /**
+   * The erxes addresses that site hands a signup back to, comma separated, such as
+   * `https://*.erxes.example`: `*` stands for one subdomain label.
+   */
+  WHATSAPP_SIGNUP_OPENERS: z
+    .string()
+    .transform((value) => value.split(',').map((item) => item.trim()))
+    .pipe(z.array(z.string().regex(/^https:\/\/(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?$/)))
+    .optional(),
   /**
    * The install's Meta app, the one core's Facebook connections sign in through unless an
    * organisation sets its own there: meta-relay forwards its deliveries, which its secret checks.
@@ -191,6 +210,14 @@ export const config = {
     env.PBX_RELAY_URL && env.PBX_RELAY_KEY
       ? { url: env.PBX_RELAY_URL.replace(/\/+$/, ''), key: env.PBX_RELAY_KEY }
       : null,
+  whatsapp: {
+    appId: env.WHATSAPP_APP_ID,
+    appSecret: env.WHATSAPP_APP_SECRET,
+    configId: env.WHATSAPP_EMBEDDED_SIGNUP_CONFIG_ID,
+    verifyToken: env.WHATSAPP_VERIFY_TOKEN,
+    signupOrigin: env.WHATSAPP_SIGNUP_ORIGIN,
+    signupOpeners: env.WHATSAPP_SIGNUP_OPENERS ?? [],
+  },
   meta: {
     appId: env.META_APP_ID,
     appSecret: env.META_APP_SECRET,

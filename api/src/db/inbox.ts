@@ -194,7 +194,14 @@ export const conversations = table(
   ],
 );
 
-export const DELIVERY_STATUSES = ['queued', 'sending', 'sent', 'failed'] as const;
+export const DELIVERY_STATUSES = [
+  'queued',
+  'sending',
+  'sent',
+  'delivered',
+  'read',
+  'failed',
+] as const;
 
 /**
  * A message of a conversation: from the customer (`customerId`), a member (`userId`) or neither
@@ -260,6 +267,7 @@ export const messages = table(
       columns: [t.replyToId],
       foreignColumns: [t.id],
     }).onDelete('set null'),
+    unique('frontline_messages_org_id_key').on(t.orgId, t.id),
     uniqueIndex('frontline_messages_org_conversation_external_key').on(
       t.orgId,
       t.conversationId,
@@ -281,7 +289,7 @@ export const messages = table(
     check('frontline_messages_author_check', sql`${t.customerId} is null or ${t.userId} is null`),
     check(
       'frontline_messages_delivery_status_check',
-      sql`${t.deliveryStatus} in ('queued', 'sending', 'sent', 'failed')`,
+      sql`${t.deliveryStatus} in ('queued', 'sending', 'sent', 'delivered', 'read', 'failed')`,
     ),
   ],
 );

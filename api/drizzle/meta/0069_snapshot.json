@@ -1,5 +1,5 @@
 {
-  "id": "4bfd169f-afd1-472c-a2ce-e8ba94f43859",
+  "id": "75b00228-5714-47d8-bac2-1fd8fc65eb73",
   "prevId": "3b1a1249-68a7-474c-854b-b286227e3740",
   "version": "7",
   "dialect": "postgresql",
@@ -5401,19 +5401,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "agent_mode": {
-          "name": "agent_mode",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'autopilot'"
-        },
-        "agent_schedule": {
-          "name": "agent_schedule",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_by": {
           "name": "created_by",
           "type": "text",
@@ -5978,7 +5965,16 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "frontline_messages_org_id_key": {
+          "name": "frontline_messages_org_id_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "org_id",
+            "id"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {
         "frontline_messages_author_check": {
@@ -5987,111 +5983,9 @@
         },
         "frontline_messages_delivery_status_check": {
           "name": "frontline_messages_delivery_status_check",
-          "value": "\"frontline_messages\".\"delivery_status\" in ('queued', 'sending', 'sent', 'failed')"
+          "value": "\"frontline_messages\".\"delivery_status\" in ('queued', 'sending', 'sent', 'delivered', 'read', 'failed')"
         }
       },
-      "isRLSEnabled": false
-    },
-    "public.frontline_agent_drafts": {
-      "name": "frontline_agent_drafts",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "conversation_id": {
-          "name": "conversation_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "agent_id": {
-          "name": "agent_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "content": {
-          "name": "content",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "blocks": {
-          "name": "blocks",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "handed_off_reason": {
-          "name": "handed_off_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "frontline_agent_drafts_org_conversation_key": {
-          "name": "frontline_agent_drafts_org_conversation_key",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "conversation_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "frontline_agent_drafts_conversation_fkey": {
-          "name": "frontline_agent_drafts_conversation_fkey",
-          "tableFrom": "frontline_agent_drafts",
-          "tableTo": "frontline_conversations",
-          "columnsFrom": [
-            "org_id",
-            "conversation_id"
-          ],
-          "columnsTo": [
-            "org_id",
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.frontline_messenger_secrets": {
@@ -6522,7 +6416,7 @@
       "checkConstraints": {
         "frontline_integration_accounts_provider_check": {
           "name": "frontline_integration_accounts_provider_check",
-          "value": "\"frontline_integration_accounts\".\"provider\" in ('facebook', 'instagram', 'telegram', 'discord', 'mail', 'call', 'callpro')"
+          "value": "\"frontline_integration_accounts\".\"provider\" in ('facebook', 'instagram', 'whatsapp', 'telegram', 'discord', 'mail', 'call', 'callpro')"
         },
         "frontline_integration_accounts_status_check": {
           "name": "frontline_integration_accounts_status_check",
@@ -6993,6 +6887,230 @@
           ]
         }
       },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.frontline_whatsapp_parts": {
+      "name": "frontline_whatsapp_parts",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "account_id": {
+          "name": "account_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "wamid": {
+          "name": "wamid",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "message_id": {
+          "name": "message_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'sent'"
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "frontline_whatsapp_parts_created_idx": {
+          "name": "frontline_whatsapp_parts_created_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "frontline_whatsapp_parts_account_fkey": {
+          "name": "frontline_whatsapp_parts_account_fkey",
+          "tableFrom": "frontline_whatsapp_parts",
+          "tableTo": "frontline_integration_accounts",
+          "columnsFrom": [
+            "org_id",
+            "account_id"
+          ],
+          "columnsTo": [
+            "org_id",
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "frontline_whatsapp_parts_message_fkey": {
+          "name": "frontline_whatsapp_parts_message_fkey",
+          "tableFrom": "frontline_whatsapp_parts",
+          "tableTo": "frontline_messages",
+          "columnsFrom": [
+            "org_id",
+            "message_id"
+          ],
+          "columnsTo": [
+            "org_id",
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "frontline_whatsapp_parts_wamid_key": {
+          "name": "frontline_whatsapp_parts_wamid_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "org_id",
+            "account_id",
+            "wamid"
+          ]
+        },
+        "frontline_whatsapp_parts_position_key": {
+          "name": "frontline_whatsapp_parts_position_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "org_id",
+            "message_id",
+            "position"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.frontline_whatsapp_signups": {
+      "name": "frontline_whatsapp_signups",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "waba_id": {
+          "name": "waba_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "business_name": {
+          "name": "business_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "business_id": {
+          "name": "business_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "secret": {
+          "name": "secret",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "frontline_whatsapp_signups_expiry_idx": {
+          "name": "frontline_whatsapp_signups_expiry_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false

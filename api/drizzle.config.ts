@@ -23,6 +23,7 @@ export default defineConfig({
     './src/db/integrations.ts',
     './src/db/mail.ts',
     './src/db/meta.ts',
+    './src/db/whatsapp.ts',
     './src/db/calls.ts',
     './src/db/reports.ts',
   ],

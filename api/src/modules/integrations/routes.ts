@@ -4,6 +4,7 @@ import { logger } from '#/logger.ts';
 import { deliverInbound, deliverReactions } from './inbound.ts';
 import type { Routed, WebhookRequest, WebhookSource } from './provider.ts';
 import { WEBHOOKS } from './providers/index.ts';
+import { whatsappWebhooks } from './providers/whatsapp/webhook.ts';
 import { callWebhooks } from './providers/call/routes.ts';
 import { accountOf } from './store.ts';
 
@@ -53,6 +54,7 @@ export const webhookRoutes = () => {
   const router = express.Router();
 
   router.use(callWebhooks());
+  router.use(whatsappWebhooks());
   router.get('/:source', async (req, res) => {
     const answer = await WEBHOOKS[req.params.source]?.confirm?.(req.query);
 

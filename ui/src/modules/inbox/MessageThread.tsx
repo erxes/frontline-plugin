@@ -4,6 +4,7 @@ import { Fragment, lazy, Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type CustomContainerComponentProps, Virtualizer } from 'virtua';
 import { type Conversation, type Message, useMessages } from './queries.ts';
+import { useIsSupport } from '~/shared/support.ts';
 import { LoadPage } from '~/shared/List.tsx';
 import { ReplyWindow } from './PrivateMessage.tsx';
 import { takesNotesOnly } from '~/shared/kinds.tsx';
@@ -129,7 +130,10 @@ const useQuotes = (
 ) => {
   const { t } = useTranslation('frontline');
   const quote = useQuote(conversation.id);
-  const replies = !takesNotesOnly(conversation.kind) && !isCommentThread(conversation);
+  const support = useIsSupport();
+
+  const replies = !support && !takesNotesOnly(conversation.kind) && !isCommentThread(conversation);
+
   const textOf = (text: string) => text || t('a-file', 'A file');
 
   const quoteOf = (message: Message): QuoteLink | undefined => {
@@ -250,8 +254,10 @@ type ThreadProps = {
 const useEmailCompose = (conversation: Conversation, send: ReturnType<typeof useSendMessage>) => {
   const [active, setActive] = useState<{ messageId: string; mode: EmailComposeMode } | null>(null);
 
+  const support = useIsSupport();
+
   const actionOf = (message: Message) =>
-    conversation.kind === 'mail' && !message.internal
+    !support && conversation.kind === 'mail' && !message.internal
       ? (mode: EmailComposeMode) => setActive({ messageId: message.id, mode })
       : undefined;
 

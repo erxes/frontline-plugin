@@ -1,5 +1,5 @@
-import { sql } from 'drizzle-orm';
 import { check, primaryKey, text, timestamp } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
 import { table } from './table.ts';
 
 export const AVAILABILITIES = ['available', 'away'] as const;

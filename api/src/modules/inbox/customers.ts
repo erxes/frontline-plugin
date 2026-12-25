@@ -15,6 +15,7 @@ type Sender = {
   externalId: string;
   firstName: string;
   email?: string;
+  phone?: string;
   whoIs?: () => Promise<Person | null>;
 };
 
@@ -76,9 +77,14 @@ export const customerFor = async (orgId: string, sender: Sender) => {
   const lead = { ...(await nameOf(sender)), state: 'lead' as const, source: sender.source };
   const customers = core.forOrg(orgId).customers;
 
-  const { customer, created } = sender.email
-    ? await customers.findOrCreate({ ...lead, primaryEmail: sender.email })
-    : { customer: await customers.create(lead), created: true };
+  const { customer, created } =
+    sender.email || sender.phone
+      ? await customers.findOrCreate({
+          ...lead,
+          primaryEmail: sender.email,
+          primaryPhone: sender.phone,
+        })
+      : { customer: await customers.create(lead), created: true };
 
   // Returns the link that stays: this one, or the one another first message made meanwhile.
   const customerId = await withOrg(orgId, (tx) => linkCustomer(tx, orgId, sender, customer.id));

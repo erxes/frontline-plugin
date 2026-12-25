@@ -30,6 +30,13 @@ const INTEGRATIONS: Listing[] = [
     connection: FACEBOOK,
   },
   {
+    key: 'whatsapp',
+    providers: ['whatsapp'],
+    name: 'WhatsApp Business',
+    summary: 'Connect WhatsApp Business numbers and answer customers in the inbox',
+    category: 'messaging',
+  },
+  {
     key: 'telegram',
     providers: ['telegram'],
     name: 'Telegram bot',

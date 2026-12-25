@@ -1,4 +1,3 @@
-import { createHmac } from 'node:crypto';
 import { z } from 'zod';
 import { config } from '#/config.ts';
 import { COMMENT_RECEIVED } from '#/core.ts';
@@ -11,7 +10,7 @@ import type {
   Routed,
   WebhookSource,
 } from '../provider.ts';
-import { sameText } from '../secrets.ts';
+import { signedWith } from '../secrets.ts';
 import { COMMENT_THREAD } from '../threads.ts';
 import { accountOf, metaKey } from '../store.ts';
 import { knownVerifyToken, metaAppIdsOf, metaSecretsOf } from './metaConnection.ts';
@@ -107,14 +106,6 @@ const Delivery = z.object({
   ),
 });
 
-/**
- * Meta signs the body it sent with the secret of the app the account connected through
- * (`X-Hub-Signature-256`): the install's, or the organisation's own that its core connection
- * signed in through.
- */
-const signedWith = (secret: string, raw: string, signature: unknown) =>
-  sameText(`sha256=${createHmac('sha256', secret).update(raw).digest('hex')}`, signature);
-
 /** Whether the account's apps signed the delivery: the install's, or its connection's. */
 const signedFor = async (
   row: Parameters<typeof metaSecretsOf>[0],
@@ -128,9 +119,8 @@ const filesOf = (attachments: z.infer<typeof Messaging>['message'] = { mid: '' }
   );
 
 /**
- * A chat message or a tapped button; it publishes its provider's `MESSAGE_RECEIVED`. Only typed
- * text goes to the integration's agent: a postback or a quick reply belongs to the page's bot and
- * the automations that answer it.
+ * A chat message or a tapped button; it publishes its provider's `MESSAGE_RECEIVED`. Typed
+ * text and taps go to the integration's agent, a tap as its button's title.
  */
 const fromMessaging = (event: z.infer<typeof Messaging>, ownApps: Set<string>) => {
   const { message, postback, sender } = event;
@@ -146,6 +136,8 @@ const fromMessaging = (event: z.infer<typeof Messaging>, ownApps: Set<string>) =
         text: postback.title,
         attachments: [],
         providerData: { payload: postback.payload ?? null },
+        forAgent: true,
+        tapped: postback.payload,
       },
     ];
 
@@ -189,7 +181,8 @@ const fromMessaging = (event: z.infer<typeof Messaging>, ownApps: Set<string>) =
       kept: copiesOf(attachments),
       providerData: message.quick_reply ? { payload: message.quick_reply.payload } : undefined,
       quotedId: message.reply_to?.mid,
-      forAgent: Boolean(message.text?.trim()) && !message.quick_reply,
+      forAgent: Boolean(message.text?.trim()),
+      tapped: message.quick_reply?.payload,
     },
   ];
 };

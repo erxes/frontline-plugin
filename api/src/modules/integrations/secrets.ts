@@ -1,4 +1,4 @@
-import { timingSafeEqual } from 'node:crypto';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { xchacha20poly1305 } from '@noble/ciphers/chacha.js';
 import { bytesToUtf8, managedNonce, utf8ToBytes } from '@noble/ciphers/utils.js';
 import type { z } from 'zod';
@@ -33,3 +33,7 @@ export const sameText = (expected: string, received: unknown) =>
   typeof received === 'string' &&
   Buffer.byteLength(received) === Buffer.byteLength(expected) &&
   timingSafeEqual(Buffer.from(received), Buffer.from(expected));
+
+/** Meta signs the original webhook body with the app secret. */
+export const signedWith = (secret: string, raw: string | Buffer, signature: unknown) =>
+  sameText(`sha256=${createHmac('sha256', secret).update(raw).digest('hex')}`, signature);

@@ -8,6 +8,7 @@ import { messages } from '#/db/inbox.ts';
 import { writesWithCore } from '#/orpc.ts';
 import { PERMISSIONS } from '#/permissions.ts';
 import { conversationById } from '../../inbox/shared.ts';
+import { refuseSupport } from '../../support.ts';
 import { metaAccountIn } from './metaGraph.ts';
 import { sendPrivateReply } from './metaPrivateReply.ts';
 import { PrivateReplyResult } from './metaPrivateReplyResult.ts';
@@ -73,6 +74,8 @@ const keyOf = (...parts: string[]) =>
   createHash('sha256').update(JSON.stringify(parts)).digest('base64url');
 
 export const privateReply = writesWithCore(PERMISSIONS.inboxView, Input, async (member, input) => {
+  refuseSupport(member);
+
   const target = await targetOf(member, input);
   const { message } = input;
 
