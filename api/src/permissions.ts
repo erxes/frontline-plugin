@@ -28,6 +28,8 @@ export const PERMISSIONS = {
   inboxView: 'frontline.inbox.view',
   /** Use the main inbox: the conversations of every channel you belong to in one list. */
   inboxAll: 'frontline.inbox.view_all',
+  /** Say yes or no when an AI agent asks before it acts for a customer, in the channels you belong to. */
+  agentApprove: 'frontline.agent.approve',
   /** Send a channel's active surveys into its conversations. */
   surveySend: 'frontline.survey.send',
   /**

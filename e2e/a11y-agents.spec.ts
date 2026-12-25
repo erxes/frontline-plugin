@@ -8,6 +8,7 @@ import {
   pluginApi,
   recordPanel,
   test,
+  ticketPortal,
   unique,
 } from './fixtures.ts';
 
@@ -56,6 +57,19 @@ test('the AI agents, one of them, and the one that answers a messenger', async (
   await recordPanel(page).getByRole('combobox', { name: 'Works' }).click();
   await page.getByRole('option', { name: 'After hours only' }).click();
   await expectAccessible(page, recordPanel(page).getByRole('combobox', { name: 'Time zone' }));
+});
+
+test('what an agent may do', async ({ page, api, request }) => {
+  const rpc = await pluginApi(api, request);
+  const portalId = await ticketPortal(api, rpc);
+  const agent = { name: `Clerk ${unique()}`, instructions: 'Hi.', portalId };
+  const { id } = await rpc('agents/create', agent, Id);
+
+  await page.goto(`/frontline/agents/${id}`);
+  await expectAccessible(
+    page,
+    page.getByRole('combobox', { name: 'File a ticket for the customer: the agent' }),
+  );
 });
 
 test("an agent's evals, and the past chats they come from", async ({ page, api, request }) => {

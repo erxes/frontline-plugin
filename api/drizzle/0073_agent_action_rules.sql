@@ -1,0 +1,1 @@
+ALTER TABLE "frontline_agents" ADD COLUMN "action_rules" jsonb DEFAULT '[]'::jsonb NOT NULL;

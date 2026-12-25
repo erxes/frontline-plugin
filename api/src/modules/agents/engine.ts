@@ -11,6 +11,7 @@ import { agents } from '#/db/agents.ts';
 import { withOrg } from '#/db/client.ts';
 import { conversations } from '#/db/inbox.ts';
 import { fail, verifiedBy } from '../fail.ts';
+import { actionsIn } from './actions.ts';
 import { INSTRUCTIONS_MAX } from './agents.ts';
 import { knowledgeTitles, searchKnowledge } from './search.ts';
 
@@ -50,6 +51,7 @@ const setupOf = (orgId: string, agentId: string, conversationId: string) =>
       customerId: portalId && (conversation?.customerId ?? null),
       memory: true,
       audience: 'customer',
+      actions: await actionsIn(tx, agent, conversationId),
     } satisfies PluginAgentSetupAnswer;
   });
 

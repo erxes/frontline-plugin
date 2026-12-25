@@ -65,6 +65,7 @@ export const manifest = {
       'Customer agent': 'Харилцагчийн агент',
       'Answers customers in your channels, and hands the rest to a person':
         'Сувгуудад харилцагчдад хариулж, үлдсэнийг хүнд шилжүүлнэ',
+      'An AI agent asks for your approval': 'AI агент таны зөвшөөрлийг хүсэж байна',
       'A reply is due soon': 'Хариулах хугацаа дуусах гэж байна',
       'A reply is overdue': 'Хариулах хугацаа хэтэрлээ',
     },
@@ -197,6 +198,13 @@ export const manifest = {
       group: 'Inbox',
     },
     {
+      action: PERMISSIONS.agentApprove,
+      label: 'Approve what AI agents ask to do',
+      description:
+        "Say yes or no when a customer agent asks before it acts, such as a refund over its limit, in the channels you're in.",
+      group: 'Inbox',
+    },
+    {
       action: PERMISSIONS.surveySend,
       label: 'Send surveys into conversations',
       group: 'Inbox',
@@ -274,6 +282,7 @@ export const manifest = {
     { kind: CHANNEL_EVENTS.membersAdded.type, label: 'You are added to a channel' },
     { kind: INBOX_NOTIFICATIONS.assigned, label: 'A conversation is assigned to you' },
     { kind: INBOX_NOTIFICATIONS.mentioned, label: 'You are mentioned in a conversation' },
+    { kind: INBOX_NOTIFICATIONS.approval, label: 'An AI agent asks before it acts' },
     { kind: CONVERSATION_EVENTS.replyDueSoon.type, label: 'A reply you owe is due soon' },
     {
       kind: CONVERSATION_EVENTS.replyOverdue.type,

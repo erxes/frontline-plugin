@@ -33,6 +33,7 @@ import { ConversationHeader, useListShown } from './ConversationHeader.tsx';
 import { ConversationList, RowSkeletons, useListKeys } from './ConversationList.tsx';
 import { InboxEmpty } from './InboxEmpty.tsx';
 import { InboxFilter } from './InboxFilter.tsx';
+import { AgentApprovalBar } from './AgentApprovalBar.tsx';
 import { MessageThread, ThreadSkeleton } from './MessageThread.tsx';
 import {
   type Conversation,
@@ -138,6 +139,7 @@ const OpenConversation = ({ id }: { id: string }) => {
             send={send}
             sending={sendingTo(send, id)}
           />
+          <AgentApprovalBar conversation={conversation} />
         </QueryBoundary>
         {!isCommentThread(conversation) && (
           <Composer key={id} conversation={conversation} send={send} />

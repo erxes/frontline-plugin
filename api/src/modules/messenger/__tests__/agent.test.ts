@@ -4,7 +4,17 @@ import { PERMISSIONS } from '#/permissions.ts';
 import { answeredBy } from '#/test/agents.ts';
 import { clientAs } from '#/test/member.ts';
 import { core } from './standIns.ts';
-import { connect, coreEvent, messenger, Sent, send, setUp, write } from './visitors.ts';
+import {
+  agentEvent,
+  agentFinished,
+  agents,
+  connect,
+  messenger,
+  Sent,
+  send,
+  setUp,
+  write,
+} from './visitors.ts';
 
 vi.mock('#/core.ts', async (importOriginal) =>
   (await import('./standIns.ts')).coreStandIn(await importOriginal()),
@@ -13,32 +23,6 @@ vi.mock('#/core.ts', async (importOriginal) =>
 vi.mock('@erxes/plugin-sdk', async (importOriginal) =>
   (await import('./standIns.ts')).sdkStandIn(await importOriginal()),
 );
-
-/** The agent of each organisation's messenger. */
-const agents = new Map<string, string>();
-
-/** Core delivers its event `type` about the organisation's agent in conversation `id`. */
-const agentEvent = (
-  orgId: string,
-  id: string,
-  type: string,
-  conversation: string,
-  rest: Record<string, unknown>,
-) => {
-  const instance = agents.get(orgId);
-  const payload = { plugin: 'frontline', key: 'customer', instance, conversation, ...rest };
-
-  return coreEvent(orgId, type, payload, { id });
-};
-
-/** The agent's `answer`, and the `blocks` it showed below it, in the conversation `key`. */
-const agentFinished = (
-  orgId: string,
-  eventId: string,
-  key: string,
-  answer: string,
-  blocks: Record<string, unknown>[] = [],
-) => agentEvent(orgId, eventId, 'core.plugin_agent.finished', key, { answer, blocks });
 
 const Page = z.object({
   items: z.array(

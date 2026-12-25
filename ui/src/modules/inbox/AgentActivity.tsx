@@ -7,25 +7,46 @@ import { PanelSkeleton } from '~/shared/Panel.tsx';
 import { useChange } from '~/shared/hooks.ts';
 import type { AgentRun, Conversation } from './queries.ts';
 
+/** Calls core kept instead of making: they wait for a person, or belong to a test. */
+const useKept = () => {
+  const { t } = useTranslation('frontline');
+
+  return new Map([
+    ['WAITING_FOR_APPROVAL', t('agent-call-waiting', 'Asked a person first')],
+    ['TEST_ASK', t('agent-call-would-ask', 'Would ask a person first. Nothing was done.')],
+    ['TEST_ALLOW', t('agent-call-would-do', 'Would do this itself. Nothing was done.')],
+    ['ACTION_OFF', t('agent-call-off', 'Its rules don’t let it do this')],
+  ]);
+};
+
 /** One searchApi or callApi call: what it asked, and why a failed one failed, in red. */
-export const AgentCall = ({ call }: { call: AgentRun['calls'][number] }) => (
-  <li
-    className={cn(
-      'flex flex-col gap-0.5 rounded-md border px-2 py-1.5 text-xs',
-      !call.ok && 'border-destructive bg-destructive/10 text-destructive-text',
-    )}
-  >
-    <span className="flex items-center gap-1.5 font-mono">
-      {!call.ok && <IconAlertTriangle className="size-3.5 shrink-0" />}
-      <span className="font-medium">{call.tool}</span>
-      <span className="truncate">{call.procedure ?? call.query}</span>
-      {call.status !== null && <span className="ml-auto shrink-0">{call.status}</span>}
-    </span>
-    {!call.ok && (call.code ?? call.message) && (
-      <span>{[call.code, call.message].filter(Boolean).join(': ')}</span>
-    )}
-  </li>
-);
+export const AgentCall = ({ call }: { call: AgentRun['calls'][number] }) => {
+  const kept = useKept().get(call.code ?? '');
+
+  return (
+    <li
+      className={cn(
+        'flex flex-col gap-0.5 rounded-md border px-2 py-1.5 text-xs',
+        !call.ok && 'border-destructive bg-destructive/10 text-destructive-text',
+      )}
+    >
+      <span className="flex items-center gap-1.5 font-mono">
+        {!call.ok && <IconAlertTriangle className="size-3.5 shrink-0" />}
+        <span className="font-medium">{call.tool}</span>
+        <span className="truncate">{call.procedure ?? call.query}</span>
+        {call.status !== null && <span className="ml-auto shrink-0">{call.status}</span>}
+      </span>
+      {kept ? (
+        <span>{kept}</span>
+      ) : (
+        !call.ok &&
+        (call.code ?? call.message) && (
+          <span>{[call.code, call.message].filter(Boolean).join(': ')}</span>
+        )
+      )}
+    </li>
+  );
+};
 
 /** A run: when, the model, how it ended, what the customer wrote, the answer and the calls. */
 const RunItem = ({ run }: { run: AgentRun }) => {
