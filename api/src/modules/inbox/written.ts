@@ -3,6 +3,7 @@ import { eq, sql } from 'drizzle-orm';
 import type { Tx } from '#/db/client.ts';
 import { conversations } from '#/db/inbox.ts';
 import { channels, ReplyPolicy } from '#/db/schema.ts';
+import { personSteppedIn } from './agentSessions.ts';
 import { ANSWERED, startWaiting } from './replyClock.ts';
 import { statusFrom } from './shared.ts';
 
@@ -77,6 +78,7 @@ export const teamWrote = async (tx: Tx, conversationId: string, message: Written
       ...ANSWERED,
     })
     .where(eq(conversations.id, conversationId));
+  await personSteppedIn(tx, [conversationId]);
 };
 
 /**
@@ -116,4 +118,6 @@ export const historyWrote = async (
       }),
     })
     .where(eq(conversations.id, conversationId));
+
+  if (last && fromTeam) await personSteppedIn(tx, [conversationId]);
 };

@@ -21,6 +21,7 @@ import { topicProcedures } from '#/modules/knowledgebase/topics.ts';
 import { pipelineProcedures } from '#/modules/pipelines/pipelines.ts';
 import { portalProcedures } from '#/modules/pipelines/portals.ts';
 import { statusProcedures } from '#/modules/pipelines/statuses.ts';
+import { agentReport, agentSessionList } from '#/modules/reports/agents.ts';
 import { callReport } from '#/modules/reports/calls.ts';
 import { conversationReport } from '#/modules/reports/conversations.ts';
 import { metaReport } from '#/modules/reports/meta.ts';
@@ -165,6 +166,8 @@ export const router = {
     conversations: conversationReport,
     calls: callReport,
     meta: metaReport,
+    agents: agentReport,
+    agentSessions: agentSessionList,
     charts: chartProcedures,
   },
 };
