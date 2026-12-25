@@ -23,7 +23,7 @@ import { useLeaveGuard } from '~/shared/Settings.tsx';
 import { AnswersCard } from './AnswersCard.tsx';
 import { ApprovalNotice } from './ApprovalNotice.tsx';
 import { EvalsButton } from './evals/EvalsButton.tsx';
-import { FailureNotice, useLastFailure } from './FailureNotice.tsx';
+import { FailureNotice } from './FailureNotice.tsx';
 import { JobCard } from './JobCard.tsx';
 import { KnowledgeCard } from './KnowledgeCard.tsx';
 import { MoreOptions } from './MoreOptions.tsx';
@@ -86,7 +86,6 @@ const AgentStatus = ({ agent }: { agent: Agent }) => {
   const starter = starterOf(useStarters(), agent.instructions);
   const listed = useAgents().data?.find(({ id }) => id === agent.id);
   const portal = usePortalHealth(agent.portalId);
-  const failure = useLastFailure(agent);
   const count = listed?.integrationCount;
   const live = listed?.autopilotCount ?? 0;
   const broken = portal !== null && portal.state !== 'on' && portal.state !== 'unknown';
@@ -106,7 +105,6 @@ const AgentStatus = ({ agent }: { agent: Agent }) => {
   return (
     <span className="flex items-center gap-2">
       {missing && <Badge variant="warning">{missing}</Badge>}
-      {failure && <Badge variant="warning">{t('agent-status-failed', 'Last answer failed')}</Badge>}
       {live > 0 && (
         <Badge variant="success">
           {t('agent-status-live', {

@@ -13,7 +13,7 @@ import { type Agent, useAnswerable } from './queries.ts';
  * failed and nobody changed the agent since. Undefined otherwise, and for a member who can't
  * read the inbox.
  */
-export const useLastFailure = (agent: Agent) => {
+const useLastFailure = (agent: Agent) => {
   const can = useCan();
   const answered = (useAnswerable().data ?? []).filter((row) => row.agentId === agent.id);
 
