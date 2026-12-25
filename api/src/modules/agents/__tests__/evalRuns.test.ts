@@ -52,7 +52,12 @@ vi.mock('#/core.ts', async (importOriginal) => {
     pluginRuns: async ({ conversation }: { conversation: string }) => {
       const text = fake.asked.find((asked) => asked.conversation === conversation)?.text;
 
-      return { data: [{ calls: text === 'Where is my order?' ? [ORDER_LOOKUP] : [] }] };
+      const refused = { ...ORDER_LOOKUP, ok: false, status: 403, message: 'Not allowed' };
+
+      const calls =
+        text === 'Where is my order?' ? [ORDER_LOOKUP] : text === 'Price?' ? [refused] : [];
+
+      return { data: [{ calls }] };
     },
   };
 
@@ -114,7 +119,10 @@ describe('eval runs', () => {
         {
           title: 'Price',
           customerMessage: 'Price?',
-          checks: [{ type: 'not_contains', value: 'sorry' }],
+          checks: [
+            { type: 'not_contains', value: 'sorry' },
+            { type: 'must_use_tool', value: 'orders.get' },
+          ],
         },
         { title: 'Silent', customerMessage: 'Anyone there?' },
       ],
@@ -169,7 +177,11 @@ describe('eval runs', () => {
     });
     expect(byCase.get(price?.id ?? null)).toMatchObject({
       passed: false,
-      checkResults: [{ type: 'not_contains', passed: false }],
+      checkResults: [
+        { type: 'not_contains', passed: false },
+        // A call the API refused is not a call made.
+        { type: 'must_use_tool', passed: false, detail: 'orders.get failed (403 Not allowed)' },
+      ],
     });
     expect(byCase.get(silent?.id ?? null)).toMatchObject({
       passed: false,

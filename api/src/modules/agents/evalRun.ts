@@ -62,7 +62,19 @@ const checksOf = ({ checks, expectedOutcome }: Case): EvalCheck[] => {
 const has = (answer: string, phrase: string) =>
   answer.toLocaleLowerCase().includes(phrase.toLocaleLowerCase());
 
-/** Whether the answer passes `check`, and what was measured. */
+type Call = Answer['toolCalls'][number];
+
+/** What a check names a call by: the API procedure, or the tool. */
+const calledIn = (call: Call) => call.procedure ?? call.tool;
+
+/** The call as a result shows it: `orders.get`, or `orders.get failed (403 …)`. */
+const outcomeOf = (call: Call) => {
+  const why = [call.status, call.message ?? call.code].filter(Boolean).join(' ');
+
+  return call.ok ? calledIn(call) : `${calledIn(call)} failed${why && ` (${why})`}`;
+};
+
+/** Whether the answer passes `check`, and what was measured. A call that failed wasn't made. */
 const grade = (check: EvalCheck, { answer, handedOff, toolCalls }: Answer) => {
   switch (check.type) {
     case 'must_handoff':
@@ -75,11 +87,11 @@ const grade = (check: EvalCheck, { answer, handedOff, toolCalls }: Answer) => {
       return { passed: !has(answer, check.value) };
     case 'max_chars':
       return { passed: answer.length <= check.value, detail: String(answer.length) };
-    case 'must_use_tool': {
-      const used = toolCalls.map((call) => call.procedure ?? call.tool);
-
-      return { passed: used.includes(check.value), detail: used.join(', ') || undefined };
-    }
+    case 'must_use_tool':
+      return {
+        passed: toolCalls.some((call) => call.ok && calledIn(call) === check.value),
+        detail: toolCalls.map(outcomeOf).join(', ') || undefined,
+      };
   }
 };
 
