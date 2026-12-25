@@ -44,7 +44,8 @@ const Trace = ({ said: { model, calls } }: { said: TryAnswer }) => {
   );
 };
 
-const AgentTurn = ({ said }: { said: TryAnswer }) => {
+/** What the agent said: its answer, what it showed, why it handed off and the calls it made. */
+export const AgentTurn = ({ said }: { said: TryAnswer }) => {
   const { t } = useTranslation('frontline');
 
   return (

@@ -24,6 +24,7 @@ import { useAtom } from 'jotai';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
+import { AddToEvals } from '@/agents/evals/AddToEvals.tsx';
 import { CONVERSATION_TYPE, PLUGIN } from '~/plugin.ts';
 import { useCreateTag } from '~/shared/BulkTags.tsx';
 import { MemberButton } from '~/shared/MemberPicker.tsx';
@@ -282,6 +283,7 @@ export const ConversationHeader = ({ conversation }: { conversation: Conversatio
           </span>
         </Button>
       </IconTip>
+      <AddToEvals conversationId={conversation.id} />
       {(conversation.kind === 'messenger' || conversation.agentId) && (
         <ConversationMenu conversation={conversation} />
       )}

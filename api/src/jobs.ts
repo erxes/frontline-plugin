@@ -1,6 +1,7 @@
 import type { PluginJobDelivery } from '@erxes/core-contract';
 import { JOBS } from '#/core.ts';
 import { moveCoreAgents } from '#/modules/agents/copy.ts';
+import { runEvals } from '#/modules/agents/evalRun.ts';
 import { checkDomains } from '#/modules/helpcenter/domains.ts';
 import { takeBackWaiting } from '#/modules/inbox/agentTakeBack.ts';
 import { checkReplies, sendAwayReply } from '#/modules/inbox/replyCheck.ts';
@@ -29,6 +30,7 @@ export const JOB_RUNS: Record<string, (job: PluginJobDelivery) => Promise<unknow
   [JOBS.awayReply.name]: sendAwayReply,
   [JOBS.agentTakeBack.name]: (job) => takeBackWaiting(job.orgId),
   [JOBS.agentMove.name]: (job) => moveCoreAgents(job.orgId),
+  [JOBS.agentEvalRun.name]: runEvals,
   [JOBS.domains.name]: (job) => checkDomains(job.orgId),
   [JOBS.kbPublish.name]: (job) => publishScheduled(job.orgId),
   [JOBS.send.name]: sendReply,
