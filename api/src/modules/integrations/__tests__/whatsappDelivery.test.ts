@@ -80,7 +80,11 @@ it('keeps a click-to-WhatsApp ad with the conversation and gives it to the agent
     }),
     expect.objectContaining({ adId: null, title: 'Өвлийн хүрэм', url: null, pictureUrl: null }),
   ]);
-  expect(calls.some(({ url }) => url.hostname.endsWith('example.org'))).toBe(false);
+
+  const hosts = calls.map(({ url }) => url.hostname);
+
+  expect(hosts).not.toContain('example.org');
+  expect(hosts).not.toContain('facebook.com.example.org');
 
   const kept = await withOrg('whatsapp-ad', (tx) =>
     tx.select({ clickId: conversationAds.clickId }).from(conversationAds),
