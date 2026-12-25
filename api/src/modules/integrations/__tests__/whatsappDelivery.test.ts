@@ -1,6 +1,10 @@
 import { expect, it, vi } from 'vite-plus/test';
 import { JOBS } from '#/core.ts';
+import { withOrg } from '#/db/client.ts';
+import { conversationAds } from '#/db/meta.ts';
+import { answeredBy } from '#/test/agents.ts';
 import { conversationWith, fakeProviders, runJob, runQueued, serve } from './fakes.ts';
+import { asked } from './standIns.ts';
 import { batch, business, connectPhone, from, question, signature } from './whatsappGraph.ts';
 
 vi.mock('#/core.ts', async (original) =>
@@ -13,6 +17,88 @@ vi.mock('@erxes/plugin-sdk', async (original) =>
 
 const { deliver } = serve();
 const post = (raw: string) => deliver('/whatsapp', raw, signature(raw));
+
+it('keeps a click-to-WhatsApp ad with the conversation and gives it to the agent once', async () => {
+  const calls = fakeProviders((call) =>
+    call.url.hostname.endsWith('.fbcdn.net')
+      ? new Response('file', { headers: { 'content-type': 'image/jpeg' } })
+      : business('28', '2028')(call),
+  );
+
+  const { owner } = await connectPhone('whatsapp-ad', '28', '2028');
+  const [integration] = await owner.integrations.list({});
+  const instance = await answeredBy(owner, integration?.id ?? '');
+
+  const referral = {
+    source_type: 'ad',
+    source_id: '120210',
+    source_url: 'https://fb.me/3cr4Wqqkv',
+    headline: 'Өвлийн хүрэм',
+    body: '30% off this week',
+    media_type: 'image',
+    image_url: 'https://scontent.xx.fbcdn.net/v/jacket.jpg',
+    ctwa_clid:
+      'ARAkLkA8rmlFeiCktEJQ-QTwRiyYHAFDLMNDBH0CD3qpjd0HR4irJ6LEkR7JwFF4XvnO2E4Nx0-eM-GABDLOPaOdRMv-_zfUQ2a',
+  };
+
+  const raw = batch('28', '2028', [
+    { ...question, id: 'photo', type: 'unsupported', referral },
+    { ...question, id: 'price', text: { body: 'How much?' }, timestamp: '1777000060' },
+    {
+      ...question,
+      id: 'forged',
+      timestamp: '1777000120',
+      referral: {
+        ...referral,
+        source_id: '../me',
+        source_url: 'https://facebook.com.example.org/',
+        image_url: 'https://example.org/x.jpg',
+        ctwa_clid: undefined,
+      },
+    },
+    {
+      ...question,
+      id: 'post',
+      timestamp: '1777000180',
+      referral: { ...referral, source_type: 'post' },
+    },
+  ]);
+
+  expect(await Promise.all([post(raw), post(raw)])).toEqual([200, 200]);
+  await runQueued();
+
+  const conversationId = await conversationWith('whatsapp-ad', from);
+
+  expect(await owner.conversations.ads({ conversationId })).toEqual([
+    expect.objectContaining({
+      adId: '120210',
+      title: 'Өвлийн хүрэм',
+      body: '30% off this week',
+      url: 'https://fb.me/3cr4Wqqkv',
+      pictureUrl: '/core/v1/files/file-jacket-jpg/download',
+      openedAt: new Date(1777000000000),
+    }),
+    expect.objectContaining({ adId: null, title: 'Өвлийн хүрэм', url: null, pictureUrl: null }),
+  ]);
+  expect(calls.some(({ url }) => url.hostname.endsWith('example.org'))).toBe(false);
+
+  const kept = await withOrg('whatsapp-ad', (tx) =>
+    tx.select({ clickId: conversationAds.clickId }).from(conversationAds),
+  );
+
+  expect(kept).toContainEqual({ clickId: referral.ctwa_clid });
+
+  const texts = asked.submitted
+    .filter((item) => item.instance === instance)
+    .map((item) => item.text);
+
+  expect(texts).toEqual([
+    expect.stringMatching(/Өвлийн хүрэм.*30% off this week.*\n\nCustomer message:\nHow much\?$/),
+    expect.stringMatching(/Customer message:\nHello$/),
+    'Hello',
+  ]);
+  expect(texts.join()).not.toContain('fbcdn');
+});
 
 it('round trips a photo, voice recording, video and PDF through core in order', async () => {
   const files = [

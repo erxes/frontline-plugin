@@ -10,6 +10,7 @@ import { PERMISSIONS } from '#/permissions.ts';
 import { MessageBlock } from '#/db/blocks.ts';
 import type { Tx } from '#/db/client.ts';
 import { messages } from '#/db/inbox.ts';
+import { conversationAds } from '#/db/meta.ts';
 import { Attachment, StoredFile } from '#/db/table.ts';
 import { reads, writes } from '#/orpc.ts';
 import { refuseSupport } from '../support.ts';
@@ -67,10 +68,21 @@ const messageFor = async (tx: Tx, member: PluginMember, id: string) => {
 
 const quoted = alias(messages, 'quoted');
 
+/** The ad that brought the message, all null for a message no ad brought. */
+const MessageAd = {
+  adOpenedAt: z.date().nullable(),
+  adId: z.string().nullable(),
+  adTitle: z.string().nullable(),
+  adBody: z.string().nullable(),
+  adUrl: z.string().nullable(),
+  adPictureUrl: z.string().nullable(),
+};
+
 /**
  * A conversation's messages, newest first, `limit` at a time; the pinned ones only with `pinned`.
  * `canEdit` marks the caller's own; `reactions` are its emojis; `quotedContent` is the text of
- * the message a reply answers, so a quote shows when that one isn't loaded.
+ * the message a reply answers, so a quote shows when that one isn't loaded; the `ad…` fields are
+ * the ad that brought the message.
  */
 const list = reads(PERMISSIONS.inboxView)
   .route({
@@ -85,6 +97,7 @@ const list = reads(PERMISSIONS.inboxView)
           canEdit: z.boolean(),
           reactions: z.array(Reaction),
           quotedContent: z.string().nullable(),
+          ...MessageAd,
         }),
       ),
       nextCursor: z.string().nullable(),
@@ -102,12 +115,19 @@ const list = reads(PERMISSIONS.inboxView)
         canEdit: sql<boolean>`coalesce(${messages.userId} = ${member.userId}, false)`,
         reactions: reactionsOf(member),
         quotedContent: quoted.content,
+        adOpenedAt: conversationAds.openedAt,
+        adId: conversationAds.adId,
+        adTitle: conversationAds.title,
+        adBody: conversationAds.body,
+        adUrl: conversationAds.url,
+        adPictureUrl: conversationAds.pictureUrl,
         privateStatus: delivery.status,
         privateRefusal: delivery.refusal,
         privateConversationId: delivery.conversationId,
       })
       .from(messages)
       .leftJoin(quoted, eq(quoted.id, messages.replyToId))
+      .leftJoin(conversationAds, eq(conversationAds.messageId, messages.id))
       .leftJoin(delivery, eq(delivery.commentId, sql`${messages.providerData} ->> 'commentId'`))
       .where(
         and(
