@@ -17,6 +17,7 @@ import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type FacebookPost, useFacebookPost } from './facebookPost.ts';
 import { FacebookPostImage } from './FacebookPostImage.tsx';
+import { PostText } from './PostText.tsx';
 import type { Conversation } from './queries.ts';
 
 /** Which threads the member folded the post on, kept while the page is open. */
@@ -143,42 +144,6 @@ const CollapsedPost = ({
   );
 };
 
-/** The post's text, two lines until the member asks for the rest, as on Facebook. */
-const PostText = ({ content }: { content: string }) => {
-  const { t } = useTranslation('frontline');
-  const [open, setOpen] = useState(false);
-  const [clamped, setClamped] = useState(false);
-
-  /** Whether two lines hide part of the text, measured as the clamped paragraph mounts. */
-  const measure = (node: HTMLParagraphElement | null) => {
-    if (node && !open) setClamped(node.scrollHeight > node.clientHeight);
-  };
-
-  return (
-    <div className="px-3 pb-3">
-      <p
-        ref={measure}
-        className={cn(
-          'text-sm/relaxed break-words whitespace-pre-wrap text-foreground',
-          open ? 'max-h-60 overflow-y-auto' : 'line-clamp-2',
-        )}
-      >
-        {content}
-      </p>
-      {(clamped || open) && (
-        <button
-          type="button"
-          aria-expanded={open}
-          onClick={() => setOpen(!open)}
-          className="text-sm/relaxed font-semibold text-muted-foreground hover:underline"
-        >
-          {open ? t('see-less', 'See less') : t('see-more', 'See more')}
-        </button>
-      )}
-    </div>
-  );
-};
-
 const ExpandedPost = ({
   post,
   pageName,
@@ -211,7 +176,9 @@ const ExpandedPost = ({
         <OpenPost permalink={post.permalink} />
         <CollapseButton collapsed={false} onClick={onCollapse} />
       </div>
-      {post.content && <PostText key={post.id} content={post.content} />}
+      {post.content && (
+        <PostText key={post.id} content={post.content} className="px-3 pb-3 text-sm/relaxed" />
+      )}
       {post.imageUrl && <FacebookPostImage imageUrl={post.imageUrl} />}
     </PostSurface>
   );

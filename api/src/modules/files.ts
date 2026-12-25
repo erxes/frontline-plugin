@@ -51,6 +51,18 @@ const Upload = z.object({
     .refine((bytes) => bytes.length > 0, 'Send the file'),
 });
 
+const NAME_LENGTH = 255;
+
+const uploadName = (name: string) => {
+  if (name.trim().length <= NAME_LENGTH) return name;
+
+  const line = name.replaceAll(/\s+/g, ' ').trim();
+  const extension = /\.\w{1,10}$/.exec(line)?.[0] ?? '';
+  const start = line.slice(0, NAME_LENGTH - extension.length).replace(/[\uD800-\uDBFF]$/, '');
+
+  return start + extension;
+};
+
 /**
  * Stores `bytes` as a file of the organisation in core, and gives it as records keep their files
  * (`Attachment`). Core refuses a type or a size the organisation's file settings don't allow, as
@@ -58,9 +70,10 @@ const Upload = z.object({
  */
 export const storeFile = async (
   orgId: string,
-  { name, contentType, bytes }: z.output<typeof Upload>,
+  { name: fullName, contentType, bytes }: z.output<typeof Upload>,
 ) => {
   const files = core.forOrg(orgId).files;
+  const name = uploadName(fullName);
 
   const { file, upload } = await files
     .createUpload({ name, contentType, size: bytes.length })

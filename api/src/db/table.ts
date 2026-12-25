@@ -44,6 +44,7 @@ export const StoredFile = z.object({
   name: z.string().max(500),
   type: z.string().max(200).optional(),
   size: z.number().int().nonnegative().optional(),
+  caption: z.string().optional(),
 });
 
 export type StoredFile = z.infer<typeof StoredFile>;

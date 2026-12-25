@@ -5,6 +5,7 @@ import parse from 'html-react-parser';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Sending } from './changes.ts';
+import { PostText } from './PostText.tsx';
 import { type Message, useLinkPreviews } from './queries.ts';
 
 export const BotText = ({ content }: { content: string }) =>
@@ -275,6 +276,9 @@ export const Attachments = ({ files }: { files: Message['attachments'] }) => {
             )}
             {media !== 'image' && media !== 'video' && media !== 'audio' && (
               <FileCard file={file} />
+            )}
+            {file.caption && (
+              <PostText content={file.caption} className="mt-1 max-w-72 text-xs/relaxed" />
             )}
           </li>
         );
