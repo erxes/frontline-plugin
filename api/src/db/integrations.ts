@@ -9,6 +9,7 @@ import { id, stamps, table } from './table.ts';
 export const PROVIDERS = [
   'facebook',
   'instagram',
+  'whatsapp',
   'telegram',
   'discord',
   'mail',
@@ -59,7 +60,7 @@ export const integrationAccounts = table(
     unique('frontline_integration_accounts_org_id_key').on(t.orgId, t.id),
     check(
       'frontline_integration_accounts_provider_check',
-      sql`${t.provider} in ('facebook', 'instagram', 'telegram', 'discord', 'mail', 'call', 'callpro')`,
+      sql`${t.provider} in ('facebook', 'instagram', 'whatsapp', 'telegram', 'discord', 'mail', 'call', 'callpro')`,
     ),
     check(
       'frontline_integration_accounts_status_check',

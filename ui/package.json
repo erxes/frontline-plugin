@@ -17,6 +17,7 @@
     "@icons-pack/react-simple-icons": "13.15.1",
     "@orpc/client": "1.16.2",
     "@orpc/tanstack-query": "1.16.2",
+    "@sapphi-red/web-noise-suppressor": "^0.4.2",
     "@tabler/icons-react": "3.34.0",
     "@tanstack/react-query": "^5.107.1",
     "color2k": "^2.0.4",

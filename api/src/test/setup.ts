@@ -217,6 +217,17 @@ await runMigrations();
 afterAll(async () => {
   const { pool } = await import('#/db/client.ts');
 
+  // pg-pool resolves end() before its idle clients finish closing their sockets.
+  // FORCE is still needed for the messenger's separate process-wide LISTEN connection.
+  let remaining = pool.totalCount;
+  const closed = Promise.withResolvers<void>();
+  pool.on('remove', () => {
+    remaining -= 1;
+
+    if (!remaining) closed.resolve();
+  });
   await pool.end();
+
+  if (remaining) await closed.promise;
   await run(adminUrl, `DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
 });

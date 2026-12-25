@@ -4,6 +4,7 @@ import { eq, getTableColumns, sql } from 'drizzle-orm';
 import { JOBS } from '#/core.ts';
 import type { Tx } from '#/db/client.ts';
 import { conversations, type DELIVERY_STATUSES, integrations, messages } from '#/db/inbox.ts';
+import { refuseSupport } from '../support.ts';
 import { ADAPTERS } from './adapters.ts';
 import { mailHeaderColumns } from '../integrations/providers/mailData.ts';
 import { ANSWERED, waitEnded } from './replyClock.ts';
@@ -31,6 +32,16 @@ export const messageColumns = {
     (typeof DELIVERY_STATUSES)[number] | null
   >`case when ${overdue} then 'failed' else ${messages.deliveryStatus} end`,
   ...mailHeaderColumns,
+  replyButtons: sql<
+    string[] | null
+  >`case when jsonb_typeof(${messages.providerData}->'replyButtons')='array'
+    then ${messages.providerData}->'replyButtons' end`,
+  latitude: sql<
+    number | null
+  >`case when jsonb_typeof(${messages.providerData}->'latitude')='number' then (${messages.providerData}->>'latitude')::float8 end`,
+  longitude: sql<
+    number | null
+  >`case when jsonb_typeof(${messages.providerData}->'longitude')='number' then (${messages.providerData}->>'longitude')::float8 end`,
 };
 
 type Message = typeof messages.$inferSelect;
@@ -42,11 +53,11 @@ type Message = typeof messages.$inferSelect;
  * keeping how long they waited (`replies.ts`). A note only
  * adds the author to the conversation's participants. A caller that may write the same message
  * twice sets `id`: a message whose `id` exists already is returned as it is. `html` is sanitized
- * (`html.ts`).
+ * (`html.ts`). erxes support writes notes only.
  */
 export const postMessage = async (
   tx: Tx,
-  author: { orgId: string; userId: string },
+  author: { orgId: string; userId: string; support?: boolean },
   conversation: { id: string; customerId: string; integrationId: string },
   written: Pick<
     Message,
@@ -54,6 +65,8 @@ export const postMessage = async (
   > &
     Partial<Pick<Message, 'id' | 'html' | 'surveyId' | 'providerData' | 'blocks'>>,
 ) => {
+  if (!written.internal) refuseSupport(author);
+
   const [integration] = await tx
     .select({ kind: integrations.kind })
     .from(integrations)
@@ -64,6 +77,13 @@ export const postMessage = async (
   if (!written.internal && adapter?.notesOnly)
     throw new ORPCError('BAD_REQUEST', { message: 'This conversation takes internal notes only' });
 
+  if (
+    (written.providerData?.latitude !== undefined || written.providerData?.replyButtons) &&
+    !adapter?.structured
+  )
+    throw new ORPCError('BAD_REQUEST', {
+      message: 'This conversation does not support locations or reply buttons.',
+    });
   const queued = !written.internal && Boolean(adapter?.send);
 
   const [message] = await tx

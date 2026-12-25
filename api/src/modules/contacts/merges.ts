@@ -13,7 +13,7 @@ import {
   messageReactions,
   messages,
 } from '#/db/inbox.ts';
-import { visitors } from '#/db/messenger.ts';
+import { trackedValues, visitors } from '#/db/messenger.ts';
 import { kbArticleReactions } from '#/db/schema.ts';
 import { surveyVotes } from '#/db/surveys.ts';
 import { ticketComments } from '#/db/ticketComments.ts';
@@ -98,6 +98,10 @@ const mergeVisitors = async (tx: Tx, orgId: string, keepId: string, mergedIds: s
   });
 };
 
+/** A merged record's tracked values move to the kept one, which keeps its own for a key both have. */
+const mergeTracked = (tx: Tx, keepId: string, mergedIds: string[]) =>
+  moveUnique(tx, trackedValues, 'record_id', ['record_type', 'key'], keepId, mergedIds);
+
 /**
  * Waits for writes naming `mergedIds` to finish and holds new ones (the trigger's shared lock)
  * until this transaction commits. In one order, so two merges at once can't deadlock.
@@ -164,6 +168,7 @@ const mergeCustomers = async (tx: Tx, orgId: string, keepId: string, mergedIds: 
     .set({ customerId: keepId })
     .where(inArray(surveyVotes.customerId, mergedIds));
   await mergeVisitors(tx, orgId, keepId, mergedIds);
+  await mergeTracked(tx, keepId, mergedIds);
   // The inbox screens showing them show the kept customer.
   await signalMembers(
     tx,
@@ -212,6 +217,7 @@ export const applyMerge = async (event: DeliveredEvent) => {
         .update(tickets)
         .set({ companyId: keepId })
         .where(inArray(tickets.companyId, mergedIds));
+      await mergeTracked(tx, keepId, mergedIds);
     }
 
     return mergedIds.length;

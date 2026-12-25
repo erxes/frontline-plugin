@@ -24,6 +24,7 @@ import { useAtom } from 'jotai';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
+import { AddToEvals } from '@/agents/evals/AddToEvals.tsx';
 import { CONVERSATION_TYPE, PLUGIN } from '~/plugin.ts';
 import { useCreateTag } from '~/shared/BulkTags.tsx';
 import { MemberButton } from '~/shared/MemberPicker.tsx';
@@ -36,6 +37,7 @@ import {
   useOpenConversation,
   useSplitInbox,
 } from './queries.ts';
+import { ConversationDeal } from './ConversationDeal.tsx';
 import { ConversationTickets } from './ConversationTickets.tsx';
 import { TagDot, usePickedTags } from './TagDot.tsx';
 import { useAssign, useSetStatus, useSetTags } from './changes.ts';
@@ -250,6 +252,7 @@ export const ConversationHeader = ({ conversation }: { conversation: Conversatio
           placeholder={t('assign', 'Assign')}
         />
         <ConversationTickets conversation={conversation} />
+        <ConversationDeal conversation={conversation} />
         <TagEditor
           compact
           ids={[conversation.id]}
@@ -280,6 +283,7 @@ export const ConversationHeader = ({ conversation }: { conversation: Conversatio
           </span>
         </Button>
       </IconTip>
+      <AddToEvals conversationId={conversation.id} />
       {(conversation.kind === 'messenger' || conversation.agentId) && (
         <ConversationMenu conversation={conversation} />
       )}

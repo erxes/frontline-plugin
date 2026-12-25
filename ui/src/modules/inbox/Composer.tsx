@@ -2,6 +2,7 @@ import { IconArrowBackUp, IconX } from '@tabler/icons-react';
 import { Button, editorText } from 'erxes-ui';
 import { type KeyboardEvent, type SubmitEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { AgentDraftBar } from './AgentDraftBar.tsx';
 import { type Conversation, useSendTyping } from './queries.ts';
 import { sendingTo, type useSendMessage } from './changes.ts';
 import { useComposerFiles } from './ComposerFiles.tsx';
@@ -9,6 +10,7 @@ import { type Mode, ModeBar, Toolbar } from './ComposerBars.tsx';
 import { type Quote, useDraft } from './composerDraft.ts';
 import { cardLook, focusComposer, ReplyEditor } from './ComposerEditor.tsx';
 import { TemplateSuggestions, useTemplateSuggestions } from './TemplateSuggestions.tsx';
+import { WhatsAppComposer, useWhatsAppReply } from './WhatsAppComposer.tsx';
 import { useSendShortcut } from './useSendShortcut.ts';
 
 /** The pane's send, which its thread shows while it goes. */
@@ -77,12 +79,14 @@ const submitOf =
     send,
     draft,
     held,
+    reply,
     renew,
   }: {
     conversation: Conversation;
     send: Send;
     draft: ReturnType<typeof useDraft>;
     held: boolean;
+    reply: ReturnType<typeof useWhatsAppReply>;
     renew: () => void;
   }) =>
   (event?: SubmitEvent<HTMLFormElement>) => {
@@ -102,9 +106,13 @@ const submitOf =
         html,
         attachments,
         internal: note,
+        ...reply.options,
         replyToId: note ? undefined : draft.replyToId,
       },
       {
+        onSuccess: () => {
+          if (reply.enabled) reply.change('text');
+        },
         onError: () => {
           draft.restore({ html, attachments, quote, note });
           renew();
@@ -112,6 +120,38 @@ const submitOf =
       },
     );
   };
+
+/**
+ * The editor's version and what starts a new one: each change from outside the editor (a send, a
+ * template, the agent's draft) starts one with the content.
+ */
+const useRestart = (setHtml: (html: string) => void) => {
+  const [version, setVersion] = useState(0);
+  const renew = () => setVersion((count) => count + 1);
+
+  const restart = (content: string) => {
+    setHtml(content);
+    renew();
+    focusComposer();
+  };
+
+  return { version, renew, restart };
+};
+
+/** Whether two texts read the same, whatever their spacing. */
+const sameText = (left: string, right: string) =>
+  left.replaceAll(/\s+/g, ' ').trim() === right.replaceAll(/\s+/g, ' ').trim();
+
+/**
+ * Empties the reply once Send now sent the agent's draft, when the reply is still that draft, so
+ * Send can't send it twice. A reply the member changed stays.
+ */
+const clearSent = (draft: ReturnType<typeof useDraft>, renew: () => void) => (content: string) => {
+  if (!sameText(editorText(draft.html), content)) return;
+
+  draft.clear();
+  renew();
+};
 
 /** The message the reply answers, over the editor, with a button that drops it. */
 const Quoted = ({ quote, onRemove }: { quote: Quote; onRemove: () => void }) => {
@@ -138,6 +178,73 @@ const Quoted = ({ quote, onRemove }: { quote: Quote; onRemove: () => void }) => 
   );
 };
 
+const useComposer = ({ conversation, send, comment }: ComposerProps) => {
+  const draft = useDraft(conversation, comment);
+  const { html, attachments, note, setHtml } = draft;
+  const mode: Mode = note ? 'note' : 'reply';
+  const { version, renew, restart } = useRestart(setHtml);
+  const sendTyping = useSendTyping(conversation.id);
+  const empty = !editorText(html) && attachments.length === 0;
+  const files = useComposerFiles(note, draft.attach);
+  // A message waits for its files, so none is sent without one still uploading.
+  // The send is the pane's, so one still going in another conversation holds nothing here.
+  const busy = files.uploading || Boolean(sendingTo(send, conversation.id));
+
+  const reply = useWhatsAppReply(
+    !note && conversation.kind === 'whatsapp',
+    attachments,
+    editorText(html),
+  );
+
+  const held = empty || busy || Boolean(reply.error);
+
+  const switchTab = (toNote: boolean) => {
+    if (comment) comment.switchTab(toNote);
+    else draft.setNote(toNote);
+    focusComposer();
+  };
+
+  const submit = submitOf({ conversation, send, draft, held, reply, renew });
+
+  const shortcut = useSendShortcut({ send: submit });
+
+  const suggestions = useTemplateSuggestions({
+    channelId: conversation.channelId,
+    html,
+    enabled: !note,
+    onPick: (content) => restart(paragraphs(editorText(content))),
+  });
+
+  const agentDraft = {
+    conversation,
+    shown: !note && !comment,
+    written: !empty,
+    onUse: (content: string) => restart(paragraphs(content)),
+    onSent: clearSent(draft, renew),
+  };
+
+  return {
+    draft,
+    html,
+    attachments,
+    note,
+    setHtml,
+    mode,
+    version,
+    sendTyping,
+    files,
+    busy,
+    reply,
+    held,
+    switchTab,
+    restart,
+    submit,
+    shortcut,
+    suggestions,
+    agentDraft,
+  };
+};
+
 /**
  * The reply box, a card under the thread as wide as it: Reply or Internal note on its top strip,
  * the editor, then one toolbar with Send. A reply goes to the customer; an internal note stays
@@ -150,43 +257,26 @@ const Quoted = ({ quote, onRemove }: { quote: Quote; onRemove: () => void }) => 
  * conversation's draft until it goes.
  */
 export const Composer = ({ conversation, send, comment }: ComposerProps) => {
-  const draft = useDraft(conversation, comment);
-  const { html, attachments, note, setHtml } = draft;
-  const mode: Mode = note ? 'note' : 'reply';
-  // Each change from outside the editor (a send, a template) starts a new one with the content.
-  const [version, setVersion] = useState(0);
-  const sendTyping = useSendTyping(conversation.id);
-  const empty = !editorText(html) && attachments.length === 0;
-  const files = useComposerFiles(note, draft.attach);
-  // A message waits for its files, so none is sent without one still uploading.
-  // The send is the pane's, so one still going in another conversation holds nothing here.
-  const busy = files.uploading || Boolean(sendingTo(send, conversation.id));
-  const held = empty || busy;
-
-  const switchTab = (toNote: boolean) => {
-    if (comment) comment.switchTab(toNote);
-    else draft.setNote(toNote);
-    focusComposer();
-  };
-
-  const renew = () => setVersion((count) => count + 1);
-
-  const restart = (content: string) => {
-    setHtml(content);
-    renew();
-    focusComposer();
-  };
-
-  const submit = submitOf({ conversation, send, draft, held, renew });
-
-  const shortcut = useSendShortcut({ send: submit });
-
-  const suggestions = useTemplateSuggestions({
-    channelId: conversation.channelId,
+  const {
+    draft,
     html,
-    enabled: !note,
-    onPick: (content) => restart(paragraphs(editorText(content))),
-  });
+    attachments,
+    note,
+    setHtml,
+    mode,
+    version,
+    sendTyping,
+    files,
+    busy,
+    reply,
+    held,
+    switchTab,
+    restart,
+    submit,
+    shortcut,
+    suggestions,
+    agentDraft,
+  } = useComposer({ conversation, send, comment });
 
   return (
     <div className={comment ? undefined : 'mx-auto w-full max-w-4xl shrink-0 px-4 pt-2 pb-4'}>
@@ -209,7 +299,9 @@ export const Composer = ({ conversation, send, comment }: ComposerProps) => {
             onChange={(value) => switchTab(value === 'note')}
           />
         )}
+        <AgentDraftBar {...agentDraft} />
         {!note && draft.quote && <Quoted quote={draft.quote} onRemove={draft.unquote} />}
+        {reply.enabled && <WhatsAppComposer reply={reply} conversationId={conversation.id} />}
         <TemplateSuggestions {...suggestions} />
         <ReplyEditor
           // A new editor per mode names itself for it, and one after each send starts empty.

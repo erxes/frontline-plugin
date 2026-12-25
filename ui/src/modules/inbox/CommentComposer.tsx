@@ -3,6 +3,7 @@ import { Button } from 'erxes-ui';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ContactChip } from '~/shared/Person.tsx';
+import { useIsSupport } from '~/shared/support.ts';
 import type { useSendMessage } from './changes.ts';
 import { Composer } from './Composer.tsx';
 import { ModeBar, type Mode } from './ComposerBars.tsx';
@@ -17,6 +18,7 @@ const isComment = (message: Message) =>
 export const CommentActions = ({ message }: { message: Message }) => {
   const { t } = useTranslation('frontline');
   const { save } = useCommentTarget(message.conversationId);
+  const support = useIsSupport();
 
   const choose = (mode: Mode) => {
     save(() => ({ id: message.id, mode }));
@@ -24,6 +26,8 @@ export const CommentActions = ({ message }: { message: Message }) => {
   };
 
   if (!isComment(message)) return null;
+
+  if (support) return <PrivateOutcome comment={message} />;
 
   return (
     <div className="flex flex-wrap items-center gap-1">
@@ -54,12 +58,13 @@ export const CommentComposer = ({
 }) => {
   const { t } = useTranslation('frontline');
   const { value, save } = useCommentTarget(conversation.id);
+  const support = useIsSupport();
   const [initial, setInitial] = useState(() => messages.findLast(isComment)?.id);
   const id = value?.id ?? initial ?? messages.findLast(isComment)?.id;
 
   if (!initial && id) setInitial(id);
   const comment = messages.find((row) => row.id === id && isComment(row));
-  const mode = value?.mode ?? 'reply';
+  const mode = support ? 'note' : (value?.mode ?? 'reply');
   const note = mode === 'note';
 
   if (!comment || !comment.externalId || !comment.customerId)
@@ -82,7 +87,7 @@ export const CommentComposer = ({
   return (
     <div className="mx-auto w-full max-w-4xl shrink-0 px-4 pt-2 pb-4">
       <div className={cardLook(note)}>
-        <ModeBar mode={mode} notesOnly={false} comment onChange={select} />
+        <ModeBar mode={mode} notesOnly={support} comment onChange={select} />
         <div className="mx-3 mt-2 flex min-w-0 flex-wrap items-center gap-2 text-xs">
           <ContactChip contentId={comment.customerId} />
           <span className="min-w-16 flex-1 truncate text-muted-foreground">

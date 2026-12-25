@@ -17,6 +17,9 @@ overrides:
   # One copy, so drizzle-orm resolves once: react-doctor's Sentry asks for 1.9 and the
   # API's OpenTelemetry for 1.10, and two drizzle-orm copies don't share types.
   '@opentelemetry/api': 1.10.0
+  # CVE-2026-145164 and CVE-2026-145165, fixed in 4.1.0: htmlparser2 re-exports getFeed and
+  # DomUtils unchanged, so the 4.x override is safe on its 10.x copy too (mailparser pins it).
+  domutils: 4.1.2
 # Install scripts nothing here needs: esbuild ships its binary as an optional
 # dependency, and the other two only print or check. Electron's downloads its binary, which
 # only `pnpm --filter @frontline/desktop start` needs, so CI's installs skip the 100 MB.

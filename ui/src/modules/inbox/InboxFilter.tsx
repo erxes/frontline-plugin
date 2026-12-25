@@ -1,3 +1,5 @@
+import { memberQueries } from '@erxes/core-contract/client';
+import { CONVERSATION_TYPE } from '~/plugin.ts';
 import {
   IconAt,
   IconCalendarCheck,
@@ -13,10 +15,15 @@ import {
   IconUserShare,
   IconUsers,
 } from '@tabler/icons-react';
-import type { TListFilterField } from 'erxes-ui';
+import { ListFilter, type TListFilterField, ViewBar } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { inboxKindsOf, useKindNames } from '~/shared/kinds.tsx';
-import { type Conversation, useIntegrations } from './queries.ts';
+import {
+  type Conversation,
+  conversationTags,
+  useConversationCount,
+  useIntegrations,
+} from './queries.ts';
 import { useChannelField } from '~/shared/channelField.ts';
 
 /** What each status reads as. */
@@ -148,4 +155,21 @@ export const useInboxFields = (): TListFilterField[] => {
     ...useYesNoFields(),
     ...useDateFields(),
   ];
+};
+
+export const InboxFilter = ({ id }: { id: string }) => {
+  const { t } = useTranslation('frontline');
+
+  return (
+    <ViewBar recordType={CONVERSATION_TYPE} allLabel={t('all-conversations', 'All conversations')}>
+      <ListFilter
+        recordType={CONVERSATION_TYPE}
+        id={id}
+        fields={useInboxFields()}
+        members={memberQueries}
+        tags={conversationTags}
+        totalCount={useConversationCount()}
+      />
+    </ViewBar>
+  );
 };

@@ -77,16 +77,38 @@ const AddIntegration = ({ agentId }: { agentId: string }) => {
   );
 };
 
-/** The integrations the agent answers, each with an × that hands it back to people. */
+type Answerable = NonNullable<ReturnType<typeof useAnswerable>['data']>[number];
+
+/** How the agent answers an integration: on its own or as drafts, and when. */
+const useRollout = () => {
+  const { t } = useTranslation('frontline');
+
+  return ({ agentMode, agentSchedule }: Answerable) =>
+    [
+      agentMode === 'shadow'
+        ? t('agent-mode-shadow', 'Shadow')
+        : t('agent-mode-autopilot', 'Autopilot'),
+      agentSchedule?.mode === 'after_hours' && t('agent-schedule-after', 'After hours'),
+      agentSchedule?.mode === 'business_hours' && t('agent-schedule-business', 'Business hours'),
+    ]
+      .filter(Boolean)
+      .join(' · ');
+};
+
+/**
+ * The integrations the agent answers, each with how it answers there and an × that hands it back
+ * to people.
+ */
 export const AnswersCard = ({ agent, editable }: { agent: Agent; editable: boolean }) => {
   const { t } = useTranslation('frontline');
   const label = useIntegrationLabel();
+  const rollout = useRollout();
   const { open } = useOpenRecord();
   const { set } = useSetAgent();
   const answered = (useAnswerable().data ?? []).filter((row) => row.agentId === agent.id);
 
   return (
-    <Form.Section title={t('agent-answers-on', 'Answers on')}>
+    <Form.Section title={t('agent-rollout', 'Channels and rollout')}>
       <div className="flex flex-wrap items-center gap-2">
         {answered.map((row) => (
           <Badge
@@ -103,6 +125,7 @@ export const AnswersCard = ({ agent, editable }: { agent: Agent; editable: boole
             >
               <KindIcon kind={row.kind} className="size-3.5 shrink-0" />
               <span className="truncate">{label(row)}</span>
+              <span className="shrink-0 text-xs text-muted-foreground">{rollout(row)}</span>
             </button>
           </Badge>
         ))}

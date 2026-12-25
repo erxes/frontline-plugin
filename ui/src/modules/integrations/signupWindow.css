@@ -1,0 +1,5 @@
+/* This window has its own document, so web cannot supply the shared theme. */
+@import 'tailwindcss' source(none);
+@import 'erxes-ui/theme.css';
+@import 'erxes-ui/base.css';
+@source './signupWindow.html';

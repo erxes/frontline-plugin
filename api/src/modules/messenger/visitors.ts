@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { DataExtensionValuesInput } from '@erxes/core-contract';
 import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { PLUGIN } from '#/config.ts';
@@ -115,89 +114,6 @@ export const fillIn = async (visitor: Visitor, identity: Identity) => ({
     {},
   ),
 });
-
-/** What the website tells about the visitor beside who they are. */
-export const VisitorData = z.object({
-  /** Values of the customer's Data Extensions fields, by field key. */
-  values: DataExtensionValuesInput.optional(),
-  /** The company they are with: found by its name, else made with the rest. */
-  company: z
-    .object({
-      name: z.string().trim().min(1).max(200),
-      website: z.url().max(500).optional(),
-      /** Values of the company's Data Extensions fields, by field key. */
-      values: DataExtensionValuesInput.optional(),
-    })
-    .optional(),
-});
-
-export type VisitorData = z.infer<typeof VisitorData>;
-
-/** The organisation's company named `name`, any case, or a new one with the website's data. */
-const companyFor = async (
-  orgId: string,
-  { name, website, values }: NonNullable<VisitorData['company']>,
-) => {
-  const client = core.forOrg(orgId);
-  const { data } = await client.companies.list({ search: name, limit: 20 });
-  const found = data.find((company) => company.primaryName.toLowerCase() === name.toLowerCase());
-
-  return (
-    found ??
-    (await client.companies.create({
-      primaryName: name,
-      names: [name],
-      website,
-      values,
-      source: messenger.kind,
-    }))
-  );
-};
-
-/** Whether a field holds nothing yet. */
-const unset = (value: unknown) =>
-  value === undefined ||
-  value === null ||
-  value === '' ||
-  (Array.isArray(value) && value.length === 0);
-
-/**
- * The visitor's field values, and the company they work at, found or made. A signed-in
- * customer's hash sits in the website's page, where anyone may read it and send other values, so
- * on that customer the website's values only fill fields left blank, never replace them. The
- * visitor's own lead takes them all.
- */
-const saveOn = async (visitor: Visitor, { values, company }: VisitorData) => {
-  const client = core.forOrg(visitor.orgId);
-  const id = visitor.customerId;
-
-  if (values) {
-    const held = visitor.verified ? (await client.customers.get({ id })).values : {};
-    const fill = Object.entries(values).filter(([key]) => unset(held[key]));
-
-    if (fill.length > 0) await client.customers.update({ id, values: Object.fromEntries(fill) });
-  }
-
-  if (company)
-    await client.customers.linkCompany({
-      id: visitor.customerId,
-      companyId: (await companyFor(visitor.orgId, company)).id,
-    });
-};
-
-/**
- * Saves the website's data on the visitor's customer: their own lead, or the customer the website
- * signed them in as. An existing company never takes the website's data. Core checks the values;
- * a refusal is logged and the visit goes on.
- */
-export const saveVisitorData = async (visitor: Visitor, data: VisitorData) => {
-  await saveOn(visitor, data).catch((error: unknown) =>
-    logger.warn(
-      { err: error, orgId: visitor.orgId, integrationId: visitor.integrationId },
-      "the visitor's data was not saved",
-    ),
-  );
-};
 
 /**
  * Tells the members who have the visitor's conversation open that they came or went. A topic per

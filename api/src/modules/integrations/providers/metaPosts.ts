@@ -5,6 +5,7 @@ import { PERMISSIONS } from '#/permissions.ts';
 import { withOrg } from '#/db/client.ts';
 import { readsWithCore, writesWithCore } from '#/orpc.ts';
 import { conversationById } from '../../inbox/shared.ts';
+import { refuseSupport } from '../../support.ts';
 import type { ProviderName } from '../provider.ts';
 import { askMeta, graph, metaAccount, metaAccountIn } from './metaGraph.ts';
 import { postOfThread } from './metaWebhook.ts';
@@ -134,6 +135,8 @@ const create = writesWithCore(
     imageUrl: z.url().optional(),
   }),
   async (member, input) => {
+    refuseSupport(member);
+
     const { row, provider, token } = await accountFor(member, input.accountId);
 
     if (provider !== 'facebook')
@@ -162,4 +165,34 @@ const create = writesWithCore(
   .output(z.object({ id: z.string() }))
   .handler(({ context: { fromCore } }) => fromCore);
 
-export const metaPostProcedures = { list, get, create };
+/** Comments under one of the account's posts or media, text only. */
+const comment = writesWithCore(
+  PERMISSIONS.integrationManage,
+  z.object({
+    accountId: z.string(),
+    postId: z.string().trim().min(1),
+    message: z.string().trim().min(1).max(2200),
+  }),
+  async (member, input) => {
+    refuseSupport(member);
+
+    const { token } = await accountFor(member, input.accountId);
+
+    return Created.parse(
+      await askMeta(
+        graph(`${input.postId}/comments`, token, {
+          method: 'POST',
+          body: { message: input.message },
+        }),
+      ),
+    );
+  },
+)
+  .route({
+    summary:
+      'Comment under a post on a connected Facebook page or Instagram account; `postId` is a post id from `integrations.meta.posts.list`',
+  })
+  .output(z.object({ id: z.string() }))
+  .handler(({ context: { fromCore } }) => ({ id: fromCore.id }));
+
+export const metaPostProcedures = { list, get, create, comment };

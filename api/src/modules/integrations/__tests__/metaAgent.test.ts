@@ -76,7 +76,7 @@ const template = (payload: Record<string, unknown>) => ({
 });
 
 describe('a page’s agent', () => {
-  it('gets the customer’s own text, and answers it with each block in Meta’s own form', async () => {
+  it('gets the customer’s own text and taps, and answers it with each block in Meta’s own form', async () => {
     const calls = fakeProviders(graphApi);
     const owner = await withAgent('org-fb-agent-a', 'facebook');
     // A text, a photo and the page's echo; then a quick reply, a tapped button and a reaction.
@@ -107,6 +107,8 @@ describe('a page’s agent', () => {
         text: 'Do you ship to Darkhan?',
         requestId: messages.find((message) => message.externalId === 'm_first')?.id,
       },
+      expect.objectContaining({ text: 'Size 40' }),
+      expect.objectContaining({ text: 'Menu' }),
     ]);
 
     const boots = {
@@ -171,7 +173,7 @@ describe('a page’s agent', () => {
     await owner.conversations.messages.create({ conversationId: id, content: 'I can help.' });
     await runQueued();
     await messaging('page', 'page-1', [said('psid-1', 'page-1', 'm_later', { text: 'Thanks!' })]);
-    expect(agentGot(id)).toHaveLength(1);
+    expect(agentGot(id)).toHaveLength(3);
 
     // An agent answers no comments, and no kind of integration but these.
     const comments = fixture('meta-feed.json');

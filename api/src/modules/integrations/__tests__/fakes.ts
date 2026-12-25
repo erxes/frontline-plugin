@@ -91,7 +91,7 @@ export const fakeProviders = (answer: (call: ProviderCall) => unknown) => {
     if (url.hostname === 'files.core.test')
       return new Response(request.method === 'GET' ? FILE_BYTES : null);
 
-    const answered = answer(call);
+    const answered = await answer(call);
 
     return answered instanceof Response ? answered : Response.json(answered);
   });
@@ -146,6 +146,8 @@ export const serve = () => {
 
   return {
     get,
+    /** A file of the built UI, which the app serves beside `/api`. */
+    ui: (path: string) => fetch(`${base.replace(/\/api$/, '')}/ui${path}`),
     /**
      * Connects `orgId`'s pages through its Facebook connection in core, and gives a channel to
      * the page or the account.

@@ -1,10 +1,8 @@
-import { memberQueries } from '@erxes/core-contract/client';
 import { IconInbox, IconMail } from '@tabler/icons-react';
 import { usePrefetchInfiniteQuery, useQuery } from '@tanstack/react-query';
 import {
   Button,
   cn,
-  ListFilter,
   PageContainer,
   RecordList,
   Resizable,
@@ -12,19 +10,19 @@ import {
   stored,
   useOpenRecord,
   usePageHotkey,
-  ViewBar,
 } from 'erxes-ui';
 import { useAtom } from 'jotai';
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { useHasSoftphone } from '@/calls/queries.ts';
+import { useIsSupport } from '~/shared/support.ts';
 import { useChannelScope } from '~/shared/channelScope.ts';
 import { channelsQuery } from '~/shared/reference.ts';
 import { CONVERSATION_TYPE, INTEGRATION_TYPE, PLUGIN } from '~/plugin.ts';
 import { AppHeader } from '~/shared/Header.tsx';
 import { AvailabilityToggle } from './Availability.tsx';
-import { ListEmpty, ListError } from '~/shared/List.tsx';
+import { ListError } from '~/shared/List.tsx';
 import { useListParams } from '~/shared/listPath.ts';
 import { QueryBoundary } from '~/shared/QueryBoundary.tsx';
 import { BulkBar } from './BulkBar.tsx';
@@ -33,13 +31,12 @@ import { Composer } from './Composer.tsx';
 import { isCommentThread } from './composerDraft.ts';
 import { ConversationHeader, useListShown } from './ConversationHeader.tsx';
 import { ConversationList, RowSkeletons, useListKeys } from './ConversationList.tsx';
-import { useInboxFields } from './InboxFilter.tsx';
+import { InboxEmpty } from './InboxEmpty.tsx';
+import { InboxFilter } from './InboxFilter.tsx';
 import { MessageThread, ThreadSkeleton } from './MessageThread.tsx';
 import {
   type Conversation,
-  conversationTags,
   messagesOptions,
-  useConversationCount,
   useConversationSignal,
   useSplitInbox,
   useConversations,
@@ -156,25 +153,6 @@ const ConversationPane = ({ id }: { id: string }) => {
     <QueryBoundary fallback={<PaneSkeleton />}>
       <OpenConversation id={id} />
     </QueryBoundary>
-  );
-};
-
-/** No conversation yet, or none the filters match; a channel admin can add a messenger. */
-const InboxEmpty = ({ onConnect }: { onConnect?: () => void }) => {
-  const { t } = useTranslation('frontline');
-
-  return (
-    <ListEmpty
-      icon={<IconInbox />}
-      title={t('no-conversations-yet', 'No conversations yet')}
-      description={t(
-        'no-conversations-description',
-        'Conversations from your channels’ messengers and integrations land here.',
-      )}
-      action={
-        onConnect && <Button onClick={onConnect}>{t('add-messenger', 'Add messenger')}</Button>
-      }
-    />
   );
 };
 
@@ -352,9 +330,11 @@ export const Inbox = () => {
   // Inside a channel the messenger joins it; across channels the panel asks which.
   const connect = () => openNew(INTEGRATION_TYPE, channelId ? { channelId } : undefined);
 
-  const mails = integrations.some(
-    (integration) => integration.kind === 'mail' && integration.isActive,
-  );
+  const support = useIsSupport();
+
+  const mails =
+    !support &&
+    integrations.some((integration) => integration.kind === 'mail' && integration.isActive);
 
   return (
     <PageContainer>
@@ -367,15 +347,7 @@ export const Inbox = () => {
           </Button>
         )}
       </AppHeader>
-      <ViewBar allLabel={t('all-conversations', 'All conversations')}>
-        <ListFilter
-          id={LIST}
-          fields={useInboxFields()}
-          members={memberQueries}
-          tags={conversationTags}
-          totalCount={useConversationCount()}
-        />
-      </ViewBar>
+      <InboxFilter id={LIST} />
       {/* A later page that fails keeps the rows already shown, and its button to try again. */}
       <QueryBoundary fallback={<InboxSkeleton />}>
         <InboxBody key={channelId} onConnect={canConnect ? connect : undefined} />

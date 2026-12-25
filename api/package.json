@@ -22,6 +22,7 @@
     "./messenger": "./src/modules/messenger/routes.ts",
     "./messenger/links": "./src/modules/messenger/links.ts",
     "./messenger/view": "./src/modules/messenger/view.ts",
+    "./whatsapp/media": "./src/modules/integrations/providers/whatsapp/formats.ts",
     "./permissions": "./src/permissions.ts"
   },
   "scripts": {

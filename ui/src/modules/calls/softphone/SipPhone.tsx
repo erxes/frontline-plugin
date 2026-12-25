@@ -1,4 +1,5 @@
 import {
+  IconArrowUpRight,
   IconMicrophone,
   IconMicrophoneOff,
   IconPhone,
@@ -17,7 +18,8 @@ import { type CurrentCall, useCallNotes, useCurrentCall } from './current.ts';
 import { DesktopLink, desktop } from './DesktopLink.tsx';
 import { type LivePhone, publishPhone } from './live.ts';
 import { QuickDial } from './QuickDial.tsx';
-import { StatusDot, useCallText } from './PhonePanel.tsx';
+import { Movable, useMoveHandle } from './Movable.tsx';
+import { LineHeader, StatusDot, useCallText } from './PhonePanel.tsx';
 import { useRingtone } from './ringtone.ts';
 import css from './styles.css?inline';
 import { type Line, type Phone, type PhoneCall, useSip } from './useSip.ts';
@@ -98,7 +100,10 @@ const CallBar = ({ phone, call, caller }: OverPage) => {
   const navigate = useNavigate();
 
   return (
-    <div className="flex items-center gap-1 rounded-lg border bg-background p-1 shadow-lg">
+    <div
+      className="flex items-center gap-1 rounded-lg border bg-background p-1 shadow-lg"
+      {...useMoveHandle()}
+    >
       <Button variant="ghost" onClick={() => void navigate(PHONE_PATH)}>
         <StatusDot status={phone.status} />
         <span className="max-w-40 truncate font-medium tabular-nums">{caller ?? call.number}</span>
@@ -124,6 +129,61 @@ const CallBar = ({ phone, call, caller }: OverPage) => {
         <IconPhoneOff />
       </Button>
     </div>
+  );
+};
+
+/** The idle phone in the corner: its line and state, a way to the Phone page, and its quick dial. */
+const PhoneButton = ({
+  phone,
+  line,
+  lines,
+  pickLine,
+}: {
+  phone: Phone;
+  line: Line;
+  lines: Line[];
+  pickLine: LivePhone['pickLine'];
+}) => {
+  const { t } = useTranslation('frontline');
+  const navigate = useNavigate();
+
+  return (
+    <Popover>
+      <Popover.Trigger
+        render={
+          <Button
+            size="icon"
+            className="relative size-10"
+            aria-label={line.name + ' · ' + line.extension}
+            {...useMoveHandle()}
+          >
+            <IconPhone className="size-5" />
+            <StatusDot
+              status={phone.status}
+              className="absolute top-0 right-0 size-2.5 ring-2 ring-background"
+            />
+          </Button>
+        }
+      />
+      <Popover.Content variant="flush" className="w-80 max-w-full" align="end">
+        <div className="border-b px-4 py-3">
+          <LineHeader phone={phone} line={line} lines={lines} pickLine={pickLine}>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={t('open-phone-page', 'Open the Phone page')}
+              title={t('open-phone-page', 'Open the Phone page')}
+              onClick={() => void navigate(PHONE_PATH)}
+            >
+              <IconArrowUpRight />
+            </Button>
+          </LineHeader>
+        </div>
+        <div className="p-4">
+          <QuickDial phone={phone} />
+        </div>
+      </Popover.Content>
+    </Popover>
   );
 };
 
@@ -165,25 +225,9 @@ const LinePhone = ({
   usePendingCall(phone, line.name, number);
 
   return (
-    <>
+    <Movable>
       {!call && !onPhonePage && (
-        <Popover>
-          <Popover.Trigger
-            render={
-              <Button size="icon" aria-label={line.name + ' · ' + line.extension}>
-                <StatusDot status={phone.status} />
-                <IconPhone />
-              </Button>
-            }
-          />
-          <Popover.Content className="w-80 max-w-full" align="end">
-            <Button variant="ghost" size="sm" onClick={() => void navigate(PHONE_PATH)}>
-              <StatusDot status={phone.status} />
-              {line.name} · {line.extension}
-            </Button>
-            <QuickDial phone={phone} />
-          </Popover.Content>
-        </Popover>
+        <PhoneButton phone={phone} line={line} lines={lines} pickLine={pickLine} />
       )}
       {call &&
         !onPhonePage &&
@@ -205,7 +249,7 @@ const LinePhone = ({
       <audio ref={audio} hidden>
         <track kind="captions" />
       </audio>
-    </>
+    </Movable>
   );
 };
 

@@ -28,7 +28,7 @@ import { channelTicketsPath, PIPELINE_PARAM } from '~/shared/listPath.ts';
 import { type InboxChannel as Channel, useInboxAccess } from '~/shared/inboxes.ts';
 import { inboxKindsOf, KindIcon, useKindNames } from '~/shared/kinds.tsx';
 import { ChannelActions, ChannelsMenu } from './ChannelMenus.tsx';
-import { Count, kindRules, NavGroup, useFilterLink, usePrefetchInbox } from './navLinks.tsx';
+import { Count, kindRule, NavGroup, useFilterLink, usePrefetchInbox } from './navLinks.tsx';
 import type { Counts } from './queries.ts';
 
 /** Up to this many team channels all show; past it, the quiet ones fold behind one row. */
@@ -53,7 +53,7 @@ const channelOpen = storedFamily({
  */
 const KindLink = ({ inbox, kind, unread }: { inbox: string; kind: string; unread?: number }) => {
   const names = useKindNames();
-  const { active, to } = useFilterLink(inbox, ...kindRules(kind));
+  const { active, to } = useFilterLink(inbox, kindRule(kind));
   const prefetch = usePrefetchInbox();
 
   return (

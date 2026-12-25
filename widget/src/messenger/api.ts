@@ -35,8 +35,8 @@ declare global {
     /**
      * The visitor the website names before the script loads: an `email`, `phone` or `userId`
      * and its `hash`, signed on the website's server. Unsigned, an email or phone only fills in
-     * the visitor's own contact. `values` fill the customer's fields by key and `company` links
-     * the company they work at. `/connect` checks it.
+     * the visitor's own contact. `values` fill the customer's fields by key, and any other key
+     * is tracked on them; `company` links the company they work at. `/connect` checks it.
      */
     frontlineMessenger?: Partial<Identity> & VisitorData;
   }

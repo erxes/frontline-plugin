@@ -5,6 +5,7 @@ import { createSelectSchema } from 'drizzle-zod';
 import { z } from 'zod';
 import { PERMISSIONS } from '#/permissions.ts';
 import type { Tx } from '#/db/client.ts';
+import { AgentSchedule } from '#/db/agentRollout.ts';
 import { integrations } from '#/db/inbox.ts';
 import { integrationConnected } from './shownIn.ts';
 import { publicKeys } from '#/db/public.ts';
@@ -31,6 +32,7 @@ const { orgId, ...integrationColumns } = getTableColumns(integrations);
 /** The row, the key its embed or webhook carries, and whether the caller may change it. */
 const Integration = createSelectSchema(integrations, {
   config: () => z.record(z.string(), z.unknown()),
+  agentSchedule: () => AgentSchedule.nullable(),
 })
   .omit({ orgId: true })
   .extend({ isConnected: z.boolean(), publicKey: z.string(), canManage: z.boolean() });

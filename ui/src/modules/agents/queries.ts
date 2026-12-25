@@ -19,6 +19,9 @@ export type Agent = Outputs['get'];
 
 export type Knowledge = Agent['knowledge'][number];
 
+/** What the agent answered in Try it: its text, blocks, model and API calls. */
+export type TryAnswer = Outputs['try'];
+
 export const AGENTS_PATH = `/${PLUGIN}/agents`;
 
 export const agentPath = (id: string) => `${AGENTS_PATH}/${encodeURIComponent(id)}`;
