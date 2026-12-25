@@ -1,4 +1,4 @@
-import { expect, expectPage, Id, pluginApi, test, unique } from './fixtures.ts';
+import { expect, expectPage, Id, pick, pluginApi, test, unique } from './fixtures.ts';
 
 const evalsOf = (id: string) => `/frontline/agents/${id}/evals`;
 
@@ -6,6 +6,9 @@ test("write an agent's eval cases, check them and run them", async ({ page, api,
   const rpc = await pluginApi(api, request);
   const name = `Seller ${unique()}`;
   const { id } = await rpc('agents/create', { name, instructions: 'Answer short.' }, Id);
+  const channel = `Empty ${unique()}`;
+
+  await rpc('channels/create', { name: channel }, Id);
 
   await page.goto(`/frontline/agents/${id}`);
   await page.getByRole('link', { name: 'Evals' }).click();
@@ -31,9 +34,10 @@ test("write an agent's eval cases, check them and run them", async ({ page, api,
   await expect(page.getByText(/^(Completed|Failed)$/)).toBeVisible({ timeout: 60_000 });
   await expect(page.getByRole('button', { name: 'Run evals' })).toBeEnabled();
 
-  // Past chats offer nothing on a fresh stack.
+  // A channel without chats has nothing to offer, whatever other specs left behind.
   await page.getByRole('link', { name: 'From past chats' }).click();
   await expectPage(page, 'From past chats');
+  await pick(page, page.getByRole('combobox', { name: 'Channel' }), channel);
   await expect(page.getByText('No new chats to learn from')).toBeVisible();
 });
 
