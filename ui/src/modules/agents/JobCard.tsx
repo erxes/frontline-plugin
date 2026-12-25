@@ -1,18 +1,14 @@
-import { orpc as core } from '@erxes/core-contract/client';
 import { IconAlertTriangle, IconPlugConnected } from '@tabler/icons-react';
-import { useQuery } from '@tanstack/react-query';
 import { Alert, Badge, Button, Form, Select, useConfirm } from 'erxes-ui';
 import { useFormContext, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { InfoTip } from './InfoTip.tsx';
+import { usePortalHealth, usePortals } from './portals.ts';
 import type { AgentFields } from './queries.ts';
 import { portalFor, type Starter, starterOf, useStarters } from './starters.ts';
 
 /** The Select's value for no portal. */
 const NONE = 'none';
-
-/** The organisation's portals: the stores, hotels and tour sites its customers sign in to. */
-const usePortals = () => useQuery(core.portals.list.queryOptions()).data?.data ?? [];
 
 /**
  * The starter the form's words began from, and whether it sells without a portal to read live
@@ -118,37 +114,103 @@ const PortalField = () => {
   );
 };
 
-/** What the connected portal gives the agent, or a warning that a seller has none. */
+/** Why the agent can't read from the picked portal, and what to do about it. */
+const Disconnected = ({ title, fix }: { title: string; fix: string }) => {
+  const { t } = useTranslation('frontline');
+
+  return (
+    <Alert variant="warning">
+      <IconAlertTriangle />
+      <Alert.Title>{title}</Alert.Title>
+      <Alert.Description className="wrap-anywhere">
+        {t(
+          'agent-portal-broken',
+          'The agent can’t read live prices, availability or customers’ orders.',
+        )}{' '}
+        {fix}
+      </Alert.Description>
+    </Alert>
+  );
+};
+
+/** Asks for a portal, as the agent's starter sells and none is picked. */
+const NoPortal = () => {
+  const { t } = useTranslation('frontline');
+  const portals = usePortals();
+
+  return (
+    <Alert variant="warning">
+      <IconAlertTriangle />
+      <Alert.Title>
+        {t('agent-portal-missing', 'Connect a store, hotel or tour portal')}
+      </Alert.Title>
+      <Alert.Description>
+        {portals.length > 0
+          ? t(
+              'agent-portal-pick',
+              'The agent reads live prices and availability from it. Pick it above. Without one, it hands those questions to a person.',
+            )
+          : t(
+              'agent-portal-none',
+              'The agent reads live prices and availability from it. Add one in Settings › Portals, then pick it here.',
+            )}
+      </Alert.Description>
+    </Alert>
+  );
+};
+
+/** What the connected portal gives the agent, or a warning that it has none or a broken one. */
 const Connection = () => {
   const { t } = useTranslation('frontline');
   const { control } = useFormContext<AgentFields>();
   const portalId = useWatch({ control, name: 'portalId' });
-  const portals = usePortals();
   const { starter, blind } = useJob();
-  const portal = portals.find(({ id }) => id === portalId);
+  const portal = usePortalHealth(portalId);
 
-  if (blind)
+  if (blind) return <NoPortal />;
+
+  if (!portal) return null;
+
+  const { name, missing } = portal;
+
+  if (portal.state === 'unknown')
     return (
-      <Alert variant="warning">
-        <IconAlertTriangle />
-        <Alert.Title>
-          {t('agent-portal-missing', 'Connect a store, hotel or tour portal')}
-        </Alert.Title>
-        <Alert.Description>
-          {portals.length > 0
-            ? t(
-                'agent-portal-pick',
-                'The agent reads live prices and availability from it. Pick it above. Without one, it hands those questions to a person.',
-              )
-            : t(
-                'agent-portal-none',
-                'The agent reads live prices and availability from it. Add one in Settings › Portals, then pick it here.',
-              )}
-        </Alert.Description>
-      </Alert>
+      <p className="text-sm wrap-anywhere text-muted-foreground">
+        {t('agent-portal-unknown', '{{name}} is picked. Its connection could not be checked.', {
+          name,
+        })}
+      </p>
     );
 
-  if (!portalId) return null;
+  if (portal.state === 'gone')
+    return (
+      <Disconnected
+        title={t('agent-portal-gone', 'This business app was deleted')}
+        fix={t('agent-portal-gone-fix', 'Pick another one above.')}
+      />
+    );
+
+  if (portal.state === 'empty')
+    return (
+      <Disconnected
+        title={t('agent-portal-empty', 'No app connected')}
+        fix={t('agent-portal-empty-fix', 'Connect a store, hotel or tour app to {{name}}.', {
+          name,
+        })}
+      />
+    );
+
+  if (portal.state === 'off')
+    return (
+      <Disconnected
+        title={t('agent-portal-off', 'App not installed')}
+        fix={t(
+          'agent-portal-off-fix',
+          '{{name}} needs {{missing}}: install it in Settings › Plugins.',
+          { name, missing },
+        )}
+      />
+    );
 
   const can = starter?.can.length
     ? starter.can
@@ -158,7 +220,7 @@ const Connection = () => {
     <div className="flex flex-wrap items-center gap-2 text-sm">
       <IconPlugConnected aria-hidden className="size-4 text-success-text" />
       <span className="font-medium">
-        {t('agent-portal-connected', 'Connected to {{name}}:', { name: portal?.name ?? portalId })}
+        {t('agent-portal-connected', 'Connected to {{name}}:', { name })}
       </span>
       {can.map((one) => (
         <Badge key={one} variant="secondary">
