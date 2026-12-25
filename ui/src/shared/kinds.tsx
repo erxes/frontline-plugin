@@ -5,6 +5,7 @@ import {
   SiInstagram,
   SiMessenger,
   SiTelegram,
+  SiWhatsapp,
 } from '@icons-pack/react-simple-icons';
 import {
   type Icon,
@@ -13,6 +14,7 @@ import {
   IconBrandInstagram,
   IconBrandMessenger,
   IconBrandTelegram,
+  IconBrandWhatsapp,
   IconForms,
   IconHistory,
   IconMail,
@@ -32,6 +34,7 @@ export const useKindNames = (): Record<string, string> => {
     facebook: t('kind-facebook', 'Facebook Messenger'),
     'facebook-post': t('kind-facebook-post', 'Facebook Post'),
     instagram: t('kind-instagram', 'Instagram'),
+    whatsapp: t('kind-whatsapp', 'WhatsApp Business'),
     telegram: t('kind-telegram', 'Telegram'),
     discord: t('kind-discord', 'Discord'),
     mail: t('kind-mail', 'Email'),
@@ -54,6 +57,7 @@ const KIND_ICONS: Record<string, KindLook> = {
   facebook: { icon: IconBrandMessenger, mark: SiMessenger, variant: 'info' },
   'facebook-post': { icon: IconBrandFacebook, mark: SiFacebook, variant: 'warning' },
   instagram: { icon: IconBrandInstagram, mark: SiInstagram, variant: 'destructive' },
+  whatsapp: { icon: IconBrandWhatsapp, mark: SiWhatsapp, variant: 'success' },
   telegram: { icon: IconBrandTelegram, mark: SiTelegram, color: '#0088CC', variant: 'info' },
   discord: { icon: IconBrandDiscord, mark: SiDiscord, variant: 'default' },
   mail: { icon: IconMail, variant: 'warning' },

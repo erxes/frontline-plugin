@@ -101,6 +101,8 @@ describe('the agent answers again', () => {
       id: integration.id,
       agentId,
       takeBackMinutes: 60,
+      agentMode: 'autopilot',
+      agentSchedule: null,
     });
 
     await messaging('page', 'page-1', [said('psid-1', 'page-1', 'm_late', { text: 'Hello?' })]);

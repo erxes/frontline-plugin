@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { PERMISSIONS } from '#/permissions.ts';
 import { BrowserInfo, visitors } from '#/db/messenger.ts';
 import { reads, writes } from '#/orpc.ts';
+import { refuseSupport } from '../support.ts';
 import { conversationById, notifyVisitors } from './shared.ts';
 
 /** The row without `org_id`, which the caller already knows. */
@@ -21,6 +22,8 @@ const typing = writes(PERMISSIONS.inboxView)
   .input(z.object({ id: z.string() }))
   .output(z.object({ id: z.string() }))
   .handler(async ({ input, context: { tx, member } }) => {
+    refuseSupport(member);
+
     const conversation = await conversationById(tx, member, input.id);
 
     await notifyVisitors(tx, member.orgId, [conversation], 'typing');

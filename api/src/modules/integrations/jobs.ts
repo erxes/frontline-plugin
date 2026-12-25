@@ -1,9 +1,10 @@
 import type { PluginJobDelivery } from '@erxes/core-contract';
-import { and, eq, lt } from 'drizzle-orm';
+import { and, eq, lt, isNull } from 'drizzle-orm';
 import pLimit from 'p-limit';
 import { z } from 'zod';
 import { withOrg } from '#/db/client.ts';
 import { connectedAccount, integrationAccounts } from '#/db/integrations.ts';
+import { whatsappSignups, whatsappParts } from '#/db/whatsapp.ts';
 import { metaReferrals } from '#/db/meta.ts';
 import { logger } from '#/logger.ts';
 import { checkAccount, failedSync } from './accounts.ts';
@@ -86,6 +87,17 @@ export const checkAccounts = async (job: PluginJobDelivery) => {
   await withOrg(job.orgId, (tx) =>
     tx.delete(metaReferrals).where(lt(metaReferrals.openedAt, new Date(Date.now() - 86_400_000))),
   );
+  await withOrg(job.orgId, async (tx) => {
+    await tx.delete(whatsappSignups).where(lt(whatsappSignups.expiresAt, new Date()));
+    await tx
+      .delete(whatsappParts)
+      .where(
+        and(
+          isNull(whatsappParts.messageId),
+          lt(whatsappParts.createdAt, new Date(Date.now() - 86400000)),
+        ),
+      );
+  });
   const rows = await accountsOf(job.orgId);
 
   await eachAccount(rows, checkAccount);

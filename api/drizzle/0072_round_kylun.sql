@@ -58,7 +58,8 @@ ALTER TABLE "frontline_agent_eval_runs" ADD CONSTRAINT "frontline_agent_eval_run
 CREATE UNIQUE INDEX "frontline_agent_eval_cases_org_agent_source_key" ON "frontline_agent_eval_cases" USING btree ("org_id","agent_id","source_conversation_id");--> statement-breakpoint
 CREATE INDEX "frontline_agent_eval_cases_org_agent_created_idx" ON "frontline_agent_eval_cases" USING btree ("org_id","agent_id","created_at","id");--> statement-breakpoint
 CREATE UNIQUE INDEX "frontline_agent_eval_results_org_run_case_key" ON "frontline_agent_eval_results" USING btree ("org_id","run_id","case_id");--> statement-breakpoint
-CREATE INDEX "frontline_agent_eval_runs_org_agent_created_idx" ON "frontline_agent_eval_runs" USING btree ("org_id","agent_id","created_at","id");--> statement-breakpoint
+CREATE INDEX "frontline_agent_eval_runs_org_agent_created_idx" ON "frontline_agent_eval_runs" USING btree ("org_id","agent_id","created_at","id");
+--> statement-breakpoint
 SELECT core_enable_tenant_rls('frontline_agent_eval_cases');
 --> statement-breakpoint
 SELECT core_enable_tenant_rls('frontline_agent_eval_runs');

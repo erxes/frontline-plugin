@@ -64,11 +64,17 @@ const LISTED = [orpc.conversations.list.key(), orpc.conversations.counts.key()];
 /** What one conversation's change shows in: its row and its messages, pinned ones too. */
 const conversationKeys = (id: string) => [
   orpc.conversations.get.key({ input: { id } }),
+  orpc.conversations.agentDraft.key({ input: { id } }),
   orpc.conversations.messages.list.key({ input: { conversationId: id } }),
 ];
 
 /** The member's own change: the lists, and every conversation, since one of them changed. */
-const CHANGED = [...LISTED, orpc.conversations.get.key(), orpc.conversations.messages.list.key()];
+const CHANGED = [
+  ...LISTED,
+  orpc.conversations.get.key(),
+  orpc.conversations.agentDraft.key(),
+  orpc.conversations.messages.list.key(),
+];
 
 /** The keys each query client waits to refetch, by hash, until its gathering second ends. */
 const gathering = new WeakMap<QueryClient, Map<string, QueryKey>>();
@@ -159,7 +165,7 @@ const customerIds = (page: ListPage) => page.conversations.map((row) => row.cust
  * The conversations under the filter bar's `params`, in `channelId`'s inbox or the main one,
  * latest message first, a page at a time.
  */
-const conversationsOptions = (params: FilterParams, channelId: string | undefined) =>
+export const conversationsOptions = (params: FilterParams, channelId: string | undefined) =>
   orpc.conversations.list.infiniteOptions({
     input: ({ cursor }: PageParam) => ({ ...params, channelId, cursor }),
     ...pageOptions,

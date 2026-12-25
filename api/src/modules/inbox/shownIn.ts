@@ -70,6 +70,7 @@ export const visibleIntegrations = (member: PluginMember, { ownOnly = false } = 
       name: home.name,
       kind: home.kind,
       agentId: home.agentId,
+      agentMode: home.agentMode,
       accountId: home.accountId,
       channelIds: sql<string[]>`array_agg(distinct ${shown.channelId})`.as('visible_channels'),
     })

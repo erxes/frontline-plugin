@@ -12,6 +12,7 @@ type Purpose =
   | 'file receipts'
   | 'form links'
   | 'meta login'
+  | 'deal source'
   | 'ticket files';
 
 const keys = new Map<Purpose, Uint8Array>();

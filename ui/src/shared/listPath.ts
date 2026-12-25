@@ -72,6 +72,18 @@ export const between = (path: string, { from, to }: { from: Date; to: Date }): T
   { path, op: 'lt', value: to.toISOString() },
 ];
 
+/** Whether a rule of `group`, at any depth, is on `path`. */
+export const filtersOn = (group: TConditionGroup | null, path: string): boolean =>
+  group?.rules.some((part) => ('rules' in part ? filtersOn(part, path) : part.path === path)) ??
+  false;
+
+/** The filter bar's `group` narrowed by `rule` too; a group that takes any rule stays whole. */
+export const narrowed = (group: TConditionGroup | null, rule: TConditionRule): TConditionGroup => {
+  if (!group?.rules.length) return { match: 'all', rules: [rule] };
+
+  return { match: 'all', rules: [...(group.match === 'all' ? group.rules : [group]), rule] };
+};
+
 /** A list narrowed to the channel `id`. */
 export const channelRule = (id: string): TConditionRule => ({
   path: 'subject.channelId',

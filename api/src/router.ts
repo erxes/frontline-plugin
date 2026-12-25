@@ -27,7 +27,8 @@ import { metaReport } from '#/modules/reports/meta.ts';
 import { chartProcedures } from '#/modules/reports/charts.ts';
 import { ticketPropertyReport, ticketReport } from '#/modules/reports/tickets.ts';
 import { responseTemplateProcedures } from '#/modules/responseTemplates/responseTemplates.ts';
-import { integrationAgentProcedures } from '#/modules/inbox/agent.ts';
+import { integrationAgentProcedures } from '#/modules/inbox/integrationAgent.ts';
+import { agentDraftProcedures } from '#/modules/inbox/agentDrafts.ts';
 import { agentRunProcedures } from '#/modules/inbox/agentRuns.ts';
 import { conversationProcedures } from '#/modules/inbox/conversations.ts';
 import { countProcedures } from '#/modules/inbox/counts.ts';
@@ -40,6 +41,8 @@ import { metaConnectProcedures } from '#/modules/integrations/providers/metaConn
 import { permissions } from '#/modules/integrations/providers/metaPermissions.ts';
 import { metaPostProcedures } from '#/modules/integrations/providers/metaPosts.ts';
 import { privateReply } from '#/modules/integrations/providers/metaReplies.ts';
+import { whatsappProcedures } from '#/modules/integrations/providers/whatsapp/signup.ts';
+import { templateProcedures } from '#/modules/integrations/providers/whatsapp/templates.ts';
 import { telegramProcedures } from '#/modules/integrations/providers/telegram.ts';
 import { callbackProcedures } from '#/modules/calls/callbacks.ts';
 import { callCustomerProcedures } from '#/modules/calls/callCustomer.ts';
@@ -122,6 +125,7 @@ export const router = {
       posts: metaPostProcedures,
       bots: metaBotProcedures,
     },
+    whatsapp: { ...whatsappProcedures, ...templateProcedures },
     telegram: telegramProcedures,
     discord: discordProcedures,
     mail: mailProcedures,
@@ -142,6 +146,7 @@ export const router = {
     ...handBackProcedures,
     ...importProcedures,
     ...agentRunProcedures,
+    ...agentDraftProcedures,
     ...presenceProcedures,
     ...conversationPropertyProcedures,
     messages: { ...messageProcedures, ...reactionProcedures, ...linkPreviewProcedures },

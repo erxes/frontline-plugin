@@ -1,6 +1,6 @@
 import { ORPCError } from '@orpc/server';
 import { holdConnection } from './shownIn.ts';
-import { and, desc, eq, inArray, isNotNull, not } from 'drizzle-orm';
+import { and, desc, eq, inArray, not } from 'drizzle-orm';
 import { z } from 'zod';
 import { PERMISSIONS } from '#/permissions.ts';
 import type { Tx } from '#/db/client.ts';
@@ -8,6 +8,7 @@ import { CONVERSATION_OPERATORS, conversations, integrations, messages } from '#
 import { writes } from '#/orpc.ts';
 import { submitToAgent } from './agent.ts';
 import { setOperatorOf } from './operator.ts';
+import { onAutopilot } from './rollout.ts';
 import { conversationsFor, Ids } from './shared.ts';
 
 /** How many of the customer's latest messages, at most, an agent gets when it answers again. */
@@ -52,7 +53,7 @@ const waitingForAgent = async (tx: Tx, ids: string[]) => {
     .where(
       and(
         inArray(conversations.id, ids),
-        isNotNull(integrations.agentId),
+        onAutopilot,
         eq(conversations.customerRespondedLast, true),
       ),
     );

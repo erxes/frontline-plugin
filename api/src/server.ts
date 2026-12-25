@@ -16,6 +16,7 @@ import { config, PLUGIN, signedByCore } from '#/config.ts';
 import { JOB_RUNS } from '#/jobs.ts';
 import { logger, requestLogger } from '#/logger.ts';
 import { manifest } from '#/manifest.ts';
+import { verifyDealSource } from '#/modules/inbox/dealSource.ts';
 import { memberOf } from '#/member.ts';
 import { agentRoutes } from '#/modules/agents/engine.ts';
 import { fail, verifiedBy } from '#/modules/fail.ts';
@@ -44,6 +45,7 @@ import { transferRoutes } from '#/modules/transfer/routes.ts';
 import { firstIssue, everyIssue, logFailure } from '#/orpcErrors.ts';
 import { portalDoc, portalRoutes } from '#/modules/portal/routes.ts';
 import { router } from '#/router.ts';
+import { signupPage } from './modules/integrations/providers/whatsapp/opener.ts';
 
 // The same procedures twice: RPC for the plugin UI, REST (documented below) for scripts. The UI
 // shows a member the first issue's own words; a script gets every issue and where, as zod's
@@ -259,6 +261,7 @@ export const createApp = () => {
 
   // A 5-minute session token core issued for this member and plugin: erxes-ui's pluginFetch
   // adds it, and a script gets one from core with an API key.
+  app.post('/api/deal-source', express.json({ limit: '4kb' }), verifyDealSource);
   app.use('/api/rpc', signedIn('/api/rpc', rpc));
   app.use('/api/v1', signedIn('/api/v1', rest));
 
@@ -301,7 +304,7 @@ export const createApp = () => {
   app.use('/api/transfer', transferRoutes());
   app.use('/api/timelines', timelineRoutes());
 
-  if (config.uiDir) app.use('/ui', ...builtFiles(config.uiDir, 'static'));
+  if (config.uiDir) app.use('/ui', signupPage(config.uiDir), ...builtFiles(config.uiDir, 'static'));
 
   return app;
 };

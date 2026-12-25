@@ -36,6 +36,7 @@ export const fakeCoreSessions = async () => {
       .sign(privateKey);
 
   return {
+    sign,
     /** A plugin session token, as erxes-ui's `pluginFetch` sends. */
     session: (orgId: string, userId: string, permissions: string[]) =>
       sign(

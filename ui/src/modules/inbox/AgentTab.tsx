@@ -1,6 +1,7 @@
 import {
   IconChevronRight,
   IconClockPlay,
+  IconPencilBolt,
   IconPlus,
   IconRobot,
   IconUsers,
@@ -29,6 +30,7 @@ import { takesNotesOnly } from '~/shared/kinds.tsx';
 import { PanelSkeleton, ReadOnly } from '~/shared/Panel.tsx';
 import { useCan } from '~/shared/permissions.ts';
 import { useSpanText } from '~/shared/spanText.ts';
+import { AgentScheduleRows } from './AgentSchedule.tsx';
 import { type Integration, useIntegration } from './queries.ts';
 
 /** The Select's value for no wait. */
@@ -61,33 +63,52 @@ const useAnswersTip = (kind: string) => {
   ].join(' ');
 };
 
-const ANSWERERS = ['people', 'agent'] as const;
+const ANSWERERS = ['people', 'shadow', 'autopilot'] as const;
 
-/** People or an AI agent, as two halves of one switch. */
+/** Who answers: people alone, an agent that drafts for them, or an agent that sends itself. */
+type Answerer = (typeof ANSWERERS)[number];
+
+/** People, a shadow agent or an agent on autopilot, as three parts of one switch. */
 const WhoAnswers = ({
-  agent,
+  answerer,
   kind,
   onChange,
 }: {
-  agent: boolean;
+  answerer: Answerer;
   kind: string;
-  onChange: (agent: boolean) => void;
+  onChange: (answerer: Answerer) => void;
 }) => {
   const { t } = useTranslation('frontline');
   const label = t('agent-who-answers', 'Who answers first');
-  const names = { people: t('people', 'People'), agent: t('ai-agent', 'AI agent') };
-  const icons = { people: IconUsers, agent: IconRobot };
+  const tip = useAnswersTip(kind);
+
+  const names = {
+    people: t('people', 'People'),
+    shadow: t('agent-mode-shadow-draft', 'Shadow draft'),
+    autopilot: t('agent-mode-autopilot', 'Autopilot'),
+  };
+
+  const icons = { people: IconUsers, shadow: IconPencilBolt, autopilot: IconRobot };
+
+  const tips = {
+    people: tip,
+    shadow: t(
+      'agent-mode-shadow-tip',
+      'The agent drafts each answer for members to send, edit or dismiss. Customers get nothing from it.',
+    ),
+    autopilot: tip,
+  };
 
   return (
     <div className="flex flex-col gap-2 px-3">
       <span className="flex items-center gap-1 text-sm font-medium">
         {label}
-        <InfoTip label={useAnswersTip(kind)} />
+        <InfoTip label={tips[answerer]} />
       </span>
       <ToggleGroup
-        value={[agent ? 'agent' : 'people']}
+        value={[answerer]}
         onValueChange={([picked]) => {
-          if (picked) onChange(picked === 'agent');
+          if (picked) onChange(picked);
         }}
         variant="outline"
         aria-label={label}
@@ -205,8 +226,9 @@ const TakeBack = ({
 };
 
 /**
- * Who answers the integration first. Turning the agent on picks the only one there is; among
- * several the member picks, and people answer until they do.
+ * Who answers the integration first: people, an agent that drafts for them, or one on autopilot,
+ * and when the agent works. Turning the agent on picks the only one there is; among several the
+ * member picks, and people answer until they do.
  */
 const Answering = ({
   integration,
@@ -218,36 +240,53 @@ const Answering = ({
   const { t } = useTranslation('frontline');
   const makes = useCan()('integrationManage');
   const { set } = useSetAgent();
-  const [choosing, setChoosing] = useState(false);
-  const { id, kind, agentId, agentTakeBackMinutes, canManage } = integration;
-  const on = Boolean(agentId) || choosing;
-  const pick = (next: string | null) => set({ id, agentId: next });
+  // The mode picked while the member still chooses the agent.
+  const [choosing, setChoosing] = useState<Answerer | null>(null);
 
-  const turn = (agent: boolean) => {
+  const { id, kind, agentId, agentMode, agentSchedule, agentTakeBackMinutes, canManage } =
+    integration;
+
+  const answerer: Answerer = agentId ? agentMode : (choosing ?? 'people');
+  const on = answerer !== 'people';
+  const mode = answerer === 'shadow' ? 'shadow' : 'autopilot';
+  const pick = (next: string) => set({ id, agentId: next, mode });
+
+  const turn = (next: Answerer) => {
     const [only, ...others] = agents;
+    const agent = next !== 'people';
 
-    setChoosing(agent && (!only || others.length > 0));
+    setChoosing(agent && !agentId && (!only || others.length > 0) ? next : null);
 
-    if (!agent && agentId) pick(null);
+    if (!agent && agentId) set({ id, agentId: null });
 
-    if (agent && !agentId && only && others.length === 0) pick(only.id);
+    if (agent && agentId) set({ id, mode: next });
+
+    if (agent && !agentId && only && others.length === 0) set({ id, agentId: only.id, mode: next });
   };
 
   return (
     <>
       {on && <ApprovalNotice className="mx-3 w-auto" />}
       <ReadOnly when={!canManage}>
-        <WhoAnswers agent={on} kind={kind} onChange={turn} />
+        <WhoAnswers answerer={answerer} kind={kind} onChange={turn} />
         {on && (
           <div className="flex flex-col">
             {(agentId ?? agents.length > 0) && (
               <AgentRow agents={agents} agentId={agentId} onChange={pick} />
             )}
             {agentId && (
-              <TakeBack
-                minutes={agentTakeBackMinutes}
-                onChange={(takeBackMinutes) => set({ id, takeBackMinutes })}
-              />
+              <>
+                <AgentScheduleRows
+                  schedule={agentSchedule}
+                  onChange={(schedule) => set({ id, schedule })}
+                />
+                {mode === 'autopilot' && (
+                  <TakeBack
+                    minutes={agentTakeBackMinutes}
+                    onChange={(takeBackMinutes) => set({ id, takeBackMinutes })}
+                  />
+                )}
+              </>
             )}
             {makes && canManage && (
               <Link

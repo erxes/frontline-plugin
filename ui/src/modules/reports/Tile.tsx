@@ -103,7 +103,7 @@ export const Tile = <Report,>({
     </div>
     {query.error ? (
       <div role="alert" className="flex flex-col items-start gap-2">
-        <p className="text-sm text-destructive">{query.error.message}</p>
+        <p className="text-sm text-destructive-text">{query.error.message}</p>
         <RetryButton error={query.error} retry={() => query.refetch({ cancelRefetch: false })} />
       </div>
     ) : query.data === undefined ? (
