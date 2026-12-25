@@ -132,18 +132,18 @@ const Connection = () => {
       <Alert variant="warning">
         <IconAlertTriangle />
         <Alert.Title>
-          {t(
-            'agent-portal-missing',
-            'Connect a store, hotel or tour portal so this agent can read live prices and availability',
-          )}
+          {t('agent-portal-missing', 'Connect a store, hotel or tour portal')}
         </Alert.Title>
         <Alert.Description>
           {portals.length > 0
             ? t(
                 'agent-portal-pick',
-                'Pick it above. Without one, it hands those questions to a person.',
+                'The agent reads live prices and availability from it. Pick it above. Without one, it hands those questions to a person.',
               )
-            : t('agent-portal-none', 'Add one in Settings › Portals, then pick it here.')}
+            : t(
+                'agent-portal-none',
+                'The agent reads live prices and availability from it. Add one in Settings › Portals, then pick it here.',
+              )}
         </Alert.Description>
       </Alert>
     );
