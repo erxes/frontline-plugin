@@ -7,6 +7,7 @@ import { agentDrafts } from '#/db/agentDrafts.ts';
 import type { Tx } from '#/db/client.ts';
 import { PERMISSIONS } from '#/permissions.ts';
 import { reads, writes } from '#/orpc.ts';
+import { refuseSupport } from '../support.ts';
 import { addBotMessage } from './operator.ts';
 import {
   conversationById,
@@ -119,6 +120,8 @@ const sendAgentDraft = writes(PERMISSIONS.inboxView)
   .input(Input)
   .output(z.object({ sent: z.boolean() }))
   .handler(async ({ input, context: { tx, member } }) => {
+    refuseSupport(member);
+
     const [conversation] = await conversationsFor(tx, member, [input.id]);
     const draft = await clearDraft(tx, input.id);
 
