@@ -16,6 +16,7 @@ import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } fro
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { useHasSoftphone } from '@/calls/queries.ts';
+import { useIsSupport } from '~/shared/support.ts';
 import { useChannelScope } from '~/shared/channelScope.ts';
 import { channelsQuery } from '~/shared/reference.ts';
 import { CONVERSATION_TYPE, INTEGRATION_TYPE, PLUGIN } from '~/plugin.ts';
@@ -329,9 +330,11 @@ export const Inbox = () => {
   // Inside a channel the messenger joins it; across channels the panel asks which.
   const connect = () => openNew(INTEGRATION_TYPE, channelId ? { channelId } : undefined);
 
-  const mails = integrations.some(
-    (integration) => integration.kind === 'mail' && integration.isActive,
-  );
+  const support = useIsSupport();
+
+  const mails =
+    !support &&
+    integrations.some((integration) => integration.kind === 'mail' && integration.isActive);
 
   return (
     <PageContainer>

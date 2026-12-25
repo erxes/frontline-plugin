@@ -5,6 +5,7 @@ import { PERMISSIONS } from '#/permissions.ts';
 import { withOrg } from '#/db/client.ts';
 import { readsWithCore, writesWithCore } from '#/orpc.ts';
 import { conversationById } from '../../inbox/shared.ts';
+import { refuseSupport } from '../../support.ts';
 import type { ProviderName } from '../provider.ts';
 import { askMeta, graph, metaAccount, metaAccountIn } from './metaGraph.ts';
 import { postOfThread } from './metaWebhook.ts';
@@ -134,6 +135,8 @@ const create = writesWithCore(
     imageUrl: z.url().optional(),
   }),
   async (member, input) => {
+    refuseSupport(member);
+
     const { row, provider, token } = await accountFor(member, input.accountId);
 
     if (provider !== 'facebook')
@@ -171,6 +174,8 @@ const comment = writesWithCore(
     message: z.string().trim().min(1).max(2200),
   }),
   async (member, input) => {
+    refuseSupport(member);
+
     const { token } = await accountFor(member, input.accountId);
 
     return Created.parse(
