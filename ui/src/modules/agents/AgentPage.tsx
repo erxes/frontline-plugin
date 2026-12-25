@@ -23,9 +23,11 @@ import { useLeaveGuard } from '~/shared/Settings.tsx';
 import { AnswersCard } from './AnswersCard.tsx';
 import { ApprovalNotice } from './ApprovalNotice.tsx';
 import { EvalsButton } from './evals/EvalsButton.tsx';
+import { FailureNotice, useLastFailure } from './FailureNotice.tsx';
 import { JobCard } from './JobCard.tsx';
 import { KnowledgeCard } from './KnowledgeCard.tsx';
 import { MoreOptions } from './MoreOptions.tsx';
+import { usePortalHealth } from './portals.ts';
 import {
   type Agent,
   type AgentFields,
@@ -75,27 +77,36 @@ const Page = ({
 };
 
 /**
- * Whether the agent is ready to answer, and where it does: a seller without a portal, or an agent
- * with nothing to answer from, needs work first. It is live where it answers on autopilot; where
- * it only drafts in shadow, it sends customers nothing.
+ * Whether the agent is ready to answer, and where it does: a seller without a portal, a portal
+ * whose app is gone, or an agent with nothing to answer from, needs work first. It is live where
+ * it answers on autopilot; where it only drafts in shadow, it sends customers nothing.
  */
 const AgentStatus = ({ agent }: { agent: Agent }) => {
   const { t } = useTranslation('frontline');
   const starter = starterOf(useStarters(), agent.instructions);
   const listed = useAgents().data?.find(({ id }) => id === agent.id);
+  const portal = usePortalHealth(agent.portalId);
+  const failure = useLastFailure(agent);
   const count = listed?.integrationCount;
   const live = listed?.autopilotCount ?? 0;
+  const broken = portal !== null && portal.state !== 'on' && portal.state !== 'unknown';
 
   const missing =
     starter?.portal && !agent.portalId
       ? t('agent-status-portal', 'Missing portal')
-      : agent.knowledge.length === 0 && !agent.portalId && !agent.web
-        ? t('agent-status-knowledge', 'No knowledge')
-        : null;
+      : broken
+        ? t('agent-status-portal-off', 'Business app not working')
+        : agent.knowledge.length === 0 && !agent.portalId && !agent.web
+          ? t('agent-status-knowledge', 'No knowledge')
+          : null;
+
+  // Ready takes a portal core says works, not one it hasn't told of.
+  const ready = !missing && (agent.portalId === null || portal?.state === 'on');
 
   return (
     <span className="flex items-center gap-2">
       {missing && <Badge variant="warning">{missing}</Badge>}
+      {failure && <Badge variant="warning">{t('agent-status-failed', 'Last answer failed')}</Badge>}
       {live > 0 && (
         <Badge variant="success">
           {t('agent-status-live', {
@@ -115,10 +126,10 @@ const AgentStatus = ({ agent }: { agent: Agent }) => {
         </Badge>
       )}
       {count === 0 && (
-        <Badge variant={missing ? 'muted' : 'info'}>
-          {missing
-            ? t('agent-status-off', 'Not live')
-            : t('agent-status-ready', 'Ready, not live yet')}
+        <Badge variant={ready ? 'info' : 'muted'}>
+          {ready
+            ? t('agent-status-ready', 'Ready, not live yet')
+            : t('agent-status-off', 'Not live')}
         </Badge>
       )}
     </span>
@@ -223,6 +234,7 @@ const AgentEditor = ({ agent }: { agent: Agent }) => {
       }
     >
       <ApprovalNotice />
+      <FailureNotice agent={agent} />
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
         <div className="flex min-w-0 flex-col gap-4 lg:col-span-3">
           <Form {...form}>
