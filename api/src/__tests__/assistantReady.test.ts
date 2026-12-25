@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { PERMISSIONS_EXTENSION, READS_EXTENSION } from '@erxes/core-contract';
+import { PERMISSIONS_EXTENSION, PluginAssistant, READS_EXTENSION } from '@erxes/core-contract';
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 import { z } from 'zod';
+import { manifest } from '#/manifest.ts';
 import { PERMISSIONS } from '#/permissions.ts';
 import { createApp } from '#/server.ts';
 import { fakeCoreSessions } from '#/test/session.ts';
@@ -79,5 +80,20 @@ describe('the assistant calls the member routes', () => {
       .map((op) => op.operationId);
 
     expect(unsaid).toEqual([]);
+  });
+
+  it('names in its skills only routes the member API serves', async () => {
+    const served = new Set((await operations()).map((op) => op.operationId));
+
+    const named = manifest.assistant.skills.flatMap(({ instructions }) =>
+      [...instructions.matchAll(/`frontline:([\w.]+)`/g)].flatMap(([, id]) => (id ? [id] : [])),
+    );
+
+    expect(named).toContain('agents.try');
+    expect(named.filter((id) => !served.has(id))).toEqual([]);
+  });
+
+  it('gives core skills it takes', () => {
+    expect(PluginAssistant.safeParse(manifest.assistant).error).toBeUndefined();
   });
 });

@@ -8,7 +8,7 @@ import { useChange } from '~/shared/hooks.ts';
 import type { AgentRun, Conversation } from './queries.ts';
 
 /** One searchApi or callApi call: what it asked, and why a failed one failed, in red. */
-const Call = ({ call }: { call: AgentRun['calls'][number] }) => (
+export const AgentCall = ({ call }: { call: AgentRun['calls'][number] }) => (
   <li
     className={cn(
       'flex flex-col gap-0.5 rounded-md border px-2 py-1.5 text-xs',
@@ -75,7 +75,7 @@ const RunItem = ({ run }: { run: AgentRun }) => {
       {run.calls.length > 0 && (
         <ul className="flex flex-col gap-1" aria-label={t('agent-run-calls', 'API calls')}>
           {run.calls.map((call) => (
-            <Call key={call.id} call={call} />
+            <AgentCall key={call.id} call={call} />
           ))}
         </ul>
       )}

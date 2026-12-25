@@ -54,4 +54,20 @@ export const ASSISTANT_SKILLS = [
 4. Only when it answers \`sent: true\` may a public reply say the customer has a message. Post that with \`frontline:conversations.messages.create\` and the comment's message id as \`replyToId\`.
 5. When \`sent\` is false, tell the member why from \`code\` and \`error\`, do not try again on \`already_sent\` or \`uncertain\`, and offer a public reply that asks the customer to message the page and never says a message was sent.`,
   },
+  {
+    name: 'build-agent-from-chats',
+    description:
+      "Build a customer AI agent from a channel's past conversations, test it on real questions, then assign it",
+    instructions: `1. Ask which integration the agent will answer. \`frontline:integrations.list\` gives its id.
+2. Sample 30 to 50 recent resolved conversations: \`frontline:conversations.list\` with a \`filter\` on \`subject.integrationId\` and \`subject.status\` = \`resolved\`, then \`frontline:conversations.messages.list\` (\`conversationId\`) for each. Skip internal notes and Meta system rows such as "X replied to an ad", "Customer has joined" or "Bot Message". Merge the customer's messages sent in a burst before the first reply into one question. In Code Mode, loop over them in one program and return only the customer's questions and the team's replies.
+3. Sort what you learn three ways:
+   - Prices, stock, orders and bookings change daily. Never copy them into instructions or articles. Ask which portal sells them and set the agent's \`portalId\`, so it reads them live.
+   - Stable policies (delivery, returns, hours, warranty) go into knowledge base articles. \`frontline:knowledgebase.articles.list\` with \`search\` first, then \`frontline:knowledgebase.articles.create\`, which saves a draft. Never turn a staff member's personal phone number or a one-off reply nobody confirmed into policy: ask the member first.
+   - Tone, greeting, language, what never to promise and when to hand off to a person go into the instructions. Mongolian typed in Latin letters ("sain bnu", "une hed we") is Mongolian: tell the agent to answer in the customer's language and never default to English.
+4. Where older and newer chats disagree, such as a changed delivery fee, show the member both replies with their dates and ask which holds. Check the articles already attached the same way, such as two price tables that disagree, and show both with their titles or dates. Write nothing on that point until they answer.
+5. Show the member the drafts. The agent reads only published articles, so publish each only with their OK (\`frontline:knowledgebase.articles.update\`, \`status: 'publish'\`).
+6. \`frontline:agents.create\` with \`name\`, \`instructions\` and \`portalId\`, or \`frontline:agents.update\` for an existing one. \`frontline:agents.attach\` adds each article (\`articleId\`) or knowledge base (\`topicId\`).
+7. Test with 5 to 10 real customer questions from the sample, chosen to cover each policy and a hand-off. Ask each with \`frontline:agents.try\` (\`id\`, \`text\`, \`restart: true\`). Compare the answer with the team's reply: report pass or fail per question, with the \`calls\` it made. Fix the instructions or articles and ask again.
+8. Only once the member is satisfied, offer to assign it: \`frontline:integrations.reviewAgent\` (\`id\`, \`agentId\`), show them the sources, then \`frontline:integrations.setAgent\` with its \`reviewed\`.`,
+  },
 ] satisfies Skill[];

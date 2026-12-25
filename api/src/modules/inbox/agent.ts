@@ -1,5 +1,4 @@
 import {
-  AgentBlock,
   AgentFailed,
   AgentFinished,
   AgentHandedOff,
@@ -15,6 +14,7 @@ import { agents } from '#/db/agents.ts';
 import { type Tx, withOrg } from '#/db/client.ts';
 import { conversations, integrations, messages } from '#/db/inbox.ts';
 import { logger } from '#/logger.ts';
+import { Blocks } from '../agents/blocks.ts';
 import { holdConnection, integrationConnected } from './shownIn.ts';
 import { takeOver } from './assign.ts';
 import { noteDraftHandOff, saveDraft } from './agentDrafts.ts';
@@ -212,18 +212,6 @@ export const submitToAgent = async (
     return handOff(orgId, { agentId, key: message.conversationId });
   });
 };
-
-/**
- * An answer's blocks as this build reads them. One whose kind is newer than this build's contract
- * is left out, so the answer and the other blocks still post.
- */
-const Blocks = z.array(z.unknown()).transform((blocks) =>
-  blocks.flatMap((block) => {
-    const parsed = AgentBlock.safeParse(block);
-
-    return parsed.success ? [parsed.data] : [];
-  }),
-);
 
 /** The conversation one of frontline's own agents ran in, named as a core agent's event names it. */
 const asCore = <T extends { instance: string; conversation: string }>(event: T) => ({
