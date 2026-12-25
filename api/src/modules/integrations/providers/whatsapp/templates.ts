@@ -6,6 +6,7 @@ import { withOrg } from '#/db/client.ts';
 import { integrations } from '#/db/inbox.ts';
 import { readsWithCore, writesWithCore } from '#/orpc.ts';
 import { PERMISSIONS } from '#/permissions.ts';
+import { clearDraft } from '#/modules/inbox/agentDrafts.ts';
 import { takeOver } from '#/modules/inbox/assign.ts';
 import { postMessage } from '#/modules/inbox/post.ts';
 import { conversationsFor } from '#/modules/inbox/shared.ts';
@@ -176,6 +177,8 @@ const send = writesWithCore(
     if (!conversation) throw new ORPCError('NOT_FOUND', { message: 'No such conversation' });
 
     await takeOver(tx, [conversation.id]);
+    // The template answers the customer, so a shadow agent's draft has had its turn.
+    await clearDraft(tx, conversation.id);
 
     const { id } = await postMessage(tx, member, conversation, {
       content: fromCore.content,

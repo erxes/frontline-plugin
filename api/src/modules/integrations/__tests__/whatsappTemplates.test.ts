@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vite-plus/test';
+import { answeredBy } from '#/test/agents.ts';
 import { conversationWith, fakeProviders, runQueued, serve } from './fakes.ts';
 import { batch, business, connectPhone, from, question, signature } from './whatsappGraph.ts';
 
@@ -10,7 +11,7 @@ vi.mock('@erxes/plugin-sdk', async (original) =>
   (await import('./standIns.ts')).sdkStandIn(await original()),
 );
 
-const { deliver } = serve();
+const { deliver, coreEvent } = serve();
 
 const template = (name: string, more: Record<string, unknown> = {}) => ({
   name,
@@ -45,6 +46,22 @@ it('lists sendable templates and sends one with its variables', async () => {
   expect(await deliver('/whatsapp', raw, signature(raw))).toBe(200);
 
   const conversationId = await conversationWith('templates', from);
+  const { integrationId } = await owner.conversations.get({ id: conversationId });
+  const agentId = await answeredBy(owner, integrationId);
+
+  await owner.integrations.setAgent({ id: integrationId, mode: 'shadow' });
+  await coreEvent('templates', 'ev-templates', 'core.plugin_agent.finished', {
+    plugin: 'frontline',
+    key: 'customer',
+    instance: agentId,
+    conversation: conversationId,
+    answer: 'Your order is ready.',
+    blocks: [],
+  });
+  expect(await owner.conversations.agentDraft({ id: conversationId })).toMatchObject({
+    content: 'Your order is ready.',
+  });
+
   const api = owner.integrations.whatsapp;
   const { templates } = await api.templates({ conversationId });
 
@@ -60,6 +77,9 @@ it('lists sendable templates and sends one with its variables', async () => {
     language: 'en_US',
     values: { '1': 'Bat', '2': 'A7' },
   });
+
+  // The template answered the customer, so the agent's draft goes.
+  expect(await owner.conversations.agentDraft({ id: conversationId })).toBeNull();
 
   await runQueued();
 
