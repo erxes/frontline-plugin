@@ -49,7 +49,7 @@ const AdCard = ({
   const card = (
     <>
       <AdPicture pictureUrl={pictureUrl} />
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5 wrap-anywhere">
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5 self-center wrap-anywhere">
         <span className="text-muted-foreground">{label}</span>
         {name && <span className={cn('font-medium', !full && 'line-clamp-2')}>{name}</span>}
         {body && (
@@ -67,7 +67,8 @@ const AdCard = ({
     </>
   );
 
-  const className = 'flex max-w-sm gap-3 rounded-lg border bg-background p-2 text-xs';
+  const className =
+    'flex max-w-sm gap-3 rounded-lg border bg-background p-2 text-xs leading-normal';
 
   if (!url) return <div className={className}>{card}</div>;
 

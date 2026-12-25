@@ -155,9 +155,10 @@ const Delivery = ({ message, kind }: { message: Message; kind: string }) => {
 /** Two messages from one author this close together read as one run, under one name. */
 const RUN_MS = 5 * 60_000;
 
-/** Whether `message` continues the run of the one before it: the same author, minutes apart. */
+/** Whether `message` continues the run of the one before it: the same author, minutes apart, and no new ad. */
 export const continues = (message: Message, previous: Message | undefined) =>
   previous !== undefined &&
+  !message.adOpenedAt &&
   previous.customerId === message.customerId &&
   previous.userId === message.userId &&
   previous.fromAgent === message.fromAgent &&
