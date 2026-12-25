@@ -95,6 +95,12 @@ const ReportsPage = lazy(
   withText(async () => ({ default: (await import('@/reports/ReportsPage.tsx')).ReportsPage })),
 );
 
+const AgentReportPage = lazy(
+  withText(async () => ({
+    default: (await import('@/reports/AgentReportPage.tsx')).AgentReportPage,
+  })),
+);
+
 const SurveysPage = lazy(
   withText(async () => ({ default: (await import('@/surveys/SurveysPage.tsx')).SurveysPage })),
 );
@@ -289,6 +295,7 @@ export const Frontline = () => (
           <Route path="ticket" element={<ReportsPage section="tickets" />} />
           <Route path="facebook" element={<ReportsPage section="meta" />} />
           <Route path="call" element={<ReportsPage section="calls" />} />
+          <Route path="agents" element={<AgentReportPage />} />
           <Route path="*" element={<Navigate to={`/${PLUGIN}/reports`} replace />} />
         </Route>
         <Route path="personal-channel" element={<PersonalChannel />} />

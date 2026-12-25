@@ -10,7 +10,6 @@ import {
 import {
   Badge,
   buttonVariants,
-  Empty,
   PageContainer,
   RecordTable,
   type RecordTableColumnDef,
@@ -25,6 +24,7 @@ import { MemberLine } from '~/shared/Person.tsx';
 import { RowActions } from '~/shared/Records.tsx';
 import { column as columnOf, DateCell, Rows } from '~/shared/Table.tsx';
 import { ApprovalNotice } from './ApprovalNotice.tsx';
+import { NoAgents } from './NoAgents.tsx';
 import { agentPath, type ListedAgent, newAgentPath, useAgents, useDeleteAgent } from './queries.ts';
 
 const column = columnOf<ListedAgent>;
@@ -95,28 +95,6 @@ const useColumns = (manage: boolean): RecordTableColumnDef<ListedAgent>[] => {
       <DateCell date={agent.createdAt} />
     )),
   ];
-};
-
-const NoAgents = ({ manage }: { manage: boolean }) => {
-  const { t } = useTranslation('frontline');
-
-  return (
-    <Empty variant="outline" className="m-3">
-      <Empty.Header>
-        <Empty.Media>
-          <IconRobot />
-        </Empty.Media>
-        <Empty.Title>{t('agents-none', 'No AI agents yet')}</Empty.Title>
-      </Empty.Header>
-      {manage && (
-        <Empty.Content>
-          <Link to={newAgentPath()} className={buttonVariants()}>
-            {t('agent-new', 'Create agent')}
-          </Link>
-        </Empty.Content>
-      )}
-    </Empty>
-  );
 };
 
 /** The organisation's customer agents: what answers customers, on what and from how much. */

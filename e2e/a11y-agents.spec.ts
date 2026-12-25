@@ -58,6 +58,24 @@ test('the AI agents, one of them, and the one that answers a messenger', async (
   await expectAccessible(page, recordPanel(page).getByRole('combobox', { name: 'Time zone' }));
 });
 
+test('the report of what agents achieved', async ({ page, api, request }) => {
+  const rpc = await pluginApi(api, request);
+
+  await rpc('agents/create', { name: `Seller ${unique()}`, instructions: 'Hi.' }, Id);
+  await page.goto('/frontline/reports/agents');
+  await expectAccessible(page, page.getByText('No AI agent answered a conversation'));
+
+  // One the agent finished, which the stack, without an AI provider, can only be given.
+  await page.route('**/rpc/reports/agents', (route) => {
+    const counts = { taken: 2, finished: 1, person: 1, ongoing: 0 };
+    const agents = ['one', 'two'].map((agentId) => ({ ...counts, agentId, name: agentId }));
+
+    return route.fulfill({ json: { json: { ...counts, agents, countedSince: null } } });
+  });
+  await page.reload();
+  await expectAccessible(page, page.getByRole('region', { name: 'By agent' }));
+});
+
 test("an agent's evals, and the past chats they come from", async ({ page, api, request }) => {
   const rpc = await pluginApi(api, request);
 
