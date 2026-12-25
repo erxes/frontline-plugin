@@ -94,9 +94,7 @@ test('the sidebar opens every Frontline page, and Settings opens its own sidebar
 
   await page.getByRole('link', { name: 'Exit settings' }).click();
   await expect(page).toHaveURL(/\/frontline\/inbox/);
-});
 
-test('old settings links lead to the current Frontline and core pages', async ({ page }) => {
   // Branches, departments and ticket properties are core's, edited in its own settings. An old
   // link stays in frontline's settings, so the app's tab never keeps a page that leaves the app.
   await page.goto(`${SETTINGS}/departments`);
@@ -119,9 +117,7 @@ test('old settings links lead to the current Frontline and core pages', async ({
   await expect(page).toHaveURL(/\/frontline\/knowledgebase/);
   await page.goto('/frontline/nowhere');
   await expect(page).toHaveURL(/\/frontline\/inbox/);
-});
 
-test('old channel links open their current records', async ({ page }) => {
   // The old channel pages' links open their record's new place.
   const old = {
     'channels/c-1/pipelines/p-1/statuses': `${SETTINGS}/pipelines/p-1`,

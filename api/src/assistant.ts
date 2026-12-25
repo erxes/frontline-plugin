@@ -38,12 +38,14 @@ export const ASSISTANT_SKILLS = [
   },
   {
     name: 'agents',
-    description: 'Review or rewrite customer agent instructions against their knowledge base',
+    description:
+      'Review or rewrite the instructions of an existing customer agent against its knowledge base',
     instructions: `1. Find the agent with \`frontline:agents.list\`, then read its \`instructions\` and attached topics and articles in \`knowledge\` with \`frontline:agents.get\`.
 2. Before adding or changing any fact (prices, courses, links, hours, contacts), search each attached \`topicId\` with \`frontline:knowledgebase.articles.search\`. Read the matching articles and each directly attached \`articleId\` with \`frontline:knowledgebase.articles.get\`. Topic names alone tell you nothing about the facts.
-3. Keep facts the articles cover out of the instructions. If they disagree, correct the article with \`frontline:knowledgebase.articles.update\` when you can verify the correction, or tell the member about the conflict. Never copy one version over the other.
-4. Save the instructions with \`frontline:agents.update\`. Then show the member the old and new text of each change.
-5. Repeat every step for each agent.`,
+3. Keep facts the articles cover out of the instructions, and prices, stock, orders and bookings a connected portal (\`portalId\`) serves out of both. Where the instructions and an article disagree, or two articles do, show the member both versions with their titles or dates and ask which holds. Write nothing on that point until they answer, then correct the article with \`frontline:knowledgebase.articles.update\`: a published one changes for customers at once.
+4. Show the member the old and new text of each change. Save with \`frontline:agents.update\` only with their OK: customers get the new instructions at once.
+5. Ask a real customer question on each changed point with \`frontline:agents.try\` (\`id\`, \`text\`, \`restart: true\`) and report the answers.
+6. Repeat every step for each agent.`,
   },
   {
     name: 'knowledge-base',

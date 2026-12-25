@@ -13,7 +13,14 @@ import {
   unique,
 } from './fixtures.ts';
 import { openChannelPipelines } from './pipelines.ts';
-import { answer, display, FORMS, formApiOf, sendAsVisitor } from './formVisitor.ts';
+import { answer, FORMS, formApiOf, sendAsVisitor } from './formVisitor.ts';
+
+/** Picks the list's display in its Display menu. */
+const display = async (page: Page, name: 'List' | 'Table') => {
+  await page.getByRole('button', { name: 'Display' }).click();
+  await page.getByRole('button', { name, exact: true }).click();
+  await page.keyboard.press('Escape');
+};
 
 /** Opens `select` and picks `option` in it. */
 const pick = async (page: Page, select: Locator, option: string) => {
@@ -90,10 +97,11 @@ const buildFields = async (page: Page) => {
   await addField(page, 'Date', 'Start');
 };
 
-test('an admin creates a form and saves its settings', async ({ page, api, request }) => {
-  const rpc = await pluginApi(api, request);
-  const channel = `Support ${unique()}`;
-  await rpc('channels/create', { name: channel }, Id);
+test('an admin builds a form and a visitor sends it from a website and its address', async ({
+  page,
+  request,
+}) => {
+  const channel = await openChannelPipelines(page);
   const panel = recordPanel(page);
   const name = `Demo request ${unique()}`;
 
@@ -117,21 +125,21 @@ test('an admin creates a form and saves its settings', async ({ page, api, reque
 
   await sections.getByRole('link', { name: 'Activity' }).click();
   await expect(page.getByText(`Created ${name}`)).toBeVisible();
-  await sections.getByRole('link', { name: /^Fields/ }).click();
-  await expect(
-    page.getByRole('region', { name: 'Preview' }).getByText('Book a demo'),
-  ).toBeVisible();
-});
 
-test('a visitor submits a new form by embed and URL', async ({ page, api, request }) => {
-  const rpc = await pluginApi(api, request);
-  const { id: channelId } = await rpc('channels/create', { name: unique() }, Id);
-  const name = `Demo request ${unique()}`;
-  const draft = { name, channelId, title: 'Book a demo', buttonText: 'Ask' };
-  const form = await rpc('forms/create', draft, Id);
-  await page.goto(`${FORMS}/${form.id}`);
+  // The builder edits fields in place; its preview applies their show rules as it is filled in.
+  await sections.getByRole('link', { name: /^Fields/ }).click();
   await buildFields(page);
+
+  // A visitor reads the form from its public address and sends it.
   await sendAsVisitor(page, request, name);
+  // The shop's and the address's answers both count; Gold was refused.
+  await page.reload();
+  await expect(sections.getByRole('link', { name: /^Submissions/ })).toContainText('2');
+
+  // The forms table shows who sent the newest answer, an anonymous visitor here, and when.
+  await page.goto(FORMS);
+  await display(page, 'Table');
+  await expect(page.getByRole('row', { name: new RegExp(name) })).toContainText(/Visitor.* ago/);
 });
 
 test('an admin narrows, corrects and deletes the answers a form got', async ({
