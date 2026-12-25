@@ -1,8 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import type * as Sdk from '@erxes/plugin-sdk';
 import { ORPCError } from '@orpc/server';
+import { eq } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vite-plus/test';
 import type * as CoreModule from '#/core.ts';
+import { agentEvalRuns } from '#/db/agentEvals.ts';
+import { withOrg } from '#/db/client.ts';
 import { JOB_RUNS } from '#/jobs.ts';
 import { PERMISSIONS } from '#/permissions.ts';
 import { clientAs } from '#/test/member.ts';
@@ -13,12 +16,13 @@ type Asked = { key: string; instance: string; conversation: string; text: string
 
 /**
  * What core's agent says to each message, by its text, a missing one failing as core can, and
- * the API it calls answering the one about an order.
+ * the API it calls answering the one about an order. `meanwhile` happens while it answers.
  */
 const fake = vi.hoisted(() => ({
   says: new Map<string, { answer: string; handedOff: string | null } | Error>(),
   asked: [] as Asked[],
   queued: [] as Queued[],
+  meanwhile: undefined as (() => Promise<unknown>) | undefined,
 }));
 
 const ORDER_LOOKUP = {
@@ -34,28 +38,32 @@ const ORDER_LOOKUP = {
   lacking: null,
 };
 
-vi.mock('#/core.ts', async (importOriginal) => ({
-  ...(await importOriginal<typeof CoreModule>()),
-  patientCore: {
-    forOrg: () => ({
-      agents: {
-        pluginAsk: async (asked: Asked) => {
-          fake.asked.push(asked);
-          const said = fake.says.get(asked.text) ?? new Error('The model timed out');
+vi.mock('#/core.ts', async (importOriginal) => {
+  const agents = {
+    pluginAsk: async (asked: Asked) => {
+      fake.asked.push(asked);
+      await fake.meanwhile?.();
+      const said = fake.says.get(asked.text) ?? new Error('The model timed out');
 
-          if (said instanceof Error) throw said;
+      if (said instanceof Error) throw said;
 
-          return { ...said, blocks: [], model: 'gpt-test' };
-        },
-        pluginRuns: async ({ conversation }: { conversation: string }) => {
-          const text = fake.asked.find((asked) => asked.conversation === conversation)?.text;
+      return { ...said, blocks: [], model: 'gpt-test' };
+    },
+    pluginRuns: async ({ conversation }: { conversation: string }) => {
+      const text = fake.asked.find((asked) => asked.conversation === conversation)?.text;
 
-          return { data: [{ calls: text === 'Where is my order?' ? [ORDER_LOOKUP] : [] }] };
-        },
-      },
-    }),
-  },
-}));
+      return { data: [{ calls: text === 'Where is my order?' ? [ORDER_LOOKUP] : [] }] };
+    },
+  };
+
+  const forOrg = () => ({ agents });
+
+  return {
+    ...(await importOriginal<typeof CoreModule>()),
+    core: { forOrg },
+    patientCore: { forOrg },
+  };
+});
 
 vi.mock('@erxes/plugin-sdk', async (importOriginal) => ({
   ...(await importOriginal<typeof Sdk>()),
@@ -213,6 +221,109 @@ describe('eval runs', () => {
       passedCases: 1,
       results: [{ caseId: picked?.id, passed: true }],
     });
+  });
+
+  it('keeps the answers when a case or the agent is deleted while the agent answers', async () => {
+    const { owner, agentId } = await shop();
+
+    fake.says.set('Deleted meanwhile', { answer: 'Yes.', handedOff: null });
+
+    const newRun = async () => {
+      const [added] = await owner.agents.evals.createCases({
+        agentId,
+        cases: [{ title: 'Going', customerMessage: 'Deleted meanwhile' }],
+      });
+
+      return { caseId: added?.id ?? '', run: await owner.agents.evals.startRun({ agentId }) };
+    };
+
+    const { caseId, run } = await newRun();
+
+    fake.meanwhile = () => owner.agents.evals.deleteCase({ id: caseId });
+    await runQueued();
+
+    expect(await owner.agents.evals.getRun({ id: run.id })).toMatchObject({
+      status: 'completed',
+      passedCases: 1,
+      results: [{ caseId: null, caseTitle: 'Going', agentAnswer: 'Yes.' }],
+    });
+
+    const orphan = await newRun();
+
+    fake.meanwhile = () => owner.agents.remove({ id: agentId });
+    await runQueued();
+    fake.meanwhile = undefined;
+
+    expect(fake.queued).toEqual([]);
+    await expect(owner.agents.evals.getRun({ id: orphan.run.id })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+  });
+
+  it('waits while core has no room, and gives up in the end', async () => {
+    const { owner, agentId } = await shop();
+
+    fake.says.set('Busy', new ORPCError('TOO_MANY_REQUESTS', { status: 429 }));
+    fake.says.set('Fine', { answer: 'Yes.', handedOff: null });
+    await owner.agents.evals.createCases({
+      agentId,
+      cases: [
+        { title: 'Busy', customerMessage: 'Busy' },
+        { title: 'Fine', customerMessage: 'Fine' },
+      ],
+    });
+
+    const run = await owner.agents.evals.startRun({ agentId });
+
+    await runQueued();
+
+    expect(await owner.agents.evals.getRun({ id: run.id })).toMatchObject({
+      status: 'failed',
+      error: 'The AI service stayed too busy to run these evals',
+      results: [{ caseTitle: 'Fine', passed: true }],
+    });
+  });
+
+  it('asks nothing twice when core delivers a job again, and frees the agent of a stuck run', async () => {
+    const { orgId, owner, agentId } = await shop();
+
+    await owner.agents.evals.createCases({
+      agentId,
+      cases: [{ title: 'Slow', customerMessage: 'A slow one' }],
+    });
+
+    const run = await owner.agents.evals.startRun({ agentId });
+    const [job] = fake.queued.splice(0);
+
+    const again = () =>
+      JOB_RUNS['agents.eval-run']?.({
+        orgId,
+        name: 'agents.eval-run',
+        payload: { ...job?.payload },
+        jobId: 'job-again',
+        attempt: 2,
+      });
+
+    await expect(again()).rejects.toThrow('may still be asking');
+    expect(fake.asked.filter(({ text }) => text === 'A slow one')).toEqual([]);
+
+    await withOrg(orgId, (tx) =>
+      tx
+        .update(agentEvalRuns)
+        .set({ updatedAt: new Date(Date.now() - 31 * 60_000) })
+        .where(eq(agentEvalRuns.id, run.id)),
+    );
+
+    // The page reads it as failed, so it offers the next run.
+    expect(await owner.agents.evals.listRuns({ agentId })).toEqual([
+      expect.objectContaining({ status: 'failed', error: 'It stopped answering' }),
+    ]);
+
+    const next = await owner.agents.evals.startRun({ agentId });
+
+    expect(next.status).toBe('queued');
+    expect(await again()).toEqual({ skipped: 'ended' });
+    fake.queued.splice(0);
   });
 
   it('fails the run when core refuses the agent', async () => {

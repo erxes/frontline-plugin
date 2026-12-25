@@ -1,7 +1,6 @@
-import { IconUserShare } from '@tabler/icons-react';
 import { Badge, Select, Skeleton, Spinner, Table, useFormat } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
-import { BotText } from '@/inbox/MessageContent.tsx';
+import { AgentTurn } from '@/agents/TryTurn.tsx';
 import { ListError } from '~/shared/List.tsx';
 import { CheckResults } from './CheckChips.tsx';
 import {
@@ -86,15 +85,17 @@ const ResultRow = ({ result }: { result: EvalResult }) => {
         {result.referenceAnswer ?? '—'}
       </Table.Cell>
       <Table.Cell inset="sm" className={TEXT_CELL}>
-        {result.agentAnswer ? <BotText content={result.agentAnswer} /> : '—'}
-        {result.handedOff && (
-          <span className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
-            <IconUserShare className="size-3.5 shrink-0" aria-hidden />
-            {t('agent-handed-off', 'Handed to a person: {{reason}}', {
-              reason: result.handedOff,
-            })}
-          </span>
-        )}
+        <div className="flex flex-col items-start gap-1">
+          <AgentTurn
+            said={{
+              answer: result.agentAnswer || '—',
+              blocks: result.blocks,
+              handedOff: result.handedOff,
+              calls: result.toolCalls,
+              model: null,
+            }}
+          />
+        </div>
         <span className="mt-1 block text-xs text-muted-foreground">
           {t('eval-seconds', '{{seconds}} s', {
             seconds: number(result.latencyMs / 1000, { maxDecimals: 1 }),

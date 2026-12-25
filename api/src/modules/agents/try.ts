@@ -1,14 +1,14 @@
-import { AgentBlock, AgentCall, type PluginAgentConversation } from '@erxes/core-contract';
+import { AgentBlock, AgentCall } from '@erxes/core-contract';
 import type { PluginMember } from '@erxes/plugin-sdk';
 import { z } from 'zod';
-import { core, CUSTOMER_AGENT, patientCore } from '#/core.ts';
+import { CUSTOMER_AGENT, patientCore } from '#/core.ts';
 import { PERMISSIONS } from '#/permissions.ts';
 import { withOrg } from '#/db/client.ts';
-import { logger } from '#/logger.ts';
 import { writesWithCore } from '#/orpc.ts';
 import { adPrompt } from '../integrations/providers/metaReferrals.ts';
 import { agentFor } from './agents.ts';
 import { Blocks } from './blocks.ts';
+import { callsOf } from './calls.ts';
 
 const Input = z.object({
   id: z.string(),
@@ -17,21 +17,6 @@ const Input = z.object({
   /** The text of a Meta ad or post the customer opened, sent before the message as an ad's is. */
   ad: z.string().trim().max(2000).optional(),
 });
-
-type Chat = z.input<typeof PluginAgentConversation>;
-
-/** The API calls of the agent's latest run, or none when core can't list them: the answer stands. */
-const callsOf = async (orgId: string, chat: Chat) => {
-  try {
-    const { data } = await core.forOrg(orgId).agents.pluginRuns(chat);
-
-    return data[0]?.calls ?? [];
-  } catch (error) {
-    logger.warn({ err: error, orgId, agentId: chat.instance }, 'agent try runs unavailable');
-
-    return [];
-  }
-};
 
 /** Sends the message into the member's own try conversation with the agent and waits. */
 const ask = async (member: PluginMember, { id, text, restart, ad }: z.output<typeof Input>) => {

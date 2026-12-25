@@ -10,6 +10,7 @@ import { conversationSeenBy } from '#/modules/inbox/shownIn.ts';
 import { reads, writes } from '#/orpc.ts';
 import { PERMISSIONS } from '#/permissions.ts';
 import { CaseFields, insertCases } from './evals.ts';
+import { scrub } from './scrub.ts';
 
 /** How many messages from the start of a conversation a case reads. */
 const MESSAGES_READ = 30;
@@ -21,39 +22,11 @@ const TITLE_CHARS = 80;
 
 const TEXT_MAX = 10_000;
 
-const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
-
-/** An IBAN such as MN12 0005 0050 0012 3456. */
-const IBAN = /\b[A-Z]{2}\d{2}(?:[ -]?\d){10,30}\b/g;
-
-/** Digits in a run, with spaces, dashes or brackets between them: a phone, card or account. */
-const DIGITS = /\+?\(?\d[\d ()-]*\d/g;
-
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
-
-/**
- * `text` with emails, phone numbers (8 to 11 digits, as Mongolia's 8) and card or account numbers
- * (12 digits or more) masked as `[EMAIL]`, `[PHONE]` and `[ACCOUNT]`. Dates stay.
- */
-const scrub = (text: string) =>
-  text
-    .replace(EMAIL, '[EMAIL]')
-    .replace(IBAN, '[ACCOUNT]')
-    .replace(DIGITS, (found) => {
-      const digits = found.replace(/\D/g, '').length;
-
-      if (DATE.test(found.trim())) return found;
-
-      if (digits >= 12) return '[ACCOUNT]';
-
-      return digits >= 8 ? '[PHONE]' : found;
-    });
-
 /** What Meta writes as the customer's own message when nobody typed it: a join, a bot, an ad. */
 const SYSTEM_TEXTS = ['Customer has joined', 'Bot Message'];
 
 /** Meta's "<the customer's name> replied to an ad.", which would put their name in a case. */
-const AD_REPLY = '% replied to an ad.';
+const AD_REPLY = ' replied to an ad\\.?$';
 
 /** True for a message with words in it that a customer, member or bot said, not Meta. */
 const spoken = (content: SQL, customerId: SQL) =>
@@ -61,7 +34,7 @@ const spoken = (content: SQL, customerId: SQL) =>
     btrim(${content}) in (${sql.join(
       SYSTEM_TEXTS.map((text) => sql`${text}`),
       sql`, `,
-    )}) or btrim(${content}) like ${AD_REPLY}
+    )}) or btrim(${content}) ~ ${AD_REPLY}
   ))`;
 
 type Read = { conversationId: string; content: string; customer: boolean; member: boolean };

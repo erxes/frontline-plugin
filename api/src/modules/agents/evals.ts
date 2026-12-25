@@ -1,11 +1,12 @@
 import { AgentBlock, AgentCall } from '@erxes/core-contract';
 import { enqueueJob, type PluginMember } from '@erxes/plugin-sdk';
 import { ORPCError } from '@orpc/server';
-import { and, asc, count, desc, eq, getTableColumns, inArray, lt } from 'drizzle-orm';
+import { and, asc, count, desc, eq, getTableColumns, inArray, sql } from 'drizzle-orm';
 import { createSelectSchema } from 'drizzle-zod';
 import { z } from 'zod';
 import { JOBS } from '#/core.ts';
 import { agents } from '#/db/agents.ts';
+import type { EVAL_RUN_STATUSES } from '#/db/agentEvals.ts';
 import {
   agentEvalCases,
   agentEvalResults,
@@ -17,6 +18,7 @@ import {
 import type { Tx } from '#/db/client.ts';
 import { reads, writes } from '#/orpc.ts';
 import { PERMISSIONS } from '#/permissions.ts';
+import { scrub } from './scrub.ts';
 
 /** The most eval cases one agent keeps; a run asks them all. */
 const MAX_CASES = 200;
@@ -24,16 +26,13 @@ const MAX_CASES = 200;
 /** How many runs the list shows, the latest first. */
 const RUNS_SHOWN = 20;
 
-/** A run that changed nothing this long has lost its job, and a new one may start. */
-const STALE_MS = 30 * 60_000;
-
-/** As long as a message `agents.try` takes. */
-const Text = z.string().trim().min(1).max(10_000);
+/** As long as a message `agents.try` takes, scrubbed however it comes. */
+const Text = z.string().trim().min(1).max(10_000).overwrite(scrub);
 
 /** What a member writes or a mined conversation gives: a case without its agent. */
 export const CaseFields = z.object({
   sourceConversationId: z.string().max(100).nullable(),
-  title: z.string().trim().min(1).max(200),
+  title: z.string().trim().min(1).max(200).overwrite(scrub),
   customerMessage: Text,
   referenceAnswer: Text.nullable(),
   expectedOutcome: z.enum(EVAL_OUTCOMES),
@@ -54,7 +53,25 @@ const EvalCase = createSelectSchema(agentEvalCases)
   .omit({ orgId: true })
   .extend({ checks: z.array(EvalCheck) });
 
-const { orgId: _runOrg, caseIds: _caseIds, ...runColumns } = getTableColumns(agentEvalRuns);
+const { orgId: _runOrg, caseIds: _caseIds, ...storedRun } = getTableColumns(agentEvalRuns);
+
+const active = inArray(agentEvalRuns.status, ['queued', 'running']);
+
+/** A run that changed nothing for half an hour has lost its job, and a new one may start. */
+const stalled = sql`(${active} and ${agentEvalRuns.updatedAt} < now() - interval '30 minutes')`;
+
+const STALLED_ERROR = 'It stopped answering';
+
+/** A run as members read it: one that stalled reads as failed before the next run marks it so. */
+const runColumns = {
+  ...storedRun,
+  status: sql<
+    (typeof EVAL_RUN_STATUSES)[number]
+  >`case when ${stalled} then 'failed' else ${agentEvalRuns.status} end`,
+  error: sql<
+    string | null
+  >`case when ${stalled} then ${STALLED_ERROR} else ${agentEvalRuns.error} end`,
+};
 
 const EvalRun = createSelectSchema(agentEvalRuns).omit({ orgId: true, caseIds: true });
 
@@ -167,17 +184,17 @@ const deleteCase = writes(PERMISSIONS.integrationManage)
 
 /** Fails the agent's runs that stopped moving, and refuses while one still runs. */
 const assertIdle = async (tx: Tx, agentId: string) => {
-  const active = and(
-    eq(agentEvalRuns.agentId, agentId),
-    inArray(agentEvalRuns.status, ['queued', 'running']),
-  );
+  const theirs = eq(agentEvalRuns.agentId, agentId);
 
   await tx
     .update(agentEvalRuns)
-    .set({ status: 'failed', error: 'It stopped answering', finishedAt: new Date() })
-    .where(and(active, lt(agentEvalRuns.updatedAt, new Date(Date.now() - STALE_MS))));
+    .set({ status: 'failed', error: STALLED_ERROR, finishedAt: new Date() })
+    .where(and(theirs, stalled));
 
-  const [running] = await tx.select({ id: agentEvalRuns.id }).from(agentEvalRuns).where(active);
+  const [running] = await tx
+    .select({ id: agentEvalRuns.id })
+    .from(agentEvalRuns)
+    .where(and(theirs, active));
 
   if (running) throw new ORPCError('CONFLICT', { message: 'A run of these evals is under way' });
 };

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vite-plus/test';
 import { withOrg } from '#/db/client.ts';
 import { conversations, integrations, messages } from '#/db/inbox.ts';
@@ -8,6 +9,8 @@ import { clientAs } from '#/test/member.ts';
 const DAY = 86_400_000;
 
 type Said = { from: 'customer' | 'member' | 'bot'; text: string; internal?: boolean };
+
+const HI: Said = { from: 'member', text: 'Hi' };
 
 /** An organisation whose owner belongs to a channel with one integration and a customer agent. */
 const shop = async () => {
@@ -88,29 +91,13 @@ describe('mining eval cases from past chats', () => {
       { daysAgo: 2 },
     );
 
-    await chat(
-      [
-        { from: 'customer', text: 'Still open' },
-        { from: 'member', text: 'Hi' },
-      ],
-      {
-        open: true,
-      },
-    );
+    await chat([{ from: 'customer', text: 'Still open' }, HI], { open: true });
     await chat([{ from: 'customer', text: 'Nobody answered' }]);
     await chat([
       { from: 'customer', text: 'Only a note' },
       { from: 'member', text: 'Noted', internal: true },
     ]);
-    await chat(
-      [
-        { from: 'customer', text: 'Long ago' },
-        { from: 'member', text: 'Hi' },
-      ],
-      {
-        daysAgo: 40,
-      },
-    );
+    await chat([{ from: 'customer', text: 'Long ago' }, HI], { daysAgo: 40 });
 
     const mined = await owner.agents.evals.mine({ agentId: agent.id, channelId });
 
@@ -191,13 +178,7 @@ describe('mining eval cases from past chats', () => {
     );
 
     await chat([{ from: 'customer', text: 'Anyone there?' }], { open: true });
-    await chat(
-      [
-        { from: 'customer', text: 'Old question' },
-        { from: 'member', text: 'Old answer' },
-      ],
-      { daysAgo: 40, open: true },
-    );
+    await chat([{ from: 'customer', text: 'Old question' }, HI], { daysAgo: 40, open: true });
 
     expect(await owner.agents.evals.mine({ agentId: agent.id })).toEqual([
       expect.objectContaining({ sourceConversationId: resolved }),
@@ -234,7 +215,7 @@ describe('mining eval cases from past chats', () => {
   });
 
   it('saves any conversation the member sees as a case, once', async () => {
-    const { owner, agent, chat } = await shop();
+    const { orgId, owner, agent, chat } = await shop();
     const other = await shop();
 
     const open = await chat(
@@ -268,6 +249,32 @@ describe('mining eval cases from past chats', () => {
       }),
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
 
+    // An admin's rights don't reach into a teammate's personal inbox.
+    const teammate = clientAs(orgId, undefined, 'teammate');
+    const inbox = await teammate.channels.personal();
+
+    const theirs = await chat([{ from: 'customer', text: 'Between us' }, HI]);
+
+    await withOrg(orgId, async (tx) => {
+      const [personal] = await tx
+        .insert(integrations)
+        .values({ orgId, channelId: inbox.id, kind: 'mail', name: 'Mine', createdBy: 'teammate' })
+        .returning({ id: integrations.id });
+
+      await tx
+        .update(conversations)
+        .set({ channelId: inbox.id, integrationId: personal?.id })
+        .where(eq(conversations.id, theirs));
+    });
+
+    await expect(
+      owner.agents.evals.addFromConversation({ agentId: agent.id, conversationId: theirs }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(await owner.agents.evals.mine({})).toEqual([]);
+    expect(await teammate.agents.evals.mine({})).toEqual([
+      expect.objectContaining({ sourceConversationId: theirs }),
+    ]);
+
     const silent = await chat([{ from: 'member', text: 'Hello?' }]);
 
     await expect(
@@ -277,6 +284,34 @@ describe('mining eval cases from past chats', () => {
 });
 
 describe('eval cases', () => {
+  it('are scrubbed however they come', async () => {
+    const { owner, agent } = await shop();
+
+    const [written] = await owner.agents.evals.createCases({
+      agentId: agent.id,
+      cases: [
+        {
+          title: 'Bat 99.11.22.33',
+          customerMessage: 'Call 9911 2233 or bat@example.mn on 01.12.2026, not 12.500.000₮',
+          referenceAnswer: 'Pay to MN12 0005 0050 0012 3456',
+        },
+      ],
+    });
+
+    expect(written).toMatchObject({
+      title: 'Bat [PHONE]',
+      customerMessage: 'Call [PHONE] or [EMAIL] on 01.12.2026, not 12.500.000₮',
+      referenceAnswer: 'Pay to [ACCOUNT]',
+    });
+
+    expect(
+      await owner.agents.evals.updateCase({
+        id: written?.id ?? '',
+        customerMessage: 'Since 2026-12-01 10:30, +976.9911.2233',
+      }),
+    ).toMatchObject({ customerMessage: 'Since 2026-12-01 10:30, [PHONE]' });
+  });
+
   it('are written, changed and deleted by whoever manages integrations, in their organisation only', async () => {
     const { orgId, owner, agent } = await shop();
     const other = await shop();
