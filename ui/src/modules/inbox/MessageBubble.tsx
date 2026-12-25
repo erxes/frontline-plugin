@@ -9,6 +9,7 @@ import {
 import { Badge, Button, cn, Editor, editorText, toIsoDay, useFormat } from 'erxes-ui';
 import { type ReactNode, type SubmitEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useIsSupport } from '~/shared/support.ts';
 import { SentSurvey } from '~/modules/surveys/SurveyMessage.tsx';
 import { MemberLine, PersonAvatar } from '~/shared/Person.tsx';
 import { isChat } from '~/shared/kinds.tsx';
@@ -106,6 +107,7 @@ const Marks = ({ message }: { message: Message }) => {
 const Delivery = ({ message, kind }: { message: Message; kind: string }) => {
   const { t } = useTranslation('frontline');
   const retry = useRetryMessage();
+  const support = useIsSupport();
 
   if (message.deliveryStatus === 'queued' || message.deliveryStatus === 'sending')
     return (
@@ -134,15 +136,17 @@ const Delivery = ({ message, kind }: { message: Message; kind: string }) => {
     <span className="flex items-center gap-1 text-xs text-destructive-text">
       <IconAlertTriangle className="size-3" aria-hidden />
       {t('not-delivered', 'Not delivered')}
-      <Button
-        variant="ghost"
-        size="xs"
-        disabled={retry.isPending}
-        onClick={() => retry.mutate({ id: message.id })}
-      >
-        <IconRefresh />
-        {t('send-again', 'Send again')}
-      </Button>
+      {!support && (
+        <Button
+          variant="ghost"
+          size="xs"
+          disabled={retry.isPending}
+          onClick={() => retry.mutate({ id: message.id })}
+        >
+          <IconRefresh />
+          {t('send-again', 'Send again')}
+        </Button>
+      )}
     </span>
   );
 };

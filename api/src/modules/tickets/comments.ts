@@ -8,6 +8,7 @@ import type { Tx } from '#/db/client.ts';
 import { ticketComments } from '#/db/ticketComments.ts';
 import { pipelines, pipelineStatuses, tickets } from '#/db/tickets.ts';
 import { reads, writes } from '#/orpc.ts';
+import { refuseSupport } from '../support.ts';
 import { seenTicket, signalTickets, ticketsFor } from './shared.ts';
 import { shownPublicly } from './shownPublicly.ts';
 
@@ -83,6 +84,8 @@ const addComment = writes(PERMISSIONS.channelView)
   )
   .output(Comment)
   .handler(async ({ input: { ticketId, body, isPublic }, context: { tx, member } }) => {
+    refuseSupport(member);
+
     const ticket = await changeable(tx, member, ticketId);
 
     if (isPublic && !(await isShownPublicly(tx, ticketId)))

@@ -1534,6 +1534,7 @@
   "submission-removed-field": "Хасагдсан талбар {{n}}",
   "submission-removed-fields": "Хасагдсан талбарууд",
   "submitted-at": "Илгээсэн цаг",
+  "support-note-hint": "erxes support хариу бичих боломжгүй. Тэмдэглэлийг зөвхөн баг харна.",
   "survey": "Судалгаа",
   "survey-actions": "{{title}}-ийн үйлдэл",
   "survey-add-option": "Сонголт бичээд Enter дарна уу",

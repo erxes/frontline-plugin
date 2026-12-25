@@ -4,6 +4,7 @@ import { eq, getTableColumns, sql } from 'drizzle-orm';
 import { JOBS } from '#/core.ts';
 import type { Tx } from '#/db/client.ts';
 import { conversations, type DELIVERY_STATUSES, integrations, messages } from '#/db/inbox.ts';
+import { refuseSupport } from '../support.ts';
 import { ADAPTERS } from './adapters.ts';
 import { mailHeaderColumns } from '../integrations/providers/mailData.ts';
 import { ANSWERED, waitEnded } from './replyClock.ts';
@@ -52,11 +53,11 @@ type Message = typeof messages.$inferSelect;
  * keeping how long they waited (`replies.ts`). A note only
  * adds the author to the conversation's participants. A caller that may write the same message
  * twice sets `id`: a message whose `id` exists already is returned as it is. `html` is sanitized
- * (`html.ts`).
+ * (`html.ts`). erxes support writes notes only.
  */
 export const postMessage = async (
   tx: Tx,
-  author: { orgId: string; userId: string },
+  author: { orgId: string; userId: string; support?: boolean },
   conversation: { id: string; customerId: string; integrationId: string },
   written: Pick<
     Message,
@@ -64,6 +65,8 @@ export const postMessage = async (
   > &
     Partial<Pick<Message, 'id' | 'html' | 'surveyId' | 'providerData' | 'blocks'>>,
 ) => {
+  if (!written.internal) refuseSupport(author);
+
   const [integration] = await tx
     .select({ kind: integrations.kind })
     .from(integrations)

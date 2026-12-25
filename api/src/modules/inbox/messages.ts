@@ -1,20 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import type { PluginMember } from '@erxes/plugin-sdk';
 import { ORPCError } from '@orpc/server';
-import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, eq, isNotNull, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { createSelectSchema } from 'drizzle-zod';
 import { z } from 'zod';
-import { core, INBOX_NOTIFICATIONS } from '#/core.ts';
+import { INBOX_NOTIFICATIONS } from '#/core.ts';
 import { PERMISSIONS } from '#/permissions.ts';
 import { MessageBlock } from '#/db/blocks.ts';
 import type { Tx } from '#/db/client.ts';
-import { integrations, messages } from '#/db/inbox.ts';
-import { channelMembers, channels } from '#/db/schema.ts';
+import { messages } from '#/db/inbox.ts';
 import { Attachment, StoredFile } from '#/db/table.ts';
-import { logger } from '#/logger.ts';
 import { reads, writes } from '#/orpc.ts';
-import { holdsEveryPermission } from '../channels/access.ts';
+import { refuseSupport } from '../support.ts';
 import { MailHeaderFields, MailRecipientsInput } from '../integrations/providers/mailData.ts';
 import {
   privateDeliveries,
@@ -25,9 +23,9 @@ import { orderOf, PageInput } from '../paging.ts';
 import { refuseSentTemplate, ReplyOptions, replyOptions } from './replyOptions.ts';
 import { Content, Html, withAgentHtml, writtenText } from './html.ts';
 import { takeOver } from './assign.ts';
+import { mentionable } from './mentions.ts';
 import { messageColumns, postMessage, queueSend } from './post.ts';
 import { Reaction, reactionsOf } from './reactions.ts';
-import { carries } from './shownIn.ts';
 import { withoutParts } from './send.ts';
 import {
   conversationById,
@@ -124,62 +122,6 @@ const list = reads(PERMISSIONS.inboxView)
 
     return { messages: items.map(withAgentHtml), nextCursor };
   });
-
-/**
- * The ones of `userIds` who see the conversation, so a mention reaches no one else: the members
- * of every channel it shows in, and Owners and Admins, who see every channel but someone else's
- * personal inbox. When core can't tell roles, only the members stay.
- */
-const mentionable = async (
-  tx: Tx,
-  member: PluginMember,
-  conversation: { channelId: string; integrationId: string },
-  userIds: string[],
-) => {
-  const ids = [...new Set(userIds)];
-
-  if (ids.length === 0) return [];
-
-  const shown = await tx
-    .select({ id: channels.id, ownerId: channels.ownerId })
-    .from(integrations)
-    .innerJoin(channels, eq(channels.id, integrations.channelId))
-    .where(carries(integrations, conversation.integrationId));
-
-  const rows = await tx
-    .selectDistinct({ userId: channelMembers.userId })
-    .from(channelMembers)
-    .where(
-      and(
-        inArray(
-          channelMembers.channelId,
-          shown.map((channel) => channel.id),
-        ),
-        inArray(channelMembers.userId, ids),
-      ),
-    );
-
-  const inIt = rows.map((row) => row.userId);
-  const rest = ids.filter((id) => !inIt.includes(id));
-
-  if (rest.length === 0 || shown.every((channel) => channel.ownerId)) return inIt.toSorted();
-
-  const users = await core
-    .forOrg(member.orgId)
-    .users.list({ ids: rest.join(','), limit: rest.length })
-    .catch((error: unknown) => {
-      logger.error(
-        { err: error, channelId: conversation.channelId, userIds: rest },
-        'mentioned roles failed',
-      );
-
-      return { data: [] };
-    });
-
-  const managers = users.data.filter((user) => holdsEveryPermission(user.role));
-
-  return [...inIt, ...managers.map((user) => user.id)].toSorted();
-};
 
 /**
  * A member's reply to the customer, or an internal note with `internal`, posted as `postMessage`
@@ -297,6 +239,8 @@ const update = writes(PERMISSIONS.inboxView)
     if (message.userId !== member.userId)
       throw new ORPCError('FORBIDDEN', { message: 'Only its author can change a message' });
 
+    if (!message.internal) refuseSupport(member);
+
     await refuseSentTemplate(tx, input.id);
 
     const [updated] = await tx
@@ -356,6 +300,8 @@ const retry = writes(PERMISSIONS.inboxView)
   .input(z.object({ id: z.string() }))
   .output(Message)
   .handler(async ({ input, context: { tx, member } }) => {
+    refuseSupport(member);
+
     const message = await messageFor(tx, member, input.id);
 
     if (message.deliveryStatus !== 'failed')

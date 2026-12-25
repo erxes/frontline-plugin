@@ -12,6 +12,7 @@ import { channelFor } from '#/modules/channels/access.ts';
 import { Content, Html, writtenText } from '#/modules/inbox/html.ts';
 import { postMessage } from '#/modules/inbox/post.ts';
 import { customerFor } from '#/modules/inbox/customers.ts';
+import { refuseSupport } from '#/modules/support.ts';
 import { conversationsFor, publishConversationEvents } from '#/modules/inbox/shared.ts';
 import { accountRow } from '../store.ts';
 import { newMessageId } from './mail.ts';
@@ -170,12 +171,14 @@ const compose = writes(PERMISSIONS.inboxView)
     }),
   )
   .output(z.object({ conversationId: z.string(), messageId: z.string() }))
-  .handler(({ input, context: { tx, member } }) =>
-    sendOutboundMail(tx, member, {
+  .handler(async ({ input, context: { tx, member } }) => {
+    refuseSupport(member);
+
+    return sendOutboundMail(tx, member, {
       ...input,
       to: Array.isArray(input.to) ? input.to : [input.to],
-    }),
-  );
+    });
+  });
 
 /**
  * Forwards an email message to one or more recipients through the same mailbox, opening a
@@ -199,6 +202,8 @@ const forward = writes(PERMISSIONS.inboxView)
   )
   .output(z.object({ conversationId: z.string(), messageId: z.string() }))
   .handler(async ({ input, context: { tx, member } }) => {
+    refuseSupport(member);
+
     const [source] = await tx
       .select({ conversationId: messages.conversationId, internal: messages.internal })
       .from(messages)
