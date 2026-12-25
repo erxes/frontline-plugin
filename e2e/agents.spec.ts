@@ -133,17 +133,16 @@ test('a member who can’t manage integrations only reads the agents, and one wi
 }) => {
   const rpc = await pluginApi(api, request);
   const name = `Reader ${unique()}`;
-  const portal = await api.portals.create({ name: `Portal ${unique()}` });
 
   const { id } = await rpc(
     'agents/create',
-    { name, instructions: 'Answer short.', portalId: portal.id },
+    { name, instructions: 'Answer short.', portalId: 'deleted' },
     Id,
   );
 
-  // Nothing runs on the portal, so the agent isn't connected to anything, nor ready.
+  // Its portal is gone, so the agent isn't connected to anything, nor ready.
   await page.goto(`${AGENTS}/${id}`);
-  await expect(page.getByText(`${portal.name} has no app connected`)).toBeVisible();
+  await expect(page.getByText('This business app was deleted')).toBeVisible();
   await expect(page.getByText('Business app not working')).toBeVisible();
   await expect(page.getByText('Not live', { exact: true })).toBeVisible();
 
