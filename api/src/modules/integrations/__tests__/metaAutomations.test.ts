@@ -122,4 +122,38 @@ describe('automation replies', () => {
         .map(({ text }) => text),
     ).toEqual(['Courses', 'Contact']);
   });
+
+  it('a tap gets a draft from a shadow agent, and a person outside the agent’s hours', async () => {
+    fakeProviders(graphApi);
+    const orgId = 'org-meta-auto-rollout';
+    const { owner, integration } = await connected(orgId, 'facebook');
+
+    await answeredBy(owner, integration.id);
+    await owner.integrations.setAgent({ id: integration.id, mode: 'shadow' });
+    await messaging('page', 'page-1', [tap('Courses', '{"btnId":"0.75"}', 1763180000500)]);
+
+    const id = await conversationWith(orgId, 'psid-1');
+
+    const agentGot = () =>
+      asked.submitted.filter((each) => each.conversation === id).map(({ text }) => text);
+
+    expect(agentGot()).toEqual(['Courses']);
+
+    // Business hours never end, so the agent never works.
+    await owner.integrations.setAgent({
+      id: integration.id,
+      mode: 'autopilot',
+      schedule: {
+        timeZone: 'UTC',
+        days: [0, 1, 2, 3, 4, 5, 6],
+        startHour: 0,
+        endHour: 24,
+        mode: 'after_hours',
+      },
+    });
+    await messaging('page', 'page-1', [tap('Contact', '{"btnId":"0.76"}', 1763180001000)]);
+
+    expect(agentGot()).toEqual(['Courses']);
+    expect((await owner.conversations.get({ id })).operator).toBe('person');
+  });
 });
