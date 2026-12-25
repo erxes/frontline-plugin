@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { useIntegrationChange } from '@/inbox/queries.ts';
 import { orpc } from '~/orpc.ts';
 import { CallProFields, DiscordFields, PbxFields, TelegramFields } from './ConnectFields.tsx';
+import { WhatsAppNew } from './WhatsAppNew.tsx';
 import { MailFields } from './MailFields.tsx';
 import { MetaFields } from './MetaFields.tsx';
 import { queuesOf } from './PbxLines.tsx';
@@ -16,11 +17,20 @@ import { useProviderNames } from './useIntegrations.ts';
  * The providers connected with a form here, each an account of its own. Facebook and Instagram
  * (`meta`) connect together, through one of the organisation's Facebook connections.
  */
-export const FORM_PROVIDERS = ['telegram', 'discord', 'mail', 'call', 'callpro'] as const;
+export const FORM_PROVIDERS = [
+  'whatsapp',
+  'telegram',
+  'discord',
+  'mail',
+  'call',
+  'callpro',
+] as const;
 
 const FormProvider = z.enum(['meta', ...FORM_PROVIDERS]);
 
 type FormProvider = z.infer<typeof FormProvider>;
+
+type SimpleProvider = Exclude<FormProvider, 'whatsapp'>;
 
 /** Implicit TLS on these ports; on any other the server is asked for STARTTLS. */
 const TLS_PORTS = new Set([465, 993]);
@@ -60,13 +70,13 @@ interface Connected {
 }
 
 /** Each provider's call with the form's fields; Facebook's opens its first page. */
-const CONNECT: Record<FormProvider, (form: FormData, into: Into) => Promise<Connected>> = {
+const CONNECT: Record<SimpleProvider, (form: FormData, into: Into) => Promise<Connected>> = {
   meta: async (form: FormData, into: Into) => {
     const pageIds = form.getAll('pageIds').map((value) => textOf(value));
 
     const { accounts, refused } = await orpc.integrations.meta.connect.call({
       connectionId: textOf(form.get('connectionId')),
-      ...(pageIds.length > 0 && { pageIds }),
+      pageIds,
       ...into,
     });
 
@@ -109,7 +119,7 @@ const CONNECT: Record<FormProvider, (form: FormData, into: Into) => Promise<Conn
     }),
 };
 
-const FIELDS: Record<FormProvider, ComponentType<{ channelId?: string }>> = {
+const FIELDS: Record<SimpleProvider, ComponentType<{ channelId?: string }>> = {
   meta: MetaFields,
   telegram: TelegramFields,
   discord: DiscordFields,
@@ -124,7 +134,7 @@ const ConnectForm = ({
   into,
   onCreated,
   onCancel,
-}: Omit<TRecordDraftProps, 'defaults'> & { provider: FormProvider; into: Into }) => {
+}: Omit<TRecordDraftProps, 'defaults'> & { provider: SimpleProvider; into: Into }) => {
   const { t } = useTranslation('frontline');
   const Fields = FIELDS[provider];
   const { onSuccess } = useIntegrationChange();
@@ -226,6 +236,8 @@ export const AccountNew = ({ defaults, ...props }: TRecordDraftProps) => {
   const channelId = textOf(defaults.channelId) || undefined;
 
   if (!provider) return <ProviderPicker onPick={setPicked} />;
+
+  if (provider === 'whatsapp') return <WhatsAppNew defaults={defaults} {...props} />;
 
   return <ConnectForm provider={provider} into={{ channelId }} {...props} />;
 };

@@ -1,12 +1,6 @@
 import { contactQueries, memberQueries } from '@erxes/core-contract/client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  customerTitle,
-  memberName,
-  type TConditionGroup,
-  type TConditionRule,
-  useFormat,
-} from 'erxes-ui';
+import { customerTitle, memberName, type TConditionGroup, type TConditionRule } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { useCallStatusNames, useDirectionNames } from '@/calls/CallFields.tsx';
 import { durationText } from '@/calls/queries.ts';
@@ -15,8 +9,9 @@ import { usePriorityNames } from '@/pipelines/queries.ts';
 import { orpc } from '~/orpc.ts';
 import { CALL_TYPE, CONVERSATION_TYPE, TICKET_TYPE } from '~/plugin.ts';
 import { useKindNames } from '~/shared/kinds.tsx';
-import { between } from '~/shared/listPath.ts';
+import { between, filtersOn } from '~/shared/listPath.ts';
 import { choicesQuery } from '~/shared/reference.ts';
+import { useReportDate } from './period.ts';
 import type { Records } from './cards.ts';
 
 /** A list row's cell: text, or a member or a customer, shown and downloaded by name. */
@@ -32,10 +27,6 @@ export const PAGE = 10;
 /** The key every list card's pages are cached under. */
 export const RECORDS_KEY = ['frontline', 'report-list'];
 const EXPORT_PAGE = 50;
-
-/** Whether a rule of `group`, at any depth, is on `path`. */
-const names = (group: TConditionGroup | null, path: string): boolean =>
-  group?.rules.some((part) => ('rules' in part ? names(part, path) : part.path === path)) ?? false;
 
 /**
  * The list's filter: the card's, and the days of its period on the date the report counts by.
@@ -53,10 +44,10 @@ export const listFilter = (
     ...between(records === 'calls' ? 'subject.startedAt' : 'subject.createdAt', range),
   ];
 
-  if (records === 'conversations' && !names(filter, 'subject.status'))
+  if (records === 'conversations' && !filtersOn(filter, 'subject.status'))
     rules.push({ path: 'subject.status', op: 'in', value: ['new', 'open', 'resolved'] });
 
-  if (records === 'tickets' && !names(filter, 'subject.state'))
+  if (records === 'tickets' && !filtersOn(filter, 'subject.state'))
     rules.push({ path: 'subject.state', op: 'in', value: ['active', 'archived'] });
 
   if (filter) rules.push(filter);
@@ -67,11 +58,10 @@ export const listFilter = (
 /** The words a list's cells need. */
 export const useListLabels = () => {
   const { t } = useTranslation('frontline');
-  const format = useFormat();
 
   return {
     t,
-    date: (date: Date | null) => (date ? format.date(date, 'yyyy-MM-dd HH:mm') : ''),
+    date: useReportDate(),
     kinds: useKindNames(),
     conversationStatuses: useStatusNames(),
     priorities: usePriorityNames(),

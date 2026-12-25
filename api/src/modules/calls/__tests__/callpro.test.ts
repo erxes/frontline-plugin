@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vite-plus/test';
+import { withOrg } from '#/db/client.ts';
+import { customerLinks } from '#/db/inbox.ts';
 import { clientAs } from '#/test/member.ts';
 import { channelFor, runQueued } from '../../integrations/__tests__/fakes.ts';
 import { pbxServer } from './pbx.ts';
@@ -136,6 +138,27 @@ describe('calls through CallPro', () => {
     ).toEqual([[]]);
   });
 
+  it('puts a call from a number linked to a customer core deleted on core’s customer for it', async () => {
+    const { owner, path } = await connectLine('org-callpro-gone');
+
+    await withOrg('org-callpro-gone', (tx) =>
+      tx.insert(customerLinks).values({
+        orgId: 'org-callpro-gone',
+        source: 'phone',
+        externalId: '99242228',
+        customerId: 'customer-deleted',
+      }),
+    );
+
+    expect(await post(path, { callID: 'cp-gone', numberFrom: '99242228', disp: 'RINGING' })).toBe(
+      200,
+    );
+    expect(await owner.calls.ringing({})).toMatchObject([{ customerId: 'customer-99242228' }]);
+    expect((await owner.conversations.list({})).conversations).toMatchObject([
+      { customerId: 'customer-99242228', content: 'Incoming call from 99242228' },
+    ]);
+  });
+
   it("gives the call to the member behind CallPro's operator, and keeps its recording", async () => {
     const recordings = fakeCallPro();
 
@@ -167,7 +190,7 @@ describe('calls through CallPro', () => {
 
     expect(await post(path, { ...event, disp: 'RINGING' })).toBe(200);
     expect((await owner.conversations.list({})).conversations).toMatchObject([
-      { assigneeId: 'user-saraa' },
+      { assigneeId: 'user-saraa', callDirection: 'incoming', callStatus: 'ringing' },
     ]);
 
     expect(await post(path, { ...event, disp: 'ANSWERED' })).toBe(200);

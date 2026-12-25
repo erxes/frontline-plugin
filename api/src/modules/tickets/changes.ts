@@ -1,20 +1,21 @@
 import type { PluginMember } from '@erxes/plugin-sdk';
 import { ORPCError } from '@orpc/server';
-import { asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { createUpdateSchema } from 'drizzle-zod';
 import { z } from 'zod';
 import { PERMISSIONS } from '#/permissions.ts';
 import type { Tx } from '#/db/client.ts';
 import { channelMembers } from '#/db/schema.ts';
-import { pipelines, pipelineStatuses, tickets } from '#/db/tickets.ts';
+import { pipelineStatuses, tickets } from '#/db/tickets.ts';
 import { writes } from '#/orpc.ts';
 import { membership } from '../channels/access.ts';
 import { Ids } from '../fields.ts';
 import { pipelineFor } from '../pipelines/pipelines.ts';
-import { statusRights } from '../pipelines/rights.ts';
-import { assertTags } from '../tags/tags.ts';
+import { assertDestinations, statusRights, ticketVisible } from '../pipelines/rights.ts';
+import { assertTags, TagChange } from '../tags/tags.ts';
 import { assertTeam } from '../teams/teams.ts';
+import { refreshSla } from './sla.ts';
 import { auditRemoved, changeEvents, publish, snapshot } from './events.ts';
 import {
   DATES_OUT_OF_ORDER,
@@ -22,10 +23,9 @@ import {
   firstStatusOf,
   nextNumbers,
   refine,
-  refreshSla,
   signalTickets,
   Ticket,
-  ticketById,
+  seenTicket,
   ticketsById,
   ticketsFor,
 } from './shared.ts';
@@ -103,17 +103,7 @@ const assertRights = async (
       message: `Only the members ${unmovable.name} lists may move its tickets`,
     });
 
-  if (!statusId) return;
-
-  const [target] = await tx
-    .select({ canSee: rights.canSee })
-    .from(pipelineStatuses)
-    .innerJoin(pipelines, eq(pipelines.id, pipelineStatuses.pipelineId))
-    .leftJoin(channelMembers, membership(member, pipelines.channelId))
-    .where(eq(pipelineStatuses.id, statusId));
-
-  if (target && !target.canSee)
-    throw new ORPCError('FORBIDDEN', { message: 'That status is private to its members' });
+  if (statusId && moves) await assertDestinations(tx, member, [statusId]);
 };
 
 const current = alias(pipelineStatuses, 'current_status');
@@ -144,14 +134,26 @@ const moveToPipeline = async (
     .select({ id: tickets.id, statusId: firstStatusOf(pipelineId, current.type) })
     .from(tickets)
     .innerJoin(current, eq(current.id, tickets.statusId))
-    .where(inArray(tickets.id, ids))
+    .leftJoin(
+      channelMembers,
+      and(eq(channelMembers.channelId, target.channelId), eq(channelMembers.userId, member.userId)),
+    )
+    .where(and(inArray(tickets.id, ids), ticketVisible(member, pipelineId)))
     .orderBy(asc(tickets.createdAt), asc(tickets.id));
+
+  if (mapped.length !== ids.length)
+    throw new ORPCError('FORBIDDEN', { message: 'You cannot see every ticket in that pipeline' });
 
   if (mapped.some((row) => !row.statusId))
     throw new ORPCError('BAD_REQUEST', {
       message: `${target.name} has no status in the stage of every ticket`,
     });
 
+  await assertDestinations(
+    tx,
+    member,
+    mapped.flatMap((row) => row.statusId ?? []),
+  );
   const numbers = await nextNumbers(tx, pipelineId, mapped.length);
   const order = mapped.map((row) => row.id);
 
@@ -236,7 +238,8 @@ export const changeTickets = async (
       })
       .where(inArray(tickets.id, ids));
 
-  if (statusId || pipelineId || fields.priority !== undefined) await refreshSla(tx, ids);
+  if (statusId || pipelineId || fields.priority !== undefined || fields.state === 'active')
+    await refreshSla(tx, inArray(tickets.id, ids), rows, pipelineId);
 
   const after = await snapshot(tx, ids);
 
@@ -246,6 +249,7 @@ export const changeTickets = async (
   if (plans && !after.every(datesInOrder))
     throw new ORPCError('BAD_REQUEST', { message: DATES_OUT_OF_ORDER });
 
+  await ticketsFor(tx, member, ids);
   await publish(tx, member, changeEvents(rows, after));
   // The customers before and after, so a ticket handed to someone else leaves one tab and joins
   // the other.
@@ -270,7 +274,7 @@ export const updateTicket = async (
 ) => {
   await changeTickets(tx, member, await ticketsFor(tx, member, [id]), change);
 
-  return ticketById(tx, member, id);
+  return seenTicket(tx, member, id);
 };
 
 const update = writes(PERMISSIONS.channelView)
@@ -286,7 +290,7 @@ const update = writes(PERMISSIONS.channelView)
 const bulkUpdate = writes(PERMISSIONS.channelView)
   .route({
     summary:
-      'Assign, prioritise, tag, archive or move several tickets at once, all or none; notifies assignees and followers',
+      'Assign, prioritise, archive or move several tickets at once, all or none; notifies assignees and followers',
   })
   .input(
     Changes.pick({
@@ -295,7 +299,6 @@ const bulkUpdate = writes(PERMISSIONS.channelView)
       statusId: true,
       pipelineId: true,
       state: true,
-      tagIds: true,
       branchId: true,
       departmentId: true,
     })
@@ -332,4 +335,36 @@ const bulkRemove = writes(PERMISSIONS.channelView)
     return { ids: input.ids };
   });
 
-export const changeProcedures = { update, bulkUpdate, bulkRemove };
+const changeTags = writes(PERMISSIONS.channelView)
+  .route({ summary: 'Add or remove one tag on the selected tickets' })
+  .input(TagChange)
+  .output(z.array(Ticket))
+  .handler(async ({ input: { ids, tagId, action }, context: { tx, member } }) => {
+    await ticketsFor(tx, member, ids);
+    await assertRights(tx, member, ids, { edits: true, moves: false });
+    await assertTags(tx, 'ticket', [tagId]);
+    const before = await snapshot(tx, ids);
+    const add = action === 'add';
+    const changed = before.filter((row) => row.tagIds.includes(tagId) !== add);
+
+    if (add && changed.some((row) => row.tagIds.length >= 100))
+      throw new ORPCError('BAD_REQUEST', { message: 'A ticket can have at most 100 tags' });
+
+    if (changed.length) {
+      const affected = changed.map((row) => row.id);
+      await tx
+        .update(tickets)
+        .set({
+          tagIds: add
+            ? sql`array_append(${tickets.tagIds},${tagId})`
+            : sql`array_remove(${tickets.tagIds},${tagId})`,
+        })
+        .where(inArray(tickets.id, affected));
+      await publish(tx, member, changeEvents(before, await snapshot(tx, affected)));
+      await signalTickets(tx, member, changed);
+    }
+
+    return ticketsById(tx, member, ids);
+  });
+
+export const changeProcedures = { update, bulkUpdate, bulkRemove, changeTags };

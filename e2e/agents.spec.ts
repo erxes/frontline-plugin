@@ -17,11 +17,7 @@ const AGENTS = '/frontline/agents';
 
 const Integrations = z.array(z.object({ id: z.string(), publicKey: z.string() }));
 
-test('an agent is made from a starter, given knowledge, put on a messenger and deleted', async ({
-  page,
-  api,
-  request,
-}) => {
+test('review sources before enabling a new agent', async ({ page, api, request }) => {
   const rpc = await pluginApi(api, request);
   const topic = `Help ${unique()}`;
   const name = `Seller ${unique()}`;
@@ -39,12 +35,16 @@ test('an agent is made from a starter, given knowledge, put on a messenger and d
   await page.getByRole('link', { name: 'AI agents', exact: true }).click();
   await page.getByRole('button', { name: 'Create agent' }).click();
 
-  // A starter fills the form in; the member's own name replaces its.
+  // A starter fills the form in; the member's own name replaces its. The stack has no portal,
+  // so a shop agent is saved only once the member agrees it can't read prices.
   await page.getByRole('button', { name: 'Shop', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Instructions' })).toHaveValue(/online shop/);
+  await expect(page.getByText(/Connect a store, hotel or tour portal/)).toBeVisible();
   await page.getByRole('textbox', { name: 'Name' }).fill(name);
   await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Save anyway' }).click();
   await expectPage(page, name);
+  await expect(page.getByText('Missing portal')).toBeVisible();
 
   // Save stays on a phone's screen.
   await page.setViewportSize({ width: 390, height: 844 });
@@ -89,21 +89,34 @@ test('an agent is made from a starter, given knowledge, put on a messenger and d
   // The messenger's AI agent tab has people answer first until the agent is picked there.
   await page.goto(`/frontline/inbox?panel=/detail/frontline:integration/${messenger?.id}&tab=bot`);
   await panel.getByRole('tab', { name: 'AI agent' }).click();
-  await panel.getByRole('button', { name: 'AI agent', exact: true }).click();
-
   const agent = panel.getByRole('combobox', { name: /^Agent/ });
+  const review = page.getByRole('alertdialog');
 
-  await agent.click();
-  await page.getByRole('option', { name, exact: true }).click();
+  for (const action of ['Cancel', 'Enable answers']) {
+    if (!(await agent.isVisible()))
+      await panel.getByRole('button', { name: 'Autopilot', exact: true }).click();
+    await expect(agent.or(review)).toBeVisible();
+
+    if (await agent.isVisible()) {
+      await agent.click();
+      await page.getByRole('option', { name, exact: true }).click();
+    }
+
+    await expect(review).toContainText(topic);
+    await expect(panel.getByRole('combobox', { name: 'Answers again after' })).toBeHidden();
+    await review.getByRole('button', { name: action }).click();
+  }
+
   await expect(agent).toHaveText(name);
   await expect(panel.getByRole('combobox', { name: 'Answers again after' })).toBeVisible();
   await panel.getByRole('link', { name: `Open ${name}` }).click();
 
   // Its page counts the messenger, and the × gives it back to people.
   await expectPage(page, name);
-  await expect(page.getByText('Answers on 1')).toBeVisible();
+  await expect(page.getByText('● Live on 1 integration', { exact: true })).toBeVisible();
+  await expect(page.getByText('Autopilot', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Remove' }).last().click();
-  await expect(page.getByText('Not answering')).toBeVisible();
+  await expect(page.getByText('Not live', { exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: 'AI agent actions' }).click();
   await page.getByRole('option', { name: 'Delete' }).click();

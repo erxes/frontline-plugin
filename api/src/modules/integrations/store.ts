@@ -4,7 +4,12 @@ import { and, eq, getTableColumns, inArray, sql } from 'drizzle-orm';
 import { createSelectSchema } from 'drizzle-zod';
 import { z } from 'zod';
 import { type Tx, withOrg } from '#/db/client.ts';
-import { integrationAccounts, PROVIDERS } from '#/db/integrations.ts';
+import {
+  connectedAccount,
+  currentConnection,
+  integrationAccounts,
+  PROVIDERS,
+} from '#/db/integrations.ts';
 import { integrations } from '#/db/inbox.ts';
 import { publicKeys } from '#/db/public.ts';
 import { channels } from '#/db/schema.ts';
@@ -13,7 +18,6 @@ import { accountIn, insertIntegration } from '../inbox/insertIntegration.ts';
 import { openedBy, removeKeys } from '../public.ts';
 import type { AccountRow, ProviderName, Routed } from './provider.ts';
 import { sealSecret } from './secrets.ts';
-import { reportSoon } from './catalog.ts';
 
 /** The row without `org_id`, which the caller knows, and the sealed secret, which nobody reads. */
 const { orgId, secret, ...columns } = getTableColumns(integrationAccounts);
@@ -125,7 +129,15 @@ export const saveAccount = async (
         name: connected.name,
         config: connected.config,
         secret: sealed,
-        syncState,
+        // Reconnecting the same INBOX must not jump past mail received during an outage.
+        syncState:
+          connected.provider === 'mail'
+            ? sql`case
+          when ${integrationAccounts.syncState}->>'uidValidity' = ${syncState.uidValidity}
+          and jsonb_typeof(${integrationAccounts.syncState}->'lastUid') = 'number'
+          then ${integrationAccounts.syncState} - 'failure' - 'failedRuns' - 'retryAt'
+          else excluded.sync_state end`
+            : syncState,
         connectionId,
         status: 'healthy',
         error: null,
@@ -156,8 +168,6 @@ export const saveAccount = async (
 
   if (channelId) await joinChannel(tx, member, row, channelId);
 
-  reportSoon(member.orgId);
-
   return row;
 };
 
@@ -173,6 +183,10 @@ export const activeIntegrationOf = async (tx: Tx, row: Pick<AccountRow, 'id' | '
   const [found] = await tx
     .select({ id: integrations.id })
     .from(integrations)
+    .innerJoin(
+      integrationAccounts,
+      and(connectedAccount, eq(integrationAccounts.id, integrations.accountId)),
+    )
     .where(
       and(
         eq(integrations.kind, row.provider),
@@ -203,10 +217,33 @@ export const accountOf = async ({ provider, key }: Pick<Routed, 'provider' | 'ke
   if (!route) return null;
 
   const [row] = await withOrg(route.orgOf, (tx) =>
-    tx.select().from(integrationAccounts).where(eq(integrationAccounts.id, route.targetId)),
+    tx
+      .select()
+      .from(integrationAccounts)
+      .innerJoin(
+        publicKeys,
+        and(
+          eq(publicKeys.targetId, integrationAccounts.id),
+          eq(publicKeys.key, key),
+          eq(publicKeys.kind, provider),
+          eq(publicKeys.orgOf, route.orgOf),
+        ),
+      )
+      .where(and(connectedAccount, eq(integrationAccounts.id, route.targetId))),
   );
 
-  return row ?? null;
+  return row?.integration_accounts ?? null;
+};
+
+/** Hold the connection while committing work started before a possible disconnect. */
+export const stillConnected = async (tx: Tx, row: AccountRow) => {
+  const [found] = await tx
+    .select({ id: integrationAccounts.id })
+    .from(integrationAccounts)
+    .where(currentConnection(row))
+    .for('share');
+
+  return Boolean(found);
 };
 
 /** The key Meta's deliveries name an account by: its page or Instagram account id. */
@@ -214,7 +251,10 @@ export const metaKey = (provider: ProviderName, externalId: string) => `${provid
 
 /** The account `id` with its secret, for the provider's calls. */
 export const accountRow = async (tx: Tx, id: string) => {
-  const [row] = await tx.select().from(integrationAccounts).where(eq(integrationAccounts.id, id));
+  const [row] = await tx
+    .select()
+    .from(integrationAccounts)
+    .where(and(connectedAccount, eq(integrationAccounts.id, id)));
 
   if (!row) throw new ORPCError('NOT_FOUND', { message: 'No such integration account' });
 

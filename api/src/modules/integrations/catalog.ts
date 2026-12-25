@@ -1,7 +1,7 @@
 import type { PluginManifest } from '@erxes/core-contract';
 import { count, sql } from 'drizzle-orm';
 import { withOrg } from '#/db/client.ts';
-import { integrationAccounts } from '#/db/integrations.ts';
+import { connectedAccount, integrationAccounts } from '#/db/integrations.ts';
 import { PLUGIN } from '#/config.ts';
 import { core } from '#/core.ts';
 import { PERMISSIONS } from '#/permissions.ts';
@@ -28,6 +28,13 @@ const INTEGRATIONS: Listing[] = [
     summary: 'Messenger chats, post comments and Instagram messages, answered in the inbox',
     category: 'social',
     connection: FACEBOOK,
+  },
+  {
+    key: 'whatsapp',
+    providers: ['whatsapp'],
+    name: 'WhatsApp Business',
+    summary: 'Connect WhatsApp Business numbers and answer customers in the inbox',
+    category: 'messaging',
   },
   {
     key: 'telegram',
@@ -98,6 +105,7 @@ export const reportIntegrations = async (orgId: string) => {
         unlinked: sql<number>`count(*) filter (where ${integrationAccounts.connectionId} is null)::int`,
       })
       .from(integrationAccounts)
+      .where(connectedAccount)
       .groupBy(integrationAccounts.provider),
   );
 
@@ -116,7 +124,7 @@ export const reportIntegrations = async (orgId: string) => {
 /** The organisations whose report waits, so a burst of changes sends one. */
 const waiting = new Set<string>();
 
-/** How long a report waits after a change, for its transaction to commit and more to come. */
+/** How long a report waits after a change, to coalesce a burst of changes. */
 const REPORT_AFTER_MS = 2000;
 
 /**

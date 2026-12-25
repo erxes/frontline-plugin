@@ -1,6 +1,6 @@
 import type { InferClientOutputs } from '@orpc/client';
 import type { Client } from '@frontline/api';
-import { IconFile, IconUpload, IconX } from '@tabler/icons-react';
+import { IconFile, IconPhotoPlus, IconUpload, IconX } from '@tabler/icons-react';
 import { Button, IconTip, Spinner, Upload, useUpload } from 'erxes-ui';
 import { type ReactNode, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -15,17 +15,34 @@ export const ImageField = ({
 }: {
   value: string;
   onChange: (file: Attachment | null) => void;
-}) => (
-  <Upload.Root
-    value={value}
-    onChange={({ url, name, type, size }) =>
-      onChange(url ? { url, name: name ?? url, type, size } : null)
-    }
-  >
-    <Upload.Preview />
-    {value && <Upload.RemoveButton type="button" variant="ghost" />}
-  </Upload.Root>
-);
+}) => {
+  const { t } = useTranslation('frontline');
+
+  return (
+    <Upload.Root
+      className="flex-wrap min-w-0"
+      value={value}
+      onChange={({ url, name, type, size }) =>
+        onChange(url ? { url, name: name ?? url, type, size } : null)
+      }
+    >
+      <Upload.Preview className={value ? undefined : 'hidden'} />
+      {value ? (
+        <>
+          <Upload.Button type="button" variant="outline" size="sm">
+            {t('replace-image', 'Replace')}
+          </Upload.Button>
+          <Upload.RemoveButton type="button" variant="ghost" />
+        </>
+      ) : (
+        <Upload.Button type="button" variant="dashed" className="h-16">
+          <IconPhotoPlus />
+          {t('upload-image', 'Upload image')}
+        </Upload.Button>
+      )}
+    </Upload.Root>
+  );
+};
 
 /** Files as a `FileList`, the shape `useUpload` takes. */
 const listOf = (files: File[]) => {
@@ -188,6 +205,7 @@ export const FilePicker = ({
 }: {
   label: string;
   accept?: string;
+  multiple?: boolean;
   icon?: ReactNode;
   onUploaded: (file: Attachment) => void;
 }) => {

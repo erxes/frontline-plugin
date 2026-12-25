@@ -100,7 +100,7 @@ describe('a customer waiting for the agent', () => {
   it('sees none once a person has the conversation, or for what the agent does not answer', async () => {
     const { owner, dots, asks } = await withAgent('org-typing-person', 'facebook');
 
-    await asks('psid-1', 'm_tap', { quick_reply: { payload: 'SIZE_40' } });
+    await asks('psid-1', 'm_photo', { text: '' });
     await asks('psid-1', 'm_first');
     await vi.waitFor(() => expect(dots()).toHaveLength(1));
 

@@ -13,7 +13,7 @@ export const AgentChip = ({ integration }: { integration: Integration }) => {
   const agents = useAgents().data;
   const { id, kind, agentId, canManage } = integration;
 
-  if (takesNotesOnly(kind) || (!agentId && !canManage)) return null;
+  if (!integration.isConnected || takesNotesOnly(kind) || (!agentId && !canManage)) return null;
 
   const name = agents?.find((agent) => agent.id === agentId)?.name ?? t('ai-agent', 'AI agent');
 

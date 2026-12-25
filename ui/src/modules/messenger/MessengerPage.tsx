@@ -13,7 +13,7 @@ import {
 } from '@tabler/icons-react';
 import { IntegrationMenu } from '@/inbox/IntegrationMenu.tsx';
 import { type Integration, useIntegration } from '@/inbox/queries.ts';
-import { Badge, Button } from 'erxes-ui';
+import { addPluginStyles, Badge, Button } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router-dom';
 import { PLUGIN } from '~/plugin.ts';
@@ -32,6 +32,9 @@ import {
   messengerPath,
   useMessengerSettings,
 } from './queries.ts';
+import css from './styles.css?inline';
+
+addPluginStyles(`${PLUGIN}:messenger`, css);
 
 const INBOX_PATH = `/${PLUGIN}/inbox`;
 

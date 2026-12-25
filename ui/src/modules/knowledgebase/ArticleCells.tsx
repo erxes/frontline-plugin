@@ -14,7 +14,7 @@ import { Link } from 'react-router-dom';
 import { orpc } from '~/orpc.ts';
 import { RowPicker } from '~/shared/Pickers.tsx';
 import type { RowAction } from '~/shared/Records.tsx';
-import { CategorySelect } from './CategoryTree.tsx';
+import { CategoryLabel, CategorySelect } from './CategoryTree.tsx';
 import { useDeleteArticles } from './useKbDeletes.ts';
 import {
   ARTICLE_STATUSES,
@@ -105,9 +105,14 @@ export const useArticleActions = (article: ArticleRef): RowAction[] => {
 export const ArticleTitle = ({ article }: { article: ArticleRef }) => (
   <Link
     to={articlePath(article.id)}
-    className={buttonVariants({ variant: 'ghost', className: 'min-w-0 justify-start' })}
+    className={buttonVariants({
+      variant: 'ghost',
+      className: 'h-auto w-full min-w-0 justify-start px-1 text-left whitespace-normal',
+    })}
   >
-    <span className="truncate">{article.title}</span>
+    <span className="line-clamp-2 wrap-anywhere" title={article.title}>
+      {article.title}
+    </span>
   </Link>
 );
 
@@ -181,12 +186,17 @@ export const CategoryPicker = ({ article, topicId }: { article: ArticleRef; topi
   const rows = useCategories(topicId).data ?? [];
   const update = useMutation(orpc.knowledgebase.articles.update.mutationOptions(useKbChange()));
 
-  if (!can.articles)
+  if (!can.articles) {
+    const row = rows.find((one) => one.id === article.categoryId);
+
     return (
-      <span className="truncate">
-        {rows.find((row) => row.id === article.categoryId)?.title ?? ''}
-      </span>
+      row && (
+        <span className="block truncate">
+          <CategoryLabel row={row} />
+        </span>
+      )
     );
+  }
 
   return (
     <CategorySelect

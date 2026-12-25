@@ -1,19 +1,24 @@
-import { IconAlarm, IconClockExclamation } from '@tabler/icons-react';
-import { Badge, cn } from 'erxes-ui';
+import { IconAlarm, IconClockExclamation, IconCircleCheck } from '@tabler/icons-react';
+import { Badge, cn, RelativeDateDisplay } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { useMinute } from '~/shared/hooks.ts';
 import { useSpanText } from '~/shared/spanText.ts';
 import { isChat } from '~/shared/kinds.tsx';
 import type { Conversation } from './queries.ts';
 
-/** How long a chat's customer waits, in a channel that keeps no reply target, before it shows. */
+/** Five minutes without a public message marks an idle chat. A reply target runs independently. */
 const WAIT_MS = 5 * 60_000;
+
+export const isIdle = (conversation: Conversation, now: number) =>
+  conversation.status !== 'resolved' &&
+  isChat(conversation.kind) &&
+  now - conversation.lastMessageAt.getTime() >= WAIT_MS;
 
 /**
  * Where the customer's wait for a reply stands: past the channel's target, near it (the channel
  * warned), or, in a chat with no target, five minutes or more; null when nobody waits.
  */
-export const replyStateOf = (conversation: Conversation, now: number) => {
+const replyStateOf = (conversation: Conversation, now: number) => {
   const { waitingSince, replyDueAt, replyWarnedAt } = conversation;
 
   if (!waitingSince || conversation.status === 'resolved') return null;
@@ -27,10 +32,10 @@ export const replyStateOf = (conversation: Conversation, now: number) => {
   return isChat(conversation.kind) && now - waitingSince.getTime() >= WAIT_MS ? 'waiting' : null;
 };
 
-export type ReplyState = NonNullable<ReturnType<typeof replyStateOf>>;
+type ReplyState = NonNullable<ReturnType<typeof replyStateOf>>;
 
 /** What each state says, read out in the list and shown on hover. */
-export const useReplyStateText = () => {
+const useReplyStateText = () => {
   const { t } = useTranslation('frontline');
   const span = useSpanText();
 
@@ -51,10 +56,13 @@ export const useReplyStateText = () => {
 };
 
 /** The state's icon in a row: red past the target, amber near it or after a long wait. */
-export const ReplyStateIcon = ({ state, label }: { state: ReplyState; label: string }) => (
+const ReplyStateIcon = ({ state, label }: { state: ReplyState; label: string }) => (
   <span
     title={label}
-    className={cn('flex shrink-0', state === 'overdue' ? 'text-destructive' : 'text-warning-text')}
+    className={cn(
+      'flex shrink-0 self-center',
+      state === 'overdue' ? 'text-destructive' : 'text-warning-text',
+    )}
   >
     {state === 'overdue' ? (
       <IconAlarm aria-hidden className="size-3.5" />
@@ -65,9 +73,56 @@ export const ReplyStateIcon = ({ state, label }: { state: ReplyState; label: str
   </span>
 );
 
+/** Idle measures silence from either side. The reply clock measures only the customer's wait. */
+export const RowTitle = ({
+  conversation,
+  name,
+  now,
+}: {
+  conversation: Conversation;
+  name: string;
+  now: number;
+}) => {
+  const { t } = useTranslation('frontline');
+  const unread = !conversation.isRead;
+  const state = replyStateOf(conversation, now);
+  const stateText = useReplyStateText();
+
+  return (
+    <span className="flex min-w-0 items-baseline gap-1.5 @max-[15rem]:flex-wrap">
+      <span
+        className={cn(
+          'min-w-0 flex-1 truncate text-sm @max-[15rem]:basis-full',
+          unread ? 'font-semibold text-foreground' : 'font-medium text-foreground/80',
+        )}
+      >
+        {name}
+      </span>
+      {conversation.status === 'resolved' && (
+        <IconCircleCheck
+          className="size-4 shrink-0 self-center text-success-text"
+          aria-label={t('resolved', 'Resolved')}
+        />
+      )}
+      {state && <ReplyStateIcon state={state} label={stateText(state, conversation, now)} />}
+      <span
+        className={cn(
+          'shrink-0 text-xs tabular-nums @max-[15rem]:basis-full @max-[15rem]:whitespace-normal',
+          state === 'overdue' && 'font-medium text-destructive-text',
+          state && state !== 'overdue' && 'font-medium text-warning-text',
+          !state && unread && 'font-medium text-primary-text',
+          !state && !unread && 'text-muted-foreground',
+        )}
+      >
+        <RelativeDateDisplay.Value value={conversation.lastMessageAt.toISOString()} />
+      </span>
+    </span>
+  );
+};
+
 /** The open conversation's wait in its header: how long until the reply is due, or how late. */
 export const ReplyDue = ({ conversation }: { conversation: Conversation }) => {
-  const now = useMinute();
+  const now = useMinute(conversation.replyDueAt?.getTime());
   const text = useReplyStateText();
   const { replyDueAt, waitingSince } = conversation;
 

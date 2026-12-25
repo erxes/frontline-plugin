@@ -1,13 +1,13 @@
-import type { ComponentChildren } from 'preact';
+import { webLink } from '@frontline/api/messenger/links';
 import { useState } from 'preact/hooks';
 import type { Uploaded } from '../shared/http.ts';
+import { linked } from '../links/linked.tsx';
 import type { Attachment, Message, MessengerApi, Settings } from './api.ts';
-import { Composer, Identify } from './Composer.tsx';
 import { statusOf, timeOf } from './hours.ts';
 import { BackIcon, FileIcon } from '../shared/icons.tsx';
 import { useText } from '../shared/text.ts';
 import type { MessengerState } from './useMessenger.ts';
-import { useLazy } from './lazy.ts';
+import { Loading, useComposer, useLazy } from './lazy.tsx';
 import { useNewestInView, useThread } from './useThread.ts';
 
 const loadSurvey = async () => (await import('./survey/SurveyCard.tsx')).SurveyCard;
@@ -17,9 +17,9 @@ const loadBlocks = async () => (await import('./blocks/AgentBlocks.tsx')).AgentB
 type Blocks = Awaited<ReturnType<typeof loadBlocks>>;
 
 /** A message from the team, the bot or the messenger itself, on the left. */
-export const TeamNote = ({ children }: { children: ComponentChildren }) => (
+export const TeamNote = ({ children }: { children: string }) => (
   <div class="fl-message">
-    <div class="fl-bubble">{children}</div>
+    <div class="fl-bubble">{linked(children)}</div>
   </div>
 );
 
@@ -67,7 +67,20 @@ const Bubble = ({
   return (
     <div class={message.fromVisitor ? 'fl-message fl-mine' : 'fl-message'}>
       <div class="fl-bubble">
-        {message.content}
+        {message.fromAgent && (
+          <strong>
+            {t('AI agent')}
+            <br />
+          </strong>
+        )}
+        {message.fromVisitor ? (
+          message.content
+        ) : message.html ? (
+          // The API cleaned it (`api/src/modules/inbox/html.ts`): formatting and links only.
+          <div class="fl-rich" dangerouslySetInnerHTML={{ __html: message.html }} />
+        ) : (
+          linked(message.content)
+        )}
         {message.attachments.length > 0 && <Files files={message.attachments} urlOf={urlOf} />}
       </div>
       {Blocks && <Blocks blocks={message.blocks} />}
@@ -91,12 +104,12 @@ const Messages = ({
   messages: Message[];
   language: string;
 }) => {
-  const Survey = useLazy(
+  const [Survey] = useLazy(
     messages.some((message) => message.surveyId),
     loadSurvey,
   );
 
-  const Blocks = useLazy(
+  const [Blocks] = useLazy(
     messages.some((message) => message.blocks.length > 0),
     loadBlocks,
   );
@@ -139,17 +152,6 @@ export const Bar = ({ settings, onBack }: { settings: Settings; onBack: () => vo
   );
 };
 
-/** In place of a page or list that is still on its way. */
-export const Loading = () => {
-  const { t } = useText();
-
-  return (
-    <p class="fl-loading" role="status">
-      {t('Loading…')}
-    </p>
-  );
-};
-
 /**
  * The bot's menu: a link opens, anything else is sent as the visitor's message. Under it, once
  * the conversation exists, a way past the bot to a person.
@@ -169,7 +171,7 @@ export const BotMenu = ({
     <>
       <div class="fl-menu">
         {settings.botMenu.map((item) =>
-          item.link ? (
+          item.link && webLink(item.link) ? (
             <a key={item.text} href={item.link} target="_blank" rel="noopener">
               {item.text}
             </a>
@@ -314,7 +316,11 @@ const Footer = ({
 }) => {
   const { t } = useText();
 
-  if (settings?.requireAuth && !session?.identified) return <Identify onSubmit={connect} />;
+  const [form, retry] = useComposer();
+
+  if (!form) return <Loading retry={retry} />;
+
+  if (settings?.requireAuth && !session?.identified) return <form.Identify onSubmit={connect} />;
 
   if (resolved && settings?.forceLogoutWhenResolve)
     return (
@@ -333,7 +339,7 @@ const Footer = ({
     );
 
   return (
-    <Composer
+    <form.Composer
       onSend={onSend}
       onUpload={(file) => api.upload(token, file)}
       onTyping={() => {

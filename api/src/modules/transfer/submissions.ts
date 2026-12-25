@@ -2,14 +2,21 @@ import type { PluginExportRequest } from '@erxes/core-contract';
 import { compileFilter } from '@erxes/plugin-sdk/filter';
 import { ORPCError } from '@orpc/server';
 import { and, asc, eq, inArray, or, sql } from 'drizzle-orm';
-import type { z } from 'zod';
+import { z } from 'zod';
 import { type Tx, withOrg } from '#/db/client.ts';
 import { formAnswers, formFields, forms, formSubmissions } from '#/db/forms.ts';
 import { channelMembers } from '#/db/schema.ts';
 import { askedMember, membership } from '../channels/access.ts';
 import { FILE_FIELDS, typeError } from '../forms/answers.ts';
 import { pastConversations } from '../forms/conversations.ts';
-import { answered, SUBMISSION_FILTER, submissionRows } from '../forms/submissions.ts';
+import { fieldColumns } from '../forms/fields.ts';
+import { FilterInput } from '../filter.ts';
+import {
+  answered,
+  SUBMISSION_FILTER,
+  submissionFilters,
+  submissionRows,
+} from '../forms/submissions.ts';
 import { orderOf } from '../paging.ts';
 import { customersOf, namesOf } from './people.ts';
 import {
@@ -50,10 +57,10 @@ const formsWithFields = async (tx: Tx, ids: string[]) => {
   if (!ids.length) return [];
 
   const fields = await tx
-    .select()
+    .select(fieldColumns)
     .from(formFields)
     .where(inArray(formFields.formId, ids))
-    .orderBy(asc(formFields.order));
+    .orderBy(asc(formFields.pageNumber), asc(formFields.order), asc(formFields.createdAt));
 
   const rows = await tx
     .select({ id: forms.id, name: forms.name })
@@ -70,16 +77,27 @@ const formsWithFields = async (tx: Tx, ids: string[]) => {
 export const exportSubmissions = async (request: z.infer<typeof PluginExportRequest>) => {
   const member = askedMember(request.orgId, request.userId);
   const order = orderOf(formSubmissions, formSubmissions.createdAt, true);
-  const { search, filter } = request.query;
+  const { ids, params } = request.query;
+
+  const list = z
+    .object({ formId: z.string().min(1), ...FilterInput })
+    .optional()
+    .parse(params);
+
+  const { search, filter } = list ?? request.query;
 
   const { items, nextCursor, formList } = await withOrg(request.orgId, async (tx) => {
+    const filters = list ? await submissionFilters(tx, list.formId) : SUBMISSION_FILTER;
+
     const rows = await submissionRows(tx)
       .innerJoin(forms, eq(forms.id, formSubmissions.formId))
       .innerJoin(channelMembers, membership(member, forms.channelId))
       .where(
         and(
+          list && eq(formSubmissions.formId, list.formId),
+          ids && inArray(formSubmissions.id, ids),
           search ? answered(search) : undefined,
-          compileFilter(SUBMISSION_FILTER, filter ?? undefined, { me: member.userId }),
+          compileFilter(filters, filter ?? undefined, { me: member.userId }),
           order.after(request.cursor ?? undefined),
         ),
       )

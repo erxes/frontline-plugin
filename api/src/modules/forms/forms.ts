@@ -8,7 +8,7 @@ import { FormStep, forms } from '#/db/forms.ts';
 import { channelMembers } from '#/db/schema.ts';
 import { Attachment } from '#/db/table.ts';
 import { reads, writes } from '#/orpc.ts';
-import { channelFor, membership, seenBy } from '../channels/access.ts';
+import { channelFor, membership, ownersSeeAll, seenBy } from '../channels/access.ts';
 import { assertTags } from '../tags/tags.ts';
 import { changedEvent } from '../events.ts';
 import { Blank, Color, LanguageCode, Title } from '../fields.ts';
@@ -48,7 +48,7 @@ const list = reads(PERMISSIONS.channelView)
   .output(z.object({ forms: z.array(Form), ...PageOutput }))
   .handler(async ({ input, context: { tx, member } }) => {
     const matches = and(
-      seenBy(member, forms.channelId),
+      seenBy(member, forms.channelId, ownersSeeAll(member)),
       input.search
         ? or(ilike(forms.name, likeText(input.search)), ilike(forms.title, likeText(input.search)))
         : undefined,

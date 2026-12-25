@@ -15,13 +15,19 @@ const Threads = Paged.extend({
   data: z.array(z.object({ id: z.string(), updated_time: z.coerce.date() })),
 });
 
+const Participant = z.object({
+  id: z.string(),
+  name: z.string().optional(),
+  username: z.string().optional(),
+});
+
 const Messages = Paged.extend({
   data: z.array(
     GraphAttachments.extend({
       id: z.string(),
       created_time: z.coerce.date(),
-      from: z.object({ id: z.string() }),
-      to: z.object({ data: z.array(z.object({ id: z.string() })) }),
+      from: Participant,
+      to: z.object({ data: z.array(Participant) }),
       message: z.string().default(''),
     }),
   ),
@@ -102,7 +108,7 @@ export const metaHistory = async (
     .flat()
     .flatMap((message): InboundMessage[] => {
       const fromTeam = message.from.id === own;
-      const customer = fromTeam ? message.to.data[0]?.id : message.from.id;
+      const customer = fromTeam ? message.to.data[0] : message.from;
 
       if (!customer) return [];
 
@@ -110,9 +116,9 @@ export const metaHistory = async (
 
       return [
         {
-          threadId: customer,
+          threadId: customer.id,
           messageId: message.id,
-          author: { externalId: customer },
+          author: { externalId: customer.id, name: customer.name || customer.username },
           text: message.message,
           attachments,
           kept: copiesOf(attachments),

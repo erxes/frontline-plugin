@@ -1,4 +1,59 @@
-import { expect, expectAccessible, Id, pluginApi, recordPanel, test, unique } from './fixtures.ts';
+import {
+  expect,
+  expectAccessible,
+  expectPage,
+  filterBy,
+  Id,
+  pluginApi,
+  recordPanel,
+  test,
+  unique,
+} from './fixtures.ts';
+import { FORMS } from './formVisitor.ts';
+
+test('Back restores the row in both forms views, and another filter clears the selection', async ({
+  page,
+  api,
+  request,
+}) => {
+  const rpc = await pluginApi(api, request);
+  const suffix = unique();
+  const channel = `Support ${suffix}`;
+  const { id: channelId } = await rpc('channels/create', { name: channel }, Id);
+
+  for (let index = 0; index < 20; index += 1)
+    await rpc('forms/create', { channelId, name: `Request ${index} ${suffix}` }, Id);
+
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await page.goto(`${FORMS}?searchValue=${suffix}`);
+  const name = `Request 0 ${suffix}`;
+  const oldest = page.getByRole('link', { name, exact: true });
+
+  for (const view of ['List', 'Table']) {
+    await page.getByRole('button', { name: 'Display' }).click();
+    await page.getByRole('button', { name: view, exact: true }).click();
+    await page.keyboard.press('Escape');
+    const row = page.getByRole(view === 'List' ? 'listitem' : 'row').filter({ has: oldest });
+    const pick = row.getByRole('checkbox');
+
+    await expect(oldest).toBeVisible();
+    await expect(oldest).not.toBeInViewport();
+    await oldest.scrollIntoViewIfNeeded();
+    await pick.click();
+    await expect(page.getByText('1 selected')).toBeVisible();
+    await filterBy(page, 'Channel', channel);
+    await expect(pick).not.toBeChecked();
+    await oldest.scrollIntoViewIfNeeded();
+    await expect(oldest).toBeInViewport();
+    await oldest.click();
+    await expect(page.getByRole('navigation', { name: 'Form' }).getByText(name)).toBeVisible();
+    await page.goBack();
+    // The form's page links its own name too: read the row once the list is back.
+    await expectPage(page, 'Forms');
+    await expect(oldest).toBeInViewport();
+    await page.getByRole('button', { name: 'Remove Channel filter' }).click();
+  }
+});
 
 test('a channel’s settings list its own forms, and Create form there drafts one in it', async ({
   page,

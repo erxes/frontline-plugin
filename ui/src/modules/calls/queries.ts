@@ -8,6 +8,7 @@ import {
 } from '@tanstack/react-query';
 import type { Client } from '@frontline/api';
 import { useListFilterParams, useLiveSignal } from 'erxes-ui';
+import { refresh } from '@/inbox/queries.ts';
 import { orpc } from '~/orpc.ts';
 import { type PageParam, pageOptions, usePaged } from '~/shared/paging.ts';
 import { PLUGIN } from '~/plugin.ts';
@@ -31,13 +32,16 @@ export const PHONE_PATH = `${CALLS_PATH}/phone`;
 
 /**
  * The member's SIP lines, which the softphone signs in to. A refetch would sign the phone in
- * again, so they last as long as the page.
+ * again, so they refresh only when the lines change.
  */
 export const phoneLinesQuery = {
   ...orpc.calls.phone.lines.queryOptions({ input: {} }),
   retry: false,
   staleTime: Infinity,
 };
+
+/** Whether the member has a line, so the softphone's button sits in the page's bottom-right corner. */
+export const useHasSoftphone = () => (useQuery(phoneLinesQuery).data?.length ?? 0) > 0;
 
 const HALF_HOUR_MS = 30 * 60_000;
 
@@ -80,7 +84,7 @@ export const useCallsSignal = () => {
   const queryClient = useQueryClient();
 
   useLiveSignal(PLUGIN, 'calls', () => {
-    for (const queryKey of CALL_KEYS) void queryClient.invalidateQueries({ queryKey });
+    refresh(queryClient, CALL_KEYS);
   });
 };
 

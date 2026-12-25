@@ -2,8 +2,10 @@ import type { InferClientInputs, InferClientOutputs } from '@orpc/client';
 import {
   type InfiniteData,
   type QueryClient,
+  queryOptions,
   useInfiniteQuery,
   useMutation,
+  useQueries,
   useQuery,
   useQueryClient,
   useSuspenseInfiniteQuery,
@@ -12,7 +14,7 @@ import {
 import type { Client } from '@frontline/api';
 import { toast, useLiveSignal } from 'erxes-ui';
 import { parseAsStringLiteral, useQueryState, useQueryStates } from 'nuqs';
-import { useDeferredValue } from 'react';
+import { useDeferredValue, useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { orpc } from '~/orpc.ts';
 import { PLUGIN } from '~/plugin.ts';
@@ -112,20 +114,25 @@ const ticketsOptions = (input: ListInput) =>
 const rowsOf = (page: Outputs['list']) => page.tickets;
 
 /**
- * What the shown pipeline's tickets are asked with, a board column's in its `statusId`. A change
- * is held back while its tickets load, so the old ones stay on screen until the new ones are in.
+ * What the shown pipeline's tickets are asked with. A change is held back while its tickets load,
+ * so the old ones stay on screen until the new ones are in.
  */
-const useListInput = (statusId?: string) => {
+const useListInput = () => {
   const [{ sort, direction }] = useTicketSort();
 
   return {
-    ...useListParams(),
+    ...useListParams(useChannelScope()),
     pipelineId: useShownPipelineId(),
-    statusId,
     sort: useDeferredValue(sort),
     ascending: useDeferredValue(direction) === 'asc',
   };
 };
+
+/**
+ * One status's share of `input`, for its board column or list group. Every status of the pipeline
+ * opens at once, so each asks for a short page.
+ */
+const columnInput = (input: ListInput, statusId: string) => ({ ...input, statusId, limit: 10 });
 
 /**
  * The shown pipeline's tickets the filter bar keeps, in the chosen order, a page at a time, for
@@ -139,7 +146,7 @@ export const useTickets = () =>
  * `statusId`, a page at a time. A folded group passes `enabled: false` and asks for none.
  */
 export const useColumnTickets = (statusId: string, enabled = true) => {
-  const input = useListInput(statusId);
+  const input = columnInput(useListInput(), statusId);
 
   return usePaged(
     useInfiniteQuery({ ...ticketsOptions(input), enabled: enabled && Boolean(input.pipelineId) }),
@@ -204,31 +211,37 @@ const TICKET_ROWS = [orpc.tickets.list.key(), orpc.tickets.get.key()];
 const columnKey = (statusId: string) =>
   orpc.tickets.list.key({ type: 'infinite', input: { statusId } });
 
-/** The tickets the lists hold, by id; `active` keeps those of the lists on screen. */
-const loadedTickets = (queryClient: QueryClient, type: 'all' | 'active' = 'all') =>
-  new Map(
-    queryClient
-      .getQueriesData<TicketPages>({ queryKey: orpc.tickets.list.key({ type: 'infinite' }), type })
-      .flatMap(([, data]) => data?.pages ?? [])
-      .flatMap((page) => page.tickets)
-      .map((ticket) => [ticket.id, ticket]),
-  );
-
 /** A loaded ticket, from any list that holds it. */
-const cachedTicket = (queryClient: QueryClient, id: string) => loadedTickets(queryClient).get(id);
+const cachedTicket = (queryClient: QueryClient, id: string) =>
+  queryClient
+    .getQueriesData<TicketPages>({ queryKey: orpc.tickets.list.key({ type: 'infinite' }) })
+    .flatMap(([, data]) => data?.pages ?? [])
+    .flatMap(rowsOf)
+    .findLast((ticket) => ticket.id === id);
 
-/** Of `ids`, the tickets a list on screen holds, such as a status group's of the list display. */
-const shownTicketsOf = (queryClient: QueryClient, ids: string[]) => {
-  const loaded = loadedTickets(queryClient, 'active');
+/** Observe only the open groups' loaded pages. The groups themselves fetch them. */
+export const usePickedTickets = (open: string[], ids: string[]) => {
+  const input = useListInput();
+  const picked = new Set(ids);
 
-  return ids.flatMap((id) => loaded.get(id) ?? []);
+  return useQueries({
+    queries: ids.length
+      ? open.map((statusId) =>
+          queryOptions<TicketPages>({
+            queryKey: ticketsOptions(columnInput(input, statusId)).queryKey,
+            enabled: false,
+          }),
+        )
+      : [],
+    combine: (groups) =>
+      groups.flatMap(
+        ({ data }, index) =>
+          data?.pages
+            .flatMap(rowsOf)
+            .filter((ticket) => ticket.statusId === open[index] && picked.has(ticket.id)) ?? [],
+      ),
+  });
 };
-
-/**
- * The picked tickets the lists on screen hold. It reads the cache on each pick, as `ids` change,
- * since the cache itself tells React nothing.
- */
-export const usePickedTickets = (ids: string[]) => shownTicketsOf(useQueryClient(), ids);
 
 /** The first page's count moved by `by`; later pages carry none. */
 const recount = (pages: TicketPages['pages'], by: number) =>
@@ -374,6 +387,16 @@ export const useDeleteTickets = () => {
   const { t } = useTranslation('frontline');
   const confirm = useConfirmDelete();
   const change = useTicketChange();
+  // The confirmation dialog has its own root and can outlive the selection that opened it.
+  const mounted = useRef(false);
+
+  useLayoutEffect(() => {
+    mounted.current = true;
+
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const remove = useMutation(
     orpc.tickets.bulkRemove.mutationOptions({
@@ -399,7 +422,8 @@ export const useDeleteTickets = () => {
         count: ids.length,
       }),
     );
-    remove.mutate({ ids }, { onSuccess: done });
+
+    if (mounted.current) remove.mutate({ ids }, { onSuccess: done });
   };
 
   return { deleteTickets, isPending: remove.isPending };
@@ -410,6 +434,8 @@ export const useSlaNames = (): Record<SlaState, string> => {
   const { t } = useTranslation('frontline');
 
   return {
+    cancelled: t('cancelled', 'Cancelled'),
+    archived: t('archived', 'Archived'),
     due: t('sla-due', 'Due'),
     overdue: t('sla-overdue', 'Overdue'),
     met: t('sla-met', 'Met'),

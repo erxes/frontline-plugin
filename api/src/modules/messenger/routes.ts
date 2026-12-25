@@ -17,16 +17,8 @@ import { ticketRoutes } from './tickets.ts';
 import { asVisitor, messengerIntegration, threadRoutes, visitorConversations } from './threads.ts';
 import { Identity, signedCustomer } from './identity.ts';
 import { visitorView } from './view.ts';
-import {
-  fillIn,
-  newVisitor,
-  recordVisit,
-  saveVisitorData,
-  setOnline,
-  supportersOf,
-  verify,
-  VisitorData,
-} from './visitors.ts';
+import { fillIn, newVisitor, recordVisit, setOnline, supportersOf, verify } from './visitors.ts';
+import { saveVisitorData, VisitorData } from './visitorData.ts';
 
 const Connect = VisitorData.extend({
   key: z.string().min(1).max(200),
@@ -37,6 +29,8 @@ const Connect = VisitorData.extend({
 });
 
 export type { Identity } from './identity.ts';
+
+export type { VisitorData } from './visitorData.ts';
 
 export type {
   VisitorConversation,
@@ -134,13 +128,18 @@ const connect = async (req: Request, res: Response) => {
 
     const anonymous = async () => kept ?? (await newVisitor(found));
 
+    const filled =
+      !signed && input.identity ? await fillIn(await anonymous(), input.identity) : null;
+
     const visitor = signed
       ? await verify(kept, found, signed)
-      : input.identity
-        ? await fillIn(await anonymous(), input.identity)
-        : await anonymous();
+      : (filled?.visitor ?? (await anonymous()));
 
-    await recordVisit(visitor, { browser: input.browser, remoteAddress: req.ip }, true);
+    await recordVisit(
+      visitor,
+      { browser: input.browser, remoteAddress: req.ip, ...filled?.taken },
+      true,
+    );
     await saveVisitorData(visitor, input);
 
     const reply: Connected = {

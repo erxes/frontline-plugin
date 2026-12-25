@@ -1,6 +1,7 @@
-import { contactQueries, memberQueries } from '@erxes/core-contract/client';
+import { memberQueries } from '@erxes/core-contract/client';
 import { IconPhone, IconUserCircle } from '@tabler/icons-react';
-import { useQuery } from '@tanstack/react-query';
+import { usePageCustomers } from '~/shared/customers.ts';
+import { use } from 'react';
 import {
   Button,
   customerTitle,
@@ -9,12 +10,11 @@ import {
   RecordTable,
   type RecordTableColumnDef,
   RecordTableInlineCell,
-  Skeleton,
   useOpenRecord,
   ViewBar,
 } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
-import { MemberChip, PersonAvatar } from '~/shared/Person.tsx';
+import { MemberChip, PersonAvatar, PageCustomers } from '~/shared/Person.tsx';
 import { CALL_TYPE } from '~/plugin.ts';
 import { ListEmpty, ListError } from '~/shared/List.tsx';
 import { TextCell } from '~/shared/Records.tsx';
@@ -27,6 +27,7 @@ import {
   queueLabel,
   useCallFields,
 } from './CallFields.tsx';
+import { CallBack } from './softphone/DialPad.tsx';
 import { CallsHeader } from './CallsHeader.tsx';
 import { conversationTags } from '@/inbox/queries.ts';
 import { type Call, durationText, useCalls } from './queries.ts';
@@ -41,8 +42,8 @@ const column = columnOf<Call>;
  */
 export const CallName = ({ call }: { call: Call }) => {
   const { open } = useOpenRecord();
-  const customer = useQuery(contactQueries.customer(call.customerId));
-  const title = customer.data ? customerTitle(customer.data) : '';
+  const customer = use(PageCustomers)?.get(call.customerId);
+  const title = customer ? customerTitle(customer) : '';
   const named = /\p{L}/u.test(title);
   const name = named ? title : call.customerPhone;
 
@@ -52,15 +53,9 @@ export const CallName = ({ call }: { call: Call }) => {
       className="min-w-0 justify-start"
       onClick={() => open({ contentType: CALL_TYPE, contentId: call.id })}
     >
-      <DirectionIcon direction={call.direction} />
-      {customer.isPending ? (
-        <Skeleton className="h-4 w-24" />
-      ) : (
-        <>
-          {named && <PersonAvatar name={name} src={customer.data?.avatarUrl} size="lg" />}
-          <span className="truncate">{name}</span>
-        </>
-      )}
+      <DirectionIcon call={call} />
+      {named && <PersonAvatar name={name} src={customer?.avatarUrl} size="lg" />}
+      <span className="truncate">{name}</span>
       {named && <span className="text-muted-foreground">{call.customerPhone}</span>}
     </Button>
   );
@@ -78,7 +73,7 @@ const useColumns = (): RecordTableColumnDef<Call>[] => {
     )),
     column('status', t('status', 'Status'), CALL_ICONS.status, 120, (call) => (
       <RecordTableInlineCell>
-        <CallStatus status={call.status} />
+        <CallStatus {...call} />
       </RecordTableInlineCell>
     )),
     column('number', t('line', 'Line'), CALL_ICONS.number, 120, (call) => (
@@ -86,6 +81,9 @@ const useColumns = (): RecordTableColumnDef<Call>[] => {
     )),
     column('queue', t('queue', 'Queue'), CALL_ICONS.queue, 180, (call) => (
       <TextCell value={queueLabel(call)} />
+    )),
+    column('extension', t('extension', 'Extension'), CALL_ICONS.extension, 115, (call) => (
+      <TextCell value={call.extension} />
     )),
     column('answeredBy', t('answered-by', 'Answered by'), CALL_ICONS.answeredBy, 180, (call) => (
       <RecordTableInlineCell>
@@ -97,6 +95,11 @@ const useColumns = (): RecordTableColumnDef<Call>[] => {
     )),
     column('startedAt', t('started-at', 'Started at'), CALL_ICONS.startedAt, 140, (call) => (
       <DateCell date={call.startedAt} />
+    )),
+    column('callBack', '', IconPhone, 200, (call) => (
+      <RecordTableInlineCell>
+        <CallBack callback={call} />
+      </RecordTableInlineCell>
     )),
     column('tagIds', t('tags', 'Tags'), CALL_ICONS.tagIds, 200, (call) => <CallTags call={call} />),
   ];
@@ -113,6 +116,10 @@ export const CallHistoryPage = () => {
   const { rows: calls, totalCount, isPending, error } = list;
   const fields = useCallFields();
   const columns = useColumns();
+
+  const customers = usePageCustomers(
+    list.data?.pages.map((page) => page.calls.map((row) => row.customerId)),
+  );
 
   return (
     <PageContainer>
@@ -145,7 +152,9 @@ export const CallHistoryPage = () => {
           stickyColumns={['customerPhone']}
           className="m-3"
         >
-          <PagedRows paging={list} count={calls.length} />
+          <PageCustomers value={customers}>
+            <PagedRows paging={list} count={calls.length} />
+          </PageCustomers>
         </RecordTable.Provider>
       )}
     </PageContainer>

@@ -2,10 +2,9 @@ import { sql } from 'drizzle-orm';
 import { describe, expect, it, onTestFinished, vi } from 'vite-plus/test';
 import { JOBS, SEND_ATTEMPTS } from '#/core.ts';
 import { withOrg } from '#/db/client.ts';
-import { JOB_RUNS } from '#/jobs.ts';
 import { clientAs } from '#/test/member.ts';
 import { channelFor, fakeProviders, fixture, runJob, runQueued } from './fakes.ts';
-import { asked } from './standIns.ts';
+import { asked, mailbox } from './standIns.ts';
 
 vi.mock('#/core.ts', async (importOriginal) =>
   (await import('./standIns.ts')).coreStandIn(await importOriginal()),
@@ -15,45 +14,15 @@ vi.mock('@erxes/plugin-sdk', async (importOriginal) =>
   (await import('./standIns.ts')).sdkStandIn(await importOriginal()),
 );
 
-/** The mailbox's INBOX, which IMAP reads, what went out over SMTP, and whether the server is down. */
-const mailbox = vi.hoisted(() => ({
-  inbox: [] as string[],
-  down: false,
-  sent: [] as ({ messageId?: string } & Record<string, unknown>)[],
-}));
-
-vi.mock('imapflow', () => ({
-  ImapFlow: class {
-    mailbox = {
-      uidValidity: 1n,
-      get uidNext() {
-        return mailbox.inbox.length + 1;
-      },
-    };
-    connect = async () => {
-      if (mailbox.down) throw new Error('Connection timed out');
-    };
-    logout = async () => {};
-    getMailboxLock = async () => ({ release: () => undefined });
-    search = async ({ uid }: { uid: string }) => {
-      const uids = mailbox.inbox.map((_, i) => i + 1);
-      const found = uids.filter((each) => each >= Number(uid.split(':')[0]));
-
-      return found.length > 0 ? found : uids.slice(-1);
-    };
-    async *fetch(range: string) {
-      const uids = new Set(range.split(',').map(Number));
-
-      for (const [index, source] of mailbox.inbox.entries())
-        if (uids.has(index + 1))
-          yield { uid: index + 1, size: source.length, source: Buffer.from(source) };
-    }
-  },
-}));
+vi.mock('imapflow', async () => ({ ImapFlow: (await import('./standIns.ts')).ImapFlow }));
 
 vi.mock('nodemailer', () => ({
   createTransport: () => ({
-    verify: async () => true,
+    verify: async () => {
+      if (mailbox.smtpDown) throw new Error('SMTP refused login');
+
+      return true;
+    },
     sendMail: async (mail: (typeof mailbox.sent)[number]) => {
       mailbox.sent.push(mail);
 
@@ -65,14 +34,16 @@ vi.mock('nodemailer', () => ({
 // A public address, which the fakes above answer without DNS.
 const server = { host: '93.184.215.14', port: 993, secure: true, user: 'support@shop.mn' };
 
+const login = {
+  address: 'support@shop.mn',
+  name: 'Shop support',
+  imap: { ...server, password: 'imap-secret' },
+  smtp: { ...server, port: 465, password: 'smtp-secret' },
+};
+
 /** A channel of `orgId` reading the mailbox support@shop.mn: its mail integration. */
 const mailChannel = async (orgId: string) => {
-  const account = await clientAs(orgId).integrations.mail.connect({
-    address: 'support@shop.mn',
-    name: 'Shop support',
-    imap: { ...server, password: 'imap-secret' },
-    smtp: { ...server, port: 465, password: 'smtp-secret' },
-  });
+  const account = await clientAs(orgId).integrations.mail.connect(login);
 
   return channelFor(orgId, 'mail', account.id);
 };
@@ -158,12 +129,7 @@ describe('mail', () => {
         subject: 'Re: Your refund (closed)',
         inReplyTo: '<saraa-2@example.mn>',
       },
-      {
-        to: 'finance@shop.mn',
-        cc: ['ops@shop.mn'],
-        subject: 'Fwd: Your refund',
-        text: fwd.content,
-      },
+      { to: fwd.to[0], cc: fwd.cc, subject: fwd.subject, text: fwd.content },
     ]);
 
     const note = await owner.conversations.messages.create({
@@ -198,6 +164,36 @@ describe('mail', () => {
     expect(events.rows).toEqual([
       { type: 'frontline.mail.received', entity_id: conversationId, summary: null },
     ]);
+  });
+
+  it('keeps an SMTP failure during an IMAP pull and repairs before the next retry', async () => {
+    const orgId = 'org-mail-repair';
+    const owner = clientAs(orgId);
+    mailbox.inbox.length = 0;
+    await mailChannel(orgId);
+
+    const check = () => runJob({ orgId, name: JOBS.check.name, payload: {} });
+    const account = async () => (await owner.integrations.accounts.list({})).accounts[0];
+    const search = vi.spyOn(mailbox, 'duringSearch').mockImplementationOnce(check);
+    onTestFinished(() => {
+      mailbox.smtpDown = false;
+      search.mockRestore();
+    });
+
+    mailbox.smtpDown = true;
+    await sync(orgId);
+    const broken = await account();
+    expect(broken).toMatchObject({ status: 'broken', syncState: { failedRuns: 1, lastUid: 0 } });
+    expect(broken?.syncState.retryAt).toBeGreaterThan(Date.now());
+    mailbox.smtpDown = false;
+    await check();
+    expect(await account()).toEqual(broken);
+
+    mailbox.inbox.push(replyTo('<repair@example.mn>'));
+    const repaired = await owner.integrations.accounts.repair({ id: broken?.id ?? '' });
+    expect(repaired.status).toBe('healthy');
+    expect(repaired.syncState).toEqual({ uidValidity: '1', lastUid: 1 });
+    expect((await owner.conversations.list({})).totalCount).toBe(1);
   });
 
   it('reads 50 mails a run and goes on from the last one it kept', async () => {
@@ -250,7 +246,7 @@ describe('mail', () => {
       content: 'Did it arrive?',
     });
 
-    const [queued] = asked.jobs.splice(0);
+    const [queued] = asked.jobs;
     const bounce = fixture('mail-bounce.eml');
 
     mailbox.inbox.push(
@@ -264,16 +260,7 @@ describe('mail', () => {
     mailbox.inbox.push(bounce.replace('<sent-5@shop.mn>', sentId));
     await sync('org-mail-b');
 
-    const job = {
-      orgId: 'org-mail-b',
-      name: JOBS.send.name,
-      payload: { messageId },
-      jobId: 'job-1',
-    };
-
-    const send = JOB_RUNS[JOBS.send.name];
-
-    await expect(send?.({ ...job, attempt: SEND_ATTEMPTS })).rejects.toThrow(/bounced/);
+    await expect(runQueued(SEND_ATTEMPTS)).rejects.toThrow(/bounced/);
     expect(queued).toMatchObject({ payload: { messageId } });
     expect(mailbox.sent).toEqual([]);
 
@@ -356,19 +343,35 @@ describe('mail', () => {
     const health = async () =>
       (await owner.integrations.accounts.list({ provider: 'mail' })).accounts;
 
-    // A server that stops answering is retried; the fifth failed run in a row shows it broken.
     mailbox.down = true;
-
-    for (let run = 1; run <= 4; run += 1) await sync('org-mail-d');
-    expect(await health()).toMatchObject([{ status: 'healthy', error: null }]);
     await sync('org-mail-d');
     expect(await health()).toMatchObject([
-      { status: 'broken', error: 'The last 5 mail syncs failed: Connection timed out' },
+      {
+        status: 'broken',
+        error: 'Check IMAP and SMTP settings, then reconnect the mailbox and verify delivery.',
+        syncState: { failedRuns: 1, lastUid: 2 },
+      },
     ]);
     expect(asked.notifications.at(-1)).toMatchObject({ title: 'An integration stopped working' });
 
     mailbox.down = false;
     await sync('org-mail-d');
+    expect(await health()).toMatchObject([{ status: 'broken', syncState: { failedRuns: 1 } }]);
+    vi.setSystemTime(Date.now() + 121_000);
+    onTestFinished(() => void vi.useRealTimers());
+    await sync('org-mail-d');
     expect(await health()).toMatchObject([{ status: 'healthy', error: null }]);
+
+    mailbox.inbox.push(
+      'From: bat@example.mn\r\nMessage-ID: <after-repair@example.mn>\r\n\r\nReceived after repair',
+    );
+
+    const connected = await owner.integrations.mail.connect(login);
+
+    expect(connected.syncState).toMatchObject({ lastUid: 2 });
+    await sync('org-mail-d');
+    await sync('org-mail-d');
+    expect((await owner.conversations.list({})).totalCount).toBe(2);
+    expect(await health()).toMatchObject([{ status: 'healthy', syncState: { lastUid: 3 } }]);
   });
 });

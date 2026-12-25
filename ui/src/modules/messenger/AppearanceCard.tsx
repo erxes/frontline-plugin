@@ -1,11 +1,62 @@
+import { IconCheck } from '@tabler/icons-react';
 import { getContrast } from 'color2k';
 import { Button, ColorPicker, Form } from 'erxes-ui';
 import { type FieldPathByValue, useFormContext, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { ImageField } from '~/shared/Files.tsx';
 import { SettingsCard } from '~/shared/Settings.tsx';
-import { ChoiceRow } from './fields.tsx';
+
 import { COLOR_THEMES, type MessengerForm } from './queries.ts';
+
+const samples: Record<string, string> = {
+  glossy: 'bg-linear-to-br from-primary/40 to-primary',
+  aurora: 'bg-radial-[at_20%_0%] from-primary/40 to-primary',
+  mesh: 'bg-linear-to-tr from-primary/40 via-primary to-primary/40',
+  flat: 'bg-primary',
+  pill: 'mx-auto w-2/3 rounded-full bg-primary',
+  fluid: 'w-full rounded-sm bg-primary',
+};
+
+const StyleRow = ({
+  name,
+  label,
+  options,
+}: {
+  name: 'navigation' | 'heroStyle';
+  label: string;
+  options: { value: string; label: string }[];
+}) => {
+  const { control } = useFormContext<MessengerForm>();
+
+  return (
+    <Form.Field
+      name={name}
+      control={control}
+      render={({ field }) => (
+        <Form.Item className="min-w-0 sm:col-span-2">
+          <Form.Label>{label}</Form.Label>
+          <fieldset aria-label={label} className="flex flex-wrap gap-2">
+            {options.map((option) => (
+              <Button
+                key={option.value}
+                type="button"
+                variant="outline"
+                aria-pressed={field.value === option.value}
+                onClick={() => field.onChange(option.value)}
+              >
+                <span className="w-10">
+                  <span className={'block h-4 ' + samples[option.value]} />
+                </span>
+                {option.label}
+                {field.value === option.value && <IconCheck />}
+              </Button>
+            ))}
+          </fieldset>
+        </Form.Item>
+      )}
+    />
+  );
+};
 
 const ColorRow = ({
   name,
@@ -39,14 +90,18 @@ const ColorRow = ({
 
 const ImageRow = ({ name, label }: { name: 'logo' | 'launcherLogo'; label: string }) => {
   const { control } = useFormContext<MessengerForm>();
+  const { t } = useTranslation('frontline');
 
   return (
     <Form.Field
       control={control}
       name={name}
       render={({ field }) => (
-        <Form.Item>
+        <Form.Item className="min-w-0">
           <Form.Label>{label}</Form.Label>
+          <Form.Description>
+            {t('messenger-square-logo', 'Use a square PNG or SVG, 128 × 128 px or larger.')}
+          </Form.Description>
           <ImageField
             value={field.value ?? ''}
             onChange={(file) => field.onChange(file?.url ?? null)}
@@ -131,7 +186,7 @@ export const AppearanceCard = () => {
       <ColorRow name="textColor" label={t('messenger-text-color', 'Text color')} />
       <ContrastNote />
       <ColorRow name="backgroundColor" label={t('messenger-background', 'Background')} />
-      <ChoiceRow
+      <StyleRow
         name="heroStyle"
         label={t('messenger-hero-style', 'Header style')}
         options={[
@@ -141,7 +196,7 @@ export const AppearanceCard = () => {
           { value: 'flat', label: t('messenger-hero-flat', 'Flat') },
         ]}
       />
-      <ChoiceRow
+      <StyleRow
         name="navigation"
         label={t('messenger-navigation', 'Navigation')}
         options={[

@@ -37,18 +37,20 @@ const RowMenu = ({ article }: { article: Article }) => {
 
 /** One article: its status, title, category, author, when it last changed, and its menu. */
 const ArticleRow = ({ article, topicId }: { article: Article; topicId: string }) => (
-  <div className="flex min-w-0 flex-1 items-center gap-3 text-xs">
+  <div className="@container flex min-w-0 flex-1 items-center gap-2 text-xs">
     <StatusRowPicker article={article} />
     <span className="flex min-w-0 flex-1">
       <ArticleTitle article={article} />
     </span>
-    <span className="w-44 shrink-0">
+    <span className="w-1/3 max-w-44 min-w-0">
       <CategoryPicker article={article} topicId={topicId} />
     </span>
-    <span className="hidden w-36 shrink-0 md:block">
+    <span className="hidden w-36 shrink-0 @3xl:block">
       <MemberLine id={article.createdBy} />
     </span>
-    <RowDate date={article.updatedAt} />
+    <span className="hidden @xl:block">
+      <RowDate date={article.updatedAt} />
+    </span>
     <RowMenu article={article} />
   </div>
 );
@@ -71,6 +73,7 @@ export const ArticleList = ({ articles, topicId }: { articles: Article[]; topicI
 
   return (
     <RecordList
+      className="[&_[data-record-row]]:h-auto [&_[data-record-row]]:min-h-11"
       groups={groups}
       rowId={(article) => article.id}
       rowLabel={(article) => article.title}

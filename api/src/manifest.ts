@@ -148,6 +148,8 @@ export const manifest = {
     {
       action: PERMISSIONS.channelManage,
       label: 'Create channels and manage every channel',
+      description:
+        "Every channel's tickets, pipelines, reply templates, integrations and reports. The inbox, forms and surveys still list only the member's own channels.",
       group: 'Frontline',
     },
     {

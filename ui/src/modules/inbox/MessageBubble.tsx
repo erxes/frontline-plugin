@@ -2,16 +2,14 @@ import {
   IconAlertTriangle,
   IconArrowBackUp,
   IconClock,
-  IconEyeOff,
   IconLock,
   IconRefresh,
   IconRobot,
-  IconThumbUp,
-  IconTrash,
 } from '@tabler/icons-react';
 import { Badge, Button, cn, Editor, editorText, toIsoDay, useFormat } from 'erxes-ui';
 import { type ReactNode, type SubmitEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useIsSupport } from '~/shared/support.ts';
 import { SentSurvey } from '~/modules/surveys/SurveyMessage.tsx';
 import { MemberLine, PersonAvatar } from '~/shared/Person.tsx';
 import { isChat } from '~/shared/kinds.tsx';
@@ -28,13 +26,13 @@ import { useSendShortcut } from './useSendShortcut.ts';
 const Author = ({ message, customerName }: { message: Message; customerName: string }) => {
   const { t } = useTranslation('frontline');
 
-  if (message.customerId) return customerName;
+  if (message.customerId) return message.mailFrom || customerName;
 
   if (!message.userId)
     return (
       <span className="flex items-center gap-1">
         <IconRobot className="size-3" aria-hidden />
-        {t('bot', 'Bot')}
+        {message.fromAgent ? t('ai-agent', 'AI agent') : t('bot', 'Bot')}
       </span>
     );
 
@@ -106,9 +104,10 @@ const Marks = ({ message }: { message: Message }) => {
  * Under each of the team's replies that hasn't reached the customer: on its way while its
  * provider is asked, or not delivered, with a button that sends it again.
  */
-const Delivery = ({ message }: { message: Message }) => {
+const Delivery = ({ message, kind }: { message: Message; kind: string }) => {
   const { t } = useTranslation('frontline');
   const retry = useRetryMessage();
+  const support = useIsSupport();
 
   if (message.deliveryStatus === 'queued' || message.deliveryStatus === 'sending')
     return (
@@ -118,21 +117,36 @@ const Delivery = ({ message }: { message: Message }) => {
       </span>
     );
 
+  if (kind === 'whatsapp' && message.deliveryStatus && message.deliveryStatus !== 'failed')
+    return (
+      <span className="text-xs text-muted-foreground">
+        {
+          {
+            sent: t('wa-sent', 'Sent'),
+            delivered: t('wa-delivered', 'Delivered'),
+            read: t('wa-read', 'Read'),
+          }[message.deliveryStatus]
+        }
+      </span>
+    );
+
   if (message.deliveryStatus !== 'failed') return null;
 
   return (
     <span className="flex items-center gap-1 text-xs text-destructive-text">
       <IconAlertTriangle className="size-3" aria-hidden />
       {t('not-delivered', 'Not delivered')}
-      <Button
-        variant="ghost"
-        size="xs"
-        disabled={retry.isPending}
-        onClick={() => retry.mutate({ id: message.id })}
-      >
-        <IconRefresh />
-        {t('send-again', 'Send again')}
-      </Button>
+      {!support && (
+        <Button
+          variant="ghost"
+          size="xs"
+          disabled={retry.isPending}
+          onClick={() => retry.mutate({ id: message.id })}
+        >
+          <IconRefresh />
+          {t('send-again', 'Send again')}
+        </Button>
+      )}
     </span>
   );
 };
@@ -145,6 +159,7 @@ export const continues = (message: Message, previous: Message | undefined) =>
   previous !== undefined &&
   previous.customerId === message.customerId &&
   previous.userId === message.userId &&
+  previous.fromAgent === message.fromAgent &&
   previous.internal === message.internal &&
   message.createdAt.getTime() - previous.createdAt.getTime() < RUN_MS &&
   toIsoDay(message.createdAt) === toIsoDay(previous.createdAt);
@@ -166,42 +181,17 @@ const Carried = ({ message }: { message: Message }) => (
   </>
 );
 
-/** Meta does not expose these comment actions through the current plugin API. */
-const FacebookCommentActions = () => {
-  const { t } = useTranslation('frontline');
-
-  return (
-    <fieldset
-      aria-label={t('facebook-comment-actions', 'Facebook comment actions')}
-      className="flex items-center gap-1 border-0 p-0"
-    >
-      <Button type="button" variant="ghost" size="default" disabled>
-        <IconThumbUp aria-hidden />
-        {t('like', 'Like')}
-      </Button>
-      <Button type="button" variant="ghost" size="default" disabled>
-        <IconEyeOff aria-hidden />
-        {t('hide', 'Hide')}
-      </Button>
-      <Button type="button" variant="ghost" size="default" disabled>
-        <IconTrash aria-hidden />
-        {t('delete', 'Delete')}
-      </Button>
-    </fieldset>
-  );
-};
-
 /** The sender and delivery time above the first message in a run. */
 const MessageHeading = ({
   message,
   customerName,
   fromCustomer,
-  facebookComment,
+  comment,
 }: {
   message: Message;
   customerName: string;
   fromCustomer: boolean;
-  facebookComment: boolean;
+  comment: boolean;
 }) => {
   const { t } = useTranslation('frontline');
 
@@ -215,7 +205,7 @@ const MessageHeading = ({
       <span className="font-medium text-foreground">
         <Author message={message} customerName={customerName} />
       </span>
-      {facebookComment && (
+      {comment && (
         <Badge variant="muted" size="sm">
           {t('comment', 'Comment')}
         </Badge>
@@ -258,9 +248,31 @@ type BubbleProps = {
   onEmailAction?: (mode: EmailComposeMode) => void;
   /** Inline email reply/forward card rendered beneath this email when open. */
   emailComposer?: ReactNode;
-  /** A comment on a Facebook post, which reads as one and shows its comment actions. */
-  facebookPost?: boolean;
+  /** The exact comment's public and private reply controls. */
+  commentActions?: ReactNode;
 };
+
+const ReplyDetails = ({ message }: { message: Message }) => (
+  <>
+    {message.replyButtons && (
+      <div className="flex flex-wrap gap-1">
+        {message.replyButtons.map((label) => (
+          <Badge key={label}>{label}</Badge>
+        ))}
+      </div>
+    )}
+    {message.latitude != null && message.longitude != null && (
+      <a
+        className="text-xs underline"
+        target="_blank"
+        rel="noreferrer"
+        href={`https://maps.google.com/?q=${message.latitude},${message.longitude}`}
+      >
+        {message.latitude}, {message.longitude}
+      </a>
+    )}
+  </>
+);
 
 const isFormCard = (message: Message) =>
   Boolean(message.customerId) && !message.internal && message.blocks.some((b) => b.kind === 'form');
@@ -280,14 +292,14 @@ export const Bubble = ({
   onReply,
   onEmailAction,
   emailComposer,
-  facebookPost = false,
+  commentActions,
 }: BubbleProps) => {
   const { t } = useTranslation('frontline');
   const format = useFormat();
   const [editing, setEditing] = useState(false);
   const fromCustomer = Boolean(message.customerId);
   const isMail = kind === 'mail' && !message.internal;
-  const facebookComment = facebookPost && fromCustomer && !message.internal;
+  const comment = Boolean(commentActions) && fromCustomer && !message.internal;
 
   return (
     <article
@@ -318,7 +330,7 @@ export const Bubble = ({
             message={message}
             customerName={customer.name}
             fromCustomer={fromCustomer}
-            facebookComment={facebookComment}
+            comment={comment}
           />
         )}
         {quote && <QuoteButton quote={quote} />}
@@ -334,13 +346,14 @@ export const Bubble = ({
             onReply={onReply}
           />
         ) : null}
-        {facebookComment && <FacebookCommentActions />}
-        {!fromCustomer && !message.internal && <Delivery message={message} />}
+        <ReplyDetails message={message} />
+        {comment && commentActions}
+        {!fromCustomer && !message.internal && <Delivery message={message} kind={kind} />}
         <Carried message={message} />
         {isMail && onEmailAction ? (
           <EmailActionRow message={message} kind={kind} onAction={onEmailAction} />
         ) : (
-          <Reactions message={message} kind={kind} />
+          !commentActions && <Reactions message={message} kind={kind} />
         )}
         {emailComposer}
       </div>

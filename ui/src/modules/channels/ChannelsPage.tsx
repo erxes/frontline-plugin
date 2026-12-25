@@ -19,26 +19,22 @@ import {
   cn,
   IconComponent,
   ListFilter,
-  memberName,
   PageContainer,
   RecordTable,
   type RecordTableColumnDef,
   RecordTableInlineCell,
   type TListFilterField,
-  useMembersById,
   useOpenRecord,
   ViewBar,
 } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { FORMS_PATH } from '@/forms/useForms.ts';
-import { MemberLine, PersonAvatar } from '~/shared/Person.tsx';
+import { MemberLine, MemberAvatars } from '~/shared/Person.tsx';
 import { CHANNEL_TYPE } from '~/plugin.ts';
 import { channelPath, channelSettingsPath } from '~/shared/channelScope.ts';
 import { channelRule, listPath } from '~/shared/listPath.ts';
-import { orpc } from '~/orpc.ts';
-import { FRESH_MS } from '~/shared/reference.ts';
-import { useQuery } from '@tanstack/react-query';
+import { useInboxCounts } from '~/shared/inboxes.ts';
 import { CreateButton, ListEmpty } from '~/shared/List.tsx';
 import { DeleteButton, RowActions, SelectionBar, TextCell } from '~/shared/Records.tsx';
 import { column as columnOf, CountCell, DateCell, Rows } from '~/shared/Table.tsx';
@@ -85,39 +81,15 @@ const MoreCell = ({ channel }: { channel: Channel }) => {
   );
 };
 
-/** The first members' avatars, then how many more. */
-const MemberAvatars = ({ ids }: { ids: string[] }) => {
-  const shown = ids.slice(0, 4);
-  const members = useMembersById(shown, memberQueries);
-
-  return (
-    <RecordTableInlineCell>
-      <span className="flex gap-0.5">
-        {shown.map((id) => {
-          const member = members.get(id);
-          const name = member ? memberName(member) : '';
-
-          return (
-            <span key={id} title={name}>
-              <PersonAvatar name={name} src={member?.avatarUrl} size="lg" />
-            </span>
-          );
-        })}
-      </span>
-      {ids.length > shown.length && (
-        <span className="text-muted-foreground text-xs">+{ids.length - shown.length}</span>
-      )}
-    </RecordTableInlineCell>
-  );
-};
-
-/** Each channel's unread conversations, by id: those the member works in. */
+/**
+ * Each channel's unread conversations, by id, in the channels the member belongs to; `null` for a
+ * channel outside their inbox, which a member who manages every channel sees here.
+ */
 const useUnread = () => {
-  const counts = useQuery(
-    orpc.conversations.counts.queryOptions({ input: {}, staleTime: FRESH_MS, retry: false }),
-  ).data;
+  const counts = useInboxCounts().data;
+  const unread = new Map(counts?.channels.map((channel) => [channel.id, channel.unread]));
 
-  return new Map(counts?.channels.map((channel) => [channel.id, channel.unread]));
+  return (id: string) => (counts ? (unread.get(id) ?? null) : undefined);
 };
 
 const useColumns = (): RecordTableColumnDef<Channel>[] => {
@@ -136,9 +108,15 @@ const useColumns = (): RecordTableColumnDef<Channel>[] => {
       <NameCell channel={channel} />
     )),
     // The inbox narrowed to the channel, where its unread conversations wait.
-    column('unread', t('unread', 'Unread'), IconInbox, 90, (channel) => (
-      <CountCell to={channelPath(channel.id, 'inbox')} count={unread.get(channel.id) ?? 0} />
-    )),
+    column('unread', t('unread', 'Unread'), IconInbox, 90, (channel) => {
+      const count = unread(channel.id);
+
+      return count === null ? (
+        <RecordTableInlineCell />
+      ) : (
+        <CountCell to={channelPath(channel.id, 'inbox')} count={count} />
+      );
+    }),
     column('integrations', t('integrations', 'Integrations'), IconPlugConnected, 220, (channel) => (
       <IntegrationBadges channelId={channel.id} />
     )),
@@ -165,7 +143,9 @@ const useColumns = (): RecordTableColumnDef<Channel>[] => {
       ),
     ),
     column('members', t('members', 'Members'), IconUsers, 140, (channel) => (
-      <MemberAvatars ids={channel.memberIds} />
+      <RecordTableInlineCell>
+        <MemberAvatars ids={channel.memberIds} />
+      </RecordTableInlineCell>
     )),
     column('description', t('description', 'Description'), IconFileDescription, 260, (channel) => (
       <TextCell value={channel.description} />

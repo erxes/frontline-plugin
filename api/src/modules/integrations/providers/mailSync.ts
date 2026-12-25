@@ -1,19 +1,40 @@
-import { z } from 'zod';
+import { sql } from 'drizzle-orm';
+import { type Tx, withOrg } from '#/db/client.ts';
+import { currentConnection, integrationAccounts } from '#/db/integrations.ts';
+import { deliverInbound } from '../inbound.ts';
+import type { AccountRow } from '../provider.ts';
+import { stillConnected } from '../store.ts';
+import { mail, pullMail, SyncState } from './mail.ts';
+import { suppress } from './mailSuppressions.ts';
+import type { z } from 'zod';
 
-/** Where the last pull left off in INBOX. A new `uidValidity` means the uids started over. */
-export const SyncState = z.object({ uidValidity: z.string(), lastUid: z.number().int() });
+/** Preserve any failure a concurrent SMTP check recorded while IMAP was reading. */
+const saveSyncState = (tx: Tx, row: AccountRow, state: z.infer<typeof SyncState>) =>
+  tx
+    .update(integrationAccounts)
+    .set({ syncState: sql`${integrationAccounts.syncState} || ${JSON.stringify(state)}::jsonb` })
+    .where(currentConnection(row));
 
-/** How many runs in a row a mailbox may fail to sync before it shows as broken. */
-const FAILED_RUNS = 5;
+export const pullInbox = async (row: AccountRow) => {
+  const { account } = mail.open(row);
+  const state = SyncState.parse(row.syncState);
 
-/** The failed runs a sync state counts since the last good one, and the last one's error. */
-const SyncFailures = z.object({ failedRuns: z.number().int(), failure: z.string() });
+  const pulled = await pullMail(
+    account.config.imap,
+    account.secret.imapPassword,
+    row.externalId,
+    state,
+  );
 
-/** Why the mailbox counts as broken for its sync, or null while it syncs or failed too few times. */
-export const syncFailure = (syncState: unknown) => {
-  const failures = SyncFailures.safeParse(syncState).data;
+  const { uidValidity } = pulled.state;
 
-  return failures && failures.failedRuns >= FAILED_RUNS
-    ? `The last ${failures.failedRuns} mail syncs failed: ${failures.failure}`
-    : null;
+  await withOrg(row.orgId, async (tx) => {
+    if (await stillConnected(tx, row)) await suppress(tx, row.orgId, row.id, pulled.suppressed);
+  });
+  await deliverInbound(
+    row,
+    pulled.messages.map(({ uid, message }) => ({ ...message, uid })),
+    (tx, { uid }) => saveSyncState(tx, row, { uidValidity, lastUid: uid }),
+  );
+  await withOrg(row.orgId, (tx) => saveSyncState(tx, row, pulled.state));
 };

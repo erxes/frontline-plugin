@@ -5,7 +5,10 @@
 export const PERMISSIONS = {
   /** See the channels you belong to; change the ones you are an admin of. */
   channelView: 'frontline.channel.view',
-  /** Create channels, and see and change every channel. */
+  /**
+   * Create channels, and see and change every channel: its tickets, pipelines, templates,
+   * integrations and reports. The inbox, forms and surveys still list only the member's own.
+   */
   channelManage: 'frontline.channel.manage',
   /** Read every knowledge base topic, category and article. */
   kbView: 'frontline.knowledgebase.view',

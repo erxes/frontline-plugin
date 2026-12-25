@@ -63,4 +63,31 @@ test('a submission shows in its channel’s inbox as a Form conversation that ta
   await expect(thread.getByRole('article', { name: 'Internal note' })).toContainText(
     'Called them back.',
   );
+
+  // Resolving takes a submission out of the Form row. Once all are, the empty list offers them,
+  // which is where submissions copied from before, all resolved, are found.
+  const listed = await rpc(
+    'conversations/list',
+    { channelId: channel.id },
+    z.object({ conversations: z.array(Id) }),
+  );
+
+  await rpc(
+    'conversations/setStatus',
+    { ids: listed.conversations.map(({ id }) => id), status: 'resolved' },
+    z.array(Id),
+  );
+  await page.goto(`/frontline/channels/${channel.id}/inbox`);
+  await expect(page.getByText('All resolved')).toBeVisible();
+
+  const formRow = page.getByRole('list', { name: 'Channels' }).getByRole('link', { name: 'Form' });
+
+  await formRow.click();
+  await expect(formRow).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByText('All resolved')).toBeVisible();
+  await expect(conversations.getByRole('listitem')).toHaveCount(0);
+  await expectAccessible(page, page.getByText('All resolved'));
+  await page.getByRole('button', { name: 'Show resolved' }).click();
+  await expect(conversations.getByRole('listitem')).toHaveCount(2);
+  await expect(row).toContainText('Forms');
 });

@@ -10,11 +10,13 @@ export const LanguageSelect = ({
   value,
   onChange,
   variant,
+  noneLabel,
 }: {
   id?: string;
   value: string | null;
   onChange: (code: string | null) => void;
   variant?: 'flush';
+  noneLabel?: string;
 }) => {
   const { t } = useTranslation('frontline');
   const language = useLanguageName();
@@ -28,7 +30,9 @@ export const LanguageSelect = ({
         <Select.Value />
       </Select.Trigger>
       <Select.Content>
-        <Select.Item value={NO_LANGUAGE}>{t('kb-no-language', 'No language')}</Select.Item>
+        <Select.Item value={NO_LANGUAGE}>
+          {noneLabel ?? t('kb-no-language', 'No language')}
+        </Select.Item>
         {LANGUAGE_CODES.map((code) => (
           <Select.Item key={code} value={code}>
             {language(code)}

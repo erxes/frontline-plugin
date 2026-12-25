@@ -26,7 +26,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { orpc } from '~/orpc.ts';
 import { KB_ARTICLE_TYPE } from '~/plugin.ts';
-import { ListEmpty, ListError, LoadPage } from '~/shared/List.tsx';
+import { ListEmpty, ListError, PagedList } from '~/shared/List.tsx';
 import { ActionsMenu, DeleteButton, ListSelectionBar, SelectionBar } from '~/shared/Records.tsx';
 import { ArticleList } from './ArticleList.tsx';
 import { ArticlesTable } from './ArticlesTable.tsx';
@@ -201,12 +201,13 @@ export const TopicArticles = ({ topicId }: { topicId: string }) => {
         </ArticlesTable>
       ) : (
         <RecordList.Provider listId={LIST}>
-          {isPending ? (
-            <RecordList.Skeleton />
-          ) : (
-            <ArticleList articles={articles} topicId={topicId} />
-          )}
-          <LoadPage paging={list} />
+          <PagedList paging={list}>
+            {isPending ? (
+              <RecordList.Skeleton />
+            ) : (
+              <ArticleList articles={articles} topicId={topicId} />
+            )}
+          </PagedList>
           {can.articles && (
             <ListSelectionBar shown={articles.map((article) => article.id)}>
               {bulk}

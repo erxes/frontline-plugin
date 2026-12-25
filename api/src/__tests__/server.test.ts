@@ -14,12 +14,14 @@ const plan = vi.hoisted(() => ({ access: 'full' as 'full' | 'off' | 'read_only' 
 
 vi.mock('#/core.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof CoreModule>();
+  const { ticketFieldCalls } = await import('#/test/coreUnits.ts');
 
   return {
     ...actual,
     core: {
       ...actual.core,
       forOrg: () => ({
+        ...ticketFieldCalls,
         saas: {
           pluginPlan: async () => ({
             saas: true,
@@ -96,6 +98,29 @@ describe('server', () => {
     expect(doc.servers).toEqual([{ url: `${config.publicUrl}/api` }]);
     expect(doc.security).toEqual([{ [PLUGIN_SESSION_SCHEME]: [] }]);
     expect(Object.keys(doc.paths)).toContain('/v1/channels/list');
+  });
+
+  it('describes the Facebook page post, so an agent searching for it finds it', async () => {
+    const response = await fetch(`${base}/api/openapi/member.json`);
+
+    const doc = z
+      .object({
+        paths: z.record(
+          z.string(),
+          z.record(z.string(), z.object({ summary: z.string() }).partial()),
+        ),
+      })
+      .parse(await response.json());
+
+    expect(doc.paths['/v1/integrations/meta/posts/create']?.post?.summary).toMatch(
+      /Publish a post on a Facebook page/,
+    );
+    expect(doc.paths['/v1/integrations/meta/posts/comment']?.post?.summary).toMatch(
+      /Comment under a post on a connected Facebook page or Instagram account/,
+    );
+    expect(doc.paths['/v1/integrations/accounts/list']?.post?.summary).toMatch(
+      /connected accounts/,
+    );
   });
 
   it('serves the procedures as REST to a member with a session token', async () => {
@@ -200,7 +225,15 @@ describe('server', () => {
       importId: randomUUID(),
       mode: 'create',
       rows: [
-        { rowNumber: 2, values: { name: 'Refund', pipeline: 'Main', priority: 'High' } },
+        {
+          rowNumber: 2,
+          values: {
+            name: 'Refund',
+            pipeline: 'Main',
+            priority: 'High',
+            properties: 'Size: Small; Labels: M, VIP',
+          },
+        },
         { rowNumber: 3, values: { name: 'Late', pipeline: 'Nowhere' } },
         { rowNumber: 4, values: { name: 'Odd', pipeline: 'Main', customer: 'Bob' } },
       ],
@@ -223,7 +256,7 @@ describe('server', () => {
 
     expect(await once()).toEqual(first);
     expect((await owner.tickets.list({ pipelineId: pipeline.id })).tickets).toMatchObject([
-      { name: 'Refund', priority: 3 },
+      { name: 'Refund', priority: 3, propertiesData: { size: 'S', labels: ['M', 'vip'] } },
     ]);
 
     const page = await post('export', {

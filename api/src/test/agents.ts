@@ -6,7 +6,8 @@ import type { clientAs } from './member.ts';
 export const answeredBy = async (owner: ReturnType<typeof clientAs>, id: string) => {
   const agent = await owner.agents.create({ name: 'Shop assistant', instructions: 'Be short.' });
 
-  await owner.integrations.setAgent({ id, agentId: agent.id });
+  const { reviewed } = await owner.integrations.reviewAgent({ id, agentId: agent.id });
+  await owner.integrations.setAgent({ id, agentId: agent.id, reviewed });
 
   return agent.id;
 };

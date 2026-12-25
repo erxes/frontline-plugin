@@ -16,14 +16,18 @@ export const ConversationMenu = ({ conversation }: { conversation: Conversation 
   const { t } = useTranslation('frontline');
   const setOperator = useSetOperator();
   const [activity, setActivity] = useState(false);
-  const bot = conversation.operator === 'bot';
   const agent = Boolean(conversation.agentId);
+  // A shadow agent only drafts, so people answer whoever has the conversation.
+  const shadow = agent && conversation.agentMode === 'shadow';
+  const bot = conversation.operator === 'bot' && !shadow;
 
-  const label = bot
-    ? agent
-      ? t('agent-answering', 'The AI agent answers')
-      : t('bot-answering', 'The bot answers')
-    : t('person-answering', 'A person answers');
+  const label = shadow
+    ? t('agent-drafting', 'The AI agent drafts, people answer')
+    : bot
+      ? agent
+        ? t('agent-answering', 'The AI agent answers')
+        : t('bot-answering', 'The bot answers')
+      : t('person-answering', 'A person answers');
 
   const giveBack = agent
     ? t('let-agent-answer', 'Let the AI agent answer')
@@ -47,15 +51,17 @@ export const ConversationMenu = ({ conversation }: { conversation: Conversation 
           />
         </IconTip>
         <DropdownMenu.Content align="end">
-          <DropdownMenu.Item
-            disabled={setOperator.isPending}
-            onClick={() =>
-              setOperator.mutate({ ids: [conversation.id], operator: bot ? 'person' : 'bot' })
-            }
-          >
-            {bot ? <IconUser /> : <IconRobot />}
-            {bot ? t('take-over', 'Take over') : giveBack}
-          </DropdownMenu.Item>
+          {!shadow && (
+            <DropdownMenu.Item
+              disabled={setOperator.isPending}
+              onClick={() =>
+                setOperator.mutate({ ids: [conversation.id], operator: bot ? 'person' : 'bot' })
+              }
+            >
+              {bot ? <IconUser /> : <IconRobot />}
+              {bot ? t('take-over', 'Take over') : giveBack}
+            </DropdownMenu.Item>
+          )}
           {agent && (
             <DropdownMenu.Item onClick={() => setActivity(true)}>
               <IconHistory />
@@ -124,7 +130,10 @@ export const VisitorPresence = ({
           count: visitor.sessionCount,
         })}
       </span>
-      {!compact && visitor.browser.url && <span className="truncate">{visitor.browser.url}</span>}
+      {!compact && visitor.browser.language && <span>{visitor.browser.language}</span>}
+      {!compact && (visitor.browser.url || visitor.browser.hostname) && (
+        <span className="w-full break-all">{visitor.browser.url || visitor.browser.hostname}</span>
+      )}
     </p>
   );
 };

@@ -1,9 +1,12 @@
 import type { RouterClient } from '@orpc/server';
 import { agentProcedures as customerAgentProcedures } from '#/modules/agents/agents.ts';
+import { evalMineProcedures } from '#/modules/agents/evalMine.ts';
+import { evalProcedures } from '#/modules/agents/evals.ts';
 import { agentFileProcedures } from '#/modules/agents/files.ts';
 import { agentKnowledgeProcedures } from '#/modules/agents/knowledge.ts';
 import { agentTryProcedures } from '#/modules/agents/try.ts';
 import { channelProcedures } from '#/modules/channels/channels.ts';
+import { inboxes } from '#/modules/channels/inboxes.ts';
 import { memberProcedures } from '#/modules/channels/members.ts';
 import { formActionProcedures } from '#/modules/forms/actions.ts';
 import { embedProcedures } from '#/modules/forms/embed.ts';
@@ -24,7 +27,8 @@ import { metaReport } from '#/modules/reports/meta.ts';
 import { chartProcedures } from '#/modules/reports/charts.ts';
 import { ticketPropertyReport, ticketReport } from '#/modules/reports/tickets.ts';
 import { responseTemplateProcedures } from '#/modules/responseTemplates/responseTemplates.ts';
-import { integrationAgentProcedures } from '#/modules/inbox/agent.ts';
+import { integrationAgentProcedures } from '#/modules/inbox/integrationAgent.ts';
+import { agentDraftProcedures } from '#/modules/inbox/agentDrafts.ts';
 import { agentRunProcedures } from '#/modules/inbox/agentRuns.ts';
 import { conversationProcedures } from '#/modules/inbox/conversations.ts';
 import { countProcedures } from '#/modules/inbox/counts.ts';
@@ -37,6 +41,8 @@ import { metaConnectProcedures } from '#/modules/integrations/providers/metaConn
 import { permissions } from '#/modules/integrations/providers/metaPermissions.ts';
 import { metaPostProcedures } from '#/modules/integrations/providers/metaPosts.ts';
 import { privateReply } from '#/modules/integrations/providers/metaReplies.ts';
+import { whatsappProcedures } from '#/modules/integrations/providers/whatsapp/signup.ts';
+import { templateProcedures } from '#/modules/integrations/providers/whatsapp/templates.ts';
 import { telegramProcedures } from '#/modules/integrations/providers/telegram.ts';
 import { callbackProcedures } from '#/modules/calls/callbacks.ts';
 import { callCustomerProcedures } from '#/modules/calls/callCustomer.ts';
@@ -55,6 +61,7 @@ import { presenceProcedures } from '#/modules/inbox/presence.ts';
 import { conversationPropertyProcedures } from '#/modules/inbox/properties.ts';
 import { reactionProcedures } from '#/modules/inbox/reactions.ts';
 import { messengerProcedures } from '#/modules/messenger/settings.ts';
+import { trackedValueProcedures } from '#/modules/messenger/tracked.ts';
 import { settingsProcedures } from '#/modules/settings/settings.ts';
 import { surveySendProcedures } from '#/modules/surveys/send.ts';
 import { surveyStatusProcedures } from '#/modules/surveys/status.ts';
@@ -76,8 +83,9 @@ export const router = {
     ...agentKnowledgeProcedures,
     ...agentFileProcedures,
     ...agentTryProcedures,
+    evals: { ...evalProcedures, ...evalMineProcedures },
   },
-  channels: { ...channelProcedures, ...memberProcedures },
+  channels: { ...channelProcedures, inboxes, ...memberProcedures },
   responseTemplates: responseTemplateProcedures,
   pipelines: {
     ...pipelineProcedures,
@@ -117,6 +125,7 @@ export const router = {
       posts: metaPostProcedures,
       bots: metaBotProcedures,
     },
+    whatsapp: { ...whatsappProcedures, ...templateProcedures },
     telegram: telegramProcedures,
     discord: discordProcedures,
     mail: mailProcedures,
@@ -137,12 +146,14 @@ export const router = {
     ...handBackProcedures,
     ...importProcedures,
     ...agentRunProcedures,
+    ...agentDraftProcedures,
     ...presenceProcedures,
     ...conversationPropertyProcedures,
     messages: { ...messageProcedures, ...reactionProcedures, ...linkPreviewProcedures },
   },
   imports: originProcedures,
   availability: availabilityProcedures,
+  trackedValues: trackedValueProcedures,
   knowledgebase: {
     topics: topicProcedures,
     categories: categoryProcedures,

@@ -30,6 +30,7 @@ import {
   type Provider,
   isMeta,
   useAccounts,
+  useCanAddToChannel,
   useBots,
   useRepairAccount,
   useProviderNames,
@@ -42,6 +43,7 @@ const MoreCell = ({ row }: { row: Row }) => {
   const { t } = useTranslation('frontline');
   const { open, openNew } = useOpenRecord();
   const repair = useRepairAccount();
+  const canAdd = useCanAddToChannel(row.id);
   const remove = useRemoveAccount();
 
   const bot = isMeta(row)
@@ -68,13 +70,21 @@ const MoreCell = ({ row }: { row: Row }) => {
     <RowActions
       label={t('account-actions', 'Actions for {{name}}', { name: row.name })}
       actions={[
-        {
-          value: 'channel',
-          icon: <IconCircles />,
-          label: t('add-to-channel', 'Add to a channel'),
-          onSelect: () =>
-            openNew(INTEGRATION_TYPE, { kind: row.provider, accountId: row.id, name: row.name }),
-        },
+        ...(canAdd
+          ? [
+              {
+                value: 'channel',
+                icon: <IconCircles />,
+                label: t('add-to-channel', 'Add to a channel'),
+                onSelect: () =>
+                  openNew(INTEGRATION_TYPE, {
+                    kind: row.provider,
+                    accountId: row.id,
+                    name: row.name,
+                  }),
+              },
+            ]
+          : []),
         ...bot,
         {
           value: 'repair',
@@ -126,17 +136,21 @@ const OpenCell = ({
   );
 };
 
-const useColumns = (): RecordTableColumnDef<Row>[] => {
+const useColumns = (canManage: boolean): RecordTableColumnDef<Row>[] => {
   const { t } = useTranslation('frontline');
   const names = useProviderNames();
 
-  return [
+  const actions: RecordTableColumnDef<Row>[] = [
     {
       id: 'more',
       header: () => <RecordTable.ColumnSelector />,
       cell: ({ row }) => <MoreCell row={row.original} />,
       size: 33,
     },
+  ];
+
+  return [
+    ...(canManage ? actions : []),
     {
       id: 'name',
       header: () => <RecordTable.InlineHead label={t('name', 'Name')} icon={IconLetterCase} />,
@@ -166,8 +180,8 @@ const useColumns = (): RecordTableColumnDef<Row>[] => {
       id: 'status',
       header: () => <RecordTable.InlineHead label={t('status', 'Status')} icon={IconHeartbeat} />,
       cell: ({ row }) => (
-        <RecordTableInlineCell title={row.original.error ?? undefined}>
-          <StatusBadge status={row.original.status} />
+        <RecordTableInlineCell>
+          <StatusBadge status={row.original.status} checkedAt={row.original.checkedAt} />
         </RecordTableInlineCell>
       ),
       size: 130,
@@ -200,6 +214,21 @@ const useColumns = (): RecordTableColumnDef<Row>[] => {
   ];
 };
 
+const ProviderTotals = ({ rows, providers }: { rows: Row[]; providers: Provider[] }) => {
+  const names = useProviderNames();
+
+  return (
+    <p className="mx-3 text-xs text-muted-foreground">
+      {providers
+        .map(
+          (provider) =>
+            `${names[provider]} · ${rows.filter((row) => row.provider === provider).length}`,
+        )
+        .join(' / ')}
+    </p>
+  );
+};
+
 /**
  * The organisation's connected accounts of `providers`: pages and Instagram accounts with the bot
  * each runs, bots, mailboxes or phone lines. A name opens the account; a row's menu adds it to a
@@ -209,7 +238,14 @@ export const AccountsList = ({ providers }: { providers: Provider[] }) => {
   const { t } = useTranslation('frontline');
   const accounts = useAccounts();
   const bots = useBots();
-  const columns = useColumns();
+  const columns = useColumns(accounts.data?.canManage ?? false);
+
+  if (!accounts.isEnabled)
+    return (
+      <p role="alert" className="m-3 text-sm text-muted-foreground">
+        {t('accounts-restricted', 'You need permission to view integration accounts.')}
+      </p>
+    );
 
   const rows = (accounts.data?.accounts ?? [])
     .filter((account) => providers.includes(account.provider))
@@ -220,6 +256,9 @@ export const AccountsList = ({ providers }: { providers: Provider[] }) => {
 
   return (
     <>
+      {rows.length > 0 && providers.length > 1 && (
+        <ProviderTotals rows={rows} providers={providers} />
+      )}
       {accounts.error ? (
         <p role="alert" className="m-3 text-sm text-destructive-text">
           {accounts.error.message}

@@ -226,6 +226,16 @@ describe('form submissions', () => {
     expect(listed).toMatchObject({ submissionCount: 1, lastSubmittedBy: null });
     expect(listed?.lastSubmittedAt?.getTime()).toBeGreaterThanOrEqual(sentAfter.getTime() - 1000);
 
+    const seats = await owner.forms.fields.add({ formId: form.id, type: 'number', label: 'Seats' });
+
+    const edit = (value: string | number) =>
+      owner.forms.submissions.update({ id: submissionId, fieldId: seats.id, value });
+
+    await expect(edit('2.5')).resolves.toMatchObject({ answers: { [seats.id]: 2.5 } });
+    await expect(edit('0')).resolves.toMatchObject({ answers: { [seats.id]: 0 } });
+    await expect(edit('9'.repeat(310))).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    expect((await edit('')).answers).not.toHaveProperty(seats.id);
+
     await expect(
       owner.forms.submissions.update({ id: submissionId, fieldId: size.id, value: 'XL' }),
     ).rejects.toMatchObject({ code: 'BAD_REQUEST' });

@@ -1,4 +1,6 @@
-import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm';
+import { ORPCError } from '@orpc/server';
+import { holdConnection } from './shownIn.ts';
+import { and, desc, eq, inArray, not } from 'drizzle-orm';
 import { z } from 'zod';
 import { PERMISSIONS } from '#/permissions.ts';
 import type { Tx } from '#/db/client.ts';
@@ -6,6 +8,7 @@ import { CONVERSATION_OPERATORS, conversations, integrations, messages } from '#
 import { writes } from '#/orpc.ts';
 import { submitToAgent } from './agent.ts';
 import { setOperatorOf } from './operator.ts';
+import { onAutopilot } from './rollout.ts';
 import { conversationsFor, Ids } from './shared.ts';
 
 /** How many of the customer's latest messages, at most, an agent gets when it answers again. */
@@ -50,7 +53,7 @@ const waitingForAgent = async (tx: Tx, ids: string[]) => {
     .where(
       and(
         inArray(conversations.id, ids),
-        isNotNull(integrations.agentId),
+        onAutopilot,
         eq(conversations.customerRespondedLast, true),
       ),
     );
@@ -108,8 +111,24 @@ const setOperator = writes(PERMISSIONS.inboxView)
   .handler(async ({ input, context: { tx, member, afterCommit } }) => {
     const rows = await conversationsFor(tx, member, input.ids);
 
-    if (input.operator === 'bot') afterCommit(await handBack(tx, member.orgId, rows));
-    else await setOperatorOf(tx, member.orgId, rows, 'person');
+    if (input.operator === 'bot') {
+      const [offline] = await tx
+        .select({ id: integrations.id })
+        .from(integrations)
+        .where(
+          and(
+            inArray(
+              integrations.id,
+              rows.map((row) => row.integrationId),
+            ),
+            not(holdConnection),
+          ),
+        )
+        .limit(1);
+
+      if (offline) throw new ORPCError('NOT_FOUND', { message: 'No such connected integration' });
+      afterCommit(await handBack(tx, member.orgId, rows));
+    } else await setOperatorOf(tx, member.orgId, rows, 'person');
 
     return { ids: input.ids };
   });

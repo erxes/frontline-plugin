@@ -219,9 +219,24 @@ describe('surveys', () => {
 
     expect(await vote(['nope'])).toBe(400);
     expect(await vote([good?.id, bad?.id])).toBe(400);
+    expect(await vote([])).toBe(204);
+    await expect(owner.surveys.results({ id: survey.id })).resolves.toEqual({
+      voterCount: 1,
+      options: {},
+    });
     expect(await vote([bad?.id])).toBe(204);
     // A second vote replaces the first and opens no second ticket.
     expect(await vote([bad?.id])).toBe(204);
+
+    const counts = { voterCount: 1, options: { [bad?.id ?? '']: 1 } };
+
+    await expect(owner.surveys.results({ id: survey.id })).resolves.toEqual(counts);
+    await expect(owner.surveys.list({})).resolves.toMatchObject({
+      surveys: [
+        { id: elsewhere.id, voterCount: 0, options: {} },
+        { id: survey.id, ...counts },
+      ],
+    });
 
     expect(Shown.parse((await messenger.get(`/surveys/${sent.id}`, token)).body)).toMatchObject({
       optionIds: [bad?.id],

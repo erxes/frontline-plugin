@@ -8,7 +8,7 @@ import {
   IconCode,
 } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
-import { Button, CopyText, Label, RecordTimeline, Skeleton } from 'erxes-ui';
+import { Button, buttonVariants, CopyText, Label, RecordTimeline, Skeleton } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router-dom';
 import { orpc } from '~/orpc.ts';
@@ -127,6 +127,16 @@ const Install = ({ form }: { form: Form }) => {
           <CopyText value={embed.data.url}>
             <span className="text-sm break-all">{embed.data.url}</span>
           </CopyText>
+          {form.status === 'active' && (
+            <a
+              className={buttonVariants({ variant: 'outline', className: 'self-start' })}
+              href={embed.data.url}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {t('form-open-live', 'Open live form')}
+            </a>
+          )}
         </div>
       </SettingsCard>
       <SettingsCard
@@ -172,8 +182,8 @@ const Section = ({
 };
 
 const WIDTH = {
-  builder: 'wide',
-  settings: 'wide',
+  builder: 'full',
+  settings: 'full',
   install: 'settings',
   submissions: 'flush',
   activity: 'settings',
@@ -237,13 +247,13 @@ export const FormPage = () => {
       nav={
         loaded && (
           <WorkspaceNav
+            className="md:w-52"
             label={t('form-sections', 'Form')}
             head={
               <WorkspaceHead
                 to={formPath(id)}
                 mark={<IconForms />}
                 title={loaded.form.name}
-                subtitle={undefined}
                 badges={
                   <>
                     <StatusBadge status={loaded.form.status} />

@@ -78,5 +78,24 @@ describe('a telegram bot’s agent', () => {
       chat_id: '4242',
       text: 'Yes, it ships today.\n\nYour order · 45,000₮\nhttps://pay.example.mn/1',
     });
+    const pick = { id: integration.id, agentId: instance };
+    const { reviewed } = await owner.integrations.reviewAgent(pick);
+    const assign = () => owner.integrations.setAgent({ ...pick, reviewed });
+
+    const listed = async () =>
+      (await owner.integrations.list({})).find((row) => row.id === integration.id);
+
+    await owner.integrations.accounts.remove({ ids: [account.id] });
+    expect(await listed()).toMatchObject({ isConnected: false });
+    await expect(assign()).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect((await owner.conversations.get({ id: chat })).agentId).toBeNull();
+    await expect(
+      owner.conversations.setOperator({ ids: [chat], operator: 'bot' }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(
+      owner.integrations.telegram.connect({ token: '777:good-token-abc' }),
+    ).resolves.toMatchObject({ id: account.id });
+    expect(await listed()).toMatchObject({ isConnected: true });
+    await expect(assign()).resolves.toMatchObject({ agentId: instance });
   });
 });

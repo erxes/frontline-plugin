@@ -16,10 +16,11 @@ import { PERMISSIONS } from '#/permissions.ts';
 import type { Tx } from '#/db/client.ts';
 import { conversations, conversationTags, integrations, messages } from '#/db/inbox.ts';
 import { tags } from '#/db/tags.ts';
-import { compileFilter } from '@erxes/plugin-sdk/filter';
+import { compileFilter } from '../filter.ts';
 import { reads } from '#/orpc.ts';
-import { conversationSeenBy } from '../inbox/shownIn.ts';
-import { conversationFilter } from '../inbox/conversations.ts';
+import { overdueReply } from '../inbox/replyClock.ts';
+import { visibleIntegrations } from '../inbox/shownIn.ts';
+import { conversationFilter } from '../inbox/conversationFilter.ts';
 import { conversationKind } from '../inbox/kinds.ts';
 import {
   averageSeconds,
@@ -123,25 +124,23 @@ export const conversationReport = reads(PERMISSIONS.inboxView)
   .input(ReportInput)
   .output(ConversationReport)
   .handler(async ({ input: range, context: { tx, member } }) => {
+    const visible = visibleIntegrations(member);
+    const mine = compileFilter(conversationFilter(member), range.filter, { me: member.userId });
+
     const theirs = tx
       .select({ id: conversations.id })
       .from(conversations)
-      .innerJoin(integrations, eq(integrations.id, conversations.integrationId))
-      .where(
-        and(
-          conversationSeenBy(member),
-          compileFilter(conversationFilter(member), range.filter, { me: member.userId }),
-        ),
-      );
+      .innerJoin(visible, eq(integrations.id, conversations.integrationId))
+      .where(mine);
 
-    const mine = inArray(conversations.id, theirs);
-    const started = and(mine, within(conversations.createdAt, range));
+    const started = within(conversations.createdAt, range);
     const resolved = within(conversations.resolvedAt, range);
 
     const perDay = (column: Column) =>
       tx
         .select({ day: dayOf(column, range), count: count() })
         .from(conversations)
+        .innerJoin(visible, eq(integrations.id, conversations.integrationId))
         .where(and(mine, within(column, range)))
         .groupBy(sql`1`);
 
@@ -155,9 +154,7 @@ export const conversationReport = reads(PERMISSIONS.inboxView)
         started: countWhere(started),
         resolved: countWhere(resolved),
         unresolved: countWhere(ne(conversations.status, 'resolved')),
-        overdue: countWhere(
-          and(isNotNull(conversations.waitingSince), isNotNull(conversations.replyBreachedAt)),
-        ),
+        overdue: countWhere(overdueReply),
         firstResponseSeconds: averageSeconds(
           secondsBetween(conversations.createdAt, conversations.firstRespondedAt),
           within(conversations.firstRespondedAt, range),
@@ -168,6 +165,7 @@ export const conversationReport = reads(PERMISSIONS.inboxView)
         ),
       })
       .from(conversations)
+      .innerJoin(visible, eq(integrations.id, conversations.integrationId))
       .where(mine);
 
     const [answers] = await tx
@@ -196,6 +194,6 @@ export const conversationReport = reads(PERMISSIONS.inboxView)
         started: startedOn(day),
         resolved: resolvedOn(day),
       })),
-      ...(await breakdowns(tx, started, replied)),
+      ...(await breakdowns(tx, and(started, inArray(conversations.id, theirs)), replied)),
     };
   });

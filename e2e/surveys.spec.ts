@@ -1,19 +1,20 @@
 import type { Page } from '@playwright/test';
 import {
-  addMessenger,
   confirmDelete,
-  createPipeline,
   expect,
   expectAccessible,
-  moveByKeys,
+  Id,
   INBOX,
-  openChannelPipelines,
+  messengerIn,
+  moveByKeys,
   openMessenger,
   pick,
+  pluginApi,
   recordPanel,
   test,
   unique,
 } from './fixtures.ts';
+import { createPipeline, openChannelPipelines } from './pipelines.ts';
 
 const SURVEYS = '/frontline/surveys';
 
@@ -173,10 +174,14 @@ test('an admin archives, reactivates and deletes surveys', async ({ page }) => {
   ).toBeVisible();
 
   // Narrowed to its channel, the table's bar deletes it.
+  const picked = page.getByRole('checkbox', { name: `Select ${title}`, exact: true });
+  await picked.click();
+  await expect(page.getByText('1 selected')).toBeVisible();
   await page.getByRole('button', { name: 'Filter', exact: true }).click();
   await page.getByRole('option', { name: 'Channel', exact: true }).click();
   await page.getByRole('option', { name: channel, exact: true }).click();
   await page.keyboard.press('Escape');
+  await expect(picked).not.toBeChecked();
   await page.getByRole('button', { name: 'Display' }).click();
   await page.getByRole('button', { name: 'Table', exact: true }).click();
   await page.keyboard.press('Escape');
@@ -192,15 +197,28 @@ test('an admin archives, reactivates and deletes surveys', async ({ page }) => {
 test('a member sends a survey into a messenger conversation and the visitor votes in the widget', async ({
   page,
   plugin,
+  api,
+  request,
 }) => {
-  const channel = await openChannelPipelines(page);
+  // The survey and the messenger come from the API: other specs drive their screens.
+  const rpc = await pluginApi(api, request);
+  const { id: channelId } = await rpc('channels/create', { name: `Support ${unique()}` }, Id);
   const title = `Rate us ${unique()}`;
   const hello = `Hello ${unique()}`;
+  const options = [{ text: 'Great' }, { text: 'Fine' }, { text: 'Poor' }];
 
-  await newSurvey(page, channel, title);
-  await page.goto(INBOX);
+  await rpc(
+    'surveys/create',
+    { channelId, title, steps: [{ question: 'How did we do?', options }] },
+    Id,
+  );
 
-  await using site = await openMessenger(page.context(), plugin, await addMessenger(page, channel));
+  await using site = await openMessenger(
+    page.context(),
+    plugin,
+    await messengerIn(rpc, {}, channelId),
+  );
+
   const widget = site.panel;
 
   await widget.getByRole('button', { name: 'Send us a message' }).click();

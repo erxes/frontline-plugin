@@ -5,12 +5,10 @@ import {
   IconCircles,
   IconForms,
   IconHelpCircle,
-  IconInbox,
   IconRobot,
   IconSettings,
   IconSitemap,
   IconTag,
-  IconTicket,
   type Icon,
 } from '@tabler/icons-react';
 import {
@@ -24,7 +22,6 @@ import { lazy, type ReactNode, Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Outlet } from 'react-router-dom';
 import { withText } from '~/i18n/withText.ts';
-import { CallsGroup, ReportsGroup } from '~/NavGroups.tsx';
 import { NavSkeleton } from '~/shared/NavSkeleton.tsx';
 import { type Permission, useCan } from '~/shared/permissions.ts';
 import { PLUGIN, TICKET_FIELDS } from '~/plugin.ts';
@@ -32,15 +29,8 @@ import { PLUGIN, TICKET_FIELDS } from '~/plugin.ts';
 const ROOT = `/${PLUGIN}`;
 const SETTINGS = `${ROOT}/settings`;
 
-// The inbox's count, queues and channels, the ticket pipelines and the calls' counts load with
-// the API client, after the page module.
-const InboxNav = lazy(async () => ({ default: (await import('@/nav.ts')).InboxNav }));
-
-const InboxGroups = lazy(async () => ({ default: (await import('@/nav.ts')).InboxGroups }));
-
-const TicketsNav = lazy(async () => ({ default: (await import('@/nav.ts')).TicketsNav }));
-
-const CallCounts = lazy(async () => ({ default: (await import('@/nav.ts')).CallCounts }));
+// The inbox and app sidebar load together with their API client.
+const AppLinks = lazy(async () => ({ default: (await import('~/NavGroups.tsx')).AppLinks }));
 
 /** The open page, with a placeholder while a lazy one loads. */
 const Page = () => (
@@ -96,68 +86,6 @@ const SETTINGS_PAGES: NavLink[] = [
   [`/settings/data-model/fields/${TICKET_FIELDS}`, 'ticket-fields', 'Ticket fields', IconForms],
 ];
 
-/**
- * The app sidebar, in the order a member works: the inbox and tickets with their counts, then the
- * work queues, their own inbox and their channels, then the tools around them (forms, surveys,
- * knowledge base, help centers, reports and calls).
- */
-const FrontlineSidebar = () => {
-  const { t } = useTranslation('frontline');
-  const can = useCan();
-
-  return (
-    <>
-      <Sidebar.Group variant="flush">
-        <Sidebar.GroupContent>
-          <Sidebar.Menu>
-            {can('inboxAll') && (
-              <Suspense
-                fallback={
-                  <NavigationMenuLinkItem
-                    to={`${ROOT}/inbox`}
-                    name={t('inbox', 'Inbox')}
-                    icon={IconInbox}
-                  />
-                }
-              >
-                <InboxNav />
-              </Suspense>
-            )}
-            {can('channelView') && (
-              <Suspense
-                fallback={
-                  <NavigationMenuLinkItem
-                    to={`${ROOT}/tickets`}
-                    name={t('tickets', 'Tickets')}
-                    icon={IconTicket}
-                  />
-                }
-              >
-                <TicketsNav />
-              </Suspense>
-            )}
-          </Sidebar.Menu>
-        </Sidebar.GroupContent>
-      </Sidebar.Group>
-      <Suspense fallback={<NavSkeleton />}>
-        <InboxGroups />
-      </Suspense>
-      <Sidebar.Group variant="compact">
-        <Sidebar.GroupLabel>{t('tools', 'Tools')}</Sidebar.GroupLabel>
-        <Sidebar.GroupContent>
-          <Sidebar.Menu aria-label={t('tools', 'Tools')}>
-            <Links items={MODULES} />
-            <ReportsGroup />
-            <Suspense fallback={<CallsGroup />}>
-              <CallCounts>{(counts) => <CallsGroup counts={counts} />}</CallCounts>
-            </Suspense>
-          </Sidebar.Menu>
-        </Sidebar.GroupContent>
-      </Sidebar.Group>
-    </>
-  );
-};
-
 /** Settings, pinned at the foot of the app sidebar. */
 const SettingsLink = () => {
   const { t } = useTranslation('frontline');
@@ -186,7 +114,11 @@ export const FrontlineLayout = () => {
       }
       sidebar={
         <WithText>
-          <FrontlineSidebar />
+          <Suspense fallback={<NavSkeleton />}>
+            <AppLinks>
+              <Links items={MODULES} />
+            </AppLinks>
+          </Suspense>
         </WithText>
       }
     >

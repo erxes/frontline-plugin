@@ -7,7 +7,7 @@ import { callQueues } from '#/db/calls.ts';
 import { logger } from '#/logger.ts';
 import type { AccountRow } from '../../provider.ts';
 import { sameText } from '../../secrets.ts';
-import { accountOf } from '../../store.ts';
+import { accountOf, stillConnected } from '../../store.ts';
 import { call } from './call.ts';
 import { onCallPro } from './callpro.ts';
 import { followAgents, pausedAtOf } from './lines.ts';
@@ -58,34 +58,48 @@ const ucmEvent = (posted: z.infer<typeof UcmCall>): CallEvent => {
   };
 };
 
+const metric = (schema: z.ZodNumber) =>
+  z
+    .unknown()
+    .optional()
+    .transform((value) => {
+      const number = typeof value === 'string' && value.trim() ? Number(value) : value;
+
+      return schema.safeParse(number).data ?? null;
+    });
+
+const Metric = metric(z.number().nonnegative());
+const Count = metric(z.number().int().nonnegative().max(2147483647));
+const Rate = metric(z.number().min(0).max(100));
+
 /** A queue's counters as the UCM reports them, in snake or camel case. */
 const QueueStat = z
   .object({
     queue: z.coerce.string(),
-    total_calls: z.coerce.number().optional(),
-    totalCalls: z.coerce.number().optional(),
-    answered_calls: z.coerce.number().optional(),
-    answeredCalls: z.coerce.number().optional(),
-    abandoned_calls: z.coerce.number().optional(),
-    abandonedCalls: z.coerce.number().optional(),
-    transfer_out_calls: z.coerce.number().optional(),
-    transferOutCalls: z.coerce.number().optional(),
-    avg_wait: z.coerce.number().optional(),
-    avgWait: z.coerce.number().optional(),
-    avg_talk: z.coerce.number().optional(),
-    avgTalk: z.coerce.number().optional(),
-    sla_rate: z.coerce.number().optional(),
-    slaRate: z.coerce.number().optional(),
+    total_calls: Count,
+    totalCalls: Count,
+    answered_calls: Count,
+    answeredCalls: Count,
+    abandoned_calls: Count,
+    abandonedCalls: Count,
+    transfer_out_calls: Count,
+    transferOutCalls: Count,
+    avg_wait: Metric,
+    avgWait: Metric,
+    avg_talk: Metric,
+    avgTalk: Metric,
+    sla_rate: Rate,
+    slaRate: Rate,
   })
   .transform((stat) => ({
     queue: stat.queue,
-    totalCalls: stat.total_calls ?? stat.totalCalls ?? 0,
-    answeredCalls: stat.answered_calls ?? stat.answeredCalls ?? 0,
-    abandonedCalls: stat.abandoned_calls ?? stat.abandonedCalls ?? 0,
-    transferredCalls: stat.transfer_out_calls ?? stat.transferOutCalls ?? 0,
-    avgWait: stat.avg_wait ?? stat.avgWait ?? 0,
-    avgTalk: stat.avg_talk ?? stat.avgTalk ?? 0,
-    slaRate: stat.sla_rate ?? stat.slaRate ?? 0,
+    totalCalls: stat.total_calls ?? stat.totalCalls,
+    answeredCalls: stat.answered_calls ?? stat.answeredCalls,
+    abandonedCalls: stat.abandoned_calls ?? stat.abandonedCalls,
+    transferredCalls: stat.transfer_out_calls ?? stat.transferOutCalls,
+    avgWait: stat.avg_wait ?? stat.avgWait,
+    avgTalk: stat.avg_talk ?? stat.avgTalk,
+    slaRate: stat.sla_rate ?? stat.slaRate,
   }));
 
 const QueueStats = z
@@ -113,9 +127,9 @@ const QueueLive = z.object({
           first_name: z.string().default(''),
           last_name: z.string().default(''),
           status: z.string().default(''),
-          answer: z.coerce.number().default(0),
-          abandon: z.coerce.number().default(0),
-          talktime: z.coerce.number().default(0),
+          answer: Count,
+          abandon: Count,
+          talktime: Metric,
           pausetime: z.string().nullish(),
         }),
       )
@@ -179,6 +193,7 @@ const PBX_POSTS: Record<
     const queues = QueueStats.parse(body);
 
     await withOrg(row.orgId, async (tx) => {
+      if (!(await stillConnected(tx, row))) return;
       await Promise.all(
         queues.map(({ queue, ...stats }) =>
           setQueue(tx, row, queue, { ...stats, statsAt: new Date() }),
@@ -213,6 +228,7 @@ const PBX_POSTS: Record<
     };
 
     await withOrg(row.orgId, async (tx) => {
+      if (!(await stillConnected(tx, row))) return;
       await setQueue(tx, row, queue, { live, liveAt: new Date() });
       await followAgents(tx, row.id, live.agents);
       await signalCalls(tx, row.orgId);

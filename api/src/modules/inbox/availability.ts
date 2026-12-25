@@ -1,7 +1,7 @@
 import { eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { PERMISSIONS } from '#/permissions.ts';
-import { AVAILABILITIES, memberAvailability } from '#/db/inbox.ts';
+import { AVAILABILITIES, memberAvailability } from '#/db/availability.ts';
 import { reads, writes } from '#/orpc.ts';
 import { autoAssign } from './replies.ts';
 

@@ -11,6 +11,7 @@ import {
   unique,
 } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
+import { integrations } from './inbox.ts';
 import { integrationAccounts } from './integrations.ts';
 import { id, stamps, table } from './table.ts';
 
@@ -18,6 +19,35 @@ import { id, stamps, table } from './table.ts';
 export const META_PROVIDERS = ['facebook', 'instagram'] as const;
 
 export type MetaProvider = (typeof META_PROVIDERS)[number];
+
+/** The last ad click for a page-scoped sender, including its timestamp after use to ignore retries. */
+export const metaReferrals = table(
+  'meta_referrals',
+  {
+    id: id(),
+    orgId: text().notNull(),
+    integrationId: text().notNull(),
+    senderId: text().notNull(),
+    openedAt: timestamp({ withTimezone: true }).notNull(),
+    adId: text(),
+    postId: text(),
+    title: text(),
+    consumedAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [
+    foreignKey({
+      name: 'frontline_meta_referrals_integration_fkey',
+      columns: [t.orgId, t.integrationId],
+      foreignColumns: [integrations.orgId, integrations.id],
+    }).onDelete('cascade'),
+    unique('frontline_meta_referrals_org_integration_sender_key').on(
+      t.orgId,
+      t.integrationId,
+      t.senderId,
+    ),
+    index('frontline_meta_referrals_org_opened_idx').on(t.orgId, t.openedAt),
+  ],
+);
 
 /** A persistent menu item: a button that comes back as the customer's message, or a link. */
 export const BotMenuItem = z.discriminatedUnion('type', [

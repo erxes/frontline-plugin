@@ -1,14 +1,15 @@
 import type { DeliveredEvent, PluginMember } from '@erxes/plugin-sdk';
 import { ORPCError } from '@orpc/server';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { config } from '#/config.ts';
 import { core, refusedByCore } from '#/core.ts';
+import { reportSoon } from '../catalog.ts';
 import { PERMISSIONS } from '#/permissions.ts';
 import { type Tx, withOrg } from '#/db/client.ts';
-import { integrationAccounts } from '#/db/integrations.ts';
+import { connectedAccount, integrationAccounts } from '#/db/integrations.ts';
 import { readsWithCore, writesWithCore } from '#/orpc.ts';
-import { recordCheck } from '../accounts.ts';
+import { recordCheck } from '../health.ts';
 import { inOrder } from '../provider.ts';
 import { providerOf } from './index.ts';
 import { Account, checkInto, Into, metaKey, removeWebhookKeys, saveAccount } from '../store.ts';
@@ -18,7 +19,7 @@ import { askMeta } from './metaGraph.ts';
 import { queueMetaBackfill } from './metaFiles.ts';
 import { type Page, pagesOf, reasonOf, type RefusedPage } from './metaPages.ts';
 import { credentialsOf, FACEBOOK, FACEBOOK_SETTINGS, forgetConnection } from './metaConnection.ts';
-import { routeThroughRelay } from './metaRelay.ts';
+import { holdMetaRoutes, routeThroughRelay } from './metaRelay.ts';
 
 /** Core's event that a connection was added, changed, turned off or removed. */
 export const CONNECTION_CHANGED = 'core.integration.changed';
@@ -143,16 +144,29 @@ const connectionPages = async (orgId: string, connectionId: string) => {
   return askMeta(pagesOf(accessToken, { appId, appSecret }));
 };
 
-/**
- * Subscribes the connection's pages, only those in `pageIds` when it names some, and the
- * Instagram account linked to each. A page Meta refuses is left out and named in `refused`; only
- * when no page connects does it fail.
- */
-const subscribePages = async (orgId: string, connectionId: string, pageIds?: string[]) => {
+/** The connection's pages in `pageIds`, and those among them Meta refused to give. */
+const pickedPages = async (orgId: string, connectionId: string, pageIds: string[]) => {
   const found = await connectionPages(orgId, connectionId);
-  const picked = pageIds && new Set(pageIds);
-  const pages = picked ? found.pages.filter((page) => picked.has(page.id)) : found.pages;
-  const refused = picked ? found.refused.filter((page) => picked.has(page.pageId)) : found.refused;
+  const picked = new Set(pageIds);
+  const pages = found.pages.filter((page) => picked.has(page.id));
+  const refused = found.refused.filter((page) => picked.has(page.pageId));
+
+  return { pages, refused };
+};
+
+/**
+ * Subscribes the picked pages, and the Instagram account linked to each. A page Meta refuses is
+ * left out and named in `refused`; only when no page connects does it fail.
+ */
+const subscribePages = async (
+  tx: Tx,
+  orgId: string,
+  { pages, refused }: Awaited<ReturnType<typeof pickedPages>>,
+) => {
+  await holdMetaRoutes(
+    tx,
+    pages.flatMap(accountsOf).map((account) => account.webhookKey),
+  );
   const done = await subscribeEach(orgId, pages, refused);
 
   if (done.accounts.length === 0)
@@ -216,32 +230,26 @@ const pages = readsWithCore(
   }));
 
 /**
- * Connects the connection's pages (`subscribePages`): those in `pageIds`, or every one. Meta and
- * meta-relay are asked before the transaction opens. Each account records the connection, whose
- * app checks its webhooks. Pages connected before are refreshed and linked to it. Started from a
- * channel, the member picks the pages, and only they join it.
+ * Connects the pages the member picked (`subscribePages`). The relay routes stay locked until the
+ * webhook keys commit. Each account records the connection, whose app checks its webhooks. Pages
+ * connected before are refreshed and linked to it. Started from a channel, they join it.
  */
 const connect = writesWithCore(
   PERMISSIONS.integrationManage,
-  z
-    .object({
-      connectionId: z.string().min(1),
-      pageIds: z.array(z.string().min(1)).min(1).max(200).optional(),
-      ...Into,
-    })
-    .refine((input) => !input.channelId || input.pageIds, {
-      message: 'Pick the pages that join the channel',
-      path: ['pageIds'],
-    }),
+  z.object({
+    connectionId: z.string().min(1),
+    pageIds: z.array(z.string().min(1)).min(1, 'Pick the pages to connect').max(200),
+    ...Into,
+  }),
   async (member, input) => {
     await checkInto(member, input.channelId);
 
-    return subscribePages(member.orgId, input.connectionId, input.pageIds);
+    return pickedPages(member.orgId, input.connectionId, input.pageIds);
   },
 )
   .route({
     summary:
-      'Connect the Facebook pages you pick, or every page a connection may use, with their linked Instagram accounts, optionally to a channel; pages Meta refuses come back in refused',
+      'Connect the Facebook pages you pick, with their linked Instagram accounts, optionally to a channel; pages Meta refuses come back in refused',
   })
   .output(
     z.object({
@@ -251,10 +259,15 @@ const connect = writesWithCore(
       ),
     }),
   )
-  .handler(async ({ input, context: { tx, member, fromCore } }) => ({
-    accounts: await savePages(tx, member, input.connectionId, fromCore.accounts, input.channelId),
-    refused: fromCore.refused,
-  }));
+  .handler(async ({ input, context: { tx, member, afterCommit, fromCore } }) => {
+    afterCommit(() => reportSoon(member.orgId));
+    const { accounts, refused } = await subscribePages(tx, member.orgId, fromCore);
+
+    return {
+      accounts: await savePages(tx, member, input.connectionId, accounts, input.channelId),
+      refused,
+    };
+  });
 
 export const metaConnectProcedures = { connections, pages, connect };
 
@@ -266,36 +279,15 @@ const STOPPED: Record<string, string> = {
   disabled: 'was turned off',
 };
 
-/** What connects a connection's pages: a member signed in, signed in again, or turned it on. */
-const STARTED = new Set(['connected', 'active']);
-
-/**
- * Connects the pages of a connection a member signed in to, as that member, so they reach the
- * inbox without a second step. Core or Meta refusing is logged and leaves the pages for a member
- * to connect from Frontline.
- */
-const connectSignedIn = async (orgId: string, connectionId: string, userId: string) => {
-  try {
-    const { accounts } = await subscribePages(orgId, connectionId);
-
-    return (await withOrg(orgId, (tx) => savePages(tx, { orgId, userId }, connectionId, accounts)))
-      .length;
-  } catch (error) {
-    if (!(error instanceof ORPCError)) throw error;
-
-    logger.info({ orgId, connectionId, reason: error.message }, 'Facebook pages not connected');
-
-    return 0;
-  }
-};
-
 /** Stops the connection's pages and Instagram accounts. Resolves to how many stopped. */
 const stopConnection = async (orgId: string, connectionId: string, stopped: string) => {
   const rows = await withOrg(orgId, async (tx) => {
     const found = await tx
       .select()
       .from(integrationAccounts)
-      .where(eq(integrationAccounts.connectionId, connectionId));
+      .where(and(connectedAccount, eq(integrationAccounts.connectionId, connectionId)))
+      .orderBy(integrationAccounts.id)
+      .for('update');
 
     if (found.length)
       await removeWebhookKeys(
@@ -313,7 +305,7 @@ const stopConnection = async (orgId: string, connectionId: string, stopped: stri
         row,
         `Its Facebook connection in erxes ${stopped}: connect it again through erxes's Facebook connection`,
       );
-      await providerOf(row.provider).open(row).disconnect();
+      await withOrg(orgId, async (tx) => providerOf(row.provider).disconnect?.(tx, row));
     }),
   );
 
@@ -322,15 +314,14 @@ const stopConnection = async (orgId: string, connectionId: string, stopped: stri
 
 /**
  * Follows core's `core.integration.changed` for a Facebook connection: its app is read again on
- * next use. A member signing in, again, or turning it on connects its pages
- * (`connectSignedIn`). Once removed or turned off, its pages and Instagram accounts stop: their
- * webhook keys go, meta-relay stops routing them here, and they show broken until it is
- * connected again.
+ * next use. Signing in connects no page: a member picks them in Frontline. Once removed or turned
+ * off, its pages and Instagram accounts stop: their webhook keys go, meta-relay stops routing
+ * them here, and they show broken until it is connected again.
  */
 export const followConnection = async ({ organizationId: orgId, data }: DeliveredEvent) => {
   const changed = Changed.safeParse(data.payload);
 
-  if (!changed.success || changed.data.key !== FACEBOOK) return { connected: 0, stopped: 0 };
+  if (!changed.success || changed.data.key !== FACEBOOK) return { stopped: 0 };
 
   const { connectionId, change } = changed.data;
 
@@ -338,10 +329,5 @@ export const followConnection = async ({ organizationId: orgId, data }: Delivere
 
   const stopped = STOPPED[change];
 
-  if (stopped) return { connected: 0, stopped: await stopConnection(orgId, connectionId, stopped) };
-
-  if (STARTED.has(change) && data.actorType === 'user' && data.actorId)
-    return { connected: await connectSignedIn(orgId, connectionId, data.actorId), stopped: 0 };
-
-  return { connected: 0, stopped: 0 };
+  return { stopped: stopped ? await stopConnection(orgId, connectionId, stopped) : 0 };
 };

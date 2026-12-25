@@ -12,7 +12,18 @@ import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { tagsOf } from '~/shared/reference.ts';
 
-type Option = { value: string; label: string };
+/** A choice, with an optional `hint` shown muted beside it, such as what it already is. */
+type Option = { value: string; label: string; hint?: string };
+
+const OptionRow = ({ label, hint }: Option) =>
+  hint ? (
+    <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
+      <span className="truncate">{label}</span>
+      <span className="shrink-0 text-xs text-muted-foreground">{hint}</span>
+    </span>
+  ) : (
+    label
+  );
 
 /** How long typing in a picker's search pauses before the search goes to the API. */
 export const SEARCH_PAUSE_MS = 250;
@@ -45,31 +56,40 @@ export const PickerField = ({
   loading?: boolean;
   error?: Error | null;
   onSearchChange?: (search: string) => void;
-}) => (
-  <Popover>
-    <RecordTableInlineCell.Trigger variant="field" empty={value.length === 0}>
-      {value.length === 0 ? (
-        <span className="truncate text-muted-foreground">{placeholder}</span>
-      ) : (
-        display
-      )}
-    </RecordTableInlineCell.Trigger>
-    <RecordTableInlineCell.Content>
-      <EntityPicker
-        items={options}
-        itemKey={(option) => ({ id: option.value, label: option.label })}
-        value={value}
-        onValueChange={onValueChange}
-        multiple={multiple}
-        noneLabel={noneLabel}
-        loading={loading}
-        error={error}
-        onSearchChange={onSearchChange}
-        searchPlaceholder={label}
-      />
-    </RecordTableInlineCell.Content>
-  </Popover>
-);
+}) => {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <RecordTableInlineCell.Trigger variant="field" empty={value.length === 0}>
+        {value.length === 0 ? (
+          <span className="truncate text-foreground">{placeholder}</span>
+        ) : (
+          display
+        )}
+      </RecordTableInlineCell.Trigger>
+      <RecordTableInlineCell.Content>
+        <EntityPicker
+          items={options}
+          itemKey={(option) => ({ id: option.value, label: option.label })}
+          renderItem={(option) => <OptionRow {...option} />}
+          value={value}
+          onValueChange={(ids) => {
+            onValueChange(ids);
+
+            if (!multiple) setOpen(false);
+          }}
+          multiple={multiple}
+          noneLabel={noneLabel}
+          loading={loading}
+          error={error}
+          onSearchChange={onSearchChange}
+          searchPlaceholder={label}
+        />
+      </RecordTableInlineCell.Content>
+    </Popover>
+  );
+};
 
 type RowOption<V extends string> = { value: V; label: string; icon: ReactNode };
 

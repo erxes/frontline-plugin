@@ -73,7 +73,7 @@ export const CALL_SERVICE_CARDS = cardsOf(
             row.served,
             row.breached,
             row.calledBack,
-            shareOf(row.served, row.offered),
+            { share: row.offered ? row.served / row.offered : null },
           ],
         })),
       })),

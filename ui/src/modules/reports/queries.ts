@@ -1,37 +1,29 @@
-import { useQuery } from '@tanstack/react-query';
+import { hashKey, type QueryKey, useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { z } from 'zod';
+import { minuteEnd } from './period.ts';
 import { orpc } from '~/orpc.ts';
 import { channelsQuery, choicesQuery, integrationsQuery } from '~/shared/reference.ts';
 import { usePeriod } from './Tile.tsx';
 import { usePick } from './TilePick.tsx';
 
-const ReportInput = z.object({ from: z.date(), to: z.date(), filter: z.string().optional() });
+/** Keep a rolling range on one key. Only successful reports advance automatically. */
+export const live = <Input extends { to: Date }>(input: Input) => {
+  const rolling = input.to.getTime() === minuteEnd();
 
-type ReportInput = z.infer<typeof ReportInput>;
-
-/** The input in an oRPC query key, `[path, { input }]`. */
-const LastKey = z.tuple([z.unknown(), z.object({ input: ReportInput })]);
-
-/**
- * The report over `input`. A tile or card keeps its numbers while the next minute loads, and
- * shows the skeleton for a new period, day or filter. Tiles that tick a few seconds apart share
- * the fetch.
- */
-export const live = <Input extends ReportInput>(input: Input) => ({
-  input,
-  staleTime: 30_000,
-  placeholderData: <Data>(previous: Data | undefined, last?: { queryKey: unknown }) => {
-    const key = LastKey.safeParse(last?.queryKey);
-
-    const same =
-      key.success &&
-      key.data[1].input.from.getTime() === input.from.getTime() &&
-      key.data[1].input.filter === input.filter;
-
-    return same ? previous : undefined;
-  },
-});
+  return {
+    input,
+    staleTime: 30_000,
+    retry: false,
+    retryOnMount: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    ...(rolling && {
+      queryKeyHashFn: ([path]: QueryKey) => hashKey([path, { ...input, to: undefined }]),
+      refetchInterval: (query: { state: { status: string } }) =>
+        query.state.status === 'success' ? 60_000 : false,
+    }),
+  };
+};
 
 /** A filter keeping the rows whose `path` is `id`, or none without one. */
 const only = (path: string, id: string | null) =>

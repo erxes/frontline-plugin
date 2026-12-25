@@ -23,7 +23,7 @@ export interface InboundMessage {
   /** The provider's id for the message, so a repeated delivery adds nothing. */
   messageId: string;
   /** The customer who wrote it, by their id at the provider, and their email if it has one. */
-  author: { externalId: string; name?: string; email?: string };
+  author: { externalId: string; name?: string; email?: string; phone?: string };
   text: string;
   /** What only the provider's own code reads back, such as a mail's subject. */
   providerData?: Record<string, unknown>;
@@ -35,10 +35,14 @@ export interface InboundMessage {
   /** The manifest event automations start from, published with the message when it is new. */
   event?: string;
   /**
-   * The customer's own words in a direct chat, which the integration's core agent answers when it
-   * has one: not a tap on a button, a quick reply, a file alone or a comment on a post.
+   * The customer's own words or a tapped button in a direct chat, which the integration's core
+   * agent answers when it has one: not a file alone or a comment on a post.
    */
   forAgent?: boolean;
+  /** The payload of the button or quick reply tapped; an automation that offered it answers. */
+  tapped?: string;
+  /** Claim context once with a new message. Only an active agent needs to load its text. */
+  agentContext?: (tx: Tx, integrationId: string) => Promise<(() => Promise<string>) | undefined>;
   /**
    * The team's own message to the customer, written outside erxes (such as Meta Business Suite):
    * kept as already sent, ending the customer's wait, and not heard as the customer's.
@@ -51,6 +55,8 @@ export interface InboundMessage {
    * that moment, and nothing is announced, answered or started for it.
    */
   sentAt?: Date;
+  /** Original time of a live message, which still triggers inbox activity. */
+  occurredAt?: Date;
 }
 
 /** A file in a message the provider holds: read only to keep it. */
@@ -72,6 +78,8 @@ export interface InboundReaction {
 
 /** What one account's webhook events carry. */
 interface Inbound {
+  /** Runs after every entry in the delivery passed signature verification. */
+  beforeMessages?: () => Promise<void>;
   messages: InboundMessage[];
   reactions: InboundReaction[];
 }
@@ -92,6 +100,7 @@ export interface OutboundReaction {
 
 /** A reply the inbox sends through an account. */
 export interface OutboundMessage {
+  messageId: string;
   /** The conversation's id at the provider. */
   threadId: string;
   /** The customer's id at the provider: for mail, their address. */
@@ -146,8 +155,8 @@ interface ProviderSpec<Config, Secret> {
     everyMs: number;
     show: (account: OpenAccount<Config, Secret>, threadId: string) => Promise<unknown>;
   };
-  /** Stops the provider sending events for an account that is being removed. */
-  disconnect?: (account: OpenAccount<Config, Secret>) => Promise<void>;
+  /** Relay routes can be removed by id even after the account's credentials are gone. */
+  disconnect?: (tx: Tx, row: AccountRow) => Promise<void>;
   /**
    * Points the provider's events at frontline again, as connecting did, for an account whose
    * webhook stopped. `webhookKey` is the key its deliveries name it by.
@@ -179,6 +188,7 @@ export interface Person {
  */
 export const defineProvider = <Config, Secret>(spec: ProviderSpec<Config, Secret>) => ({
   name: spec.name,
+  disconnect: spec.disconnect,
   open: (row: AccountRow) => {
     const { react, typing, repair, history, pictureOf } = spec;
 
@@ -196,9 +206,6 @@ export const defineProvider = <Config, Secret>(spec: ProviderSpec<Config, Secret
       typing: typing && {
         everyMs: typing.everyMs,
         show: (threadId: string) => typing.show(account, threadId),
-      },
-      disconnect: async () => {
-        await spec.disconnect?.(account);
       },
       repair: async (webhookKey: string | null) => {
         await repair?.(account, webhookKey);
@@ -224,6 +231,12 @@ export const inOrder = <T, R>(items: T[], step: (item: T) => Promise<R>) =>
  * account is broken until a repair or a new connect, so a reply fails at once rather than retry.
  */
 export class AccountRefused extends Error {}
+
+/** A send the provider may already have accepted. A member must decide whether to try again. */
+export class SendUnconfirmed extends Error {}
+
+/** A definite refusal that retrying the same request cannot fix. */
+export class SendRejected extends Error {}
 
 /**
  * Sends a reply's `parts` one at a time, in order, and resolves to the provider's id of each. It

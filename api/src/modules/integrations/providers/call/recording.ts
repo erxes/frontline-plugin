@@ -1,9 +1,9 @@
 import type { PluginJobDelivery } from '@erxes/core-contract';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { withOrg } from '#/db/client.ts';
 import { callLegs, calls } from '#/db/calls.ts';
-import { integrationAccounts } from '#/db/integrations.ts';
+import { connectedAccount, integrationAccounts } from '#/db/integrations.ts';
 import { storeFile } from '#/modules/files.ts';
 import { call, callpro, pbxOf } from './call.ts';
 import { downloadCallProRecording } from './callpro.ts';
@@ -64,35 +64,31 @@ const recordingFrom = async (found: {
 export const copyRecording = async (job: PluginJobDelivery) => {
   const { callId } = Payload.parse(job.payload);
 
-  const found = await withOrg(job.orgId, async (tx) => {
-    const [row] = await tx
-      .select({
-        recording: calls.recording,
-        recordingFile: calls.recordingFile,
-        callKey: calls.callKey,
-        account: integrationAccounts,
-      })
+  const [found] = await withOrg(job.orgId, (tx) =>
+    tx
+      .select({ account: integrationAccounts })
       .from(calls)
       .innerJoin(integrationAccounts, eq(integrationAccounts.id, calls.accountId))
-      .where(eq(calls.id, callId));
+      .where(and(connectedAccount, eq(calls.id, callId))),
+  );
+
+  if (!found) return;
+
+  // updateCall holds the connection and the call against disconnects and duplicate jobs.
+  await updateCall(found.account, callId, async (tx, row) => {
+    if (row.recording) return {};
 
     const legs = await tx
       .select({ cdr: callLegs.cdr })
       .from(callLegs)
       .where(eq(callLegs.callId, callId));
 
-    return row && { ...row, legs: legs.map((leg) => leg.cdr) };
+    const file = await recordingFrom({
+      ...row,
+      account: found.account,
+      legs: legs.map((leg) => leg.cdr),
+    });
+
+    return file ? { recording: await storeFile(job.orgId, file), recordingFile: null } : {};
   });
-
-  if (!found || found.recording) return;
-
-  const file = await recordingFrom(found);
-
-  if (!file) return;
-
-  const recording = await storeFile(job.orgId, file);
-
-  await updateCall(found.account, callId, () =>
-    Promise.resolve({ recording, recordingFile: null }),
-  );
 };

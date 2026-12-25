@@ -8,6 +8,7 @@ import {
   IconGitBranch,
   IconLabelFilled,
   IconProgressCheck,
+  IconTag,
   IconUser,
   IconUserCircle,
 } from '@tabler/icons-react';
@@ -25,6 +26,7 @@ import {
   TicketName,
   useTicketActions,
 } from './TicketCells.tsx';
+import { TicketTagCell } from './TicketLinks.tsx';
 import { SlaBadge } from './SlaBadge.tsx';
 import {
   type TicketRow,
@@ -93,7 +95,12 @@ const useColumns = (): RecordTableColumnDef<TicketRow>[] => {
     column('assignee', t('assignee', 'Assignee'), IconUser, 200, (ticket) => (
       <AssigneeCell ticket={ticket} act={act} />
     )),
-    column('sla', t('sla', 'SLA'), IconAlarm, 180, (ticket) => (
+    column('tags', t('tags', 'Tags'), IconTag, 180, (ticket) => (
+      <RecordTableInlineCell>
+        <TicketTagCell ticket={ticket} act={act} />
+      </RecordTableInlineCell>
+    )),
+    column('sla', t('sla', 'SLA'), IconAlarm, 240, (ticket) => (
       <RecordTableInlineCell>
         <SlaBadge ticket={ticket} />
       </RecordTableInlineCell>

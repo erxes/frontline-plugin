@@ -8,7 +8,7 @@ import {
   IconTrash,
   IconX,
 } from '@tabler/icons-react';
-import { Badge, buttonVariants } from 'erxes-ui';
+import { Badge, buttonVariants, cn } from 'erxes-ui';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
@@ -35,11 +35,12 @@ export const StatusBadge = ({ status }: { status: SurveyStatus }) => (
   <Badge variant={badges[status]}>{useStatusNames()[status]}</Badge>
 );
 
-/** The title opens the survey's own page. */
-export const SurveyTitle = ({ survey }: { survey: Pick<Survey, 'id' | 'title'> }) => (
+/** The title opens the survey's own page. Its text is its whole accessible name. */
+export const SurveyTitle = ({ survey, className }: { survey: Survey; className?: string }) => (
   <Link
     to={surveyPath(survey.id)}
-    className={buttonVariants({ variant: 'ghost', className: 'min-w-0 justify-start' })}
+    title={survey.title}
+    className={cn(buttonVariants({ variant: 'ghost' }), 'min-w-0 justify-start', className)}
   >
     <span className="truncate">{survey.title}</span>
   </Link>

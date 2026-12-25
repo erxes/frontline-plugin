@@ -87,7 +87,7 @@ const TopicCard = ({ topic }: { topic: Topic }) => {
       <span className="flex items-center gap-2">
         <Link
           to={topicPath(topic.id, 'articles')}
-          className="flex-1 truncate font-medium after:absolute after:inset-0 focus-visible:outline-hidden"
+          className="min-w-0 flex-1 font-medium wrap-anywhere after:absolute after:inset-0 focus-visible:outline-hidden"
         >
           {topic.title}
         </Link>

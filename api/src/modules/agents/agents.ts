@@ -1,6 +1,7 @@
+import { createHash } from 'node:crypto';
 import { AssistantModelId, AssistantProvider } from '@erxes/core-contract';
 import { ORPCError } from '@orpc/server';
-import { asc, eq, getTableColumns, sql } from 'drizzle-orm';
+import { asc, count, eq, getTableColumns, sql } from 'drizzle-orm';
 import { createSelectSchema } from 'drizzle-zod';
 import { z } from 'zod';
 import { PERMISSIONS } from '#/permissions.ts';
@@ -23,7 +24,7 @@ const {
 /** An agent as pickers and the list show it: without what it is told. */
 const ListedAgent = createSelectSchema(agents)
   .omit({ orgId: true, carriedAt: true, instructions: true })
-  .extend({ integrationCount: z.number(), knowledgeCount: z.number() });
+  .extend({ integrationCount: z.number(), autopilotCount: z.number(), knowledgeCount: z.number() });
 
 const Agent = createSelectSchema(agents)
   .omit({ orgId: true, carriedAt: true })
@@ -53,28 +54,59 @@ export const agentById = async (tx: Tx, id: string) => {
   return { ...agent, knowledge: await knowledgeOf(tx, id) };
 };
 
+/** Hold the agent through assignment so web search and new attachments can't race the review. */
+export const sourcesOf = async (tx: Tx, id: string) => {
+  const [agent] = await tx
+    .select({ name: agents.name, web: agents.web })
+    .from(agents)
+    .where(eq(agents.id, id))
+    .for('update');
+
+  if (!agent) throw new ORPCError('NOT_FOUND', { message: 'No such agent' });
+  const sources = await knowledgeOf(tx, id);
+
+  const reviewed = createHash('sha256')
+    .update(JSON.stringify([id, agent, sources]))
+    .digest('base64url');
+
+  return { ...agent, sources: sources.map((source) => source.title), reviewed };
+};
+
 /**
- * Every agent, oldest first, with how many active integrations it answers and how much it may look up.
- * Whoever may pick one for an integration reads them.
+ * Every agent, oldest first, with how many active integrations it answers, how many of those on
+ * autopilot, and how much it may look up. Whoever may pick one for an integration reads them.
  */
 const list = reads([PERMISSIONS.channelView, PERMISSIONS.integrationView])
   .route({ summary: "List the organisation's customer agents, oldest first" })
   .input(z.object({}))
   .output(z.array(ListedAgent))
-  .handler(({ context: { tx } }) =>
-    tx
+  .handler(({ context: { tx } }) => {
+    const answered = tx
+      .select({
+        agentId: integrations.agentId,
+        all: count().as('all_count'),
+        autopilot: sql<number>`count(*) filter (where ${integrations.agentMode} = 'autopilot')`
+          .mapWith(Number)
+          .as('autopilot_count'),
+      })
+      .from(integrations)
+      .where(eq(integrations.isActive, true))
+      .groupBy(integrations.agentId)
+      .as('answered');
+
+    return tx
       .select({
         ...listColumns,
-        integrationCount: sql<number>`(
-          select count(*)::int from ${integrations} answered where answered.agent_id = ${agents}.id and answered.is_active
-        )`,
+        integrationCount: sql<number>`coalesce(${answered.all}, 0)::int`,
+        autopilotCount: sql<number>`coalesce(${answered.autopilot}, 0)::int`,
         knowledgeCount: sql<number>`(
           select count(*)::int from ${agentKnowledge} known where known.agent_id = ${agents}.id
         )`,
       })
       .from(agents)
-      .orderBy(asc(agents.createdAt), asc(agents.id)),
-  );
+      .leftJoin(answered, eq(answered.agentId, agents.id))
+      .orderBy(asc(agents.createdAt), asc(agents.id));
+  });
 
 const get = reads(PERMISSIONS.integrationView)
   .route({ summary: 'Get one customer agent with its instructions and what it may look up' })

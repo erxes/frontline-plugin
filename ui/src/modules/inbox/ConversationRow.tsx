@@ -1,22 +1,19 @@
-import {
-  Checkbox,
-  cn,
-  type CustomerContact,
-  customerTitle,
-  type RecordList,
-  RelativeDateDisplay,
-} from 'erxes-ui';
+import { botText } from '@frontline/api/messenger/links';
+import { Checkbox, cn, type CustomerContact, type RecordList, Tooltip, useFormat } from 'erxes-ui';
 import { IconBrandFacebook } from '@tabler/icons-react';
-import type { KeyboardEvent } from 'react';
+import type { KeyboardEvent, ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
-import { MemberAvatar, PersonAvatar } from '~/shared/Person.tsx';
-import { KindIcon } from '~/shared/kinds.tsx';
+import { CallPreview } from '@/calls/CallFields.tsx';
+import { MemberAvatarPicker } from '~/shared/MemberPicker.tsx';
+import { PersonAvatar, useMember } from '~/shared/Person.tsx';
+import { sourceTint, SourceMark } from '~/shared/kinds.tsx';
 import type { usePrefetch } from '~/shared/prefetch.ts';
 import { useFacebookPost } from './facebookPost.ts';
-import { useManyChannels } from '~/shared/channelField.ts';
+import { useAssign } from './changes.ts';
+import { useConversationName, useSource } from './ConversationIdentity.tsx';
 import type { Conversation } from './queries.ts';
-import { ReplyStateIcon, replyStateOf, useReplyStateText } from './ReplyDue.tsx';
-import { TagDot, usePickedTags } from './TagDot.tsx';
+import { isIdle, RowTitle } from './ReplyDue.tsx';
+import { RowTags } from './TagDot.tsx';
 
 /** The list's row buttons carry the conversation's id, so the keys can move the focus between them. */
 export const ROW = 'data-conversation-id';
@@ -26,12 +23,14 @@ export const ROW = 'data-conversation-id';
  * checkbox for the bar's bulk actions.
  */
 const Pick = ({
+  kind,
   name,
   avatarUrl,
   picked,
   picking,
   onToggle,
 }: {
+  kind: string;
   name: string;
   avatarUrl?: string | null;
   picked: boolean;
@@ -42,9 +41,19 @@ const Pick = ({
   const { t } = useTranslation('frontline');
 
   return (
-    <span className="relative mt-2.5 grid size-8 shrink-0 place-items-center">
-      <span className={picking ? 'opacity-0' : 'group-hover:opacity-0'}>
-        <PersonAvatar name={name} src={avatarUrl} />
+    <span className="relative mt-3 grid size-9 shrink-0 place-items-center">
+      <span
+        className={
+          picking ? 'opacity-0' : 'group-hover:opacity-0 group-has-focus-visible:opacity-0'
+        }
+      >
+        <PersonAvatar
+          name={name}
+          src={avatarUrl}
+          size="lg"
+          className="size-9"
+          fallbackClassName={sourceTint(kind)}
+        />
       </span>
       <Checkbox
         aria-label={t('select-name', 'Select {{name}}', { name })}
@@ -52,7 +61,7 @@ const Pick = ({
         onCheckedChange={onToggle}
         className={cn(
           'absolute',
-          !picking && 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100',
+          !picking && 'opacity-0 group-hover:opacity-100 group-has-focus-visible:opacity-100',
         )}
       />
     </span>
@@ -76,25 +85,32 @@ const usePreview = ({ content, attachmentType }: Conversation) => {
   return t('preview-file', 'File');
 };
 
-/** How many tag dots a row shows before the rest count as +N. */
-const ROW_TAGS = 3;
-
-/** The conversation's tags as coloured dots beside its preview, each named on hover. */
-const RowTags = ({ tagIds }: { tagIds: string[] }) => {
-  const tags = usePickedTags(tagIds).filter((tag) => tag.colorCode);
-
-  if (tags.length === 0) return null;
-
-  const names = tags.map((tag) => tag.name).join(', ');
-  const rest = tags.length - ROW_TAGS;
+/** Reserve the end of the source line for the separate assignment button. */
+const RowSource = ({
+  conversation,
+  source,
+  others,
+}: {
+  conversation: Conversation;
+  source: ReturnType<typeof useSource>;
+  others: number;
+}) => {
+  const { t } = useTranslation('frontline');
+  const { name } = useMember(conversation.assigneeId);
 
   return (
-    <span title={names} className="flex shrink-0 items-center gap-0.5">
-      {tags.slice(0, ROW_TAGS).map((tag) => (
-        <TagDot key={tag.id} color={tag.colorCode} />
-      ))}
-      {rest > 0 && <span className="text-xs text-muted-foreground">+{rest}</span>}
-      <span className="sr-only">{names}</span>
+    <span
+      className={cn(
+        'mt-1 -ml-12 flex min-w-0 items-center gap-2 text-xs text-muted-foreground @max-[15rem]:flex-wrap @max-[15rem]:pr-0',
+        others === 0 ? 'pr-8' : others === 1 ? 'pr-11' : 'pr-16',
+      )}
+    >
+      <SourceMark kind={conversation.kind} label={source.short} />
+      <span className="min-w-0 flex-1 truncate @max-[15rem]:basis-full">{source.account}</span>
+      <RowTags tagIds={conversation.tagIds} />
+      {name && (
+        <span className="sr-only">{t('assigned-to', 'Assigned to {{name}}', { name })}</span>
+      )}
     </span>
   );
 };
@@ -142,85 +158,37 @@ const FacebookPostContext = ({ conversation }: { conversation: Conversation }) =
   );
 };
 
-/**
- * The row's text on three lines, each kept to one line however long: the customer's name, bold
- * while unread, with a clock while they wait on a reply (red once it is overdue) and the time at
- * the end; the last message, with the
- * unread dot; and where it came from, the integration's mark and the channel, with its tags and
- * assignee. A read row's name and preview step back, so the unread ones stand out in a long list.
- */
-const Summary = ({
-  conversation,
-  name,
-  now,
-}: {
-  conversation: Conversation;
-  name: string;
-  now: number;
-}) => {
+const Preview = ({ conversation }: { conversation: Conversation }) => {
   const { t } = useTranslation('frontline');
   const unread = !conversation.isRead;
-  const state = replyStateOf(conversation, now);
-  const stateText = useReplyStateText();
   const preview = usePreview(conversation);
-  const manyChannels = useManyChannels();
+  const { callDirection, callStatus, missedCallCount } = conversation;
 
   return (
-    <>
-      <span className="flex min-w-0 items-center gap-1.5">
-        <span
-          className={cn(
-            'min-w-0 flex-1 truncate text-sm',
-            unread ? 'font-semibold text-foreground' : 'font-medium text-foreground/80',
-          )}
-        >
-          {name}
-        </span>
-        {state && <ReplyStateIcon state={state} label={stateText(state, conversation, now)} />}
-        <span
-          className={cn(
-            'shrink-0 text-xs tabular-nums',
-            state === 'overdue' && 'font-medium text-destructive-text',
-            state && state !== 'overdue' && 'font-medium text-warning-text',
-            !state && unread && 'font-medium text-primary-text',
-            !state && !unread && 'text-muted-foreground',
-          )}
-        >
-          <RelativeDateDisplay.Value value={conversation.lastMessageAt.toISOString()} />
-        </span>
-      </span>
-      <span className="flex min-w-0 items-center gap-2">
+    <span className="flex min-h-5 min-w-0 items-center gap-2">
+      {callDirection && callStatus ? (
+        <CallPreview direction={callDirection} status={callStatus} />
+      ) : (
         <span
           className={cn(
             'min-w-0 flex-1 truncate text-sm',
             unread ? 'text-foreground' : 'text-muted-foreground',
           )}
         >
-          {preview}
+          {conversation.customerRespondedLast ? preview : botText(preview, (_, label) => label)}
         </span>
-        {unread && (
-          <span className="size-2 shrink-0 rounded-full bg-primary">
-            <span className="sr-only">{t('unread', 'Unread')}</span>
-          </span>
-        )}
-      </span>
-      {conversation.kind === 'facebook-post' && <FacebookPostContext conversation={conversation} />}
-      <span className="flex h-4 min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-        <KindIcon kind={conversation.kind} className="size-3.5 shrink-0" />
-        {/* A member in one channel sees the integration; in several, which channel it came through. */}
-        <span className="min-w-0 flex-1 truncate leading-4">
-          {manyChannels ? conversation.channelName : conversation.integrationName}
+      )}
+      {missedCallCount !== null && missedCallCount > 1 && (
+        <span className="shrink-0 text-xs font-medium text-destructive-text tabular-nums">
+          ×{missedCallCount}
         </span>
-        {manyChannels && <span className="sr-only">{conversation.integrationName}</span>}
-        <RowTags tagIds={conversation.tagIds} />
-        {conversation.assigneeId && (
-          <MemberAvatar
-            id={conversation.assigneeId}
-            label={(assignee) => t('assigned-to', 'Assigned to {{name}}', { name: assignee })}
-          />
-        )}
-      </span>
-    </>
+      )}
+      {unread && (
+        <span className="size-2 shrink-0 rounded-full bg-primary">
+          <span className="sr-only">{t('unread', 'Unread')}</span>
+        </span>
+      )}
+    </span>
   );
 };
 
@@ -230,9 +198,45 @@ export type RowHandlers = {
   /** The time to the minute, so a row knows how long its customer has waited. */
   now: number;
   selection: ReturnType<typeof RecordList.useSelection>;
+  picking: boolean;
   select: (conversation: Conversation) => void;
   prefetch: ReturnType<typeof usePrefetch<Conversation>>;
   onKeyDown: (event: KeyboardEvent) => void;
+};
+
+/** The full names and idle time stay available on focus even in a narrow list. */
+const RowTip = ({
+  name,
+  source,
+  idleSince,
+  children,
+}: {
+  name: string;
+  source: string;
+  idleSince?: Date;
+  children: ReactElement;
+}) => {
+  const { t } = useTranslation('frontline');
+  const format = useFormat();
+
+  return (
+    <Tooltip.Provider>
+      <Tooltip>
+        <Tooltip.Trigger render={children} />
+        <Tooltip.Content side="right" className="max-w-64 break-words">
+          <span className="block font-medium">{name}</span>
+          {source}
+          {idleSince && (
+            <span className="block">
+              {t('idle-since', 'Idle · Last public message {{when}}', {
+                when: format.dateTime(idleSince),
+              })}
+            </span>
+          )}
+        </Tooltip.Content>
+      </Tooltip>
+    </Tooltip.Provider>
+  );
 };
 
 /**
@@ -242,47 +246,76 @@ export type RowHandlers = {
 export const ConversationRow = ({
   conversation,
   customer,
-  handlers: { openId, now, selection, select, prefetch, onKeyDown },
+  handlers: { openId, now, selection, picking, select, prefetch, onKeyDown },
 }: {
   conversation: Conversation;
   customer: CustomerContact | undefined;
   handlers: RowHandlers;
 }) => {
   const { t } = useTranslation('frontline');
-  const name = (customer && customerTitle(customer)) || t('visitor', 'Visitor');
+  const name = useConversationName(conversation, customer);
   const open = openId === conversation.id;
   const picked = selection.has(conversation.id);
+  const assign = useAssign();
+  const source = useSource(conversation);
+  const others = conversation.participantIds.filter((id) => id !== conversation.assigneeId);
 
   return (
     // Inset rounded rows with a gap of their own, not a rule under each: the open one is a filled
     // card with the primary edge, and the keys' focus rings the whole row.
     <div
       className={cn(
-        'group relative mx-2 my-px flex items-start gap-3 rounded-lg px-2.5 transition-colors hover:bg-accent/60',
+        'group @container relative mx-2 my-px flex items-start gap-3 rounded-lg px-2.5 transition-colors hover:bg-accent/60',
         'has-focus-visible:ring-2 has-focus-visible:ring-ring',
-        (open || picked) && 'bg-accent hover:bg-accent',
+        open && 'bg-accent hover:bg-accent',
+        picked && 'bg-primary/10 hover:bg-primary/10',
         open &&
           'before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-primary',
       )}
     >
       <Pick
+        kind={conversation.kind}
         name={name}
         avatarUrl={customer?.avatarUrl}
         picked={picked}
-        picking={selection.ids.length > 0}
+        picking={picking}
         onToggle={() => selection.toggle(conversation.id)}
       />
-      <button
-        type="button"
-        {...{ [ROW]: conversation.id }}
-        aria-current={open ? 'true' : undefined}
-        onClick={() => select(conversation)}
-        {...prefetch(conversation)}
-        onKeyDown={onKeyDown}
-        className="flex min-w-0 flex-1 flex-col gap-1 py-2.5 text-left outline-none"
+      <RowTip
+        name={name}
+        source={source.full}
+        idleSince={isIdle(conversation, now) ? conversation.lastMessageAt : undefined}
       >
-        <Summary conversation={conversation} name={name} now={now} />
-      </button>
+        <button
+          type="button"
+          {...{ [ROW]: conversation.id }}
+          aria-current={open ? 'true' : undefined}
+          onClick={() => select(conversation)}
+          {...prefetch(conversation)}
+          onKeyDown={onKeyDown}
+          className="flex min-w-0 flex-1 flex-col gap-1 py-2.5 text-left outline-none @max-[15rem]:pb-9"
+        >
+          <RowTitle conversation={conversation} name={name} now={now} />
+          <Preview conversation={conversation} />
+          {conversation.kind === 'facebook-post' && (
+            <FacebookPostContext conversation={conversation} />
+          )}
+          <RowSource conversation={conversation} source={source} others={others.length} />
+        </button>
+      </RowTip>
+      <span className="absolute right-2 bottom-1.5">
+        <MemberAvatarPicker
+          value={conversation.assigneeId}
+          participants={others}
+          onValueChange={(assigneeId) => assign.mutate({ ids: [conversation.id], assigneeId })}
+          noneLabel={t('unassigned', 'Unassigned')}
+          label={(assignee) =>
+            assignee
+              ? t('assigned-to', 'Assigned to {{name}}', { name: assignee })
+              : t('unassigned', 'Unassigned')
+          }
+        />
+      </span>
     </div>
   );
 };

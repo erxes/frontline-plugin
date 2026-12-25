@@ -80,7 +80,12 @@ describe('a private reply that is not sent', () => {
     [100, 'meta_refused'],
   ])('says why when Meta refuses with %i: %s, and never asks again', async (metaCode, code) => {
     const orgId = `org-pr-code-${metaCode}`;
-    const { calls, reply } = await commented(orgId, 'facebook', () => metaRefusal(metaCode, 33));
+
+    const { calls, reply, owner, conversationId, commentId } = await commented(
+      orgId,
+      'facebook',
+      () => metaRefusal(metaCode, 33),
+    );
 
     const refusal = {
       ...NOT_SENT,
@@ -91,6 +96,12 @@ describe('a private reply that is not sent', () => {
 
     expect(await reply('Here', 'key-1')).toEqual(refusal);
     expect(await reply('Here', 'key-2')).toEqual(refusal);
+    const source = await owner.conversations.messages.list({ conversationId });
+    expect(source.messages.find((item) => item.externalId === commentId)).toMatchObject({
+      privateStatus: 'refused',
+      privateRefusal: code,
+      privateConversationId: null,
+    });
     expect(privateReplies(calls)).toHaveLength(1);
     expect(await heldFor(orgId)).toEqual([
       {
@@ -145,7 +156,10 @@ describe('a private reply that is not sent', () => {
 
     refusing = false;
 
-    const { accounts } = await owner.integrations.meta.connect({ connectionId: 'fb-conn' });
+    const { accounts } = await owner.integrations.meta.connect({
+      connectionId: 'fb-conn',
+      pageIds: ['page-1'],
+    });
 
     expect(accounts).toContainEqual(expect.objectContaining({ id: account.id, status: 'healthy' }));
     expect(await reply('Here', 'key-2')).toMatchObject({ sent: true, metaMessageId: 'm_late' });
@@ -165,6 +179,7 @@ describe('a private reply that is not sent', () => {
     ],
     ['answers 503', () => Response.json({ error: { message: 'Try later' } }, { status: 503 })],
     ['gives the message no id', () => ({ recipient_id: 'psid-7' })],
+    ['gives the message a blank id', () => ({ message_id: ' ', recipient_id: 'psid-7' })],
   ])('is uncertain, and never sent again, when Meta %s', async (how, answer) => {
     const orgId = `org-pr-unknown-${how.replaceAll(' ', '-')}`;
     let asks = 0;

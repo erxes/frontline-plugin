@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vite-plus/test';
 import { z } from 'zod';
 import { SEND_ATTEMPTS } from '#/core.ts';
 import { asked } from './standIns.ts';
+import { fakePbx, PBX } from '../../calls/__tests__/pbx.ts';
 import { answeredBy } from '#/test/agents.ts';
 import {
   channelFor,
@@ -13,6 +14,7 @@ import {
   runQueued,
   serve,
   signedByMeta,
+  telegramApi,
 } from './fakes.ts';
 import { messagingWith, said } from './metaMessaging.ts';
 
@@ -74,7 +76,7 @@ const template = (payload: Record<string, unknown>) => ({
 });
 
 describe('a page’s agent', () => {
-  it('gets the customer’s own text, and answers it with each block in Meta’s own form', async () => {
+  it('gets the customer’s own text and taps, and answers it with each block in Meta’s own form', async () => {
     const calls = fakeProviders(graphApi);
     const owner = await withAgent('org-fb-agent-a', 'facebook');
     // A text, a photo and the page's echo; then a quick reply, a tapped button and a reaction.
@@ -105,6 +107,8 @@ describe('a page’s agent', () => {
         text: 'Do you ship to Darkhan?',
         requestId: messages.find((message) => message.externalId === 'm_first')?.id,
       },
+      expect.objectContaining({ text: 'Size 40' }),
+      expect.objectContaining({ text: 'Menu' }),
     ]);
 
     const boots = {
@@ -169,7 +173,7 @@ describe('a page’s agent', () => {
     await owner.conversations.messages.create({ conversationId: id, content: 'I can help.' });
     await runQueued();
     await messaging('page', 'page-1', [said('psid-1', 'page-1', 'm_later', { text: 'Thanks!' })]);
-    expect(agentGot(id)).toHaveLength(1);
+    expect(agentGot(id)).toHaveLength(3);
 
     // An agent answers no comments, and no kind of integration but these.
     const comments = fixture('meta-feed.json');
@@ -180,8 +184,12 @@ describe('a page’s agent', () => {
     ).toEqual([]);
 
     // An agent answers any chat or mailbox, but no phone line.
-    const telegram = await channelFor('org-fb-agent-a', 'telegram', 'account-tg');
-    const phone = await channelFor('org-fb-agent-a', 'call', 'account-call');
+    fakeProviders(telegramApi);
+    const bot = await owner.integrations.telegram.connect({ token: '777:good-token-abc' });
+    const telegram = await channelFor('org-fb-agent-a', 'telegram', bot.id);
+    fakePbx();
+    const pbx = await owner.integrations.call.connect(PBX);
+    const phone = await channelFor('org-fb-agent-a', 'call', pbx.id);
 
     const agentId = await answeredBy(owner, telegram.id);
 
@@ -211,6 +219,7 @@ describe('a page’s agent', () => {
       '### Felt boots',
       '**Yes**, in _two_ sizes:',
       '- 39\n- 40',
+      '| Size | Price |\n|---|---|\n| 39 | 90,000₮ |\n| 40 | 95,000₮ |',
       '1. Pick a size\n2. Pay at [our shop](https://shop.example.com/pay)',
       'Use `BOOTS10` at [https://shop.example.com](https://shop.example.com).',
     ].join('\n\n');
@@ -231,6 +240,7 @@ describe('a page’s agent', () => {
           'Felt boots',
           'Yes, in two sizes:',
           '• 39\n• 40',
+          'Size · Price\n39 · 90,000₮\n40 · 95,000₮',
           '1. Pick a size\n2. Pay at our shop: https://shop.example.com/pay',
           'Use BOOTS10 at https://shop.example.com.',
         ].join('\n\n'),

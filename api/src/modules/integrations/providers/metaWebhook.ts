@@ -1,4 +1,3 @@
-import { createHmac } from 'node:crypto';
 import { z } from 'zod';
 import { config } from '#/config.ts';
 import { COMMENT_RECEIVED } from '#/core.ts';
@@ -11,11 +10,12 @@ import type {
   Routed,
   WebhookSource,
 } from '../provider.ts';
-import { sameText } from '../secrets.ts';
+import { signedWith } from '../secrets.ts';
 import { COMMENT_THREAD } from '../threads.ts';
 import { accountOf, metaKey } from '../store.ts';
 import { knownVerifyToken, metaAppIdsOf, metaSecretsOf } from './metaConnection.ts';
 import { copiesOf } from './metaFiles.ts';
+import { adContext, adOf, recordClicks } from './metaReferrals.ts';
 
 /** The conversation of one person's comments on one post: `comment:<post id>:<their id>`. */
 const commentThread = (postId: string, authorId: string) =>
@@ -32,9 +32,11 @@ const Messaging = z.object({
   sender: z.object({ id: z.string() }),
   recipient: z.object({ id: z.string() }).optional(),
   timestamp: z.number(),
+  referral: z.unknown().optional(),
   message: z
     .object({
       mid: z.string(),
+      referral: z.unknown().optional(),
       text: z.string().optional(),
       is_echo: z.boolean().optional(),
       /** On an echo: the app that sent the page's message. */
@@ -56,7 +58,13 @@ const Messaging = z.object({
     })
     .optional(),
   // A tap on a bot's button, persistent menu item, ice breaker or Get Started.
-  postback: z.object({ title: z.string(), payload: z.string().optional() }).optional(),
+  postback: z
+    .object({
+      title: z.string().optional(),
+      payload: z.string().optional(),
+      referral: z.unknown().optional(),
+    })
+    .optional(),
 });
 
 /** A new comment on a page's post (`feed`) or on an Instagram account's media (`comments`). */
@@ -98,14 +106,6 @@ const Delivery = z.object({
   ),
 });
 
-/**
- * Meta signs the body it sent with the secret of the app the account connected through
- * (`X-Hub-Signature-256`): the install's, or the organisation's own that its core connection
- * signed in through.
- */
-const signedWith = (secret: string, raw: string, signature: unknown) =>
-  sameText(`sha256=${createHmac('sha256', secret).update(raw).digest('hex')}`, signature);
-
 /** Whether the account's apps signed the delivery: the install's, or its connection's. */
 const signedFor = async (
   row: Parameters<typeof metaSecretsOf>[0],
@@ -119,16 +119,15 @@ const filesOf = (attachments: z.infer<typeof Messaging>['message'] = { mid: '' }
   );
 
 /**
- * A chat message or a tapped button; it publishes its provider's `MESSAGE_RECEIVED`. Only typed
- * text goes to the integration's agent: a postback or a quick reply belongs to the page's bot and
- * the automations that answer it.
+ * A chat message or a tapped button; it publishes its provider's `MESSAGE_RECEIVED`. Typed
+ * text and taps go to the integration's agent, a tap as its button's title.
  */
 const fromMessaging = (event: z.infer<typeof Messaging>, ownApps: Set<string>) => {
   const { message, postback, sender } = event;
   const author = { externalId: sender.id };
   const base = { threadId: sender.id, author };
 
-  if (postback)
+  if (postback?.title)
     return [
       {
         ...base,
@@ -137,6 +136,8 @@ const fromMessaging = (event: z.infer<typeof Messaging>, ownApps: Set<string>) =
         text: postback.title,
         attachments: [],
         providerData: { payload: postback.payload ?? null },
+        forAgent: true,
+        tapped: postback.payload,
       },
     ];
 
@@ -180,7 +181,8 @@ const fromMessaging = (event: z.infer<typeof Messaging>, ownApps: Set<string>) =
       kept: copiesOf(attachments),
       providerData: message.quick_reply ? { payload: message.quick_reply.payload } : undefined,
       quotedId: message.reply_to?.mid,
-      forAgent: Boolean(message.text?.trim()) && !message.quick_reply,
+      forAgent: Boolean(message.text?.trim()),
+      tapped: message.quick_reply?.payload,
     },
   ];
 };
@@ -313,13 +315,32 @@ export const metaWebhook: WebhookSource = {
     });
 
     const ownApps = await metaAppIdsOf(row);
+    const clicks: Parameters<typeof recordClicks>[1] = [];
+    const messages: InboundMessage[] = [];
+
+    for (const event of parsed) {
+      if ('change' in event) {
+        messages.push(...fromChange(row.provider, row.externalId, event.change));
+        continue;
+      }
+
+      const { message, postback, sender, timestamp, recipient } = event;
+
+      const ad =
+        !message?.is_echo && !message?.is_deleted && recipient?.id === row.externalId
+          ? adOf(row, message?.referral ?? postback?.referral ?? event.referral)
+          : undefined;
+
+      if (ad) clicks.push({ senderId: sender.id, timestamp, ad });
+
+      for (const item of fromMessaging(event, ownApps)) {
+        messages.push({ ...item, agentContext: adContext(row, sender.id, timestamp, ad) });
+      }
+    }
 
     return {
-      messages: parsed.flatMap((event) =>
-        'change' in event
-          ? fromChange(row.provider, row.externalId, event.change)
-          : fromMessaging(event, ownApps),
-      ),
+      beforeMessages: () => recordClicks(row, clicks),
+      messages,
       reactions: parsed.flatMap((event): InboundReaction[] =>
         'reaction' in event && event.reaction
           ? [

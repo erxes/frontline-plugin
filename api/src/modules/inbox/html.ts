@@ -1,5 +1,7 @@
 import { ORPCError } from '@orpc/server';
 import { convert } from 'html-to-text';
+import { micromark } from 'micromark';
+import { gfm, gfmHtml } from 'micromark-extension-gfm';
 import sanitizeHtml from 'sanitize-html';
 import { z } from 'zod';
 
@@ -12,17 +14,14 @@ export const Html = z.string().max(100_000);
 /** BlockNote marks a mention as a span with the member's id. */
 const MENTION = 'mention';
 
+const TABLE = ['table', 'thead', 'tbody', 'tr', 'th', 'td'];
+
 /**
- * A member's text as the inbox stores it. Rich text keeps only the editor's formatting, links and
- * mentions, and `content` becomes its plain text; the members it mentions are found in it.
- * Without `html` the text stays plain.
+ * HTML with only the formatting, links, tables and mentions a message shows; links open in a new
+ * tab. Each member a mention names is added to `mentioned`.
  */
-export const writtenText = ({ content, html }: { content: string; html?: string }) => {
-  if (html === undefined) return { content, html: null, mentionedUserIds: [] };
-
-  const mentioned = new Set<string>();
-
-  const clean = sanitizeHtml(html, {
+const cleanHtml = (html: string, mentioned = new Set<string>()) =>
+  sanitizeHtml(html, {
     allowedTags: [
       'p',
       'br',
@@ -45,6 +44,7 @@ export const writtenText = ({ content, html }: { content: string; html?: string 
       'a',
       'span',
       'hr',
+      ...TABLE,
     ],
     allowedAttributes: {
       a: ['href', 'target', 'rel'],
@@ -63,6 +63,17 @@ export const writtenText = ({ content, html }: { content: string; html?: string 
     },
   });
 
+/**
+ * A member's text as the inbox stores it. Rich text keeps only the editor's formatting, links and
+ * mentions, and `content` becomes its plain text; the members it mentions are found in it.
+ * Without `html` the text stays plain.
+ */
+export const writtenText = ({ content, html }: { content: string; html?: string }) => {
+  if (html === undefined) return { content, html: null, mentionedUserIds: [] };
+
+  const mentioned = new Set<string>();
+  const clean = cleanHtml(html, mentioned);
+
   const text = convert(clean, {
     wordwrap: false,
     selectors: [{ selector: 'a', options: { ignoreHref: true } }],
@@ -73,3 +84,22 @@ export const writtenText = ({ content, html }: { content: string; html?: string 
 
   return { content: text, html: text ? clean : null, mentionedUserIds: [...mentioned] };
 };
+
+/**
+ * A message as the inbox and the messenger draw it: a core agent's markdown answer becomes HTML,
+ * cleaned as a member's rich text is, so its bold, lists and links show instead of their markers.
+ * Other messages keep the `html` they were stored with.
+ */
+export const withAgentHtml = <
+  M extends { content: string; html: string | null; fromAgent: boolean },
+>(
+  message: M,
+) =>
+  message.fromAgent && message.html === null
+    ? {
+        ...message,
+        html: cleanHtml(
+          micromark(message.content, { extensions: [gfm()], htmlExtensions: [gfmHtml()] }),
+        ),
+      }
+    : message;

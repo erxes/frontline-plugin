@@ -1,6 +1,7 @@
 import type { PluginJobDelivery } from '@erxes/core-contract';
 import { JOBS } from '#/core.ts';
 import { moveCoreAgents } from '#/modules/agents/copy.ts';
+import { runEvals } from '#/modules/agents/evalRun.ts';
 import { checkDomains } from '#/modules/helpcenter/domains.ts';
 import { takeBackWaiting } from '#/modules/inbox/agentTakeBack.ts';
 import { forgetTimelines } from '#/modules/inbox/forget.ts';
@@ -10,19 +11,28 @@ import { publishScheduled } from '#/modules/knowledgebase/publish.ts';
 import { checkAccounts, loadHistory, syncMail } from '#/modules/integrations/jobs.ts';
 import { copyRecording } from '#/modules/integrations/providers/call/recording.ts';
 import { keepDiscordGateways } from '#/modules/integrations/providers/discordGateway.ts';
-import { copyPicture } from '#/modules/integrations/pictures.ts';
+import { copyProfile } from '#/modules/integrations/pictures.ts';
 import { copyMetaFiles } from '#/modules/integrations/providers/metaFiles.ts';
 import { syncUnits } from '#/modules/teams/sync.ts';
 import { checkSla } from '#/modules/tickets/sla.ts';
 
 /** What each job in the manifest's `jobs` does when core runs it at `/api/jobs/<name>`. */
 export const JOB_RUNS: Record<string, (job: PluginJobDelivery) => Promise<unknown>> = {
-  [JOBS.sla.name]: (job) => checkSla(job.orgId),
-  [JOBS.replies.name]: (job) => checkReplies(job.orgId),
+  [JOBS.sla.name]: (job) =>
+    checkSla(
+      job.orgId,
+      typeof job.payload.ticketId === 'string' ? job.payload.ticketId : undefined,
+    ),
+  [JOBS.replies.name]: (job) =>
+    checkReplies(
+      job.orgId,
+      typeof job.payload.conversationId === 'string' ? job.payload.conversationId : undefined,
+    ),
   [JOBS.awayReply.name]: sendAwayReply,
   [JOBS.forget.name]: forgetTimelines,
   [JOBS.agentTakeBack.name]: (job) => takeBackWaiting(job.orgId),
   [JOBS.agentMove.name]: (job) => moveCoreAgents(job.orgId),
+  [JOBS.agentEvalRun.name]: runEvals,
   [JOBS.domains.name]: (job) => checkDomains(job.orgId),
   [JOBS.kbPublish.name]: (job) => publishScheduled(job.orgId),
   [JOBS.send.name]: sendReply,
@@ -32,6 +42,6 @@ export const JOB_RUNS: Record<string, (job: PluginJobDelivery) => Promise<unknow
   [JOBS.discordGateway.name]: keepDiscordGateways,
   [JOBS.recording.name]: copyRecording,
   [JOBS.metaFiles.name]: copyMetaFiles,
-  [JOBS.customerPicture.name]: copyPicture,
+  [JOBS.customerPicture.name]: copyProfile,
   [JOBS.units.name]: (job) => syncUnits(job.orgId),
 };

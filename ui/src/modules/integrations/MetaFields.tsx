@@ -1,35 +1,76 @@
 import { IconBrandFacebook, IconFiles } from '@tabler/icons-react';
+import { useQuery } from '@tanstack/react-query';
 import { PanelFormRow } from 'erxes-ui';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { PickerField } from '~/shared/Pickers.tsx';
-import { useFacebookConnections, useFacebookPages } from './useIntegrations.ts';
+import { integrationsQuery } from '~/shared/reference.ts';
+import { useFacebookConnections, useFacebookPages, useMetaAccounts } from './useIntegrations.ts';
 
 /**
- * The connection's pages that join the channel the form was opened from, none to start with, so
- * a channel gets only the pages its admin picks.
+ * What each page already is, by its Facebook id: in `channelId` when the form was opened from
+ * it, else connected. A page not in the map isn't connected yet.
  */
-const PageFields = ({ connectionId }: { connectionId: string }) => {
+const usePageStates = (channelId: string | undefined) => {
+  const { t } = useTranslation('frontline');
+  const accounts = useMetaAccounts().data ?? [];
+  const integrations = useQuery(integrationsQuery).data ?? [];
+
+  const inChannel = new Set(
+    integrations
+      .filter((integration) => channelId && integration.channelId === channelId)
+      .map((integration) => integration.config.accountId),
+  );
+
+  return new Map(
+    accounts
+      .filter((account) => account.provider === 'facebook')
+      .map((account) => [
+        account.externalId,
+        inChannel.has(account.id)
+          ? t('page-in-this-channel', 'In this channel')
+          : t('page-connected', 'Connected'),
+      ]),
+  );
+};
+
+/**
+ * The connection's pages to connect, none to start with, so only the pages the member picks
+ * connect. Opened from a channel, they join it.
+ */
+const PageFields = ({ connectionId, channelId }: { connectionId: string; channelId?: string }) => {
   const { t } = useTranslation('frontline');
   const pages = useFacebookPages(connectionId);
+  const states = usePageStates(channelId);
   const [picked, setPicked] = useState<string[]>([]);
   const label = t('facebook-pages-label', 'Pages');
 
-  const options = (pages.data?.data ?? []).map(({ id, name, instagram }) => ({
-    value: id,
-    label: instagram ? `${name} · @${instagram}` : name,
-  }));
+  // Pages not connected yet come first, then the connected ones, each marked as what it is.
+  const options = (pages.data?.data ?? [])
+    .map(({ id, name, instagram }) => ({
+      value: id,
+      label: instagram ? `${name} · @${instagram}` : name,
+      hint: states.get(id),
+    }))
+    .toSorted((a, b) => Number(a.hint !== undefined) - Number(b.hint !== undefined));
 
   return (
     <PanelFormRow
       label={label}
       icon={IconFiles}
       required
-      hint={t(
-        'facebook-pages-hint',
-        "The pages that join this channel, each with its Instagram account. Add more later from the channel's Connect menu.",
-      )}
+      hint={
+        channelId
+          ? t(
+              'facebook-pages-hint',
+              "The pages that join this channel, each with its Instagram account. Add more later from the channel's Connect menu.",
+            )
+          : t(
+              'facebook-pages-hint-account',
+              "The pages to connect, each with its Instagram account. Add each to a channel from its row's menu.",
+            )
+      }
     >
       <PickerField
         label={label}
@@ -54,9 +95,8 @@ const PageFields = ({ connectionId }: { connectionId: string }) => {
 
 /**
  * Facebook and Instagram: one of the organisation's Facebook connections in core, the first to
- * start with. Opened from a channel, the member picks the pages that join it; elsewhere every
- * page the connection manages connects, with its Instagram account. With none, it links to
- * core's Settings › Integrations › Facebook, where an organisation connects one.
+ * start with, and the pages the member picks, each with its Instagram account. With none, it
+ * links to core's Settings › Integrations › Facebook, where an organisation connects one.
  */
 export const MetaFields = ({ channelId }: { channelId?: string }) => {
   const { t } = useTranslation('frontline');
@@ -73,7 +113,7 @@ export const MetaFields = ({ channelId }: { channelId?: string }) => {
 
   const hint = t(
     'facebook-connection-hint',
-    "Pages and Instagram accounts connect through erxes's Facebook connection. Every page it manages connects; pages connected before move to it.",
+    "Pages and Instagram accounts connect through erxes's Facebook connection. Pages connected before move to it.",
   );
 
   if (connections.data && options.length === 0)
@@ -105,7 +145,7 @@ export const MetaFields = ({ channelId }: { channelId?: string }) => {
         />
         <input type="hidden" name="connectionId" value={connectionId} />
       </PanelFormRow>
-      {channelId && <PageFields key={connectionId} connectionId={connectionId} />}
+      <PageFields key={connectionId} connectionId={connectionId} channelId={channelId} />
     </>
   );
 };

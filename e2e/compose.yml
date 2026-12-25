@@ -26,6 +26,8 @@ services:
       SECRETS_KEY: ZTJlLXNlY3JldHMta2V5LTMyLWJ5dGVzLWxvbmchISE=
       PUBLIC_URL: http://localhost:3399
       CORE_UI_URL: http://localhost:8080
+      # `pnpm dev:stack` points web at `pnpm dev:ui` instead.
+      UI_ENTRY_URL: ${UI_ENTRY_URL:-http://localhost:3399/ui/remoteEntry.js}
       # Each test visitor sends its own X-Forwarded-For (fixtures.ts visitorOf), as visitors
       # reach a real site from their own addresses; one shared address would hit the IP limits.
       TRUST_PROXY: 'true'
@@ -39,7 +41,17 @@ services:
   web:
     image: ${FRONTLINE_IMAGE:-frontline-plugin:ci}
     network_mode: service:api
-    healthcheck: { disable: true }
+    # Web answering through the bridge, so `up --wait` on the plugin, which needs it, returns.
+    healthcheck:
+      test:
+        [
+          CMD,
+          node,
+          -e,
+          "fetch('http://127.0.0.1:8080').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+        ]
+      interval: 2s
+      retries: 30
     command:
       - node
       - -e

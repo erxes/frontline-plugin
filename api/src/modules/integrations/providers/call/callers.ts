@@ -1,3 +1,4 @@
+import { ORPCError } from '@orpc/server';
 import { and, eq } from 'drizzle-orm';
 import { core } from '#/core.ts';
 import { withOrg } from '#/db/client.ts';
@@ -19,14 +20,45 @@ const linkedCustomer = (orgId: string, phone: string) =>
     return link?.customerId;
   });
 
+/** Whether core still has the customer: one it deleted, or never had, is a NOT_FOUND. */
+const coreHas = (orgId: string, customerId: string) =>
+  core
+    .forOrg(orgId)
+    .customers.get({ id: customerId })
+    .then(
+      () => true,
+      (error: unknown) => {
+        if (error instanceof ORPCError && error.code === 'NOT_FOUND') return false;
+
+        throw error;
+      },
+    );
+
+/** Drops the number's link to a customer core no longer has, so the number links anew. */
+const unlink = (orgId: string, phone: string, customerId: string) =>
+  withOrg(orgId, (tx) =>
+    tx
+      .delete(customerLinks)
+      .where(
+        and(
+          eq(customerLinks.source, PHONE_SOURCE),
+          eq(customerLinks.externalId, phone),
+          eq(customerLinks.customerId, customerId),
+        ),
+      ),
+  );
+
 /**
- * The core customer with this phone number: the linked one, else core's customer with that
- * primary phone or a new lead, then its link.
+ * The core customer with this phone number: the linked one while core still has it, else core's
+ * customer with that primary phone or a new lead, then its link. A link to a customer core
+ * deleted would put every call from the number on a customer the inbox can't show.
  */
 const customerByPhone = async (orgId: string, phone: string) => {
   const linked = await linkedCustomer(orgId, phone);
 
-  if (linked) return linked;
+  if (linked && (await coreHas(orgId, linked))) return linked;
+
+  if (linked) await unlink(orgId, phone, linked);
 
   const { customer } = await core.forOrg(orgId).customers.findOrCreate({
     primaryPhone: phone,

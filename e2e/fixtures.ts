@@ -14,7 +14,6 @@ import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { resolve } from 'node:path';
 import { z } from 'zod';
-import { channelSections } from './channelSettings.ts';
 import { trackRequests } from './accessible.ts';
 
 export { expectAccessible } from './accessible.ts';
@@ -90,31 +89,6 @@ export const createChannel = async (page: Page, memberName?: string) => {
   return channel;
 };
 
-/** Creates a channel, with `memberName` in it when given, and opens its pipelines list. */
-export const openChannelPipelines = async (page: Page, memberName?: string) => {
-  const channel = await createChannel(page, memberName);
-
-  await channelSections(page).getByRole('link', { name: 'Pipelines' }).click();
-  await page.getByRole('link', { name: 'Manage channel pipelines' }).click();
-  await expect(page.getByText('No pipelines yet')).toBeVisible();
-
-  return channel;
-};
-
-/** Drafts a pipeline in core's side panel from the list's header and saves it into the record. */
-export const createPipeline = async (page: Page, name = `Returns ${unique()}`) => {
-  const panel = recordPanel(page);
-
-  await page.getByRole('button', { name: 'Create pipeline' }).first().click();
-  // The draft replaces whatever record the panel held, whose fields also match Name.
-  await expect(panel.getByRole('button', { name: 'Create pipeline' })).toBeVisible();
-  await panel.getByLabel('Name').fill(name);
-  await panel.getByRole('button', { name: 'Create pipeline' }).click();
-  await expect(panel.getByRole('button', { name: `Name ${name}` })).toBeVisible();
-
-  return name;
-};
-
 /**
  * Core's typed client over Playwright's request context, so it shares the page's
  * session cookie. Writes carry the header browsers send, which core's CSRF check reads.
@@ -172,13 +146,25 @@ const sessionOf = async (api: ReturnType<typeof coreClient>) => {
   return { token, apiUrl };
 };
 
+/**
+ * Readies a browser context for a test: counts its requests for `expectAccessible`, and answers
+ * Google Fonts with nothing. Web's lazy stylesheet `@import`s Inter from there and its page loads
+ * once that stylesheet does, so a slow answer from Google left the page blank until the timeout.
+ */
+const prepare = async (context: BrowserContext) => {
+  trackRequests(context);
+  await context.route(/^https:\/\/fonts\.(googleapis|gstatic)\.com\//, (route) =>
+    route.fulfill({ contentType: 'text/css', body: '' }),
+  );
+};
+
 export const test = base.extend<{
   api: ReturnType<typeof coreClient>;
   newMember: NewMember;
   plugin: string;
 }>({
   context: async ({ context }, use) => {
-    trackRequests(context);
+    await prepare(context);
     await use(context);
   },
   api: async ({ page, baseURL }, use) => {
@@ -201,7 +187,7 @@ export const test = base.extend<{
 
       const context = await browser.newContext({ baseURL, colorScheme });
 
-      trackRequests(context);
+      await prepare(context);
       contexts.push(context);
 
       const page = await context.newPage();
@@ -277,6 +263,7 @@ type MessengerConfig = {
   welcome?: string;
   knowledgeBaseTopicId?: string;
   ticketPipelineIds?: string[];
+  requireAuth?: boolean;
 };
 
 /**
@@ -326,8 +313,11 @@ export const INBOX = '/frontline/inbox';
 
 /** Opens `select` and picks `option` in it. */
 export const pick = async (page: Page, select: Locator, option: string) => {
+  const choice = page.getByRole('option', { name: option, exact: true });
+
   await select.click();
-  await page.getByRole('option', { name: option, exact: true }).click();
+  await choice.click();
+  await expect(choice).toBeHidden();
 };
 
 /** Narrows the list with the filter bar: `field` is one of `option`. */

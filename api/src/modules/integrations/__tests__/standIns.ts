@@ -3,6 +3,43 @@ import { ORPCError } from '@orpc/server';
 import type * as CoreModule from '#/core.ts';
 import { ticketFieldCalls } from '#/test/coreUnits.ts';
 
+/** The mailbox's INBOX, which IMAP reads, what went out over SMTP, and whether the server is down. */
+export const mailbox = {
+  inbox: [] as string[],
+  down: false,
+  smtpDown: false,
+  duringSearch: async () => {},
+  sent: [] as ({ messageId?: string } & Record<string, unknown>)[],
+};
+
+export class ImapFlow {
+  mailbox = {
+    uidValidity: 1n,
+    get uidNext() {
+      return mailbox.inbox.length + 1;
+    },
+  };
+  connect = async () => {
+    if (mailbox.down) throw new Error('Connection timed out');
+  };
+  logout = async () => {};
+  getMailboxLock = async () => ({ release: () => undefined });
+  search = async ({ uid }: { uid: string }) => {
+    await mailbox.duringSearch();
+    const uids = mailbox.inbox.map((_, i) => i + 1);
+    const found = uids.filter((each) => each >= Number(uid.split(':')[0]));
+
+    return found.length > 0 ? found : uids.slice(-1);
+  };
+  async *fetch(range: string) {
+    const uids = new Set(range.split(',').map(Number));
+
+    for (const [index, source] of mailbox.inbox.entries())
+      if (uids.has(index + 1))
+        yield { uid: index + 1, size: source.length, source: Buffer.from(source) };
+  }
+}
+
 /**
  * What frontline asked of core in a test: the customers senders become, the notifications
  * members get, the messages given to core's agents and the jobs it queued. `vi.mock` loads this

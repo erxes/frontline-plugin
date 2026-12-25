@@ -29,14 +29,21 @@ test('the AI agents, one of them, and the one that answers a messenger', async (
   );
 
   await rpc('agents/attach', { id, topicId }, z.unknown());
-  await rpc('integrations/setAgent', { id: messenger?.id, agentId: id }, z.unknown());
+  const pick = { id: messenger?.id, agentId: id };
+
+  const { reviewed } = await rpc(
+    'integrations/reviewAgent',
+    pick,
+    z.object({ reviewed: z.string() }),
+  );
+
+  await rpc('integrations/setAgent', { ...pick, reviewed }, z.unknown());
 
   await page.goto('/frontline/agents');
   await expectAccessible(page, page.getByRole('link', { name, exact: true }));
 
   await page.goto(`/frontline/agents/${id}`);
-  await page.getByRole('button', { name: 'More options' }).click();
-  await expectAccessible(page, page.getByRole('combobox', { name: 'Portal' }));
+  await expectAccessible(page, page.getByRole('combobox', { name: 'Business app' }));
 
   await page.goto(`${INBOX}?panel=/detail/frontline:integration/${messenger?.id}`);
   await recordPanel(page).getByRole('tab', { name: 'AI agent' }).click();
@@ -44,4 +51,31 @@ test('the AI agents, one of them, and the one that answers a messenger', async (
     page,
     recordPanel(page).getByRole('combobox', { name: 'Answers again after' }),
   );
+
+  // A schedule shows its business days, hours and time zone.
+  await recordPanel(page).getByRole('combobox', { name: 'Works' }).click();
+  await page.getByRole('option', { name: 'After hours only' }).click();
+  await expectAccessible(page, recordPanel(page).getByRole('combobox', { name: 'Time zone' }));
+});
+
+test("an agent's evals, and the past chats they come from", async ({ page, api, request }) => {
+  const rpc = await pluginApi(api, request);
+
+  const { id } = await rpc(
+    'agents/create',
+    { name: `Seller ${unique()}`, instructions: 'Hi.' },
+    Id,
+  );
+
+  await rpc(
+    'agents/evals/createCases',
+    { agentId: id, cases: [{ title: 'Delivery', customerMessage: 'How long is delivery?' }] },
+    z.unknown(),
+  );
+
+  await page.goto(`/frontline/agents/${id}/evals`);
+  await expectAccessible(page, page.getByText('How long is delivery?'));
+
+  await page.goto(`/frontline/agents/${id}/evals/mine`);
+  await expectAccessible(page, page.getByRole('combobox', { name: 'Channel' }));
 });

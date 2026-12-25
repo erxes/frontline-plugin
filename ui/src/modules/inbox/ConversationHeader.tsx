@@ -1,8 +1,10 @@
 import {
+  IconArrowLeft,
   IconCheck,
   IconLayoutSidebarLeftCollapse,
   IconLayoutSidebarLeftExpand,
-  IconPlus,
+  IconLayoutSidebarRightCollapse,
+  IconLayoutSidebarRightExpand,
   IconRefresh,
   IconTag,
 } from '@tabler/icons-react';
@@ -16,20 +18,26 @@ import {
   Separator,
   stored,
   useCurrentRecord,
-  useMediaQuery,
   useOpenRecord,
 } from 'erxes-ui';
-import { atom, useAtom } from 'jotai';
+import { useAtom } from 'jotai';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
-import { PLUGIN } from '~/plugin.ts';
+import { AddToEvals } from '@/agents/evals/AddToEvals.tsx';
+import { CONVERSATION_TYPE, PLUGIN } from '~/plugin.ts';
+import { useCreateTag } from '~/shared/BulkTags.tsx';
 import { MemberButton } from '~/shared/MemberPicker.tsx';
 import { ConversationIdentity } from './ConversationIdentity.tsx';
 import { ConversationMenu } from './ConversationPresence.tsx';
 import { ReplyDue } from './ReplyDue.tsx';
-import { type Conversation, conversationTags, useCreateTag } from './queries.ts';
-import { ConversationCall } from './ConversationCall.tsx';
+import {
+  type Conversation,
+  conversationTags,
+  useOpenConversation,
+  useSplitInbox,
+} from './queries.ts';
+import { ConversationDeal } from './ConversationDeal.tsx';
 import { ConversationTickets } from './ConversationTickets.tsx';
 import { TagDot, usePickedTags } from './TagDot.tsx';
 import { useAssign, useSetStatus, useSetTags } from './changes.ts';
@@ -38,7 +46,7 @@ import { useAssign, useSetStatus, useSetTags } from './changes.ts';
  * A button named `label` that opens the conversation tags, `tagIds` picked, and sets them on each
  * of `ids`; the search makes a new one. `children` shows on the button in place of the label.
  */
-export const TagEditor = ({
+const TagEditor = ({
   ids,
   tagIds,
   label,
@@ -55,8 +63,9 @@ export const TagEditor = ({
   const { t } = useTranslation('frontline');
   const tags = useQuery(conversationTags);
   const setTags = useSetTags();
-  const create = useCreateTag();
   const save = (picked: string[]) => setTags.mutate({ ids, tagIds: picked });
+
+  const create = useCreateTag('conversation', (id) => save([...tagIds, id]));
 
   return (
     <Popover>
@@ -94,27 +103,7 @@ export const TagEditor = ({
           loading={tags.isPending}
           error={tags.error}
           searchPlaceholder={t('search-tags', 'Search tags')}
-          renderCreate={(search, clear) => (
-            <Button
-              variant="ghost"
-              className="w-full justify-start"
-              disabled={create.isPending}
-              onClick={() =>
-                create.mutate(
-                  { type: 'conversation', name: search },
-                  {
-                    onSuccess: (tag) => {
-                      save([...tagIds, tag.id]);
-                      clear();
-                    },
-                  },
-                )
-              }
-            >
-              <IconPlus />
-              {t('create-tag', 'Create tag: {{name}}', { name: search })}
-            </Button>
-          )}
+          renderCreate={create}
         />
       </Popover.Content>
     </Popover>
@@ -128,9 +117,6 @@ const listShown = stored({
   initial: true,
 });
 
-/** The same on a narrow screen, for this visit only: hidden until the member asks for it. */
-const narrowListShown = atom(false);
-
 /**
  * Whether the conversation list shows beside the open conversation, and the switch for it. On a
  * screen too narrow for both at a working width (a tablet, a laptop's split window) the
@@ -140,25 +126,26 @@ const narrowListShown = atom(false);
  * closes the panel.
  */
 export const useListShown = () => {
-  const wide = useMediaQuery('(min-width: 1024px)');
-  const remembered = useAtom(listShown);
-  const narrow = useAtom(narrowListShown);
-  const [shown, setShown] = wide ? remembered : narrow;
+  const wide = useSplitInbox();
+  const [, setOpenId] = useOpenConversation();
+  const [shown, setShown] = useAtom(listShown);
   const record = useCurrentRecord();
   const { dismiss } = useOpenRecord();
 
   const show = (next: boolean) => {
     if (next && record) dismiss(record);
-    setShown(next);
+
+    if (wide) setShown(next);
+    else void setOpenId(null);
   };
 
-  return [shown && !record, show] as const;
+  return [wide && shown && !record, show, wide] as const;
 };
 
 /** Hides the conversation list to give the open one the width, or shows it again. */
 const ListToggle = () => {
   const { t } = useTranslation('frontline');
-  const [shown, setShown] = useListShown();
+  const [shown, setShown, wide] = useListShown();
 
   const label = shown
     ? t('hide-conversations', 'Hide conversations')
@@ -169,11 +156,46 @@ const ListToggle = () => {
       <Button
         variant="ghost"
         tone="muted"
-        size="icon"
+        size={shown || !wide ? 'icon' : 'sm'}
         aria-label={label}
+        aria-expanded={wide ? shown : undefined}
         onClick={() => setShown(!shown)}
       >
-        {shown ? <IconLayoutSidebarLeftCollapse /> : <IconLayoutSidebarLeftExpand />}
+        {!wide ? (
+          <IconArrowLeft />
+        ) : shown ? (
+          <IconLayoutSidebarLeftCollapse />
+        ) : (
+          <IconLayoutSidebarLeftExpand />
+        )}
+        {wide && !shown && (
+          <span className="hidden @2xl:inline">{t('conversations', 'Conversations')}</span>
+        )}
+      </Button>
+    </IconTip>
+  );
+};
+
+/** Core's conversation panel includes Activity and Fields even without a customer record. */
+const ContextToggle = ({ id }: { id: string }) => {
+  const { t } = useTranslation('frontline');
+  const { open, dismiss } = useOpenRecord();
+  const record = useCurrentRecord();
+  const shown = record?.contentType === CONVERSATION_TYPE && record.contentId === id;
+  const label = t('conversation-details', 'Conversation details');
+
+  return (
+    <IconTip label={label}>
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label={label}
+        aria-expanded={shown}
+        onClick={() =>
+          shown ? dismiss(record) : open({ contentType: CONVERSATION_TYPE, contentId: id })
+        }
+      >
+        {shown ? <IconLayoutSidebarRightCollapse /> : <IconLayoutSidebarRightExpand />}
       </Button>
     </IconTip>
   );
@@ -216,13 +238,13 @@ export const ConversationHeader = ({ conversation }: { conversation: Conversatio
   const resolved = conversation.status === 'resolved';
 
   return (
-    <header className="@container flex h-14 shrink-0 items-center gap-2 border-b px-3">
+    <header className="@container flex min-h-16 shrink-0 flex-wrap items-center gap-3 border-b px-3 py-2">
       <ListToggle />
-      <ConversationIdentity conversation={conversation} />
-      <span className="flex-1" />
+      <span className="min-w-0 flex-1 basis-32 @max-lg:basis-2/3">
+        <ConversationIdentity conversation={conversation} />
+      </span>
       <ReplyDue conversation={conversation} />
-      <span className="flex shrink-0 items-center gap-1.5">
-        <ConversationCall conversation={conversation} />
+      <span className="flex min-w-0 max-w-full items-center gap-1.5">
         <MemberButton
           value={conversation.assigneeId}
           onValueChange={(assigneeId) => assign.mutate({ ids: [conversation.id], assigneeId })}
@@ -230,6 +252,7 @@ export const ConversationHeader = ({ conversation }: { conversation: Conversatio
           placeholder={t('assign', 'Assign')}
         />
         <ConversationTickets conversation={conversation} />
+        <ConversationDeal conversation={conversation} />
         <TagEditor
           compact
           ids={[conversation.id]}
@@ -260,9 +283,11 @@ export const ConversationHeader = ({ conversation }: { conversation: Conversatio
           </span>
         </Button>
       </IconTip>
+      <AddToEvals conversationId={conversation.id} />
       {(conversation.kind === 'messenger' || conversation.agentId) && (
         <ConversationMenu conversation={conversation} />
       )}
+      <ContextToggle id={conversation.id} />
     </header>
   );
 };

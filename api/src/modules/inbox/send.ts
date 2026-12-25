@@ -5,8 +5,9 @@ import { SEND_ATTEMPTS } from '#/core.ts';
 import { withOrg } from '#/db/client.ts';
 import { conversations, type DELIVERY_STATUSES, integrations, messages } from '#/db/inbox.ts';
 import { logger } from '#/logger.ts';
-import { AccountRefused } from '../integrations/provider.ts';
-import { ADAPTERS } from './adapters.ts';
+import { AccountRefused, SendRejected, SendUnconfirmed } from '../integrations/provider.ts';
+import { ProviderRefused } from '../integrations/providerApi.ts';
+import { ADAPTERS, type Adapter } from './adapters.ts';
 import { handToPerson } from './operator.ts';
 import { overdue } from './post.ts';
 import { signalConversations } from './shared.ts';
@@ -53,7 +54,11 @@ const claim = (orgId: string, messageId: string) =>
   withOrg(orgId, async (tx) => {
     const [claimed] = await tx
       .update(messages)
-      .set({ deliveryStatus: 'sending', queuedAt: sql`now()` })
+      .set({
+        deliveryStatus: 'sending',
+        queuedAt: sql`now()`,
+        providerData: sql`${messages.providerData} - 'ackRefused'`,
+      })
       .where(and(eq(messages.id, messageId), eq(messages.deliveryStatus, 'queued'), not(overdue)))
       .returning({ providerData: messages.providerData });
 
@@ -71,12 +76,16 @@ const settle = (
     providerData?: SQL;
   },
   from?: 'sending',
+  settled?: Adapter['settled'],
+  error?: unknown,
 ) =>
   withOrg(orgId, async (tx) => {
-    await tx
+    const updated = await tx
       .update(messages)
       .set(change)
       .where(and(eq(messages.id, messageId), from ? eq(messages.deliveryStatus, from) : undefined));
+
+    if (updated.rowCount) await settled?.(tx, orgId, messageId, error);
     await signalConversations(tx, orgId, [conversation]);
   });
 
@@ -147,7 +156,7 @@ export const sendReply = async (job: PluginJobDelivery) => {
 
   if (!row || !claimed) return;
 
-  const send = ADAPTERS.get(row.integration.kind)?.send;
+  const { send, settled } = ADAPTERS.get(row.integration.kind) ?? {};
 
   if (!send) return settle(job.orgId, messageId, row.conversation, { deliveryStatus: 'sent' });
 
@@ -172,27 +181,52 @@ export const sendReply = async (job: PluginJobDelivery) => {
     );
 
     // The account is broken until a member repairs it, so another try would fail the same way.
-    const refused = error instanceof AccountRefused;
-    const last = refused || job.attempt >= SEND_ATTEMPTS;
+    const refused = error instanceof AccountRefused || error instanceof SendRejected;
+    const acknowledgment = Boolean(claimed.providerData?.acknowledgmentFor);
+
+    const declined =
+      error instanceof ProviderRefused &&
+      error.status >= 400 &&
+      error.status < 500 &&
+      error.code !== undefined;
+
+    const uncertain = error instanceof SendUnconfirmed || (acknowledgment && !declined && !refused);
+    const last = refused || uncertain || job.attempt >= SEND_ATTEMPTS;
 
     await settle(
       job.orgId,
       messageId,
       row.conversation,
-      { deliveryStatus: last ? 'failed' : 'queued' },
+      {
+        deliveryStatus: last ? 'failed' : 'queued',
+        ...(acknowledgment &&
+          last &&
+          !uncertain && {
+            providerData: sql`${messages.providerData} || '{"ackRefused":true}'::jsonb`,
+          }),
+      },
       'sending',
+      last ? settled : undefined,
+      error,
     );
 
     if (last && row.message.userId === null) await handOffUnsent(job.orgId, row.conversation.id);
 
-    if (refused) return;
+    if (refused || uncertain) return;
 
     throw error;
   }
 
-  await settle(job.orgId, messageId, row.conversation, {
-    deliveryStatus: 'sent',
-    externalId,
-    providerData: withoutParts,
-  });
+  await settle(
+    job.orgId,
+    messageId,
+    row.conversation,
+    {
+      deliveryStatus: 'sent',
+      externalId,
+      providerData: withoutParts,
+    },
+    undefined,
+    settled,
+  );
 };

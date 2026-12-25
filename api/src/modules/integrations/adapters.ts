@@ -5,7 +5,8 @@ import { z } from 'zod';
 import type { Tx } from '#/db/client.ts';
 import { customerLinks, messages } from '#/db/inbox.ts';
 import type { Adapter, Outgoing } from '../inbox/adapters.ts';
-import { markRefused } from './accounts.ts';
+import { afterSend } from './providers/whatsapp/receipts.ts';
+import { markRefused } from './health.ts';
 import type { AccountRow, ProviderName } from './provider.ts';
 import { providerOf } from './providers/index.ts';
 
@@ -195,6 +196,7 @@ const adapterOf = (provider: ProviderName, label: string): Adapter => ({
       externalId: await through(row, () =>
         account.send({
           threadId,
+          messageId: message.id,
           text: message.content,
           byBot: message.userId === null,
           html: message.html,
@@ -238,6 +240,7 @@ const adapterOf = (provider: ProviderName, label: string): Adapter => ({
 export const PROVIDER_ADAPTERS = [
   adapterOf('facebook', 'Facebook Messenger'),
   adapterOf('instagram', 'Instagram'),
+  { ...adapterOf('whatsapp', 'WhatsApp'), structured: true, settled: afterSend },
   adapterOf('telegram', 'Telegram'),
   adapterOf('discord', 'Discord'),
   adapterOf('mail', 'Email'),

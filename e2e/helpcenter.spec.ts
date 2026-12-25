@@ -97,7 +97,7 @@ test('a visitor reads the knowledge base from its script on a website and in the
   await expect(site.panel.getByRole('button', { name: 'Next' })).toBeDisabled();
 });
 
-test('the owner creates a help center, edits it on its page, sees its domain and deletes it', async ({
+test('the owner edits a help center without domain support and deletes it', async ({
   page,
   plugin,
 }) => {
@@ -130,8 +130,9 @@ test('the owner creates a help center, edits it on its page, sees its domain and
   await sections.getByRole('link', { name: 'Site and install' }).click();
   await expect(page.getByLabel('Knowledge base install code')).toBeVisible();
 
-  // The e2e stack has no Cloudflare settings, so the domain section says so.
-  await sections.getByRole('link', { name: 'Domain' }).click();
+  // No domain setup on this installation, even from a bookmarked address.
+  await expect(sections.getByRole('link', { name: 'Domain' })).toHaveCount(0);
+  await page.goto(page.url().replace(/\/install$/, '/domain'));
   await expect(
     page.getByText('Custom domains are not available on this installation.'),
   ).toBeVisible();
@@ -167,6 +168,10 @@ test('the owner picks its forms, changes its look and deletes help centers toget
   // The old settings address leads to the list; a title opens the help center's page.
   await page.goto('/frontline/settings/help-centers');
   await expect(page).toHaveURL(new RegExp(`${HELP_CENTERS}/?$`));
+  await expect(page.getByRole('row', { name: new RegExp(title) })).toContainText(
+    'English (default)',
+  );
+  await expect(page.getByRole('columnheader', { name: 'Domain' })).toHaveCount(0);
   await page.getByRole('link', { name: title, exact: true }).click();
 
   await page.getByRole('button', { name: 'Forms', exact: true }).click();

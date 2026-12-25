@@ -10,11 +10,9 @@ import { orpc } from '~/orpc.ts';
 import { useChange, useOptimistic, useRefusal } from '~/shared/hooks.ts';
 import {
   type Conversation,
-  type Counts,
   conversationOptions,
   LISTS,
   type ListPage,
-  listedRow,
   type MessagePages,
   messagesOptions,
   refreshInbox,
@@ -54,26 +52,19 @@ const patchConversations = (
 };
 
 /** The queries a change to a conversation writes into before the API answers. */
-const PATCHED = [
-  orpc.conversations.list.key(),
-  orpc.conversations.counts.key(),
-  orpc.conversations.get.key(),
-];
+const PATCHED = [orpc.conversations.list.key(), orpc.conversations.get.key()];
 
 /**
- * A change that shows at once on the conversations of `idsOf`, as `patch` says, and anything
- * else `also` writes. The messages keep loading; the inbox refreshes once it settles.
+ * A change that shows at once on the conversations of `idsOf`, as `patch` says. The messages keep loading; the inbox refreshes once it settles.
  */
 const usePatch = <TInput>(
   idsOf: (input: TInput) => string[],
   patch: (input: TInput) => Partial<Conversation>,
-  also?: (queryClient: QueryClient, input: TInput) => void,
 ) => {
   const queryClient = useQueryClient();
 
   return {
     ...useOptimistic(PATCHED, (client, input: TInput) => {
-      also?.(client, input);
       patchConversations(client, idsOf(input), patch(input));
     }),
     onSettled: () => refreshInbox(queryClient),
@@ -110,52 +101,12 @@ export const useSetTags = () =>
     ),
   );
 
-const less = (count: number) => Math.max(0, count - 1);
-
-/**
- * The counts once `conversation` is read: one fewer unread in all, in its channel and its
- * kind, and in the unassigned and awaiting queues it is in. The queues that depend on the member
- * (assigned to them, mentioning them) wait for the refresh.
- */
-const readCounts = (counts: Counts, conversation: Conversation): Counts => ({
-  ...counts,
-  unread: less(counts.unread),
-  unassigned: conversation.assigneeId ? counts.unassigned : less(counts.unassigned),
-  awaitingResponse: conversation.customerRespondedLast
-    ? less(counts.awaitingResponse)
-    : counts.awaitingResponse,
-  channels: counts.channels.map((channel) =>
-    channel.id === conversation.channelId
-      ? {
-          ...channel,
-          unread: less(channel.unread),
-          kinds: channel.kinds.map((kind) =>
-            kind.kind === conversation.kind ? { ...kind, unread: less(kind.unread) } : kind,
-          ),
-        }
-      : channel,
-  ),
-});
-
 export const useMarkRead = () =>
   useMutation(
     orpc.conversations.markRead.mutationOptions(
       usePatch(
         (input: Inputs['markRead']) => [input.id],
-        () => ({ isRead: true }),
-        (queryClient, { id }) => {
-          const conversation =
-            queryClient.getQueryData(conversationOptions(id).queryKey) ??
-            listedRow(queryClient, id)?.row;
-
-          // Only open conversations count as waiting.
-          if (!conversation || conversation.isRead || conversation.status === 'resolved') return;
-
-          queryClient.setQueryData(
-            orpc.conversations.counts.queryKey({ input: {} }),
-            (counts) => counts && readCounts(counts, conversation),
-          );
-        },
+        ({ read }) => ({ isRead: read ?? true }),
       ),
     ),
   );
@@ -188,7 +139,17 @@ export const useSendMessage = () => {
                 index === 0 && !page.messages.some((other) => other.id === message.id)
                   ? {
                       ...page,
-                      messages: [{ ...message, canEdit: true, reactions: [] }, ...page.messages],
+                      messages: [
+                        {
+                          ...message,
+                          canEdit: true,
+                          reactions: [],
+                          privateStatus: null,
+                          privateRefusal: null,
+                          privateConversationId: null,
+                        },
+                        ...page.messages,
+                      ],
                     }
                   : page,
               ),

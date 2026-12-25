@@ -17,6 +17,7 @@ import { useChoices, useTicket } from '@/tickets/queries.ts';
 import { orpc } from '~/orpc.ts';
 import { useChange } from '~/shared/hooks.ts';
 import { ContactChip, MemberChip } from '~/shared/Person.tsx';
+import { useIsSupport } from '~/shared/support.ts';
 
 /**
  * Writes a comment on the ticket, to its customer or, while it shows publicly, to everyone once
@@ -42,6 +43,8 @@ const CommentForm = ({ ticketId }: { ticketId: string }) => {
       className="flex flex-col gap-2 pt-2"
       onSubmit={(event) => {
         event.preventDefault();
+
+        if (!body.trim() || add.isPending) return;
         add.mutate({ ticketId, body, isPublic }, { onSuccess: () => setBody('') });
       }}
     >
@@ -54,6 +57,17 @@ const CommentForm = ({ ticketId }: { ticketId: string }) => {
         }
         value={body}
         maxLength={5000}
+        aria-keyshortcuts="Control+Enter Meta+Enter"
+        onKeyDown={(event) => {
+          if (
+            event.key === 'Enter' &&
+            (event.ctrlKey || event.metaKey) &&
+            !event.nativeEvent.isComposing
+          ) {
+            event.preventDefault();
+            event.currentTarget.form?.requestSubmit();
+          }
+        }}
         onChange={(event) => setBody(event.target.value)}
       />
       <div className="flex items-center justify-end gap-3">
@@ -80,12 +94,13 @@ const CommentForm = ({ ticketId }: { ticketId: string }) => {
 /**
  * The ticket's Comments tab: what the team and customers wrote on it, and a box to write more, to
  * the ticket's customer or, on a public ticket, to everyone. The team's own notes stay in core's
- * Activity tab.
+ * Activity tab. erxes support reads them and writes none.
  */
 export const TicketComments = ({ contentId }: TRecordSlotProps) => {
   const { t } = useTranslation('frontline');
   const format = useFormat();
   const { confirm } = useConfirm();
+  const support = useIsSupport();
   const change = useChange(orpc.tickets.comments.key());
   const query = useQuery(orpc.tickets.comments.queryOptions({ input: { ticketId: contentId } }));
   const remove = useMutation(orpc.tickets.removeComment.mutationOptions(change));
@@ -151,7 +166,7 @@ export const TicketComments = ({ contentId }: TRecordSlotProps) => {
           </li>
         ))}
       </ol>
-      <CommentForm ticketId={contentId} />
+      {!support && <CommentForm ticketId={contentId} />}
     </PanelSection>
   );
 };

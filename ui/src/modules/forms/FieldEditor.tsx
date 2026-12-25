@@ -98,10 +98,7 @@ const FieldRowEnd = ({ field, canManage }: { field: FormField; canManage: boolea
           checked={field.isRequired}
           onCheckedChange={(isRequired) => update.mutate({ id: field.id, isRequired })}
         />
-        {/* A narrow row leaves the label its room; the switch keeps its name. */}
-        <Label htmlFor={requiredId} className="hidden @xl:inline">
-          {t('field-required', 'Required')}
-        </Label>
+        <Label htmlFor={requiredId}>{t('field-required', 'Required')}</Label>
       </div>
       {canManage && (
         <Button
@@ -133,6 +130,11 @@ export const FieldEditor = ({
 }) => {
   const { t } = useTranslation('frontline');
   const [open, setOpen] = useState(false);
+
+  const duplicate =
+    field.type.startsWith('core:customer:') &&
+    fields.find((other) => other.type === field.type)?.id !== field.id;
+
   const update = useMutation(orpc.forms.fields.update.mutationOptions(useFormChange()));
 
   const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({
@@ -153,7 +155,7 @@ export const FieldEditor = ({
       )}
     >
       <Collapsible open={open} onOpenChange={setOpen}>
-        <div className="@container flex items-center gap-1 p-1.5">
+        <div className="@container flex flex-wrap items-center gap-1 p-1.5">
           {canManage && (
             <DragHandle
               aria-label={t('field-move', 'Move {{label}}', { label: field.label })}
@@ -180,8 +182,18 @@ export const FieldEditor = ({
               onSave={(label) => update.mutate({ id: field.id, label: label.trim() })}
             />
           </span>
-          <FieldRowEnd field={field} canManage={canManage} />
+          <div className="flex w-full flex-wrap items-center justify-between gap-1 @2xl:w-auto">
+            <FieldRowEnd field={field} canManage={canManage} />
+          </div>
         </div>
+        {duplicate && (
+          <p role="alert" className="px-3 pb-2 text-xs text-destructive-text">
+            {t(
+              'field-duplicate-customer',
+              'Only the first field of this type updates the customer. Change the type or remove the duplicate.',
+            )}
+          </p>
+        )}
         <Collapsible.Panel>
           <FieldSettings field={field} fields={fields} />
         </Collapsible.Panel>

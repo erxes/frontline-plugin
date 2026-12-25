@@ -43,7 +43,7 @@ const Icon = z.string().max(100).nullable();
 const { orgId, ...channelColumns } = getTableColumns(channels);
 
 /** The row, with its members and what the caller may do, which the query selects. */
-const Channel = createSelectSchema(channels, { replyPolicy: ReplyPolicy })
+export const Channel = createSelectSchema(channels, { replyPolicy: ReplyPolicy })
   .omit({ orgId: true })
   .extend({
     /** Its members' core user ids, admins first. */
@@ -76,7 +76,7 @@ const nameTaken =
     throw error;
   };
 
-const memberIds = sql<string[]>`coalesce((
+export const memberIds = sql<string[]>`coalesce((
   select array_agg(listed.user_id order by listed.role, listed.created_at desc)
   from ${channelMembers} listed where listed.channel_id = ${channels.id}
 ), '{}')`;
@@ -345,4 +345,12 @@ const personal = writes(PERMISSIONS.channelView)
     return row;
   });
 
-export const channelProcedures = { list, get, create, update, setReplyPolicy, remove, personal };
+export const channelProcedures = {
+  list,
+  get,
+  create,
+  update,
+  setReplyPolicy,
+  remove,
+  personal,
+};

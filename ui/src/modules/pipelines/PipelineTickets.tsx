@@ -129,6 +129,11 @@ export const TicketFields = ({ pipeline }: { pipeline: Pipeline }) => {
           />
         </PanelField>
       </fieldset>
+      {pipeline.nameConfig && (
+        <p className="px-2 text-xs text-warning-text">
+          {t('ticket-name-unused', 'This template is unused. Members enter the ticket name.')}
+        </p>
+      )}
       <PanelField icon={IconEye} label={t('preview', 'Preview')} cell={false}>
         <output aria-live="polite" className="truncate px-2 font-mono text-xs">
           {preview ? (

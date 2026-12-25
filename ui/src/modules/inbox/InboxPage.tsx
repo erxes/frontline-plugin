@@ -1,10 +1,8 @@
-import { memberQueries } from '@erxes/core-contract/client';
-import { IconInbox, IconMail, IconMessages } from '@tabler/icons-react';
+import { IconInbox, IconMail } from '@tabler/icons-react';
 import { usePrefetchInfiniteQuery, useQuery } from '@tanstack/react-query';
 import {
   Button,
-  Empty,
-  ListFilter,
+  cn,
   PageContainer,
   RecordList,
   Resizable,
@@ -12,33 +10,35 @@ import {
   stored,
   useOpenRecord,
   usePageHotkey,
-  ViewBar,
 } from 'erxes-ui';
 import { useAtom } from 'jotai';
-import { type ReactNode, useEffect, useRef, useSyncExternalStore } from 'react';
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
+import { useHasSoftphone } from '@/calls/queries.ts';
+import { useIsSupport } from '~/shared/support.ts';
 import { useChannelScope } from '~/shared/channelScope.ts';
 import { channelsQuery } from '~/shared/reference.ts';
 import { CONVERSATION_TYPE, INTEGRATION_TYPE, PLUGIN } from '~/plugin.ts';
 import { AppHeader } from '~/shared/Header.tsx';
 import { AvailabilityToggle } from './Availability.tsx';
-import { ListEmpty, ListError } from '~/shared/List.tsx';
+import { ListError } from '~/shared/List.tsx';
 import { useListParams } from '~/shared/listPath.ts';
 import { QueryBoundary } from '~/shared/QueryBoundary.tsx';
 import { BulkBar } from './BulkBar.tsx';
 import { sendingTo, useMarkRead, useSendMessage } from './changes.ts';
 import { Composer } from './Composer.tsx';
+import { isCommentThread } from './composerDraft.ts';
 import { ConversationHeader, useListShown } from './ConversationHeader.tsx';
-import { ConversationList, RowSkeletons } from './ConversationList.tsx';
-import { useInboxFields } from './InboxFilter.tsx';
+import { ConversationList, RowSkeletons, useListKeys } from './ConversationList.tsx';
+import { InboxEmpty } from './InboxEmpty.tsx';
+import { InboxFilter } from './InboxFilter.tsx';
 import { MessageThread, ThreadSkeleton } from './MessageThread.tsx';
 import {
   type Conversation,
-  conversationTags,
   messagesOptions,
-  useConversationCount,
   useConversationSignal,
+  useSplitInbox,
   useConversations,
   useRewindConversations,
   useIntegrations,
@@ -81,11 +81,11 @@ const onVisibility = (change: () => void) => {
  * it stays unread until the member comes back. Each message is read once while the conversation
  * stays open, so a refused read doesn't retry in a loop; closing it and opening it again does.
  */
-const useReadWhileOpen = (conversation: Conversation) => {
+const useReadWhileOpen = (conversation: Conversation, selected: boolean) => {
   const { mutate } = useMarkRead();
   const visible = useSyncExternalStore(onVisibility, () => document.visibilityState === 'visible');
   const read = useRef('');
-  const id = conversation.isRead ? '' : conversation.id;
+  const id = selected && !conversation.isRead ? conversation.id : '';
   const lastAt = conversation.lastMessageAt.getTime();
 
   useEffect(() => {
@@ -98,25 +98,6 @@ const useReadWhileOpen = (conversation: Conversation) => {
     read.current = message;
     mutate({ id });
   }, [id, lastAt, visible, mutate]);
-};
-
-/** The pane before a conversation is picked. */
-const PickConversation = () => {
-  const { t } = useTranslation('frontline');
-
-  return (
-    <Empty className="m-auto">
-      <Empty.Header>
-        <Empty.Media>
-          <IconMessages />
-        </Empty.Media>
-        <Empty.Title>{t('pick-conversation', 'Pick a conversation')}</Empty.Title>
-        <Empty.Description>
-          {t('pick-conversation-description', 'Its messages and reply box show here.')}
-        </Empty.Description>
-      </Empty.Header>
-    </Empty>
-  );
 };
 
 /**
@@ -132,16 +113,23 @@ const OpenConversation = ({ id }: { id: string }) => {
   const { data: conversation, error } = useOpenedConversation(id);
   // One send for the composer and the thread, which shows it while it goes.
   const send = useSendMessage();
+  // The softphone's button floats in the corner, so the reply box's Send stays clear of it.
+  const softphone = useHasSoftphone();
 
   useConversationSignal(id);
-  useReadWhileOpen(conversation);
+  const [selected, select] = useOpenConversation();
+  useReadWhileOpen(conversation, selected === id);
+
+  const activate = () => {
+    if (!selected) void select(id);
+  };
 
   if (error) return <ListError error={error} />;
 
   // Another conversation gets a new thread and composer, with nothing carried over.
   return (
-    <div className="flex min-h-0 flex-1">
-      <div className="flex min-w-0 flex-1 flex-col">
+    <div className="flex min-h-0 flex-1" onPointerDownCapture={activate} onFocusCapture={activate}>
+      <div className={cn('flex min-w-0 flex-1 flex-col', softphone && 'pb-10')}>
         <ConversationHeader conversation={conversation} />
         <QueryBoundary fallback={<ThreadSkeleton />}>
           <MessageThread
@@ -151,41 +139,20 @@ const OpenConversation = ({ id }: { id: string }) => {
             sending={sendingTo(send, id)}
           />
         </QueryBoundary>
-        <Composer key={id} conversation={conversation} send={send} />
+        {!isCommentThread(conversation) && (
+          <Composer key={id} conversation={conversation} send={send} />
+        )}
       </div>
     </div>
   );
 };
 
-/** The open conversation on the right, or a hint to pick one; Escape closes it. */
-const ConversationPane = () => {
-  const [id, setId] = useOpenConversation();
-
-  usePageHotkey('escape', () => void setId(null), { when: () => Boolean(id) });
-
+/** The open conversation on the right; Escape closes it and the list takes the width again. */
+const ConversationPane = ({ id }: { id: string }) => {
   return (
     <QueryBoundary fallback={<PaneSkeleton />}>
-      {id ? <OpenConversation id={id} /> : <PickConversation />}
+      <OpenConversation id={id} />
     </QueryBoundary>
-  );
-};
-
-/** No conversation yet, or none the filters match; a channel admin can add a messenger. */
-const InboxEmpty = ({ onConnect }: { onConnect?: () => void }) => {
-  const { t } = useTranslation('frontline');
-
-  return (
-    <ListEmpty
-      icon={<IconInbox />}
-      title={t('no-conversations-yet', 'No conversations yet')}
-      description={t(
-        'no-conversations-description',
-        'Conversations from your channels’ messengers and integrations land here.',
-      )}
-      action={
-        onConnect && <Button onClick={onConnect}>{t('add-messenger', 'Add messenger')}</Button>
-      }
-    />
   );
 };
 
@@ -216,6 +183,11 @@ const InboxColumns = ({
   const { t } = useTranslation('frontline');
   const [width, setWidth] = useAtom(listWidth);
   const dragged = useRef(width);
+  const wide = useSplitInbox();
+
+  // With nothing open, or no room for both, the list takes the whole width, as the old inbox did.
+  if (showList && (!wide || !pane))
+    return <aside className="flex min-h-0 flex-1 flex-col">{list}</aside>;
 
   return (
     <div className="flex min-h-0 flex-1">
@@ -240,7 +212,7 @@ const InboxColumns = ({
             <Resizable.Handle aria-label={t('resize-list', 'Resize the conversation list')} />
           </>
         )}
-        <Resizable.Panel id="conversation" minSize={360}>
+        <Resizable.Panel id="conversation" minSize={showList ? 360 : 0}>
           <section
             aria-label={t('conversation', 'Conversation')}
             className="flex h-full min-w-0 flex-col"
@@ -257,7 +229,13 @@ const InboxColumns = ({
 export const InboxSkeleton = () => {
   const [openId] = useOpenConversation();
 
-  return <InboxColumns showList list={<RowSkeletons />} pane={openId ? <PaneSkeleton /> : null} />;
+  return (
+    <InboxColumns
+      showList={!openId}
+      list={<RowSkeletons />}
+      pane={openId ? <PaneSkeleton /> : null}
+    />
+  );
 };
 
 /**
@@ -265,23 +243,41 @@ export const InboxSkeleton = () => {
  * until the first page is in, and a new filter keeps the old rows up until the new ones are.
  */
 const InboxBody = ({ onConnect }: { onConnect?: () => void }) => {
-  const [openId] = useOpenConversation();
+  const [selected, select] = useOpenConversation();
   // The header's toggle hides the list beside an open conversation only.
   const [shown] = useListShown();
   const list = useConversations();
   const rewind = useRewindConversations();
   const { rows: conversations } = list;
+  // Pin the first row on channel entry. A live reorder must never change the reply recipient.
+  const channel = useChannelScope();
+  const params = useListParams();
+
+  const [preview, setPreview] = useState(() =>
+    channel && shown && !selected && !params.search && !params.filter ? conversations[0]?.id : null,
+  );
+
+  if (preview && (params.filter || params.search)) setPreview(null);
+
+  const openId = selected || (shown && preview) || '';
+  usePageHotkey('escape', () => {
+    if (!openId) return;
+    setPreview(null);
+    void select(null);
+  });
+  // J and K still move the thread and its context while the panel takes the list's space.
+  const navigation = useListKeys(conversations, openId);
   // A conversation the filters no longer match stays open beside the empty list.
   const empty = conversations.length === 0;
   // Another filter is another list, so what was picked in the last one goes.
-  const filter = JSON.stringify(useListParams());
+  const filter = JSON.stringify(params);
 
   if (empty && !openId) return <InboxEmpty onConnect={onConnect} />;
 
   return (
     <InboxColumns
       showList={shown || !openId}
-      pane={<ConversationPane />}
+      pane={openId ? <ConversationPane id={openId} /> : null}
       list={
         empty ? (
           <InboxEmpty onConnect={onConnect} />
@@ -289,6 +285,7 @@ const InboxBody = ({ onConnect }: { onConnect?: () => void }) => {
           <RecordList.Provider key={filter} listId={LIST}>
             <ConversationList
               conversations={conversations}
+              navigation={navigation}
               customers={list.customers}
               paging={list}
               refresh={() => void list.refetch()}
@@ -333,9 +330,11 @@ export const Inbox = () => {
   // Inside a channel the messenger joins it; across channels the panel asks which.
   const connect = () => openNew(INTEGRATION_TYPE, channelId ? { channelId } : undefined);
 
-  const mails = integrations.some(
-    (integration) => integration.kind === 'mail' && integration.isActive,
-  );
+  const support = useIsSupport();
+
+  const mails =
+    !support &&
+    integrations.some((integration) => integration.kind === 'mail' && integration.isActive);
 
   return (
     <PageContainer>
@@ -344,22 +343,14 @@ export const Inbox = () => {
         {mails && (
           <Button variant="outline" onClick={() => openNew(CONVERSATION_TYPE)}>
             <IconMail />
-            {t('new-mail', 'New mail')}
+            <span className="sr-only sm:not-sr-only">{t('new-mail', 'New mail')}</span>
           </Button>
         )}
       </AppHeader>
-      <ViewBar allLabel={t('all-conversations', 'All conversations')}>
-        <ListFilter
-          id={LIST}
-          fields={useInboxFields()}
-          members={memberQueries}
-          tags={conversationTags}
-          totalCount={useConversationCount()}
-        />
-      </ViewBar>
+      <InboxFilter id={LIST} />
       {/* A later page that fails keeps the rows already shown, and its button to try again. */}
       <QueryBoundary fallback={<InboxSkeleton />}>
-        <InboxBody onConnect={canConnect ? connect : undefined} />
+        <InboxBody key={channelId} onConnect={canConnect ? connect : undefined} />
       </QueryBoundary>
     </PageContainer>
   );

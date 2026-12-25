@@ -1,7 +1,10 @@
 import type { PluginMember } from '@erxes/plugin-sdk';
-import { type Column, sql } from 'drizzle-orm';
+import { and, eq, inArray, type Column, sql } from 'drizzle-orm';
 import { pipelines, pipelineStatuses, tickets } from '#/db/tickets.ts';
-import { canChangeSql } from '../channels/access.ts';
+import { ORPCError } from '@orpc/server';
+import type { Tx } from '#/db/client.ts';
+import { channelMembers } from '#/db/schema.ts';
+import { canChangeSql, membership, seenBy } from '../channels/access.ts';
 import { teamsOf } from '../teams/teams.ts';
 
 /**
@@ -44,6 +47,27 @@ export const statusRights = (member: PluginMember) => {
   };
 };
 
+export const assertDestinations = async (tx: Tx, member: PluginMember, ids: string[]) => {
+  const rights = statusRights(member);
+
+  const targets = await tx
+    .select({ canSee: rights.canSee, canMove: rights.canMove })
+    .from(pipelineStatuses)
+    .innerJoin(pipelines, eq(pipelines.id, pipelineStatuses.pipelineId))
+    .leftJoin(channelMembers, membership(member, pipelines.channelId))
+    .where(and(inArray(pipelineStatuses.id, ids), seenBy(member, pipelines.channelId)))
+    .for('share', { of: pipelineStatuses });
+
+  if (targets.length !== new Set(ids).size)
+    throw new ORPCError('NOT_FOUND', { message: 'No such status' });
+
+  if (targets.some((row) => !row.canSee))
+    throw new ORPCError('FORBIDDEN', { message: 'That status is private to its members' });
+
+  if (targets.some((row) => !row.canMove))
+    throw new ORPCError('FORBIDDEN', { message: 'You cannot move tickets into that status' });
+};
+
 /**
  * Whether `member` sees the ticket under its status's and pipeline's rules: neither is private
  * to others, and where the pipeline checks people, the ticket is theirs (created,
@@ -52,19 +76,24 @@ export const statusRights = (member: PluginMember) => {
  * by UTC. The channel's admins and `excludeCheckUserIds` see every ticket; the
  * query joins the member's `membership` row of the ticket's channel.
  */
-export const ticketVisible = (member: PluginMember) => {
-  const user = member.userId;
+export const ticketVisible = (member: PluginMember, destination?: string) =>
+  visibleTo(member.userId, canChangeSql(member), destination);
 
-  return sql<boolean>`(${canChangeSql(member)} or (
+export const visibleTo = (
+  user: string | Column,
+  admin: ReturnType<typeof canChangeSql>,
+  destination?: string,
+) =>
+  sql<boolean>`(${admin} or (
     not exists (
       select 1 from ${pipelineStatuses}
-      where ${pipelineStatuses.id} = ${tickets.statusId}
+      where ${pipelineStatuses.id} = ${tickets.statusId} and ${!destination}
         and ${pipelineStatuses.visibilityType} = 'private'
         and not ${user} = any(${pipelineStatuses.memberIds})
     )
     and exists (
       select 1 from ${pipelines}
-      where ${pipelines.id} = ${tickets.pipelineId}
+      where ${pipelines.id} = ${destination ?? tickets.pipelineId}
       and (${pipelines.visibility} = 'public' or ${user} = any(${pipelines.memberIds}))
       and (
         not (${pipelines.isCheckUser} or ${pipelines.isCheckDepartment} or ${pipelines.isCheckBranch})
@@ -85,4 +114,3 @@ export const ticketVisible = (member: PluginMember) => {
       )
     )
   ))`;
-};
