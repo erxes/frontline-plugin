@@ -18,10 +18,15 @@ describe('call queues', () => {
     const actions = fakePbx();
     const { post } = await connectPbx('org-call-d');
 
+    const saraa = clientAs('org-call-d', [PERMISSIONS.callView], 'user-saraa');
+    expect(await post('queue-stats', JSON.stringify({ queue: '6500', total_calls: 12 }))).toBe(200);
+    expect(await saraa.calls.queues.list({})).toMatchObject([{ totalCalls: 12 }]);
+    expect(
+      await post('queue-stats', JSON.stringify({ queues: { queue: '6500', total_calls: 13 } })),
+    ).toBe(200);
+    expect(await saraa.calls.queues.list({})).toMatchObject([{ totalCalls: 13 }]);
     expect(await post('queue-stats', fixture('queue-stats.json'))).toBe(200);
     expect(await post('queue-live', fixture('queue-live.json'))).toBe(200);
-
-    const saraa = clientAs('org-call-d', [PERMISSIONS.callView], 'user-saraa');
     const queues = await saraa.calls.queues.list({});
 
     // 6599 is no queue the admin added.
