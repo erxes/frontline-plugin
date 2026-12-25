@@ -70,12 +70,13 @@ const uploadName = (name: string) => {
  */
 export const storeFile = async (
   orgId: string,
-  { name, contentType, bytes }: z.output<typeof Upload>,
+  { name: fullName, contentType, bytes }: z.output<typeof Upload>,
 ) => {
   const files = core.forOrg(orgId).files;
+  const name = uploadName(fullName);
 
   const { file, upload } = await files
-    .createUpload({ name: uploadName(name), contentType, size: bytes.length })
+    .createUpload({ name, contentType, size: bytes.length })
     .catch((error: unknown) => {
       throw refusedByCore(error) && error instanceof Error ? new FileRefused(error.message) : error;
     });
