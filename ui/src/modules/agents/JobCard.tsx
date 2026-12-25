@@ -121,13 +121,39 @@ const Disconnected = ({ title, fix }: { title: string; fix: string }) => {
   return (
     <Alert variant="warning">
       <IconAlertTriangle />
-      <Alert.Title className="wrap-anywhere">{title}</Alert.Title>
-      <Alert.Description>
+      <Alert.Title>{title}</Alert.Title>
+      <Alert.Description className="wrap-anywhere">
         {t(
           'agent-portal-broken',
-          'The agent can’t read live prices, availability or customers’ orders from it.',
+          'The agent can’t read live prices, availability or customers’ orders.',
         )}{' '}
         {fix}
+      </Alert.Description>
+    </Alert>
+  );
+};
+
+/** Asks for a portal, as the agent's starter sells and none is picked. */
+const NoPortal = () => {
+  const { t } = useTranslation('frontline');
+  const portals = usePortals();
+
+  return (
+    <Alert variant="warning">
+      <IconAlertTriangle />
+      <Alert.Title>
+        {t('agent-portal-missing', 'Connect a store, hotel or tour portal')}
+      </Alert.Title>
+      <Alert.Description>
+        {portals.length > 0
+          ? t(
+              'agent-portal-pick',
+              'The agent reads live prices and availability from it. Pick it above. Without one, it hands those questions to a person.',
+            )
+          : t(
+              'agent-portal-none',
+              'The agent reads live prices and availability from it. Add one in Settings › Portals, then pick it here.',
+            )}
       </Alert.Description>
     </Alert>
   );
@@ -138,30 +164,10 @@ const Connection = () => {
   const { t } = useTranslation('frontline');
   const { control } = useFormContext<AgentFields>();
   const portalId = useWatch({ control, name: 'portalId' });
-  const portals = usePortals();
   const { starter, blind } = useJob();
   const portal = usePortalHealth(portalId);
 
-  if (blind)
-    return (
-      <Alert variant="warning">
-        <IconAlertTriangle />
-        <Alert.Title>
-          {t('agent-portal-missing', 'Connect a store, hotel or tour portal')}
-        </Alert.Title>
-        <Alert.Description>
-          {portals.length > 0
-            ? t(
-                'agent-portal-pick',
-                'The agent reads live prices and availability from it. Pick it above. Without one, it hands those questions to a person.',
-              )
-            : t(
-                'agent-portal-none',
-                'The agent reads live prices and availability from it. Add one in Settings › Portals, then pick it here.',
-              )}
-        </Alert.Description>
-      </Alert>
-    );
+  if (blind) return <NoPortal />;
 
   if (!portal) return null;
 
@@ -187,19 +193,22 @@ const Connection = () => {
   if (portal.state === 'empty')
     return (
       <Disconnected
-        title={t('agent-portal-empty', '{{name}} has no app connected', { name })}
-        fix={t('agent-portal-empty-fix', 'Connect a store, hotel or tour app to it.')}
+        title={t('agent-portal-empty', 'No app connected')}
+        fix={t('agent-portal-empty-fix', 'Connect a store, hotel or tour app to {{name}}.', {
+          name,
+        })}
       />
     );
 
   if (portal.state === 'off')
     return (
       <Disconnected
-        title={t('agent-portal-off', '{{name}} needs an app that is not installed: {{missing}}', {
-          name,
-          missing,
-        })}
-        fix={t('agent-portal-off-fix', 'Install it in Settings › Plugins.')}
+        title={t('agent-portal-off', 'App not installed')}
+        fix={t(
+          'agent-portal-off-fix',
+          '{{name}} needs {{missing}}: install it in Settings › Plugins.',
+          { name, missing },
+        )}
       />
     );
 

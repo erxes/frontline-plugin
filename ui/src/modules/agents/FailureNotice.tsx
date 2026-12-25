@@ -1,6 +1,6 @@
 import { IconAlertTriangle } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, buttonVariants, RelativeDateDisplay } from 'erxes-ui';
+import { Alert, buttonVariants, cn, RelativeDateDisplay } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { orpc } from '~/orpc.ts';
@@ -58,9 +58,7 @@ export const FailureNotice = ({ agent }: { agent: Agent }) => {
   return (
     <Alert variant="warning">
       <IconAlertTriangle />
-      <Alert.Title>
-        {t('agent-last-failed', 'The agent gave no answer in its newest conversation')}
-      </Alert.Title>
+      <Alert.Title>{t('agent-last-failed', 'No answer in its newest conversation')}</Alert.Title>
       <Alert.Description>
         <RelativeDateDisplay value={failure.at}>
           <RelativeDateDisplay.Value value={failure.at} />
@@ -68,7 +66,7 @@ export const FailureNotice = ({ agent }: { agent: Agent }) => {
         {failure.reason && <p className="wrap-anywhere">{failure.reason}</p>}
         <Link
           to={conversationPath(failure.conversationId)}
-          className={buttonVariants({ variant: 'outline', size: 'sm' })}
+          className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'mt-2')}
         >
           {t('open-conversation', 'Open conversation')}
         </Link>
