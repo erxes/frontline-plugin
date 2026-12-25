@@ -163,6 +163,9 @@ export const coreStandIn = (actual: typeof CoreModule) => ({
       // `files.get` for a file to read back. A file's id is its name, as an id spells it.
       files: {
         createUpload: async (input: { name: string; contentType: string; size: number }) => {
+          if (input.name.length > 255)
+            throw new ORPCError('BAD_REQUEST', { message: 'Input validation failed' });
+
           const id = `file-${input.name.replaceAll(/[^\w-]/g, '-')}`;
 
           uploads.set(id, input);
