@@ -1,4 +1,4 @@
-import { expect, expectPage, Id, pick, pluginApi, test, unique } from './fixtures.ts';
+import { coreClient, expect, expectPage, Id, pick, pluginApi, test, unique } from './fixtures.ts';
 
 const evalsOf = (id: string) => `/frontline/agents/${id}/evals`;
 
@@ -39,6 +39,34 @@ test("write an agent's eval cases, check them and run them", async ({ page, api,
   await expectPage(page, 'From past chats');
   await pick(page, page.getByRole('combobox', { name: 'Channel' }), channel);
   await expect(page.getByText('No new chats to learn from')).toBeVisible();
+});
+
+test('past chats leave My inbox out until a member picks it, then say who sees the cases', async ({
+  newMember,
+  baseURL,
+}) => {
+  const { page } = await newMember([
+    'team.view',
+    'frontline.channel.view',
+    'frontline.inbox.view',
+    'frontline.integration.view',
+    'frontline.integration.manage',
+  ]);
+
+  const rpc = await pluginApi(coreClient(page.request, baseURL), page.request);
+  const agent = { name: `Seller ${unique()}`, instructions: 'Hi.' };
+  const { id } = await rpc('agents/create', agent, Id);
+
+  await rpc('channels/personal', undefined, Id);
+  await page.goto(`${evalsOf(id)}/mine`);
+
+  const channel = page.getByRole('combobox', { name: 'Channel' });
+  const shared = page.getByText('Colleagues who manage integrations will see the cases you add.');
+
+  await expect(channel).toHaveText('All team channels');
+  await expect(shared).toHaveCount(0);
+  await pick(page, channel, 'My inbox');
+  await expect(shared).toBeVisible();
 });
 
 test('a member who cannot manage integrations is refused the evals', async ({

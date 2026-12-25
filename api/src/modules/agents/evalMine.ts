@@ -1,10 +1,23 @@
 import type { PluginMember } from '@erxes/plugin-sdk';
 import { ORPCError } from '@orpc/server';
-import { and, desc, eq, exists, gte, inArray, lte, notExists, type SQL, sql } from 'drizzle-orm';
+import {
+  and,
+  desc,
+  eq,
+  exists,
+  gte,
+  inArray,
+  isNull,
+  lte,
+  notExists,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
 import { z } from 'zod';
 import { agentEvalCases, type EvalCheck } from '#/db/agentEvals.ts';
 import type { Tx } from '#/db/client.ts';
 import { conversations, messages } from '#/db/inbox.ts';
+import { channels } from '#/db/schema.ts';
 import { conversationById } from '#/modules/inbox/shared.ts';
 import { conversationSeenBy } from '#/modules/inbox/shownIn.ts';
 import { reads, writes } from '#/orpc.ts';
@@ -127,6 +140,7 @@ const said = (by: 'customer' | 'member') =>
 const MineInput = z.object({
   /** Leaves out the conversations this agent already has as cases. */
   agentId: z.string().optional(),
+  /** The member's personal inbox is read only when this or `channelId` names it. */
   integrationId: z.string().optional(),
   channelId: z.string().optional(),
   limit: z.number().int().min(1).max(50).default(20),
@@ -144,7 +158,8 @@ const Candidate = CaseFields.extend({
 
 /**
  * The latest resolved conversations the member sees where a customer asked and a member answered,
- * and open ones by their last message with `includeOpen`.
+ * and open ones by their last message with `includeOpen`. Everyone who manages integrations sees
+ * the cases, so personal inboxes stay out unless the input names an inbox.
  */
 const answeredChats = (tx: Tx, member: PluginMember, input: z.output<typeof MineInput>) => {
   const since = new Date(Date.now() - input.days * 86_400_000);
@@ -161,8 +176,10 @@ const answeredChats = (tx: Tx, member: PluginMember, input: z.output<typeof Mine
       resolvedAt: conversations.resolvedAt,
     })
     .from(conversations)
+    .innerJoin(channels, eq(channels.id, conversations.channelId))
     .where(
       and(
+        input.integrationId || input.channelId ? undefined : isNull(channels.ownerId),
         input.includeOpen
           ? inArray(conversations.status, ['resolved', 'open'])
           : eq(conversations.status, 'resolved'),
@@ -197,7 +214,9 @@ const answeredChats = (tx: Tx, member: PluginMember, input: z.output<typeof Mine
  * checks. Nothing is kept until `createCases`.
  */
 const mine = reads(PERMISSIONS.integrationManage)
-  .route({ summary: 'Suggest eval cases from past conversations a member answered' })
+  .route({
+    summary: 'Suggest eval cases from answered conversations, your personal inbox only if named',
+  })
   .input(MineInput)
   .output(z.array(Candidate))
   .handler(async ({ input, context: { tx, member } }) => {

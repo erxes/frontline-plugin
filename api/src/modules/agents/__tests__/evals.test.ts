@@ -255,25 +255,28 @@ describe('mining eval cases from past chats', () => {
 
     const theirs = await chat([{ from: 'customer', text: 'Between us' }, HI]);
 
-    await withOrg(orgId, async (tx) => {
-      const [personal] = await tx
-        .insert(integrations)
-        .values({ orgId, channelId: inbox.id, kind: 'mail', name: 'Mine', createdBy: 'teammate' })
-        .returning({ id: integrations.id });
+    const own = { channelId: inbox.id, kind: 'messenger', name: 'Mine' };
+    const mail = await teammate.integrations.create(own);
 
-      await tx
+    await withOrg(orgId, (tx) =>
+      tx
         .update(conversations)
-        .set({ channelId: inbox.id, integrationId: personal?.id })
-        .where(eq(conversations.id, theirs));
-    });
+        .set({ channelId: inbox.id, integrationId: mail.id })
+        .where(eq(conversations.id, theirs)),
+    );
 
     await expect(
       owner.agents.evals.addFromConversation({ agentId: agent.id, conversationId: theirs }),
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
-    expect(await owner.agents.evals.mine({})).toEqual([]);
-    expect(await teammate.agents.evals.mine({})).toEqual([
-      expect.objectContaining({ sourceConversationId: theirs }),
-    ]);
+    expect(await owner.agents.evals.mine({ channelId: inbox.id })).toEqual([]);
+
+    // Their own stays out too, until they name it.
+    const shared = await chat([{ from: 'customer', text: 'Open on Sunday?' }, HI]);
+    const named = [{ sourceConversationId: theirs }];
+
+    expect(await teammate.agents.evals.mine({})).toMatchObject([{ sourceConversationId: shared }]);
+    expect(await teammate.agents.evals.mine({ channelId: inbox.id })).toMatchObject(named);
+    expect(await teammate.agents.evals.mine({ integrationId: mail.id })).toMatchObject(named);
 
     const silent = await chat([{ from: 'member', text: 'Hello?' }]);
 
