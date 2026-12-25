@@ -1,16 +1,13 @@
 import { DndContext, type DragEndEvent } from '@dnd-kit/core';
 import { rectSortingStrategy, SortableContext, useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { IconChartBar, IconRefresh } from '@tabler/icons-react';
-import { useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, cn, PageContainer, ScrollArea } from 'erxes-ui';
+import { useQuery } from '@tanstack/react-query';
+import { cn } from 'erxes-ui';
 import { useAtom } from 'jotai';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { orpc } from '~/orpc.ts';
-import { PLUGIN } from '~/plugin.ts';
 import { useListDrag } from '~/shared/drag.ts';
-import { AppHeader } from '~/shared/Header.tsx';
 import { CallStats } from './CallTiles.tsx';
 import { CARDS, type CardSpec } from './cards.ts';
 import { ConversationStats } from './ConversationTiles.tsx';
@@ -18,15 +15,13 @@ import { conversationLinks } from './conversationLinks.ts';
 import { pagePeriod, type SavedChart, useLayout, useSavedCharts } from './look.ts';
 import { MetaStats } from './MetaTiles.tsx';
 import { useReportRange, type Section } from './period.ts';
-import { PeriodPick, type PeriodLook } from './PeriodPick.tsx';
+import type { PeriodLook } from './PeriodPick.tsx';
 import { live } from './queries.ts';
-import { RECORDS_KEY } from './records.ts';
 import { type Placement, ReportCard } from './ReportCard.tsx';
+import { REPORTS_PATH, ReportFrame, SummaryCard } from './ReportFrame.tsx';
 import { useTicketLinks } from './ticketLinks.ts';
 import { TicketStats } from './TicketTiles.tsx';
 import { Tile } from './Tile.tsx';
-
-export const REPORTS_PATH = `/${PLUGIN}/reports`;
 
 /**
  * Each report page's address under `REPORTS_PATH`, the old pages' own: the conversations' is the
@@ -49,30 +44,6 @@ export const useSectionNames = (): Record<Section, string> => {
     meta: t('facebook-and-instagram', 'Facebook and Instagram'),
     calls: t('call-center', 'Call center'),
   };
-};
-
-/** Asks every report on the page again. */
-const RefreshButton = () => {
-  const { t } = useTranslation('frontline');
-  const queryClient = useQueryClient();
-  const fetching = useIsFetching({ queryKey: orpc.reports.key() }) > 0;
-
-  return (
-    <Button
-      variant="ghost"
-      size="icon"
-      aria-label={t('refresh', 'Refresh')}
-      onClick={() => {
-        void queryClient.invalidateQueries(
-          { queryKey: orpc.reports.key() },
-          { cancelRefetch: false },
-        );
-        void queryClient.invalidateQueries({ queryKey: RECORDS_KEY }, { cancelRefetch: false });
-      }}
-    >
-      <IconRefresh className={fetching ? 'animate-spin' : undefined} />
-    </Button>
-  );
 };
 
 /**
@@ -208,54 +179,32 @@ export const ReportsPage = ({ section }: { section: Section }) => {
   };
 
   return (
-    <PageContainer>
-      <AppHeader
-        icon={IconChartBar}
-        app={{ label: t('reports', 'Reports'), to: REPORTS_PATH }}
-        levels={[{ label: names[section] }]}
-      >
-        <RefreshButton />
-      </AppHeader>
-      <ScrollArea>
-        <div className="flex w-full flex-col gap-4 p-4">
-          <section
-            aria-label={t('report-summary', 'Summary')}
-            className="rounded-xl border bg-background shadow-xs"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2">
-              <span className="text-xs text-muted-foreground">{summary.range.timeZone}</span>
-              <PeriodPick
-                look={period}
-                compact={false}
-                change={(patch) => setPeriod({ ...period, ...patch })}
-              />
-            </div>
-            <Kpis {...summary} />
-          </section>
-          <DndContext {...drag} modifiers={[]} onDragEnd={dragEnd}>
-            <SortableContext items={layout.map((card) => card.id)} strategy={rectSortingStrategy}>
-              <div className="grid grid-cols-12 gap-4">
-                {layout.flatMap((placed) => {
-                  const card = byId.get(placed.id);
+    <ReportFrame name={names[section]}>
+      <SummaryCard timeZone={summary.range.timeZone} period={period} setPeriod={setPeriod}>
+        <Kpis {...summary} />
+      </SummaryCard>
+      <DndContext {...drag} modifiers={[]} onDragEnd={dragEnd}>
+        <SortableContext items={layout.map((card) => card.id)} strategy={rectSortingStrategy}>
+          <div className="grid grid-cols-12 gap-4">
+            {layout.flatMap((placed) => {
+              const card = byId.get(placed.id);
 
-                  return card
-                    ? [
-                        <Placed
-                          key={placed.id}
-                          id={placed.id}
-                          spec={card.spec}
-                          chart={card.chart}
-                          wide={placed.wide}
-                          onWide={(wide) => widen(placed.id, wide)}
-                        />,
-                      ]
-                    : [];
-                })}
-              </div>
-            </SortableContext>
-          </DndContext>
-        </div>
-      </ScrollArea>
-    </PageContainer>
+              return card
+                ? [
+                    <Placed
+                      key={placed.id}
+                      id={placed.id}
+                      spec={card.spec}
+                      chart={card.chart}
+                      wide={placed.wide}
+                      onWide={(wide) => widen(placed.id, wide)}
+                    />,
+                  ]
+                : [];
+            })}
+          </div>
+        </SortableContext>
+      </DndContext>
+    </ReportFrame>
   );
 };

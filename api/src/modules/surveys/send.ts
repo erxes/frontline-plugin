@@ -8,6 +8,7 @@ import { integrations } from '#/db/inbox.ts';
 import { surveys } from '#/db/surveys.ts';
 import { reads, writes } from '#/orpc.ts';
 import { ADAPTERS } from '../inbox/adapters.ts';
+import { personSteppedIn } from '../inbox/agentSessions.ts';
 import { Message } from '../inbox/messages.ts';
 import { postMessage } from '../inbox/post.ts';
 import { conversationById } from '../inbox/shared.ts';
@@ -74,6 +75,8 @@ const send = writes(PERMISSIONS.surveySend)
       throw new ORPCError('BAD_REQUEST', {
         message: "This conversation's customer can't vote on a survey",
       });
+
+    await personSteppedIn(tx, [conversation.id]);
 
     const message = await postMessage(tx, member, conversation, {
       content: survey.steps[0]?.question ?? survey.title,

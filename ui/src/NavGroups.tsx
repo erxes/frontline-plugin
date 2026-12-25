@@ -8,6 +8,7 @@ import {
   IconListDetails,
   IconPhone,
   IconPhoneCall,
+  IconRobot,
   IconTicket,
   type Icon,
 } from '@tabler/icons-react';
@@ -124,7 +125,7 @@ const CallsGroup = ({ counts }: { counts?: CallCountBadges }) => {
 
 /**
  * The Reports group: the overview of conversations, then tickets, Facebook and calls, named as the
- * old pages were, apart from the Tickets and Calls modules' own links.
+ * old pages were, and the AI agents, apart from the Tickets and Calls modules' own links.
  */
 const ReportsGroup = () => {
   const { t } = useTranslation('frontline');
@@ -158,6 +159,12 @@ const ReportsGroup = () => {
           to: `${REPORTS}/call`,
           icon: IconPhone,
           can: 'callView',
+        },
+        {
+          name: t('ai-agents', 'AI agents'),
+          to: `${REPORTS}/agents`,
+          icon: IconRobot,
+          can: 'inboxView',
         },
       ]}
     />

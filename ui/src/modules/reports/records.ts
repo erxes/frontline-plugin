@@ -17,7 +17,8 @@ import type { Records } from './cards.ts';
 /** A list row's cell: text, or a member or a customer, shown and downloaded by name. */
 export type Cell = string | { member: string | null } | { customer: string | null };
 
-type Line = { id: string; cells: Cell[] };
+/** `contentId` is the record the row opens when the row itself is not one. */
+type Line = { id: string; contentId?: string; cells: Cell[] };
 
 export type Page = { lines: Line[]; nextCursor: string | null; totalCount?: number };
 

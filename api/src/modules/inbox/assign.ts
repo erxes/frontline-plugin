@@ -2,16 +2,19 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { CONVERSATION_EVENTS } from '#/core.ts';
 import type { Tx } from '#/db/client.ts';
 import { conversations } from '#/db/inbox.ts';
+import { personSteppedIn } from './agentSessions.ts';
 import { publishConversationEvents, signalConversations } from './shared.ts';
 
 /**
  * A member replied in the conversations or was assigned them, so the bot stops answering.
  */
-export const takeOver = (tx: Tx, ids: string[]) =>
-  tx
+export const takeOver = async (tx: Tx, ids: string[]) => {
+  await tx
     .update(conversations)
     .set({ operator: 'person' })
     .where(and(inArray(conversations.id, ids), eq(conversations.operator, 'bot')));
+  await personSteppedIn(tx, ids);
+};
 
 /**
  * Who assigned it: a member, an automation step, the channel's auto-assignment, its reassignment of

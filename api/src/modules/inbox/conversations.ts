@@ -19,6 +19,7 @@ import { TagChange, assertTags } from '../tags/tags.ts';
 import { notifyMembers } from '../notify.ts';
 import { firstPageCount, orderOf, PageInput, PageOutput } from '../paging.ts';
 import { dealSource } from './dealSource.ts';
+import { endSessions, resumeSessions } from './agentSessions.ts';
 import { assignConversations } from './assign.ts';
 import { ANSWERED } from './replyClock.ts';
 import { onAutopilot } from './rollout.ts';
@@ -245,6 +246,11 @@ const setStatus = writes(PERMISSIONS.inboxView)
             changed.map((row) => row.id),
           ),
         );
+
+      const ids = changed.map((row) => row.id);
+      const reopened = changed.filter((row) => row.status === 'resolved').map((row) => row.id);
+
+      await (resolved ? endSessions(tx, ids) : resumeSessions(tx, reopened));
 
       await publishConversationEvents(
         tx,
