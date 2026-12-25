@@ -484,6 +484,13 @@
       "when": 1797923595252,
       "tag": "0070_motionless_tarot",
       "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1798187525969,
+      "tag": "0071_tranquil_songbird",
+      "breakpoints": true
     }
   ]
 }

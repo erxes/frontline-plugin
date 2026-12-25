@@ -2,6 +2,7 @@ import { IconArrowBackUp, IconX } from '@tabler/icons-react';
 import { Button, editorText } from 'erxes-ui';
 import { type KeyboardEvent, type SubmitEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { AgentDraftBar } from './AgentDraftBar.tsx';
 import { type Conversation, useSendTyping } from './queries.ts';
 import { sendingTo, type useSendMessage } from './changes.ts';
 import { useComposerFiles } from './ComposerFiles.tsx';
@@ -120,6 +121,38 @@ const submitOf =
     );
   };
 
+/**
+ * The editor's version and what starts a new one: each change from outside the editor (a send, a
+ * template, the agent's draft) starts one with the content.
+ */
+const useRestart = (setHtml: (html: string) => void) => {
+  const [version, setVersion] = useState(0);
+  const renew = () => setVersion((count) => count + 1);
+
+  const restart = (content: string) => {
+    setHtml(content);
+    renew();
+    focusComposer();
+  };
+
+  return { version, renew, restart };
+};
+
+/** Whether two texts read the same, whatever their spacing. */
+const sameText = (left: string, right: string) =>
+  left.replaceAll(/\s+/g, ' ').trim() === right.replaceAll(/\s+/g, ' ').trim();
+
+/**
+ * Empties the reply once Send now sent the agent's draft, when the reply is still that draft, so
+ * Send can't send it twice. A reply the member changed stays.
+ */
+const clearSent = (draft: ReturnType<typeof useDraft>, renew: () => void) => (content: string) => {
+  if (!sameText(editorText(draft.html), content)) return;
+
+  draft.clear();
+  renew();
+};
+
 /** The message the reply answers, over the editor, with a button that drops it. */
 const Quoted = ({ quote, onRemove }: { quote: Quote; onRemove: () => void }) => {
   const { t } = useTranslation('frontline');
@@ -149,8 +182,7 @@ const useComposer = ({ conversation, send, comment }: ComposerProps) => {
   const draft = useDraft(conversation, comment);
   const { html, attachments, note, setHtml } = draft;
   const mode: Mode = note ? 'note' : 'reply';
-  // Each change from outside the editor (a send, a template) starts a new one with the content.
-  const [version, setVersion] = useState(0);
+  const { version, renew, restart } = useRestart(setHtml);
   const sendTyping = useSendTyping(conversation.id);
   const empty = !editorText(html) && attachments.length === 0;
   const files = useComposerFiles(note, draft.attach);
@@ -172,14 +204,6 @@ const useComposer = ({ conversation, send, comment }: ComposerProps) => {
     focusComposer();
   };
 
-  const renew = () => setVersion((count) => count + 1);
-
-  const restart = (content: string) => {
-    setHtml(content);
-    renew();
-    focusComposer();
-  };
-
   const submit = submitOf({ conversation, send, draft, held, reply, renew });
 
   const shortcut = useSendShortcut({ send: submit });
@@ -190,6 +214,14 @@ const useComposer = ({ conversation, send, comment }: ComposerProps) => {
     enabled: !note,
     onPick: (content) => restart(paragraphs(editorText(content))),
   });
+
+  const agentDraft = {
+    conversation,
+    shown: !note && !comment,
+    written: !empty,
+    onUse: (content: string) => restart(paragraphs(content)),
+    onSent: clearSent(draft, renew),
+  };
 
   return {
     draft,
@@ -209,6 +241,7 @@ const useComposer = ({ conversation, send, comment }: ComposerProps) => {
     submit,
     shortcut,
     suggestions,
+    agentDraft,
   };
 };
 
@@ -242,6 +275,7 @@ export const Composer = ({ conversation, send, comment }: ComposerProps) => {
     submit,
     shortcut,
     suggestions,
+    agentDraft,
   } = useComposer({ conversation, send, comment });
 
   return (
@@ -265,6 +299,7 @@ export const Composer = ({ conversation, send, comment }: ComposerProps) => {
             onChange={(value) => switchTab(value === 'note')}
           />
         )}
+        <AgentDraftBar {...agentDraft} />
         {!note && draft.quote && <Quoted quote={draft.quote} onRemove={draft.unquote} />}
         {reply.enabled && <WhatsAppComposer reply={reply} conversationId={conversation.id} />}
         <TemplateSuggestions {...suggestions} />

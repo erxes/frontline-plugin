@@ -36,8 +36,20 @@ const SUPPORT = `You answer customers' questions for our support team.
 
 Answer in the customer's language, in short messages.`;
 
-/** Words a new agent can start from. */
-type Starter = { key: string; icon: Icon; title: string; name: string; instructions: string };
+/**
+ * Words a new agent can start from. A starter that sells (`portal`) reads live prices and
+ * availability from a portal whose name or plugins match `portal`, and `can` says what that
+ * gives it, in the member's words.
+ */
+export type Starter = {
+  key: string;
+  icon: Icon;
+  title: string;
+  name: string;
+  instructions: string;
+  portal?: RegExp;
+  can: string[];
+};
 
 export const useStarters = (): Starter[] => {
   const { t } = useTranslation('frontline');
@@ -49,6 +61,7 @@ export const useStarters = (): Starter[] => {
       title: t('agent-starter-support', 'Support'),
       name: t('agent-starter-support-name', 'Support assistant'),
       instructions: SUPPORT,
+      can: [],
     },
     {
       key: 'shop',
@@ -56,6 +69,12 @@ export const useStarters = (): Starter[] => {
       title: t('agent-starter-shop', 'Shop'),
       name: t('agent-starter-shop-name', 'Shop assistant'),
       instructions: SHOP,
+      portal: /shop|store|commerce|product|pos|sales/i,
+      can: [
+        t('agent-can-catalog', 'Catalog and stock'),
+        t('agent-can-product-cards', 'Product cards'),
+        t('agent-can-orders', 'Customer orders'),
+      ],
     },
     {
       key: 'hotel',
@@ -63,6 +82,12 @@ export const useStarters = (): Starter[] => {
       title: t('agent-starter-hotel', 'Hotel'),
       name: t('agent-starter-hotel-name', 'Booking assistant'),
       instructions: HOTEL,
+      portal: /hotel|pms|room|stay|booking/i,
+      can: [
+        t('agent-can-rooms', 'Free rooms and prices'),
+        t('agent-can-property', 'Property details'),
+        t('agent-can-bookings', 'Guest bookings'),
+      ],
     },
     {
       key: 'tours',
@@ -70,6 +95,44 @@ export const useStarters = (): Starter[] => {
       title: t('agent-starter-tours', 'Tours'),
       name: t('agent-starter-tours-name', 'Tour assistant'),
       instructions: TOURS,
+      portal: /tour|travel|trip/i,
+      can: [
+        t('agent-can-departures', 'Departures and seats left'),
+        t('agent-can-itineraries', 'Itineraries and prices'),
+        t('agent-can-traveller-bookings', 'Traveller bookings'),
+      ],
     },
   ];
+};
+
+const firstLine = (text: string) => text.trim().split('\n', 1)[0] ?? '';
+
+/** The starter the instructions began from, while they still open with its first line. */
+export const starterOf = (starters: Starter[], instructions: string) => {
+  const opening = firstLine(instructions);
+
+  return opening
+    ? starters.find((starter) => firstLine(starter.instructions) === opening)
+    : undefined;
+};
+
+/**
+ * The portal a starter that sells should read from: the one whose name or plugins match it, or
+ * the organisation's only portal; none when the member has to pick.
+ */
+export const portalFor = <P extends { name: string; plugins: string[] }>(
+  starter: Starter,
+  portals: P[],
+) => {
+  const { portal } = starter;
+
+  if (!portal) return undefined;
+
+  const matching = portals.filter(
+    ({ name, plugins }) => portal.test(name) || plugins.some((plugin) => portal.test(plugin)),
+  );
+
+  if (matching.length === 1) return matching[0];
+
+  return matching.length === 0 && portals.length === 1 ? portals[0] : undefined;
 };

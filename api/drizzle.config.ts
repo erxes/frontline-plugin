@@ -17,6 +17,7 @@ export default defineConfig({
     './src/db/public.ts',
     './src/db/agents.ts',
     './src/db/inbox.ts',
+    './src/db/agentDrafts.ts',
     './src/db/availability.ts',
     './src/db/messenger.ts',
     './src/db/integrations.ts',

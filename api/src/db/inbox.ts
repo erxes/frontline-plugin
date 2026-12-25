@@ -13,6 +13,7 @@ import {
   unique,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
+import { AGENT_MODES, type AgentSchedule } from './agentRollout.ts';
 import { agents } from './agents.ts';
 import { channels } from './schema.ts';
 import { tags } from './tags.ts';
@@ -52,6 +53,9 @@ export const integrations = table(
      * leave it to the person.
      */
     agentTakeBackMinutes: integer(),
+    agentMode: text({ enum: AGENT_MODES }).notNull().default('autopilot'),
+    /** When the agent works, or null for always. */
+    agentSchedule: jsonb().$type<AgentSchedule | null>(),
     ...stamps(),
   },
   (t) => [

@@ -7,23 +7,19 @@ import {
   PluginAgentHandedOff,
 } from '@erxes/core-contract';
 import type { DeliveredEvent } from '@erxes/plugin-sdk';
-import { ORPCError } from '@orpc/server';
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, isNull, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { AGENT_EVENTS, core, CUSTOMER_AGENT, OWN_AGENT_EVENTS } from '#/core.ts';
-import { PERMISSIONS } from '#/permissions.ts';
 import { agents } from '#/db/agents.ts';
 import { type Tx, withOrg } from '#/db/client.ts';
 import { conversations, integrations, messages } from '#/db/inbox.ts';
 import { logger } from '#/logger.ts';
-import { reads, writes } from '#/orpc.ts';
-import { sourcesOf } from '../agents/agents.ts';
 import { Blocks } from '../agents/blocks.ts';
-import { ADAPTERS } from './adapters.ts';
 import { holdConnection, integrationConnected } from './shownIn.ts';
-import { integrationFor } from './integrations.ts';
 import { takeOver } from './assign.ts';
+import { noteDraftHandOff, saveDraft } from './agentDrafts.ts';
 import { addBotMessage, handToPerson } from './operator.ts';
+import { agentWorksAt } from './rollout.ts';
 import { signalConversations } from './shared.ts';
 import { showTyping } from './typing.ts';
 
@@ -35,6 +31,7 @@ const conversationOf = async (tx: Tx, { agentId, key }: { agentId: string; key: 
       customerId: conversations.customerId,
       operator: conversations.operator,
       assignedAt: conversations.assignedAt,
+      mode: integrations.agentMode,
     })
     .from(conversations)
     .innerJoin(integrations, eq(integrations.id, conversations.integrationId))
@@ -78,9 +75,10 @@ const justHandedOff = async (tx: Tx, conversation: { id: string; assignedAt: Dat
 };
 
 /**
- * The agent of the conversation's integration, while the bot still answers the conversation:
- * whether it is frontline's, or still core's until `modules/agents/copy.ts` copies it, and
- * whether it would act for a customer other than `customerId`, the sender known for sure. The
+ * The agent of the conversation's integration, while the bot still answers the conversation, or
+ * always for a shadow agent, which only drafts: whether it is frontline's, or still core's until
+ * `modules/agents/copy.ts` copies it, whether it would act for a customer other than
+ * `customerId`, the sender known for sure, and whether its schedule has it working now. The
  * first such customer is whom it acts for in the conversation from then on.
  */
 const agentOf = (orgId: string, conversationId: string, customerId: string | null) =>
@@ -88,6 +86,8 @@ const agentOf = (orgId: string, conversationId: string, customerId: string | nul
     const [row] = await tx
       .select({
         agentId: integrations.agentId,
+        mode: integrations.agentMode,
+        schedule: integrations.agentSchedule,
         ownId: agents.id,
         portalId: agents.portalId,
         actsFor: conversations.agentCustomerId,
@@ -99,7 +99,7 @@ const agentOf = (orgId: string, conversationId: string, customerId: string | nul
         and(
           integrationConnected,
           eq(conversations.id, conversationId),
-          eq(conversations.operator, 'bot'),
+          or(eq(conversations.operator, 'bot'), eq(integrations.agentMode, 'shadow')),
         ),
       );
 
@@ -117,15 +117,17 @@ const agentOf = (orgId: string, conversationId: string, customerId: string | nul
       agentId: row.agentId,
       own,
       forAnother: row.portalId !== null && row.actsFor !== null && row.actsFor !== customerId,
+      shadow: row.mode === 'shadow',
+      works: agentWorksAt(row.schedule),
     };
   });
 
-/** The agent will not answer: a person takes the conversation. */
+/** The agent on autopilot will not answer: a person takes the conversation. */
 const handOff = (orgId: string, { agentId, key }: { agentId: string; key: string }) =>
   withOrg(orgId, async (tx) => {
     const conversation = await answeredBy(tx, { agentId, key });
 
-    if (conversation) await handToPerson(tx, orgId, [conversation]);
+    if (conversation?.mode === 'autopilot') await handToPerson(tx, orgId, [conversation]);
   });
 
 /** Why a message never reached its agent, for the log. */
@@ -180,7 +182,15 @@ export const submitToAgent = async (
 
   const { agentId } = agent;
 
-  if (!agent.forAnother) void showTyping(orgId, message.conversationId);
+  // Outside its hours, people answer: one on autopilot hands the conversation to them.
+  if (!agent.works) {
+    if (!agent.shadow) await handOff(orgId, { agentId, key: message.conversationId });
+
+    return;
+  }
+
+  // A shadow agent only drafts, so the customer sees nobody typing.
+  if (!agent.forAnother && !agent.shadow) void showTyping(orgId, message.conversationId);
 
   const prefix = context && !agent.forAnother ? await context() : '';
 
@@ -237,6 +247,18 @@ const postAnswer = (orgId: string, eventId: string, finished: z.output<typeof Fi
 
     if (!conversation) return false;
 
+    // A shadow agent's answer waits for a member as the conversation's draft.
+    if (conversation.mode === 'shadow') {
+      await saveDraft(tx, orgId, {
+        conversationId: conversation.id,
+        agentId: finished.agentId,
+        content: finished.answer,
+        blocks: finished.blocks,
+      });
+
+      return true;
+    }
+
     if (conversation.operator === 'person' && !(await justHandedOff(tx, conversation)))
       return false;
 
@@ -258,9 +280,20 @@ const postAnswer = (orgId: string, eventId: string, finished: z.output<typeof Fi
  */
 const handedOff = (orgId: string, eventId: string, event: z.output<typeof HandedOff>) =>
   withOrg(orgId, async (tx) => {
-    const conversation = await answeredBy(tx, event);
+    const conversation = await conversationOf(tx, event);
 
-    if (!conversation) return false;
+    // A shadow agent's draft says why; people answer already.
+    if (conversation?.mode === 'shadow') {
+      await noteDraftHandOff(tx, orgId, {
+        conversationId: conversation.id,
+        agentId: event.agentId,
+        handedOffReason: event.reason,
+      });
+
+      return true;
+    }
+
+    if (conversation?.operator !== 'bot') return false;
 
     await takeOver(tx, [conversation.id]);
     await tx
@@ -316,81 +349,3 @@ export const onAgentEvent = async ({ id, type, organizationId, data }: Delivered
     await handOff(organizationId, failed);
   }
 };
-
-const reviewAgent = reads(PERMISSIONS.channelView)
-  .route({ summary: 'Review the sources of an agent before it answers this integration' })
-  .input(z.object({ id: z.string(), agentId: z.string() }))
-  .output(
-    z.object({
-      name: z.string(),
-      web: z.boolean(),
-      sources: z.array(z.string()),
-      reviewed: z.string(),
-    }),
-  )
-  .handler(async ({ input, context: { tx, member } }) => {
-    await integrationFor(tx, member, input.id);
-
-    return sourcesOf(tx, input.agentId);
-  });
-
-/**
- * The agent that answers the integration's conversations while the bot has them, or none with
- * null, for a member who may change it.
- */
-const setAgent = writes(PERMISSIONS.channelView)
-  .route({
-    summary:
-      "Pick the AI agent that answers an integration's conversations while the bot has them, or none, and how long a customer waits on a person before it answers again",
-  })
-  .input(
-    z
-      .object({
-        id: z.string(),
-        agentId: z.string().min(1).nullable().optional(),
-        reviewed: z.string().optional(),
-        /** Minutes a customer waits on a person before the agent answers again; null never. */
-        takeBackMinutes: z.number().int().min(5).max(43_200).nullable().optional(),
-      })
-      .refine(
-        (input) => input.agentId !== undefined || input.takeBackMinutes !== undefined,
-        'Send agentId, takeBackMinutes or both',
-      ),
-  )
-  .output(
-    z.object({
-      id: z.string(),
-      agentId: z.string().nullable(),
-      takeBackMinutes: z.number().nullable(),
-    }),
-  )
-  .handler(async ({ input, context: { tx, member } }) => {
-    const row = await integrationFor(tx, member, input.id);
-
-    // A kind that takes notes only, such as calls, has no one at the other end to answer.
-    if (ADAPTERS.get(row.kind)?.notesOnly)
-      throw new ORPCError('BAD_REQUEST', {
-        message: 'An agent answers chats and email, not calls or imported history',
-      });
-
-    if (input.agentId && (await sourcesOf(tx, input.agentId)).reviewed !== input.reviewed)
-      throw new ORPCError('CONFLICT', {
-        message: 'Review the current agent sources before enabling answers.',
-      });
-
-    const [saved] = await tx
-      .update(integrations)
-      .set({ agentId: input.agentId, agentTakeBackMinutes: input.takeBackMinutes })
-      .where(and(eq(integrations.id, input.id), holdConnection))
-      .returning({
-        id: integrations.id,
-        agentId: integrations.agentId,
-        takeBackMinutes: integrations.agentTakeBackMinutes,
-      });
-
-    if (!saved) throw new ORPCError('NOT_FOUND');
-
-    return saved;
-  });
-
-export const integrationAgentProcedures = { reviewAgent, setAgent };

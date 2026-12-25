@@ -1,7 +1,9 @@
 import { createRouterClient } from '@orpc/server';
 import { describe, expect, it, vi } from 'vite-plus/test';
 import { z } from 'zod';
+import { serve as serveProviders } from '#/modules/integrations/__tests__/fakes.ts';
 import { router } from '#/router.ts';
+import { answeredBy } from '#/test/agents.ts';
 import { serve } from '#/test/http.ts';
 import { clientAs, memberOf } from '#/test/member.ts';
 
@@ -16,6 +18,7 @@ vi.mock('@erxes/plugin-sdk', async (importOriginal) =>
 );
 
 const messenger = serve('/api/public/messenger');
+const { coreEvent } = serveProviders();
 const Connected = z.looseObject({ token: z.string() });
 
 /** erxes support on a visit, as core signs them in: an owner, marked. */
@@ -43,7 +46,7 @@ const setUp = async (orgId: string) => {
 
   const [conversation] = (await owner.conversations.list({})).conversations;
 
-  return { owner, channel, id: conversation?.id ?? '', support: supportIn(orgId) };
+  return { owner, channel, integration, id: conversation?.id ?? '', support: supportIn(orgId) };
 };
 
 const refused = { code: 'FORBIDDEN', message: "erxes support can't write to customers" };
@@ -80,6 +83,30 @@ describe('erxes support on a visit', () => {
     // Nothing went: the team's answer is still the last word.
     expect((await owner.conversations.messages.list({ conversationId: id })).messages).toHaveLength(
       2,
+    );
+  });
+
+  it("can't send what a shadow agent drafted, and leaves the draft to the team", async () => {
+    const { owner, integration, id, support } = await setUp('org-sup-d');
+    const agentId = await answeredBy(owner, integration.id);
+
+    await owner.integrations.setAgent({ id: integration.id, mode: 'shadow' });
+    await coreEvent('org-sup-d', 'ev-sup-d', 'core.plugin_agent.finished', {
+      plugin: 'frontline',
+      key: 'customer',
+      instance: agentId,
+      conversation: id,
+      answer: 'It ships today.',
+      blocks: [],
+    });
+
+    await expect(support.conversations.sendAgentDraft({ id })).rejects.toMatchObject(refused);
+
+    expect(await owner.conversations.agentDraft({ id })).toMatchObject({
+      content: 'It ships today.',
+    });
+    expect((await owner.conversations.messages.list({ conversationId: id })).messages).toHaveLength(
+      1,
     );
   });
 

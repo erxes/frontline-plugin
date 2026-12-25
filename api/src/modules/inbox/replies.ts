@@ -108,6 +108,7 @@ export const autoAssign = async (tx: Tx, orgId: string, ids?: string[]) => {
         or(
           eq(conversations.operator, 'person'),
           isNull(integrations.agentId),
+          eq(integrations.agentMode, 'shadow'),
           not(integrationConnected),
         ),
       ),
