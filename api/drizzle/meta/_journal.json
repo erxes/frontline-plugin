@@ -498,6 +498,13 @@
       "when": 1798189738933,
       "tag": "0072_round_kylun",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1798198912950,
+      "tag": "0073_curious_barracuda",
+      "breakpoints": true
     }
   ]
 }

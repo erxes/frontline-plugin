@@ -24,6 +24,7 @@ import { useCan } from '~/shared/permissions.ts';
 import { InfoRow, PageLink, PanelSkeleton } from '~/shared/Panel.tsx';
 import { ActionsMenu } from '~/shared/Records.tsx';
 import { SourceMark, kindIconOf, useSourceName } from '~/shared/kinds.tsx';
+import { ConversationAdsSection } from './ConversationAds.tsx';
 import { ConversationCallSection } from './ConversationCall.tsx';
 import { useConversationCustomer } from './ConversationIdentity.tsx';
 import { VisitorPresence } from './ConversationPresence.tsx';
@@ -206,6 +207,7 @@ export const ConversationDetail = ({ contentId }: TRecordSlotProps) => {
           count={conversation.messageCount}
         />
       </PanelSection>
+      <ConversationAdsSection conversation={conversation} />
       <ConversationCallSection conversation={conversation} />
       <LinkedTickets conversationId={conversation.id} />
     </>

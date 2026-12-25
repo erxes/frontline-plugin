@@ -1,6 +1,7 @@
 import { memberQueries } from '@erxes/core-contract/client';
 import { CONVERSATION_TYPE } from '~/plugin.ts';
 import {
+  IconAd2,
   IconAt,
   IconCalendarCheck,
   IconCalendarPlus,
@@ -63,7 +64,7 @@ const useDateFields = (): TListFilterField[] => {
   ];
 };
 
-/** What a conversation is or isn't: read, awaiting a reply, answered by the bot, handed off. */
+/** What a conversation is or isn't: read, awaiting a reply, answered by the bot, handed off, from an ad. */
 const useYesNoFields = (): TListFilterField[] => {
   const { t } = useTranslation('frontline');
 
@@ -86,6 +87,12 @@ const useYesNoFields = (): TListFilterField[] => {
       label: t('handed-off', 'Handed off to a person'),
       type: 'boolean',
       icon: IconUserShare,
+    },
+    {
+      path: 'subject.fromAd',
+      label: t('came-from-ad', 'Came from an ad'),
+      type: 'boolean',
+      icon: IconAd2,
     },
   ];
 };

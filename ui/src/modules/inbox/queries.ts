@@ -65,6 +65,7 @@ const LISTED = [orpc.conversations.list.key(), orpc.conversations.counts.key()];
 const conversationKeys = (id: string) => [
   orpc.conversations.get.key({ input: { id } }),
   orpc.conversations.agentDraft.key({ input: { id } }),
+  orpc.conversations.ads.key({ input: { conversationId: id } }),
   orpc.conversations.messages.list.key({ input: { conversationId: id } }),
 ];
 
