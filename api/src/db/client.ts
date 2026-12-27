@@ -2,6 +2,7 @@ import { DrizzleQueryError, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { DatabaseError, Pool } from 'pg';
 import { config, PLUGIN } from '#/config.ts';
+import { logger } from '#/logger.ts';
 import * as agentSchema from './agents.ts';
 import * as availabilitySchema from './availability.ts';
 import * as whatsappSchema from './whatsapp.ts';
@@ -25,6 +26,14 @@ export const pool = new Pool({
   connectionTimeoutMillis: config.pool.connectMs,
   idle_in_transaction_session_timeout: config.pool.idleInTransactionMs,
 });
+
+pool.on('connect', (client) => {
+  client.on('error', (error) => {
+    logger.error({ err: error }, 'database connection failed');
+  });
+});
+
+pool.on('error', () => undefined);
 
 export const db = drizzle({
   client: pool,
