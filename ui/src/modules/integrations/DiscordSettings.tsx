@@ -8,7 +8,7 @@ import {
 import type { InferClientOutputs } from '@orpc/client';
 import type { Client } from '@frontline/api';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Badge, Button, buttonVariants, PanelField, PanelSection, Spinner } from 'erxes-ui';
+import { Badge, Button, buttonVariants, cn, PanelField, PanelSection, Spinner } from 'erxes-ui';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
@@ -53,8 +53,15 @@ const inviteOf = (account: Account) => {
   return url.toString();
 };
 
-const Warning = ({ children }: { children: ReactNode }) => (
-  <p role="alert" className="flex items-center gap-2 p-3 text-xs text-destructive-text">
+/** A warning on its own, or `inSection`, which has the panel's margins already. */
+const Warning = ({ inSection, children }: { inSection?: boolean; children: ReactNode }) => (
+  <p
+    role="alert"
+    className={cn(
+      'flex items-center gap-2 text-xs text-destructive-text',
+      inSection ? 'py-1.5' : 'p-3',
+    )}
+  >
     <IconAlertTriangle className="size-4 shrink-0" />
     <span className="min-w-0 break-words">{children}</span>
   </p>
@@ -179,6 +186,8 @@ const ChannelPicks = ({
   const { t } = useTranslation('frontline');
   const free = (live?.channels ?? []).filter((channel) => !taken.has(channel.externalId));
   const listed = new Set(free.map((channel) => channel.externalId));
+  // One server needs no name beside each channel, which leaves long channel names their room.
+  const oneServer = live?.servers.length === 1;
 
   const options = [
     // One the bot can no longer see stays, so it can be taken off.
@@ -187,7 +196,10 @@ const ChannelPicks = ({
   ].map((channel) => ({
     value: channel.externalId,
     label: `#${channel.name}`,
-    hint: [channel.serverName, 'categoryName' in channel ? channel.categoryName : null]
+    hint: [
+      oneServer ? null : channel.serverName,
+      'categoryName' in channel ? channel.categoryName : null,
+    ]
       .filter(Boolean)
       .join(' · '),
   }));
@@ -245,7 +257,7 @@ const PickWarnings = ({ picks, live }: { picks: Settings['picks']; live: Live })
   return (
     <>
       {picks.length > 0 && !live.messageContent && (
-        <Warning>
+        <Warning inSection>
           {t(
             'discord-content-off',
             'The Message Content intent is off, so picked channels bring in only messages that mention the bot. Turn it on in Discord; frontline follows within a minute.',
@@ -255,7 +267,7 @@ const PickWarnings = ({ picks, live }: { picks: Settings['picks']; live: Live })
       {live.channels
         .filter((channel) => picked.has(channel.externalId) && channel.missing.length > 0)
         .map((channel) => (
-          <Warning key={channel.externalId}>
+          <Warning inSection key={channel.externalId}>
             {t('discord-missing-permissions', 'In #{{channel}} the bot is not allowed: {{list}}', {
               channel: channel.name,
               list: channel.missing.map((need) => names[need]).join(', '),
@@ -334,7 +346,7 @@ export const DiscordSettings = ({ account }: { account: Account }) => {
               </ReadOnly>
             );
           })}
-          <p className="px-3 pb-3 text-xs text-muted-foreground">
+          <p className="pt-1 text-xs text-muted-foreground">
             {integrations.length > 1
               ? t(
                   'discord-picks-split',
