@@ -43,7 +43,7 @@ export const PostLine = ({
   return (
     <button
       type="button"
-      className="block max-w-64 truncate text-left hover:underline"
+      className="block max-w-full truncate text-left hover:underline"
       onClick={() => open({ contentType: CONVERSATION_TYPE, contentId: conversationId })}
     >
       {content || post.data?.content || postId}
