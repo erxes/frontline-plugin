@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { MessageBlock } from '#/db/blocks.ts';
 
 /** How long voting may last, in hours: from one to a week. */
-export const POLL_HOURS = [1, 4, 8, 24, 72, 168] as const;
+const POLL_HOURS = [1, 4, 8, 24, 72, 168] as const;
 
 /** The most characters a poll's question and each of its answers take at Discord. */
 const QUESTION = 300;
@@ -19,7 +19,11 @@ export const NewPoll = z.object({
 /** The poll as its message keeps it, with no votes yet; the provider numbers answers from 1. */
 export const pollBlock = (
   { answers, multiple, hours }: z.output<typeof NewPoll>,
-  { content, attachments, internal }: { content: string; attachments: unknown[]; internal: boolean },
+  {
+    content,
+    attachments,
+    internal,
+  }: { content: string; attachments: unknown[]; internal: boolean },
 ): MessageBlock => {
   if (internal || !content || content.length > QUESTION || attachments.length)
     throw new ORPCError('BAD_REQUEST', {

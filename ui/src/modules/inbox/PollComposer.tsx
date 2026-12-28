@@ -41,23 +41,28 @@ export const usePollReply = (
 };
 
 /** How long voting lasts. */
-const Duration = ({ hours, onChange }: { hours: Poll['hours']; onChange: (hours: Poll['hours']) => void }) => {
+const Duration = ({
+  hours,
+  onChange,
+}: {
+  hours: Poll['hours'];
+  onChange: (hours: Poll['hours']) => void;
+}) => {
   const { t } = useTranslation('frontline');
 
   const items = [
-    { value: 1, label: t('poll-1h', '1 hour') },
-    { value: 4, label: t('poll-4h', '4 hours') },
-    { value: 8, label: t('poll-8h', '8 hours') },
-    { value: 24, label: t('poll-24h', '24 hours') },
-    { value: 72, label: t('poll-3d', '3 days') },
-    { value: 168, label: t('poll-1w', '1 week') },
+    { value: '1', hours: 1, label: t('poll-1h', '1 hour') },
+    { value: '4', hours: 4, label: t('poll-4h', '4 hours') },
+    { value: '8', hours: 8, label: t('poll-8h', '8 hours') },
+    { value: '24', hours: 24, label: t('poll-24h', '24 hours') },
+    { value: '72', hours: 72, label: t('poll-3d', '3 days') },
+    { value: '168', hours: 168, label: t('poll-1w', '1 week') },
   ] as const;
 
   return (
     <Select
-      items={items}
-      value={hours ?? NEW.hours}
-      onValueChange={(next) => onChange(next ?? NEW.hours)}
+      value={String(hours ?? NEW.hours)}
+      onValueChange={(next) => onChange(items.find(({ value }) => value === next)?.hours)}
     >
       <Select.Trigger className="w-32" aria-label={t('poll-duration', 'Voting lasts')}>
         <Select.Value />
