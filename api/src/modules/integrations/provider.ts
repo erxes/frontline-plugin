@@ -139,6 +139,16 @@ export interface OutboundMessage {
   } | null;
 }
 
+/** A sent reply with the new text a member gave it. */
+export interface EditedReply {
+  /** The conversation's id at the provider. */
+  threadId: string;
+  /** The provider's ids of the messages the reply went out as, in order. */
+  sent: string[];
+  text: string;
+  hasFiles: boolean;
+}
+
 /** What a provider does for the inbox, given one of its accounts. */
 interface ProviderSpec<Config, Secret> {
   name: ProviderName;
@@ -148,6 +158,11 @@ interface ProviderSpec<Config, Secret> {
   check: (account: OpenAccount<Config, Secret>) => Promise<string | null>;
   /** Sends a reply and resolves to the provider's id for it. */
   send: (account: OpenAccount<Config, Secret>, message: OutboundMessage) => Promise<string>;
+  /**
+   * Puts a sent reply's new text in its place at the provider, and resolves to the ids of the
+   * messages it is now, for a provider that lets one change.
+   */
+  edit?: (account: OpenAccount<Config, Secret>, reply: EditedReply) => Promise<string[]>;
   /** Puts the team's reaction on the customer's message at the provider, for one that takes them. */
   react?: (account: OpenAccount<Config, Secret>, reaction: OutboundReaction) => Promise<void>;
   /** Shows the customer that an answer is coming, again every `everyMs` as the provider drops it. */
@@ -190,7 +205,7 @@ export const defineProvider = <Config, Secret>(spec: ProviderSpec<Config, Secret
   name: spec.name,
   disconnect: spec.disconnect,
   open: (row: AccountRow) => {
-    const { react, typing, repair, history, pictureOf } = spec;
+    const { edit, react, typing, repair, history, pictureOf } = spec;
 
     const account: OpenAccount<Config, Secret> = {
       row,
@@ -202,6 +217,7 @@ export const defineProvider = <Config, Secret>(spec: ProviderSpec<Config, Secret
       account,
       check: () => spec.check(account),
       send: (message: OutboundMessage) => spec.send(account, message),
+      edit: edit ? (reply: EditedReply) => edit(account, reply) : null,
       react: react ? (reaction: OutboundReaction) => react(account, reaction) : null,
       typing: typing && {
         everyMs: typing.everyMs,

@@ -295,6 +295,13 @@ export const messages = table(
 );
 
 /**
+ * A message's provider data without the ids of the parts its reply went out in, and null when
+ * nothing else is left. A sent reply drops them unless its provider lets a member change it, and
+ * an edited one that never arrived drops them, so Send again sends the edited text too.
+ */
+export const withoutParts = sql`nullif(${messages.providerData} - 'parts', '{}'::jsonb)`;
+
+/**
  * An emoji on a message, by a member or by the customer at the provider. A reactor has each
  * emoji once on a message.
  */

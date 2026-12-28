@@ -3,7 +3,7 @@ import { and, desc, eq, isNotNull, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import type { Tx } from '#/db/client.ts';
-import { customerLinks, messages } from '#/db/inbox.ts';
+import { customerLinks, messages, withoutParts } from '#/db/inbox.ts';
 import type { Adapter, Outgoing } from '../inbox/adapters.ts';
 import { afterSend } from './providers/whatsapp/receipts.ts';
 import { markRefused } from './health.ts';
@@ -84,7 +84,7 @@ const replyContext = async (
     .where(
       and(
         eq(messages.conversationId, conversationId),
-        or(isNotNull(messages.customerId), isNotNull(messages.providerData)),
+        or(isNotNull(messages.customerId), isNotNull(withoutParts)),
         isNotNull(messages.externalId),
       ),
     )
@@ -236,12 +236,24 @@ const adapterOf = (provider: ProviderName, label: string): Adapter => ({
   },
 });
 
+/** `edit` for a provider that lets the team change a reply it sent. */
+const editsWith = (provider: ProviderName): Adapter['edit'] => {
+  return async (tx, { text, hasFiles, providerData, externalId, ...outgoing }) => {
+    const { row, account, threadId } = await threadOf(tx, provider, outgoing);
+    const parts = Parts.parse(providerData?.parts);
+    const sent = parts.length ? parts : [externalId];
+
+    return () =>
+      through(row, async () => (await account.edit?.({ threadId, sent, text, hasFiles })) ?? sent);
+  };
+};
+
 /** The inbox's adapters for the providers' integrations, by kind. */
 export const PROVIDER_ADAPTERS = [
   adapterOf('facebook', 'Facebook Messenger'),
   adapterOf('instagram', 'Instagram'),
   { ...adapterOf('whatsapp', 'WhatsApp'), structured: true, settled: afterSend },
   adapterOf('telegram', 'Telegram'),
-  adapterOf('discord', 'Discord'),
+  { ...adapterOf('discord', 'Discord'), edit: editsWith('discord') },
   adapterOf('mail', 'Email'),
 ];
