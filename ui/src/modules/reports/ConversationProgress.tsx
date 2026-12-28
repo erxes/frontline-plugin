@@ -5,17 +5,17 @@ import { useQuery } from '@tanstack/react-query';
 import { PanelSection, Skeleton, ToggleGroup, Tooltip, useFormat } from 'erxes-ui';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { DayChart } from '@/reports/Charts.tsx';
-import { minuteEnd, useReportRange } from '@/reports/period.ts';
-import { type PeriodLook, PeriodPick } from '@/reports/PeriodPick.tsx';
-import { Nothing, shareOf } from '@/reports/Tile.tsx';
+import { useStatusNames } from '@/inbox/InboxFilter.tsx';
+import type { Conversation } from '@/inbox/queries.ts';
+import { TagDot } from '@/inbox/TagDot.tsx';
 import { orpc } from '~/orpc.ts';
 import { KindIcon, useKindNames } from '~/shared/kinds.tsx';
 import { RetryButton } from '~/shared/List.tsx';
 import { MemberLine } from '~/shared/Person.tsx';
-import { useStatusNames } from './InboxFilter.tsx';
-import type { Conversation } from './queries.ts';
-import { TagDot } from './TagDot.tsx';
+import { DayChart } from './Charts.tsx';
+import { minuteEnd, useReportRange } from './period.ts';
+import { type PeriodLook, PeriodPick } from './PeriodPick.tsx';
+import { Nothing, shareOf } from './Tile.tsx';
 
 type Progress = InferClientOutputs<Client>['conversations']['progress'];
 
@@ -124,11 +124,20 @@ const SplitRow = ({ lead, counts }: { lead: ReactNode; counts: StatusCounts }) =
 
 const BREAKDOWNS = ['assignee', 'source', 'tag'] as const;
 
+type BreakdownName = (typeof BREAKDOWNS)[number];
+
 /** The same conversations by assignee, source or tag, one at a time. */
-const Breakdown = ({ progress }: { progress: Progress }) => {
+const Breakdown = ({
+  progress,
+  by,
+  setBy,
+}: {
+  progress: Progress;
+  by: BreakdownName;
+  setBy: (by: BreakdownName) => void;
+}) => {
   const { t } = useTranslation('frontline');
   const kinds = useKindNames();
-  const [by, setBy] = useState<(typeof BREAKDOWNS)[number]>('assignee');
 
   const names = {
     assignee: t('assignee', 'Assignee'),
@@ -203,12 +212,15 @@ const Breakdown = ({ progress }: { progress: Progress }) => {
 
 /**
  * How the member's conversations with the customer stand: each status's count, the days they
- * started, and who, where and what they were about. Nothing for a customer with none at all.
+ * started, and who, where and what they were about. Nothing for a customer with none at all. It
+ * sits with the reports for their stylesheet, as core's customer pages load no other of ours.
  */
 export const ConversationProgress = ({ customerId }: { customerId: string }) => {
   const { t } = useTranslation('frontline');
   const statuses = useStatusNames();
   const [look, setLook] = useState<PeriodLook | null>(null);
+  // Kept here, as the breakdown leaves the screen while a period loads or has nothing.
+  const [by, setBy] = useState<BreakdownName>('assignee');
   const { data: progress, error, refetch } = useProgress(customerId, look);
   const none = progress?.days.length === 0;
 
@@ -245,7 +257,7 @@ export const ConversationProgress = ({ customerId }: { customerId: string }) => 
             empty={t('no-conversations-in-period', 'No conversations in this period.')}
             visual="bar"
           />
-          <Breakdown progress={progress} />
+          <Breakdown progress={progress} by={by} setBy={setBy} />
         </div>
       )}
     </PanelSection>

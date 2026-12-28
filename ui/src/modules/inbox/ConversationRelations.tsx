@@ -9,10 +9,10 @@ import {
   useOpenRecord,
 } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
+import { ConversationProgress } from '@/reports/ConversationProgress.tsx';
 import { orpc } from '~/orpc.ts';
 import { CONVERSATION_TYPE } from '~/plugin.ts';
 import { KindIcon } from '~/shared/kinds.tsx';
-import { ConversationProgress } from './ConversationProgress.tsx';
 
 /** The member's conversations with these customers, resolved ones too, latest message first. */
 const useCustomerConversations = ({ customerIds }: TRecordContacts) => {

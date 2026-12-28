@@ -132,7 +132,12 @@ test("a customer's Conversations tab counts them by status, assignee, source and
   await page.goto(path);
   await expect(panel.getByRole('heading', { name: 'Progress' })).toBeVisible();
   await expect(panel.getByRole('list', { name: 'Assignee' })).toContainText('Unassigned');
-  await expect(panel.getByRole('button', { name: 'New: 1, Open: 0, Resolved: 0' })).toBeVisible();
+
+  // Core's page loads none of Frontline's own pages, so the bar's colour comes with the tab.
+  const bar = panel.getByRole('button', { name: 'New: 1, Open: 0, Resolved: 0' });
+
+  await expect(bar).toBeVisible();
+  await expect(bar.locator('span').last()).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 
   // Resolving it moves every count.
   await rpc(

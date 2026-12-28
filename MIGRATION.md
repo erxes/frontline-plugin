@@ -1170,7 +1170,7 @@ Procedures replace the 337 GraphQL types.
 - [x] query `reportFacebookPosts` → `reports.meta` `topPosts`, the Posts with the most comments card, without Meta's reaction and share counts `frontline_api/src/modules/reports/graphql/schema/facebook.ts:82`. (filed https://github.com/erxes/erxes/issues/10581)
 - [x] query `reportFacebookBots` `frontline_api/src/modules/reports/graphql/schema/facebook.ts:82`. (filed https://github.com/erxes/erxes/issues/10581)
 - [x] mutation `reportFacebookSyncPostStats` `frontline_api/src/modules/reports/graphql/schema/facebook.ts:90`. (filed https://github.com/erxes/erxes/issues/10581)
-- [x] query `conversationProgressChart` → `conversations.progress` `days`, the status totals and the bars per day of the Progress panel on a customer's Conversations tab (`ui/src/modules/inbox/ConversationProgress.tsx`) `frontline_api/src/modules/reports/graphql/schema/inbox.ts:122`
+- [x] query `conversationProgressChart` → `conversations.progress` `days`, the status totals and the bars per day of the Progress panel on a customer's Conversations tab (`ui/src/modules/reports/ConversationProgress.tsx`) `frontline_api/src/modules/reports/graphql/schema/inbox.ts:122`
 - [x] query `conversationMemberProgress` → `conversations.progress` `assignees`, the panel's Assignee rows `frontline_api/src/modules/reports/graphql/schema/inbox.ts:122`
 - [x] query `conversationSourceProgress` → `conversations.progress` `sources`, the panel's Source rows `frontline_api/src/modules/reports/graphql/schema/inbox.ts:122`
 - [x] query `conversationTagProgress` → `conversations.progress` `tags`, the panel's Tag rows `frontline_api/src/modules/reports/graphql/schema/inbox.ts:122`
