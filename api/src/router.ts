@@ -35,6 +35,7 @@ import { countProcedures } from '#/modules/inbox/counts.ts';
 import { integrationProcedures } from '#/modules/inbox/integrations.ts';
 import { accountProcedures } from '#/modules/integrations/accounts.ts';
 import { discordProcedures } from '#/modules/integrations/providers/discord.ts';
+import { discordChannelProcedures } from '#/modules/integrations/providers/discordChannels.ts';
 import { mailProcedures } from '#/modules/integrations/providers/mailConnect.ts';
 import { metaBotProcedures } from '#/modules/integrations/providers/metaBots.ts';
 import { metaConnectProcedures } from '#/modules/integrations/providers/metaConnect.ts';
@@ -58,6 +59,7 @@ import { handBackProcedures } from '#/modules/inbox/handBack.ts';
 import { importProcedures } from '#/modules/inbox/import.ts';
 import { originProcedures } from '#/modules/imports/origin.ts';
 import { presenceProcedures } from '#/modules/inbox/presence.ts';
+import { roomProcedures } from '#/modules/inbox/rooms.ts';
 import { conversationPropertyProcedures } from '#/modules/inbox/properties.ts';
 import { reactionProcedures } from '#/modules/inbox/reactions.ts';
 import { messengerProcedures } from '#/modules/messenger/settings.ts';
@@ -127,7 +129,7 @@ export const router = {
     },
     whatsapp: { ...whatsappProcedures, ...templateProcedures },
     telegram: telegramProcedures,
-    discord: discordProcedures,
+    discord: { ...discordProcedures, ...discordChannelProcedures },
     mail: mailProcedures,
     call: callProcedures,
     callpro: callProProcedures,
@@ -142,6 +144,7 @@ export const router = {
   },
   conversations: {
     ...conversationProcedures,
+    ...roomProcedures,
     ...countProcedures,
     ...handBackProcedures,
     ...importProcedures,

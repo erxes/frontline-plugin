@@ -2,7 +2,13 @@ import { and, eq } from 'drizzle-orm';
 import pLimit from 'p-limit';
 import { MESSAGE_RECEIVED, refusedByCore } from '#/core.ts';
 import { refusedData, type Tx, withOrg } from '#/db/client.ts';
-import { conversations, customerLinks, messageReactions, messages } from '#/db/inbox.ts';
+import {
+  conversations,
+  customerLinks,
+  integrations,
+  messageReactions,
+  messages,
+} from '#/db/inbox.ts';
 import { logger } from '#/logger.ts';
 import { submitToAgent } from '../inbox/agent.ts';
 import { customerFor } from '../inbox/customers.ts';
@@ -160,9 +166,9 @@ export const deliverInbound = async <T extends InboundMessage>(
 ) => {
   if (!inbound.length) return;
 
-  const integrationId = await integrationOf(row);
+  const oldest = await integrationOf(row);
 
-  if (!integrationId) {
+  if (!oldest) {
     logger.info(
       { accountId: row.id, provider: row.provider },
       'messages for an account no channel uses',
@@ -177,6 +183,7 @@ export const deliverInbound = async <T extends InboundMessage>(
   try {
     await inOrder(inbound, async (message) => {
       const customerId = customers.get(message.author.externalId);
+      const integrationId = message.integrationId ?? oldest;
 
       // Core refused its author, and would every time.
       if (!customerId) {
@@ -251,10 +258,6 @@ export const deliverInbound = async <T extends InboundMessage>(
 export const deliverReactions = async (row: AccountRow, reactions: InboundReaction[]) => {
   if (!reactions.length) return;
 
-  const integrationId = await integrationOf(row);
-
-  if (!integrationId) return;
-
   await withOrg(row.orgId, async (tx) => {
     if (!(await stillConnected(tx, row))) return;
 
@@ -269,6 +272,10 @@ export const deliverReactions = async (row: AccountRow, reactions: InboundReacti
         .from(messages)
         .innerJoin(conversations, eq(conversations.id, messages.conversationId))
         .innerJoin(
+          integrations,
+          and(eq(integrations.id, conversations.integrationId), eq(integrations.isActive, true)),
+        )
+        .innerJoin(
           customerLinks,
           and(
             eq(customerLinks.source, row.provider),
@@ -277,7 +284,7 @@ export const deliverReactions = async (row: AccountRow, reactions: InboundReacti
         )
         .where(
           and(
-            eq(conversations.integrationId, integrationId),
+            eq(integrations.accountId, row.id),
             eq(conversations.externalId, reaction.threadId),
             eq(messages.externalId, reaction.messageId),
           ),

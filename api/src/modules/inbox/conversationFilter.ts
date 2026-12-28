@@ -4,6 +4,7 @@ import { eq, sql } from 'drizzle-orm';
 import { conversations, messages } from '#/db/inbox.ts';
 import { conversationKind } from './kinds.ts';
 import { overdueReply, waiting } from './replyClock.ts';
+import { roomIdsOf } from './rooms.ts';
 import { readSql, tagIdsOf } from './shared.ts';
 import { visibleIntegrations } from './shownIn.ts';
 
@@ -20,6 +21,8 @@ export const conversationFilter = (member: PluginMember): FilterFields => ({
   },
   'subject.integrationId': { type: 'select', expr: conversations.integrationId },
   'subject.kind': { type: 'select', expr: conversationKind },
+  // A Discord channel finds its threads' conversations too.
+  'subject.roomId': { type: 'select', array: true, expr: roomIdsOf },
   'subject.customerId': { type: 'select', expr: conversations.customerId },
   'subject.status': { type: 'select', expr: conversations.status },
   'subject.assigneeId': { type: 'member', expr: conversations.assigneeId },

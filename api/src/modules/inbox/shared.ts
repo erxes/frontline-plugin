@@ -24,7 +24,9 @@ import { visitors } from '#/db/messenger.ts';
 import { channelMembers, channels } from '#/db/schema.ts';
 import { publishEvents } from '../events.ts';
 import { assertTags } from '../tags/tags.ts';
+import { accountRooms } from '#/db/integrations.ts';
 import { conversationKind } from './kinds.ts';
+import { parentOfRoom, parentRooms, roomOfConversation } from './rooms.ts';
 import {
   carries,
   conversationSeenBy,
@@ -101,6 +103,9 @@ export const Conversation = createSelectSchema(conversations)
     agentMode: z.enum(AGENT_MODES),
     /** Its channel's name, which the list shows beside the customer. */
     channelName: z.string(),
+    /** The Discord channel or thread it is, and for a thread the channel it hangs under. */
+    roomName: z.string().nullable(),
+    parentRoomName: z.string().nullable(),
     tagIds: z.array(z.string()),
     isRead: z.boolean(),
     /** The type of the last message's file, such as `image/png`, when that message has no text. */
@@ -130,6 +135,8 @@ export const conversationRows = (tx: Tx, member: PluginMember, scope?: { ownOnly
       agentId: sql<string | null>`case when ${integrationConnected} then ${visible.agentId} end`,
       agentMode: visible.agentMode,
       channelName: channels.name,
+      roomName: accountRooms.name,
+      parentRoomName: parentRooms.name,
       tagIds: tagIdsOf,
       isRead: readSql(member),
       attachmentType: attachmentTypeOf,
@@ -142,6 +149,8 @@ export const conversationRows = (tx: Tx, member: PluginMember, scope?: { ownOnly
     .from(conversations)
     .innerJoin(visible, eq(visible.id, conversations.integrationId))
     .innerJoin(channels, eq(channels.id, conversations.channelId))
+    .leftJoin(accountRooms, roomOfConversation)
+    .leftJoin(parentRooms, parentOfRoom)
     .leftJoin(visitors, eq(visitors.customerId, conversations.customerId))
     .leftJoin(
       calls,

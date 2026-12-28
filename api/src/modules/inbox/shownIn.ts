@@ -1,11 +1,22 @@
 import type { PluginMember } from '@erxes/plugin-sdk';
-import { and, eq, getTableName, inArray, isNull, notInArray, or, type SQL, sql } from 'drizzle-orm';
+import {
+  and,
+  eq,
+  getTableName,
+  inArray,
+  isNull,
+  not,
+  notInArray,
+  or,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
 import { alias, QueryBuilder } from 'drizzle-orm/pg-core';
 import { conversations, integrations } from '#/db/inbox.ts';
 import { connectedAccount, integrationAccounts } from '#/db/integrations.ts';
 import { channelMembers, channels } from '#/db/schema.ts';
 import { managesAll } from '../channels/access.ts';
-import { ROUTES_ITSELF } from '../integrations/routing.ts';
+import { picksRooms, ROUTES_ITSELF } from '../integrations/routing.ts';
 
 /** Native integrations have no account. A disconnected provider keeps its integration for history. */
 const connected = (lock: SQL) => sql<boolean>`(${integrations.accountId} is null or exists (
@@ -42,6 +53,7 @@ export const carries = (by: Integrations, integrationId: string | typeof home.id
     and(
       eq(by.isActive, true),
       notInArray(by.kind, [...ROUTES_ITSELF]),
+      not(picksRooms(by)),
       eq(
         by.accountId,
         typeof integrationId === 'string'

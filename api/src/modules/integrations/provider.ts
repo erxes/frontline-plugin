@@ -20,6 +20,11 @@ export interface OpenAccount<Config, Secret> {
 export interface InboundMessage {
   /** The provider's id for the conversation: a page-scoped user id, a chat id, a mail thread. */
   threadId: string;
+  /**
+   * The account's integration that takes it: the one a member picked for its room, or the one its
+   * conversation is in. Without it, the account's oldest active one does.
+   */
+  integrationId?: string;
   /** The provider's id for the message, so a repeated delivery adds nothing. */
   messageId: string;
   /** The customer who wrote it, by their id at the provider, and their email if it has one. */
