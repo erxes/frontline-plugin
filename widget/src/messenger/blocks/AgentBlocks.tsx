@@ -39,11 +39,12 @@ const BlockView = ({ block }: { block: Block }) => {
         </a>
       );
     // Only Messenger and Instagram replies carry these (`automationContract.ts`), and only a
-    // form's conversation a form.
+    // form's conversation a form. A poll comes only from a customer at a provider.
     case 'card':
     case 'buttons':
     case 'quick_replies':
     case 'form':
+    case 'poll':
       return null;
   }
 };

@@ -2,6 +2,7 @@ import { IconCreditCard, IconExternalLink, IconForms, IconPhone } from '@tabler/
 import { buttonVariants, cn } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { useAnswerText } from '@/forms/answers.ts';
+import { PollCard } from './PollCard.tsx';
 import type { Message } from './queries.ts';
 
 type Block = Message['blocks'][number];
@@ -194,20 +195,29 @@ const BlockView = ({ block }: { block: Block }) => {
       return <QuickReplies replies={block.replies} />;
     case 'form':
       return <FormCard form={block} />;
+    case 'poll':
+      return <PollCard poll={block} />;
   }
 };
 
 /**
  * What a core agent or an automation showed below the text, as the customer's messenger shows
- * it: pictures, products, links, cards, buttons and quick replies; and the answers of a form the
- * customer sent, on the customer's side.
+ * it: pictures, products, links, cards, buttons and quick replies; and the answers of a form or
+ * the poll the customer sent, on the customer's side.
  */
 export const AgentBlocks = ({ blocks }: { blocks: Block[] }) =>
   blocks.length > 0 && (
     <ul className="flex flex-col items-end gap-2">
       {blocks.map((block) => (
         // Core sends each block once, so its content is its key.
-        <li key={JSON.stringify(block)} className={cn('flex', block.kind === 'form' && 'w-full')}>
+        <li
+          key={JSON.stringify(block)}
+          className={cn(
+            'flex max-w-full',
+            block.kind === 'form' && 'w-full',
+            block.kind === 'poll' && 'self-start',
+          )}
+        >
           <BlockView block={block} />
         </li>
       ))}

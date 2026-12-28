@@ -195,6 +195,7 @@ export const blockMessages = (blocks: MessageBlock[], provider: ProviderName = '
       case 'buttons':
       case 'quick_replies':
       case 'form':
+      case 'poll':
         return [];
     }
   });

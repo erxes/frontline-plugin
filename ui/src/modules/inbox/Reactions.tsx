@@ -55,7 +55,8 @@ export const Reactions = ({
           size="sm"
           pressed={reaction.mine}
           aria-label={t('reaction-count', '{{emoji}} {{count}}', reaction)}
-          disabled={!emojis || react.isPending}
+          // A server's own emoji comes as its `:name:`, which only the customer can put there.
+          disabled={!emojis || reaction.emoji.startsWith(':') || react.isPending}
           onPressedChange={(pressed) => toggle(reaction.emoji, !pressed)}
         >
           {reaction.emoji} {reaction.count}
