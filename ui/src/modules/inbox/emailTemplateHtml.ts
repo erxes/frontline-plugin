@@ -102,7 +102,14 @@ const nodesOf = (node: EmailNode): (Node | string)[] => {
  * One of core's email templates as HTML the mail editor reads: its text, formatting, links, lists
  * and tables. A member's mail holds no pictures and no layout, so those are left out.
  */
-export const emailTemplateHtml = (content: EmailNode) => element('div', nodesOf(content)).innerHTML;
+export const emailTemplateHtml = (content: EmailNode) => {
+  const made = element('div', nodesOf(content));
+
+  // The caret lands at the end. In a link it would open the link's toolbar over the text.
+  if (made.lastElementChild?.lastChild instanceof HTMLAnchorElement) made.append(element('p', []));
+
+  return made.innerHTML;
+};
 
 /** Whether the template shows a picture, which its mail won't. */
 export const hasPictures = (node: EmailNode): boolean =>

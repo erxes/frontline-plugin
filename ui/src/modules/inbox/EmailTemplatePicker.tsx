@@ -91,7 +91,7 @@ const Picker = ({ onPick }: PickerProps) => {
           }
         />
       </IconTip>
-      <Popover.Content side="top" align="start" className="w-80">
+      <Popover.Content side="top" align="start" className="w-80" aria-label={label}>
         <TemplateList onPick={pick} />
       </Popover.Content>
     </Popover>
