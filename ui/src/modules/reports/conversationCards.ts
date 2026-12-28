@@ -1,5 +1,6 @@
 // The overview's cards, over conversations, and the Facebook and Instagram page's.
 import { cardsOf, CHART, fromReport, useConversationsData, useMetaData } from './cardKit.ts';
+import { shareOf } from './Tile.tsx';
 
 /** The overview's cards, over conversations. */
 export const CONVERSATION_CARDS = cardsOf(
@@ -127,6 +128,46 @@ export const META_CARDS = cardsOf(
           rows: rows.some((row) => row.value > 0)
             ? rows.map((row) => ({ ...row, label: row.name }))
             : [],
+        };
+      }),
+    },
+    {
+      kind: 'meta-bots',
+      title: ['meta-bots', 'Conversations by bot'],
+      empty: ['no-bot-activity', 'No bot wrote in this period.'],
+      draws: 'rows',
+      Body: fromReport(useMetaData, (report, { t }) => {
+        const bots = report.bots.map((bot) => ({
+          ...bot,
+          name:
+            bot.name ??
+            (bot.agentId
+              ? t('deleted-agent', 'Deleted agent')
+              : t('meta-no-agent', 'Automations and away messages')),
+        }));
+
+        return {
+          type: 'rows',
+          rows: bots.map(({ agentId, name, conversations }) => ({
+            key: agentId ?? 'automations',
+            name,
+            label: name,
+            value: conversations,
+          })),
+          table: {
+            heads: [
+              t('meta-bot', 'Bot'),
+              t('meta-bot-messages', 'Bot messages'),
+              t('meta-conversations', 'Direct conversations'),
+              t('meta-bot-share', 'Share of conversations'),
+            ],
+            rows: bots.map((bot) => [
+              bot.name,
+              bot.messages,
+              bot.conversations,
+              shareOf(bot.conversations, report.conversations),
+            ]),
+          },
         };
       }),
     },

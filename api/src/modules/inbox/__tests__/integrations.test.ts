@@ -268,6 +268,7 @@ describe('integrations', () => {
       topPosts: [
         { postId: 'post-1', comments: 1, replies: 1, commenters: 1, lastActivityAt: start },
       ],
+      bots: [{ agentId: null, name: null, conversations: 1, messages: 1 }],
       days: [
         { day: '2026-03-01', conversations: 1, messages: 2, comments: 2 },
         { day: '2026-03-02', conversations: 0, messages: 1, comments: 0 },

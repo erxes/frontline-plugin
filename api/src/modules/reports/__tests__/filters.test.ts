@@ -1,7 +1,9 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vite-plus/test';
+import { PERMISSIONS } from '#/permissions.ts';
+import { agents } from '#/db/agents.ts';
 import { withOrg } from '#/db/client.ts';
-import { conversations } from '#/db/inbox.ts';
+import { conversations, integrations, messages } from '#/db/inbox.ts';
 import { tickets } from '#/db/tickets.ts';
 import { only } from '#/test/filter.ts';
 import { clientAs } from '#/test/member.ts';
@@ -107,5 +109,97 @@ describe('tickets by property', () => {
     await expect(
       clientAs('org-rf-elsewhere').reports.ticketProperties({ ...PERIOD, fieldId: 'colour' }),
     ).resolves.toEqual([]);
+  });
+
+  it('narrows what each bot did in Facebook chats to the channels the member sees', async () => {
+    const orgId = 'org-rf-bots';
+    const owner = clientAs(orgId);
+    const teammate = clientAs(orgId, [PERMISSIONS.inboxView], 'teammate');
+    const support = await owner.channels.create({ name: 'Support', memberIds: ['teammate'] });
+    const sales = await owner.channels.create({ name: 'Sales' });
+    const before = new Date('2026-02-20T00:00:00Z');
+
+    await withOrg(orgId, async (tx) => {
+      await tx.insert(agents).values({
+        id: 'agent-shop',
+        orgId,
+        name: 'Shop assistant',
+        instructions: 'Be short.',
+        createdBy: 'owner',
+      });
+
+      await tx.insert(integrations).values(
+        [support.id, sales.id].map((channelId) => ({
+          id: `page-${channelId}`,
+          orgId,
+          channelId,
+          kind: 'facebook',
+          name: 'Page',
+          createdBy: 'owner',
+        })),
+      );
+
+      const chat = (id: string, channelId: string, createdAt = IN_PERIOD, externalId = id) => ({
+        id,
+        orgId,
+        channelId,
+        externalId,
+        integrationId: `page-${channelId}`,
+        customerId: 'customer-1',
+        createdAt,
+      });
+
+      await tx
+        .insert(conversations)
+        .values([
+          chat('bots-new', support.id),
+          chat('bots-second', support.id),
+          chat('bots-note', support.id),
+          chat('bots-old', support.id, before),
+          chat('bots-comment', support.id, IN_PERIOD, 'comment:post-9:person-1'),
+          chat('bots-sales', sales.id),
+        ]);
+
+      const by = (conversationId: string, agentId: string | null) => ({
+        orgId,
+        conversationId,
+        providerData: agentId ? { agentId } : null,
+        createdAt: IN_PERIOD,
+      });
+
+      await tx.insert(messages).values([
+        by('bots-new', 'agent-shop'),
+        by('bots-new', 'agent-shop'),
+        by('bots-second', 'agent-shop'),
+        by('bots-second', 'agent-gone'),
+        by('bots-second', null),
+        // An older conversation's answer is a message of the period, not a conversation of it.
+        by('bots-old', 'agent-shop'),
+        // The note an agent leaves the team is not an answer.
+        { ...by('bots-note', null), internal: true },
+        by('bots-comment', 'agent-shop'),
+        by('bots-sales', 'agent-shop'),
+      ]);
+    });
+
+    const theirs = {
+      conversations: 3,
+      botConversations: 2,
+      bot: 6,
+      bots: [
+        { agentId: 'agent-shop', name: 'Shop assistant', conversations: 2, messages: 4 },
+        { agentId: 'agent-gone', name: null, conversations: 1, messages: 1 },
+        { agentId: null, name: null, conversations: 1, messages: 1 },
+      ],
+    };
+
+    await expect(teammate.reports.meta(PERIOD)).resolves.toMatchObject(theirs);
+    await expect(
+      owner.reports.meta({ ...PERIOD, filter: only('subject.channelId', support.id) }),
+    ).resolves.toMatchObject(theirs);
+    await expect(owner.reports.meta(PERIOD)).resolves.toMatchObject({ bot: 7 });
+    await expect(clientAs('org-rf-elsewhere').reports.meta(PERIOD)).resolves.toMatchObject({
+      bots: [],
+    });
   });
 });

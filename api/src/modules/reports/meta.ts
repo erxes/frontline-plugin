@@ -1,5 +1,7 @@
+import type { PluginMember } from '@erxes/plugin-sdk';
 import { and, count, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import type { Tx } from '#/db/client.ts';
 import { PERMISSIONS } from '#/permissions.ts';
 import { conversations, integrations, messages } from '#/db/inbox.ts';
 import { compileFilter } from '../filter.ts';
@@ -7,6 +9,7 @@ import { reads } from '#/orpc.ts';
 import { visibleIntegrations } from '../inbox/shownIn.ts';
 import { conversationFilter } from '../inbox/conversationFilter.ts';
 import { COMMENT_THREAD } from '../integrations/threads.ts';
+import { BotRow, botRows, fromBot } from './metaBots.ts';
 import { Count, countWhere, dayOf, everyDay, ReportInput, TOP, within } from './shared.ts';
 
 const MetaReport = z.object({
@@ -33,6 +36,8 @@ const MetaReport = z.object({
       lastActivityAt: z.date(),
     }),
   ),
+  /** The bots that wrote in direct conversations, the busiest first. */
+  bots: z.array(BotRow),
   days: z.array(
     z.object({ day: z.string(), conversations: Count, messages: Count, comments: Count }),
   ),
@@ -45,17 +50,41 @@ const direct = sql`not ${commentThread}`;
 /** The thread's post, the middle of its external id. */
 const postOf = sql`split_part(${conversations.externalId}, ':', 2)`;
 
-/** A message from neither the customer nor a member: the bot's. */
-const fromBot = sql`${messages.customerId} is null and ${messages.userId} is null`;
-
 const sum = <Row>(rows: Row[], pick: (row: Row) => number) =>
   rows.reduce((total, row) => total + pick(row), 0);
+
+/**
+ * What the report counts of the Facebook and Instagram conversations the member sees and the
+ * card's filter keeps: the direct ones that `started` in the period, and the messages `written`
+ * in it, comments among them.
+ */
+const countedIn = (tx: Tx, member: PluginMember, range: z.output<typeof ReportInput>) => {
+  const theirs = tx
+    .select({ id: conversations.id })
+    .from(conversations)
+    .innerJoin(visibleIntegrations(member), eq(integrations.id, conversations.integrationId))
+    .where(
+      and(
+        compileFilter(conversationFilter(member), range.filter, { me: member.userId }),
+        inArray(integrations.kind, ['facebook', 'instagram']),
+      ),
+    );
+
+  return {
+    started: and(inArray(conversations.id, theirs), direct, within(conversations.createdAt, range)),
+    written: and(
+      inArray(messages.conversationId, theirs),
+      within(messages.createdAt, range),
+      eq(messages.internal, false),
+    ),
+  };
+};
 
 /**
  * The Facebook pages' and Instagram accounts' activity in the member's channels the card's filter
  * keeps, over a period:
  * direct conversations and who wrote their messages, how many the bot wrote in, and the
- * comments under posts, in total and by day.
+ * comments under posts, in total and by day, and what each bot did.
  */
 export const metaReport = reads(PERMISSIONS.inboxView)
   .route({
@@ -65,22 +94,7 @@ export const metaReport = reads(PERMISSIONS.inboxView)
   .input(ReportInput)
   .output(MetaReport)
   .handler(async ({ input: range, context: { tx, member } }) => {
-    const theirs = tx
-      .select({ id: conversations.id })
-      .from(conversations)
-      .innerJoin(visibleIntegrations(member), eq(integrations.id, conversations.integrationId))
-      .where(
-        and(
-          compileFilter(conversationFilter(member), range.filter, { me: member.userId }),
-          inArray(integrations.kind, ['facebook', 'instagram']),
-        ),
-      );
-
-    const written = and(
-      inArray(messages.conversationId, theirs),
-      within(messages.createdAt, range),
-      eq(messages.internal, false),
-    );
+    const { started, written } = countedIn(tx, member, range);
 
     const botWrote = sql`exists (select 1 from ${messages} where ${messages.conversationId} = ${conversations.id} and ${fromBot})`;
 
@@ -91,7 +105,7 @@ export const metaReport = reads(PERMISSIONS.inboxView)
         botConversations: countWhere(botWrote),
       })
       .from(conversations)
-      .where(and(inArray(conversations.id, theirs), direct, within(conversations.createdAt, range)))
+      .where(started)
       .groupBy(sql`1`);
 
     const wrote = await tx
@@ -131,6 +145,8 @@ export const metaReport = reads(PERMISSIONS.inboxView)
       .orderBy(desc(count()), sql`1`)
       .limit(TOP);
 
+    const bots = await botRows(tx, { opened: started, written: and(written, direct) });
+
     const openedOn = new Map(opened.map((row) => [row.day, row]));
     const wroteOn = new Map(wrote.map((row) => [row.day, row]));
 
@@ -143,6 +159,7 @@ export const metaReport = reads(PERMISSIONS.inboxView)
       comments: sum(wrote, (row) => row.comments),
       posts: commented?.posts ?? 0,
       topPosts,
+      bots,
       days: everyDay(range).map((day) => ({
         day,
         conversations: openedOn.get(day)?.conversations ?? 0,

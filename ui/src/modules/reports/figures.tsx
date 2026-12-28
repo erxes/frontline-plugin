@@ -28,7 +28,12 @@ export type Figures =
       days: ({ day: string } & Record<string, string | number>)[];
       config: Record<string, { label: string; color: string }>;
     }
-  | { type: 'rows'; rows: BarRow[] }
+  | {
+      type: 'rows';
+      rows: BarRow[];
+      /** What its table holds when a row counts more than the one number its bar draws. */
+      table?: { heads: [string, ...string[]]; rows: Cell[][] };
+    }
   | { type: 'table'; heads: [string, ...string[]]; rows: { key: string; cells: Cell[] }[] }
   | { type: 'heatmap'; cells: InferClientOutputs<Client>['reports']['calls']['hours'] };
 
@@ -87,6 +92,12 @@ export const useFiguresTable = (figures: Figures | undefined) => {
       }
 
       case 'rows':
+        if (figures.table)
+          return {
+            heads: figures.table.heads,
+            rows: figures.table.rows.map((row) => row.map(text)),
+          };
+
         return {
           heads: [t('name', 'Name'), t('count', 'Count')],
           rows: figures.rows.map((row) => [row.name, text(row.value)]),
