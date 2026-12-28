@@ -1,8 +1,10 @@
+import { createRouterClient } from '@orpc/server';
 import { sql } from 'drizzle-orm';
 import { describe, expect, it, onTestFinished, vi } from 'vite-plus/test';
 import { JOBS } from '#/core.ts';
 import { withOrg } from '#/db/client.ts';
-import { clientAs } from '#/test/member.ts';
+import { router } from '#/router.ts';
+import { clientAs, memberOf } from '#/test/member.ts';
 import {
   channelFor,
   fakeProviders,
@@ -94,14 +96,25 @@ describe("a pipeline's mailbox", () => {
       to: 'saraa@example.mn',
     });
 
-    // A member's answer goes out in the thread.
+    // erxes support on a visit mails the customer nothing.
+    const support = { ...memberOf(orgId, undefined, 'visitor', 'owner'), support: true };
+
+    await expect(
+      createRouterClient(router, { context: { member: support } }).tickets.addComment({
+        ticketId,
+        body: 'Hello',
+      }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+    // A member's answer goes out in the thread, and is the only mail.
     const answer = await owner.tickets.addComment({ ticketId, body: 'A new one is on its way.' });
 
     expect(answer.deliveryStatus).toBe('queued');
     await runQueued();
 
-    const [sent] = mailbox.sent.splice(0);
+    const [sent, ...more] = mailbox.sent.splice(0);
 
+    expect(more).toEqual([]);
     expect(sent).toMatchObject({
       to: 'saraa@example.mn',
       subject: 'Re: Broken lamp',

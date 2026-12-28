@@ -108,7 +108,12 @@ const addComment = writesWithCore(
     isPublic: z.boolean().default(false),
     attachments: z.array(Attachment).max(20).default([]),
   }),
-  (member, { ticketId }) => mailTarget(member, ticketId),
+  (member, { ticketId }) => {
+    // Before the lookup, so erxes support learns nothing of the ticket and core is not asked.
+    refuseSupport(member);
+
+    return mailTarget(member, ticketId);
+  },
 )
   .route({
     summary:
@@ -116,8 +121,6 @@ const addComment = writesWithCore(
   })
   .output(Comment)
   .handler(async ({ input, context: { tx, member, fromCore: target } }) => {
-    refuseSupport(member);
-
     const { ticketId, body, isPublic, attachments } = input;
 
     const ticket = await changeable(tx, member, ticketId);

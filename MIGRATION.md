@@ -46,7 +46,7 @@ Procedures replace the 337 GraphQL types.
   - calls: core: `fieldEdit`, `propertySystemFieldEdit`, `propertySystemFields`; ticket: `getTicketPipeline`, `updatePipeline`
   - ui-modules: `FIELD_TYPES`, `ILayoutAsideApi`, `ILayoutItem`, `LayoutEditor`, `PropertyAddSheet`, `useFields`
   - keeps: toast "Pipeline updated successfully"
-- [x] `/frontline/:id/pipelines/:pipelineId/mail` (PipelineMailPage) `frontline_ui/src/modules/channels/components/settings/Settings.tsx:210`. `PipelineMailbox` on the pipeline panel Detail tab: a mailbox of the channel, and the status its tickets start in
+- [x] `/frontline/:id/pipelines/:pipelineId/mail` (PipelineMailPage) `frontline_ui/src/modules/channels/components/settings/Settings.tsx:210`. `ui/src/modules/pipelines/PipelineMailbox.tsx` on the pipeline panel Detail tab: a mailbox of the channel, and the status its tickets start in
 - [x] `/frontline/calls/dashboard` (CallDashboardIndexPage) → `ui/src/modules/calls/QueuesPage.tsx` at `/frontline/calls/queues`, where the old address redirects: each queue's counters for the day, and Pause or Resume calls for the member's extension `frontline_ui/src/modules/FrontlineMain.tsx:131`
   - files: 8, 1 only here: `pages/CallIndexPage.tsx`
   - calls: integrations: `callQueueList`
