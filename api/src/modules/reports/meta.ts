@@ -17,13 +17,16 @@ const MetaCounts = createSelectSchema(metaPosts)
   .pick({
     content: true,
     permalink: true,
-    postedAt: true,
     metaComments: true,
     reactions: true,
     shares: true,
     syncedAt: true,
   })
-  .extend({ content: z.string().nullable(), syncedAt: z.date().nullable() });
+  .extend({
+    content: z.string().nullable(),
+    postedAt: z.date().nullable(),
+    syncedAt: z.date().nullable(),
+  });
 
 const TopPost = MetaCounts.extend({
   postId: z.string(),
@@ -54,12 +57,12 @@ const MetaReport = z.object({
   ),
 });
 
-const commentThread = sql`coalesce(${conversations.externalId} like ${`${COMMENT_THREAD}%`}, false)`;
+export const commentThread = sql`coalesce(${conversations.externalId} like ${`${COMMENT_THREAD}%`}, false)`;
 
 const direct = sql`not ${commentThread}`;
 
 /** The thread's post, the middle of its external id. */
-const postOf = sql`split_part(${conversations.externalId}, ':', 2)`;
+export const postOf = sql`split_part(${conversations.externalId}, ':', 2)`;
 
 /** A message from neither the customer nor a member: the bot's. */
 const fromBot = sql`${messages.customerId} is null and ${messages.userId} is null`;
@@ -67,19 +70,24 @@ const fromBot = sql`${messages.customerId} is null and ${messages.userId} is nul
 const sum = <Row>(rows: Row[], pick: (row: Row) => number) =>
   rows.reduce((total, row) => total + pick(row), 0);
 
+/** What the messages of a post's threads count to, and a thread to read the post by. */
+export const inboxCounts = {
+  conversationId: sql<string>`min(${conversations.id})`,
+  comments: countWhere(sql`${messages.customerId} is not null`),
+  replies: countWhere(sql`${messages.userId} is not null`),
+  commenters: sql<number>`count(distinct ${messages.customerId})`.mapWith(Number),
+  lastActivityAt: sql<Date>`max(${messages.createdAt})`.mapWith(messages.createdAt),
+};
+
 /** The posts with the most comments among the messages `written` keeps, with Meta's counts. */
 const topPostsOf = (tx: Tx, written: SQL | undefined) =>
   tx
     .select({
       postId: sql<string>`${postOf}`,
-      conversationId: sql<string>`min(${conversations.id})`,
-      comments: countWhere(sql`${messages.customerId} is not null`),
-      replies: countWhere(sql`${messages.userId} is not null`),
-      commenters: sql<number>`count(distinct ${messages.customerId})`.mapWith(Number),
-      lastActivityAt: sql<Date>`max(${messages.createdAt})`.mapWith(messages.createdAt),
+      ...inboxCounts,
       content: metaPosts.content,
       permalink: metaPosts.permalink,
-      postedAt: metaPosts.postedAt,
+      postedAt: metaPosts.createdAt,
       metaComments: metaPosts.metaComments,
       reactions: metaPosts.reactions,
       shares: metaPosts.shares,
@@ -87,9 +95,9 @@ const topPostsOf = (tx: Tx, written: SQL | undefined) =>
     })
     .from(messages)
     .innerJoin(conversations, eq(conversations.id, messages.conversationId))
-    .leftJoin(metaPosts, eq(metaPosts.postId, postOf))
+    .leftJoin(metaPosts, eq(metaPosts.id, postOf))
     .where(and(written, commentThread))
-    .groupBy(sql`1`, metaPosts.orgId, metaPosts.postId)
+    .groupBy(sql`1`, metaPosts.orgId, metaPosts.id)
     .orderBy(desc(count()), sql`1`)
     .limit(TOP);
 

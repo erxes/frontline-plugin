@@ -1,6 +1,4 @@
-import { IconExternalLink } from '@tabler/icons-react';
-import { PostLine } from './PostLine.tsx';
-import { PostSync } from './PostSync.tsx';
+import { PageLink, PostLine } from './PostLine.tsx';
 import { memberQueries } from '@erxes/core-contract/client';
 import type { InferClientOutputs } from '@orpc/client';
 import type { Client } from '@frontline/api';
@@ -32,13 +30,7 @@ export type Figures =
       config: Record<string, { label: string; color: string }>;
     }
   | { type: 'rows'; rows: BarRow[] }
-  | {
-      type: 'table';
-      heads: [string, ...string[]];
-      rows: { key: string; cells: Cell[] }[];
-      /** A table of Meta's counts: when they were last read, or null before the first time. */
-      synced?: { at: Date | null };
-    }
+  | { type: 'table'; heads: [string, ...string[]]; rows: { key: string; cells: Cell[] }[] }
   | { type: 'heatmap'; cells: InferClientOutputs<Client>['reports']['calls']['hours'] };
 
 /** The visuals each kind of figures draws in, the first by default. */
@@ -177,20 +169,7 @@ const CellView = ({ cell, text }: { cell: Cell; text: string }) => {
       </>
     );
 
-  if ('url' in cell)
-    return cell.url ? (
-      <a
-        href={cell.url}
-        target="_blank"
-        rel="noreferrer"
-        aria-label={cell.label}
-        className="inline-flex hover:underline"
-      >
-        <IconExternalLink className="size-4" />
-      </a>
-    ) : (
-      text
-    );
+  if ('url' in cell) return cell.url ? <PageLink url={cell.url} label={cell.label} /> : text;
 
   return 'member' in cell ? <MemberLine id={cell.member} /> : <PostLine {...cell} />;
 };
@@ -224,33 +203,29 @@ export const FiguresView = ({
     return <Heatmap cells={figures.cells} empty={empty} />;
 
   const [lead = '', ...numbers] = table.heads;
-  const synced = figures.type === 'table' && figures.rows.length > 0 && figures.synced;
 
   return (
-    <>
-      {synced && <PostSync at={synced.at} />}
-      <MiniTable
-        heads={[lead, ...numbers]}
-        rows={table.rows.map((row, index) => {
-          const [first = '', ...rest] = row;
-          const cells = figures.type === 'table' ? figures.rows[index]?.cells : undefined;
+    <MiniTable
+      heads={[lead, ...numbers]}
+      rows={table.rows.map((row, index) => {
+        const [first = '', ...rest] = row;
+        const cells = figures.type === 'table' ? figures.rows[index]?.cells : undefined;
 
-          return {
-            key: figures.type === 'table' ? (figures.rows[index]?.key ?? first) : `${index}`,
-            lead: cells?.[0] === undefined ? first : <CellView cell={cells[0]} text={first} />,
-            numbers: rest.map((text, i) => {
-              const cell = cells?.[i + 1];
+        return {
+          key: figures.type === 'table' ? (figures.rows[index]?.key ?? first) : `${index}`,
+          lead: cells?.[0] === undefined ? first : <CellView cell={cells[0]} text={first} />,
+          numbers: rest.map((text, i) => {
+            const cell = cells?.[i + 1];
 
-              return cell === undefined ? (
-                text
-              ) : (
-                <CellView key={table.heads[i + 1]} cell={cell} text={text} />
-              );
-            }),
-          };
-        })}
-        empty={empty}
-      />
-    </>
+            return cell === undefined ? (
+              text
+            ) : (
+              <CellView key={table.heads[i + 1]} cell={cell} text={text} />
+            );
+          }),
+        };
+      })}
+      empty={empty}
+    />
   );
 };

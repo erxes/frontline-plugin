@@ -109,20 +109,21 @@ export const metaBots = table(
 );
 
 /**
- * What Meta last said of a post customers comment on: its text, and its own counts for the report.
- * `providers/metaPostStats.ts` reads them in a job. A count Meta gives none of is null, such as an
- * Instagram post's shares.
+ * What Meta last said of a post a connected page or account published, or a customer commented on:
+ * its text, and Meta's own counts for the report. `providers/metaPostStats.ts` reads them in a job.
+ * A count Meta gives none of is null, such as an Instagram post's shares.
  */
 export const metaPosts = table(
   'meta_posts',
   {
-    orgId: text().notNull(),
     /** Meta's id of it, the one its comment threads name. */
-    postId: text().notNull(),
+    id: text().notNull(),
+    orgId: text().notNull(),
     accountId: text().notNull(),
     content: text().notNull(),
     permalink: text(),
-    postedAt: timestamp({ withTimezone: true }),
+    /** When it was published. */
+    createdAt: timestamp({ withTimezone: true }).notNull(),
     /** Every comment and reply Meta counts, those from before the page was connected too. */
     metaComments: integer(),
     reactions: integer(),
@@ -130,7 +131,7 @@ export const metaPosts = table(
     syncedAt: timestamp({ withTimezone: true }).notNull(),
   },
   (t) => [
-    primaryKey({ name: 'frontline_meta_posts_pkey', columns: [t.orgId, t.postId] }),
+    primaryKey({ name: 'frontline_meta_posts_pkey', columns: [t.orgId, t.id] }),
     foreignKey({
       name: 'frontline_meta_posts_account_fkey',
       columns: [t.orgId, t.accountId],

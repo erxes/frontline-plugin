@@ -1,13 +1,6 @@
 // The overview's cards, over conversations, and the Facebook and Instagram page's.
 import { cardsOf, CHART, fromReport, useConversationsData, useMetaData } from './cardKit.ts';
 
-/** When Meta's counts of any of the posts were last read, or null before the first time. */
-const lastSynced = (posts: { syncedAt: Date | null }[]) =>
-  posts.reduce<Date | null>(
-    (last, { syncedAt }) => (syncedAt && (!last || syncedAt > last) ? syncedAt : last),
-    null,
-  );
-
 /** The overview's cards, over conversations. */
 export const CONVERSATION_CARDS = cardsOf(
   'conversations',
@@ -160,7 +153,6 @@ export const META_CARDS = cardsOf(
       draws: 'table',
       Body: fromReport(useMetaData, (report, { t, date }) => ({
         type: 'table',
-        synced: { at: lastSynced(report.topPosts) },
         heads: [
           t('meta-post', 'Post'),
           t('meta-posted', 'Posted'),
@@ -189,6 +181,13 @@ export const META_CARDS = cardsOf(
           ],
         })),
       })),
+    },
+    {
+      kind: 'meta-published',
+      title: ['meta-published', 'Posts published'],
+      empty: ['no-meta-published', 'No posts published in this period.'],
+      records: 'posts',
+      draws: 'list',
     },
     {
       kind: 'meta-list',

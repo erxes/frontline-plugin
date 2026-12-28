@@ -1,7 +1,21 @@
+import { IconExternalLink } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { useOpenRecord } from 'erxes-ui';
 import { orpc } from '~/orpc.ts';
 import { CONVERSATION_TYPE } from '~/plugin.ts';
+
+/** An icon that opens `url` in a new tab. */
+export const PageLink = ({ url, label }: { url: string; label: string }) => (
+  <a
+    href={url}
+    target="_blank"
+    rel="noreferrer"
+    aria-label={label}
+    className="inline-flex hover:underline"
+  >
+    <IconExternalLink className="size-4" />
+  </a>
+);
 
 /**
  * A Facebook or Instagram post by the start of its text, else by its id. Until a job has read the

@@ -23,6 +23,7 @@ import { portalProcedures } from '#/modules/pipelines/portals.ts';
 import { statusProcedures } from '#/modules/pipelines/statuses.ts';
 import { callReport } from '#/modules/reports/calls.ts';
 import { conversationReport } from '#/modules/reports/conversations.ts';
+import { metaPostList } from '#/modules/reports/metaPosts.ts';
 import { metaReport } from '#/modules/reports/meta.ts';
 import { chartProcedures } from '#/modules/reports/charts.ts';
 import { ticketPropertyReport, ticketReport } from '#/modules/reports/tickets.ts';
@@ -166,6 +167,7 @@ export const router = {
     conversations: conversationReport,
     calls: callReport,
     meta: metaReport,
+    metaPosts: metaPostList,
     refreshMetaPosts,
     charts: chartProcedures,
   },

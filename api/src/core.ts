@@ -314,8 +314,8 @@ export const JOBS = {
     retry: { attempts: 5, delay: 60, maxDelay: 1800 },
   },
   /**
-   * Reads Meta's comment, reaction and share counts of the posts customers comment on, for the
-   * Facebook and Instagram report: every night, and when a member asks.
+   * Reads the posts pages and accounts published, and Meta's comment, reaction and share counts,
+   * for the Facebook and Instagram report: every night, and when a member asks.
    */
   metaPosts: {
     name: 'integrations.meta-posts',

@@ -19,99 +19,54 @@ import { ProviderRefused } from '../providerApi.ts';
 import { openSecret } from '../secrets.ts';
 import { COMMENT_THREAD } from '../threads.ts';
 import { forgetConnection } from './metaConnection.ts';
-import { graph, Secret } from './metaGraph.ts';
+import { Secret } from './metaGraph.ts';
+import { type CountedPost, readPost, readPublished } from './metaPostCounts.ts';
 import { codeOf } from './metaPrivateReplyResult.ts';
 
-/** How many of an account's posts one run reads, the last commented on first. */
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** How far back a run lists what an account published: past the start of last year. */
+const PUBLISHED_MS = 2 * 366 * DAY_MS;
+
+/** How many commented posts the list left out one run reads, the last commented on first. */
 const POSTS = 50;
 
-/** How far back a post's last comment may be for a run to read it. */
-const RECENT_MS = 90 * 24 * 60 * 60 * 1000;
+/** How far back such a post's last comment may be for a run to read it. */
+const RECENT_MS = 90 * DAY_MS;
 
 /** A member asking again within this long starts no second run. */
 const AGAIN_MS = 5 * 60 * 1000;
 
-const Summary = z.object({ summary: z.object({ total_count: z.number().int() }) });
+const Payload = z.object({
+  accountId: z.string(),
+  /** When the run was asked for. */
+  since: z.coerce.date(),
+  /** Meta's cursor of the page of posts to list, none for the newest. */
+  after: z.string().optional(),
+});
 
-/**
- * What the connection's own scopes read of a post: `pages_read_engagement` and
- * `pages_read_user_content` on Facebook, `instagram_basic` on Instagram, which gives no shares.
- */
-const FIELDS = {
-  facebook:
-    'message,permalink_url,created_time,comments.filter(stream).limit(0).summary(true),reactions.limit(0).summary(total_count),shares',
-  instagram: 'caption,permalink,timestamp,comments_count,like_count',
-};
+type Run = z.infer<typeof Payload>;
 
-const FacebookPost = z
-  .object({
-    message: z.string().default(''),
-    permalink_url: z.string().nullish(),
-    created_time: z.coerce.date().nullish(),
-    comments: Summary.optional(),
-    reactions: Summary.optional(),
-    shares: z.object({ count: z.number().int() }).optional(),
-  })
-  .transform((post) => ({
-    content: post.message,
-    permalink: post.permalink_url ?? null,
-    postedAt: post.created_time ?? null,
-    metaComments: post.comments?.summary.total_count ?? null,
-    reactions: post.reactions?.summary.total_count ?? null,
-    // Meta leaves `shares` out of a post nobody shared.
-    shares: post.shares?.count ?? 0,
-  }));
-
-const InstagramPost = z
-  .object({
-    caption: z.string().default(''),
-    permalink: z.string().nullish(),
-    timestamp: z.coerce.date().nullish(),
-    comments_count: z.number().int().optional(),
-    // Left out when the owner hides it.
-    like_count: z.number().int().optional(),
-  })
-  .transform((post) => ({
-    content: post.caption,
-    permalink: post.permalink ?? null,
-    postedAt: post.timestamp ?? null,
-    metaComments: post.comments_count ?? null,
-    reactions: post.like_count ?? null,
-    shares: null,
-  }));
-
-const readPost = async (provider: MetaProvider, token: string, postId: string) => {
-  const post = await graph(postId, token, { query: { fields: FIELDS[provider] } });
-
-  return provider === 'facebook' ? FacebookPost.parse(post) : InstagramPost.parse(post);
-};
+const queueRun = (tx: Tx, orgId: string, run: Run, dedupe: string) =>
+  enqueueJob(tx, {
+    orgId,
+    name: JOBS.metaPosts.name,
+    payload: { ...run, since: run.since.toISOString() },
+    dedupeKey: `meta-posts:${run.accountId}:${dedupe}`,
+  });
 
 /** Queues a run per account, one for each `dedupe` window. */
 const queueRuns = (tx: Tx, orgId: string, accountIds: string[], dedupe: string) =>
-  inOrder(accountIds, (accountId) =>
-    enqueueJob(tx, {
-      orgId,
-      name: JOBS.metaPosts.name,
-      payload: { accountId, since: new Date().toISOString() },
-      dedupeKey: `meta-posts:${accountId}:${dedupe}`,
-    }),
-  );
+  inOrder(accountIds, (accountId) => queueRun(tx, orgId, { accountId, since: new Date() }, dedupe));
 
 const metaAccounts = and(
   eq(integrationAccounts.status, 'healthy'),
   inArray(integrationAccounts.provider, [...META_PROVIDERS]),
 );
 
-/** The account, and its posts customers lately commented on that no run read after `since`. */
-const postsToRead = (orgId: string, accountId: string, since: Date) =>
-  withOrg(orgId, async (tx) => {
-    const [row] = await tx
-      .select()
-      .from(integrationAccounts)
-      .where(and(connectedAccount, eq(integrationAccounts.id, accountId)));
-
-    if (!row) return null;
-
+/** The account's posts customers lately commented on that nothing read after `since`. */
+const commentedPosts = (row: AccountRow, since: Date) =>
+  withOrg(row.orgId, async (tx) => {
     const postId = sql<string>`split_part(${conversations.externalId}, ':', 2)`;
 
     const posts = await tx
@@ -119,10 +74,10 @@ const postsToRead = (orgId: string, accountId: string, since: Date) =>
       .from(conversations)
       .innerJoin(integrations, eq(integrations.id, conversations.integrationId))
       .innerJoin(messages, eq(messages.conversationId, conversations.id))
-      .leftJoin(metaPosts, eq(metaPosts.postId, postId))
+      .leftJoin(metaPosts, eq(metaPosts.id, postId))
       .where(
         and(
-          eq(integrations.accountId, accountId),
+          eq(integrations.accountId, row.id),
           sql`${conversations.externalId} like ${`${COMMENT_THREAD}%`}`,
           gt(messages.createdAt, new Date(since.getTime() - RECENT_MS)),
           or(isNull(metaPosts.syncedAt), lt(metaPosts.syncedAt, since)),
@@ -132,34 +87,31 @@ const postsToRead = (orgId: string, accountId: string, since: Date) =>
       .orderBy(desc(max(messages.createdAt)), sql`1`)
       .limit(POSTS);
 
-    return { row, postIds: posts.map((post) => post.postId) };
+    return posts.map((post) => post.postId);
   });
 
-/** Keeps what Meta says of the post, unless its account was disconnected meanwhile. */
-const keepPost = (
-  { orgId, id }: AccountRow,
-  postId: string,
-  post: Awaited<ReturnType<typeof readPost>>,
-) =>
-  withOrg(orgId, async (tx) => {
-    const [account] = await tx
-      .select({ id: integrationAccounts.id })
-      .from(integrationAccounts)
-      .where(and(connectedAccount, eq(integrationAccounts.id, id)))
-      .for('share');
+/** Keeps what Meta says of the posts, unless their account was disconnected meanwhile. */
+const keepPosts = async (tx: Tx, { orgId, id }: AccountRow, posts: CountedPost[]) => {
+  const [account] = await tx
+    .select({ id: integrationAccounts.id })
+    .from(integrationAccounts)
+    .where(and(connectedAccount, eq(integrationAccounts.id, id)))
+    .for('share');
 
-    if (!account) return;
+  if (!account) return;
 
+  await inOrder(posts, async (post) => {
     const read = { ...post, accountId: id, syncedAt: new Date() };
 
     await tx
       .insert(metaPosts)
-      .values({ ...read, orgId, postId })
-      .onConflictDoUpdate({ target: [metaPosts.orgId, metaPosts.postId], set: read });
+      .values({ ...read, orgId })
+      .onConflictDoUpdate({ target: [metaPosts.orgId, metaPosts.id], set: read });
   });
+};
 
-/** Whether Meta refused this one post, such as a deleted one, and may still give the others. */
-const onlyThisPost = (error: unknown) =>
+/** Whether Meta refused this one read, such as of a deleted post, and may still answer others. */
+const onlyThisRead = (error: unknown) =>
   error instanceof ProviderRefused &&
   error.status >= 400 &&
   error.status < 500 &&
@@ -167,17 +119,73 @@ const onlyThisPost = (error: unknown) =>
   error.status !== 429 &&
   !['rate_limited', 'missing_permission'].includes(codeOf(error.code ?? null));
 
-const Payload = z.object({ accountId: z.string(), since: z.coerce.date() });
+/** `read`'s answer, or null when Meta refuses only it. */
+const unlessRefused = <T>(read: Promise<T>, about: Record<string, unknown>) =>
+  read.catch((error: unknown) => {
+    if (!onlyThisRead(error)) throw error;
+
+    logger.warn({ err: error, ...about }, 'Meta gave no counts');
+
+    return null;
+  });
 
 /**
- * Reads the comments, reactions and shares Meta counts on an account's posts, for the Facebook
- * and Instagram report. The daily run queues one per account. Posts are read one at a time, and
- * when Meta's rate limit refuses one the job fails, so its retry waits and reads what is left.
+ * Lists one page of what the account published, and queues a run for the page after it while
+ * that may hold posts young enough. Says whether it did.
+ */
+const listPublished = async (row: AccountRow, provider: MetaProvider, token: string, run: Run) => {
+  const page = await unlessRefused(readPublished(provider, token, row.externalId, run.after), {
+    accountId: row.id,
+  });
+
+  if (!page) return false;
+
+  const { posts, next } = page;
+  const last = posts.at(-1);
+  const oldest = run.since.getTime() - PUBLISHED_MS;
+  const more = next && last && posts.some((post) => post.createdAt.getTime() > oldest);
+
+  await withOrg(row.orgId, async (tx) => {
+    await keepPosts(tx, row, posts);
+
+    if (more)
+      await queueRun(tx, row.orgId, { ...run, after: next }, `${run.since.getTime()}:${last.id}`);
+  });
+
+  return Boolean(more);
+};
+
+/** Reads one by one the commented posts the list left out, such as ads and visitors' posts. */
+const readCommented = async (row: AccountRow, provider: MetaProvider, token: string, run: Run) =>
+  inOrder(await commentedPosts(row, run.since), async (postId) => {
+    const post = await unlessRefused(readPost(provider, token, postId), {
+      accountId: row.id,
+      postId,
+    });
+
+    if (post) await withOrg(row.orgId, (tx) => keepPosts(tx, row, [post]));
+  });
+
+const accountOf = (orgId: string, accountId: string) =>
+  withOrg(orgId, async (tx) => {
+    const [row] = await tx
+      .select()
+      .from(integrationAccounts)
+      .where(and(connectedAccount, eq(integrationAccounts.id, accountId)));
+
+    return row;
+  });
+
+/**
+ * Reads the text of an account's posts and the comments, reactions and shares Meta counts on
+ * them, for the Facebook and Instagram report. The daily run queues one per account, which lists
+ * a page of posts and queues the next. When Meta's rate limit refuses a call the job fails, so
+ * its retry waits and reads what is left.
  */
 export const syncMetaPosts = async (job: PluginJobDelivery) => {
-  const { data: asked } = Payload.safeParse(job.payload);
+  const { data: run } = Payload.safeParse(job.payload);
 
-  if (!asked) {
+  if (!run) {
     await withOrg(job.orgId, async (tx) => {
       const accounts = await tx
         .select({ id: integrationAccounts.id })
@@ -195,29 +203,17 @@ export const syncMetaPosts = async (job: PluginJobDelivery) => {
     return;
   }
 
-  const found = await postsToRead(job.orgId, asked.accountId, asked.since);
+  const row = await accountOf(job.orgId, run.accountId);
+  const provider = META_PROVIDERS.find((one) => one === row?.provider);
 
-  if (!found) return;
-
-  const { row, postIds } = found;
-  const provider = META_PROVIDERS.find((one) => one === row.provider);
-
-  if (!provider) return;
+  if (!row || !provider) return;
 
   const { pageToken } = openSecret(row.orgId, row.secret, Secret);
 
   try {
-    await inOrder(postIds, async (postId) => {
-      const post = await readPost(provider, pageToken, postId).catch((error: unknown) => {
-        if (!onlyThisPost(error)) throw error;
+    if (await listPublished(row, provider, pageToken, run)) return;
 
-        logger.warn({ err: error, accountId: row.id, postId }, 'Meta gave no counts for a post');
-
-        return null;
-      });
-
-      if (post) await keepPost(row, postId, post);
-    });
+    await readCommented(row, provider, pageToken, run);
   } catch (error) {
     // A dead token or a missing permission stays refused until someone reconnects the page.
     if (error instanceof AccountRefused) {
@@ -230,11 +226,11 @@ export const syncMetaPosts = async (job: PluginJobDelivery) => {
       throw error;
 
     logger.warn({ err: error, accountId: row.id }, "Meta refused the page's post counts");
-  } finally {
-    await withOrg(job.orgId, (tx) =>
-      tx.execute(sql`select core_live_signal(${job.orgId}, ${PLUGIN}, 'reports.meta')`),
-    );
   }
+
+  await withOrg(job.orgId, (tx) =>
+    tx.execute(sql`select core_live_signal(${job.orgId}, ${PLUGIN}, 'reports.meta')`),
+  );
 };
 
 /** Has jobs read Meta's counts again for the pages and accounts the member sees. */

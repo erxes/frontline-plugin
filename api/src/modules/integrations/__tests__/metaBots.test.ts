@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { JOBS } from '#/core.ts';
 import { PERMISSIONS } from '#/permissions.ts';
 import { clientAs } from '#/test/member.ts';
-import { fakeProviders, graphApi, runJob, runQueued, serve } from './fakes.ts';
+import { fakeProviders, graphApi, type ProviderCall, runJob, runQueued, serve } from './fakes.ts';
 import { commentsThrough, metaRefusal } from './metaComments.ts';
 import { asked } from './standIns.ts';
 
@@ -143,10 +143,16 @@ const reported = async (owner: ReturnType<typeof clientAs>) => {
   return topPosts;
 };
 
+/** Meta's answers for `posts` by id, and for the lists of posts by their cursor, empty unless given. */
+const metaPosts =
+  (posts: Record<string, () => unknown>, lists: Record<string, unknown> = {}) =>
+  (call: ProviderCall) =>
+    /\/(published_posts|media)$/.test(call.url.pathname)
+      ? (lists[call.url.searchParams.get('after') ?? ''] ?? { data: [] })
+      : (posts[call.url.pathname.split('/').at(-1) ?? '']?.() ?? graphApi(call));
+
 const refusePost = (code: number) =>
-  fakeProviders((call) =>
-    call.url.pathname.endsWith('/page-1_post-9') ? metaRefusal(code) : graphApi(call),
-  );
+  fakeProviders(metaPosts({ 'page-1_post-9': () => metaRefusal(code) }));
 
 describe('post counts', () => {
   const counts = {
@@ -167,13 +173,14 @@ describe('post counts', () => {
 
     let limited = true;
 
-    const calls = fakeProviders((call) =>
-      call.url.pathname.endsWith('/page-1_post-9')
-        ? limited
-          ? metaRefusal(32, undefined, 'Page request limit reached')
-          : counts
-        : graphApi(call),
+    const calls = fakeProviders(
+      metaPosts({
+        'page-1_post-9': () =>
+          limited ? metaRefusal(32, undefined, 'Page request limit reached') : counts,
+      }),
     );
+
+    const read = () => calls.filter(({ url }) => url.pathname.endsWith('/page-1_post-9')).length;
 
     // The daily run queues one job for the page and one for its Instagram account.
     await runJob({ orgId: 'org-counts-a', name: JOBS.metaPosts.name, payload: {} });
@@ -188,6 +195,7 @@ describe('post counts', () => {
 
     limited = false;
     await run();
+    expect(read()).toBe(2);
     expect(calls.at(-1)?.authorization).toBe('Bearer page-token-1');
     expect(await reported(owner)).toMatchObject([
       {
@@ -201,18 +209,83 @@ describe('post counts', () => {
     ]);
 
     // A retry leaves alone what the last try read.
-    const read = calls.length;
     await run();
-    expect(calls).toHaveLength(read);
+    expect(read()).toBe(2);
+  });
+
+  it('lists every post a page published, page by page, whether or not anyone commented', async () => {
+    const { owner, integration, conversationId } = await commentsThrough(server)('org-counts-d');
+    const yesterday = new Date(Date.now() - 86_400_000);
+    const sale = { id: 'page-1_post-10', message: '50% off', created_time: yesterday };
+    const old = { id: 'page-1_post-1', message: 'We are open', created_time: '2019-01-01T00:00Z' };
+    const next = 'https://next';
+
+    const calls = fakeProviders(
+      metaPosts(
+        {},
+        {
+          '': { data: [sale], paging: { cursors: { after: 'b' }, next } },
+          b: { data: [counts], paging: { cursors: { after: 'c' }, next } },
+          c: { data: [old], paging: { cursors: { after: 'd' }, next } },
+        },
+      ),
+    );
+
+    await owner.reports.refreshMetaPosts({});
+    // The first run queues one for each page of posts, until a page holds only old ones.
+    await runQueued();
+    await runQueued();
+    await runQueued();
+    expect(asked.jobs).toHaveLength(0);
+    // The commented post came with the list, so nothing asks for it again.
+    expect(calls.filter(({ url }) => url.pathname.endsWith('/page-1_post-9'))).toHaveLength(0);
+
+    const first = await owner.reports.metaPosts({ limit: 1 });
+
+    expect(first).toMatchObject({
+      posts: [{ id: sale.id, createdAt: yesterday, comments: 0, shares: 0, conversationId: null }],
+      totalCount: 3,
+    });
+
+    const { posts } = await owner.reports.metaPosts({ cursor: first.nextCursor ?? '' });
+
+    expect(posts).toMatchObject([
+      { id: counts.id, comments: 2, commenters: 1, reactions: 340, conversationId },
+      { id: old.id },
+    ]);
+
+    const found = async (path: string, op: string, value: unknown) => {
+      const filter = JSON.stringify({ match: 'all', rules: [{ path, op, value }] });
+
+      return (await owner.reports.metaPosts({ filter })).posts.map(({ id }) => id);
+    };
+
+    // A search takes % as it is written.
+    expect(await found('subject.content', 'contains', '0% OFF')).toEqual([sale.id]);
+    expect(await found('subject.id', 'contains', 'post-9')).toEqual([counts.id]);
+    expect(await found('subject.createdAt', 'gte', '2025-01-01T00:00:00Z')).toHaveLength(2);
+    expect(await found('subject.integrationId', 'in', [integration.id])).toHaveLength(3);
+    expect(await found('subject.channelId', 'in', [integration.channelId])).toHaveLength(3);
+    expect(await found('subject.channelId', 'in', ['another'])).toEqual([]);
+
+    const outsider = clientAs('org-counts-d', [PERMISSIONS.inboxView], 'outsider');
+
+    expect(await outsider.reports.metaPosts({})).toMatchObject({ posts: [], totalCount: 0 });
   });
 
   it('reads an Instagram account’s likes, which come without shares, when a member asks', async () => {
     const { owner } = await commentsThrough(server)('org-counts-b', 'instagram');
 
-    fakeProviders((call) =>
-      call.url.pathname.endsWith('/media-3')
-        ? { id: 'media-3', caption: 'Sale', comments_count: 4, like_count: 25 }
-        : graphApi(call),
+    fakeProviders(
+      metaPosts({
+        'media-3': () => ({
+          id: 'media-3',
+          caption: 'Sale',
+          timestamp: '2025-11-15T04:00:00+0000',
+          comments_count: 4,
+          like_count: 25,
+        }),
+      }),
     );
 
     expect(await owner.reports.refreshMetaPosts({})).toEqual({ accounts: 1 });

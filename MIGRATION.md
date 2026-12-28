@@ -1167,7 +1167,7 @@ Procedures replace the 337 GraphQL types.
 - [x] query `reportFacebookPages` `frontline_api/src/modules/reports/graphql/schema/facebook.ts:82`. (filed https://github.com/erxes/erxes/issues/10581)
 - [x] query `reportFacebookSummary` `frontline_api/src/modules/reports/graphql/schema/facebook.ts:82`. (filed https://github.com/erxes/erxes/issues/10581)
 - [x] query `reportFacebookActivity` `frontline_api/src/modules/reports/graphql/schema/facebook.ts:82`. (filed https://github.com/erxes/erxes/issues/10581)
-- [x] query `reportFacebookPosts` → `reports.meta` `topPosts`, the Posts with the most comments card, with Meta's counts from `frontline_meta_posts` `frontline_api/src/modules/reports/graphql/schema/facebook.ts:82`
+- [x] query `reportFacebookPosts` → `reports.metaPosts`, the Posts published card, `api/src/modules/reports/metaPosts.ts` `frontline_api/src/modules/reports/graphql/schema/facebook.ts:82`
 - [x] query `reportFacebookBots` `frontline_api/src/modules/reports/graphql/schema/facebook.ts:82`. (filed https://github.com/erxes/erxes/issues/10581)
 - [x] mutation `reportFacebookSyncPostStats` → `reports.refreshMetaPosts` and the `integrations.meta-posts` job, `api/src/modules/integrations/providers/metaPostStats.ts` `frontline_api/src/modules/reports/graphql/schema/facebook.ts:90`
 - [ ] query `conversationProgressChart` → procedure `conversationProgressCharts.get` (returns `ConversationProgressChart`) `frontline_api/src/modules/reports/graphql/schema/inbox.ts:122`. The conversation detail's customer Progress panel, which the inbox port has not built yet

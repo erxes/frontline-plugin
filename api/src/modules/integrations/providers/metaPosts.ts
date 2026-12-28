@@ -56,7 +56,8 @@ const Page = z.object({
     .optional(),
 });
 
-const postsPath = (provider: ProviderName, externalId: string) =>
+/** Where Meta lists what a page or an account published. */
+export const postsPath = (provider: ProviderName, externalId: string) =>
   provider === 'instagram' ? `${externalId}/media` : `${externalId}/published_posts`;
 
 /** The page or account, read in a transaction that ends before Meta is asked. */

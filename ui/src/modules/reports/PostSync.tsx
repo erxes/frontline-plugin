@@ -4,21 +4,21 @@ import { Button, toast, useFormat, useLiveSignal } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { orpc } from '~/orpc.ts';
 import { PLUGIN } from '~/plugin.ts';
+import { RECORDS_KEY } from './records.ts';
 
 /**
  * When Meta's counts of the posts were last read, and a button that has them read again. The
- * reading is a job's: the report loads again when it signals that it is done.
+ * reading is a job's: the report and the posts load again when it signals that it is done.
  */
 export const PostSync = ({ at }: { at: Date | null }) => {
   const { t } = useTranslation('frontline');
   const format = useFormat();
   const client = useQueryClient();
 
-  useLiveSignal(
-    PLUGIN,
-    'reports.meta',
-    () => void client.invalidateQueries({ queryKey: orpc.reports.meta.key() }),
-  );
+  useLiveSignal(PLUGIN, 'reports.meta', () => {
+    void client.invalidateQueries({ queryKey: orpc.reports.meta.key() });
+    void client.invalidateQueries({ queryKey: [...RECORDS_KEY, 'posts'] });
+  });
 
   const refresh = useMutation(
     orpc.reports.refreshMetaPosts.mutationOptions({

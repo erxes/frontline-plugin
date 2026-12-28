@@ -232,11 +232,6 @@ const ChartCard = ({ spec, chart, placement }: CardProps<ChartSpec>) => {
   );
 };
 
-/** The Facebook page's list keeps to Facebook and Instagram conversations. */
-const META_RULES = [
-  { path: 'subject.kind', op: 'in' as const, value: ['facebook', 'facebook-post', 'instagram'] },
-];
-
 /** A list card: the records its filter keeps in its period, downloaded in full. */
 const ListCard = ({ spec, chart, placement }: CardProps<CardSpec>) => {
   const { t } = useTranslation('frontline');
@@ -245,12 +240,7 @@ const ListCard = ({ spec, chart, placement }: CardProps<CardSpec>) => {
   const [exporting, setExporting] = useState(false);
   const name = chart?.name ?? t(...spec.title);
 
-  const filter = listFilter(
-    spec.records,
-    look.filter,
-    input,
-    spec.section === 'meta' ? META_RULES : [],
-  );
+  const filter = listFilter(spec, look.filter, input);
 
   return (
     <CardFrame

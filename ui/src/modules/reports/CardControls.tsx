@@ -33,6 +33,7 @@ import type { CardSpec, Records } from './cards.ts';
 import type { TableFile } from './figures.tsx';
 import { type Look, type SavedChart, useUpdateChart } from './look.ts';
 import type { Visual } from './period.ts';
+import { PostConditions } from './PostConditions.tsx';
 
 /** A saved chart can be renamed in place. Enter saves and Escape restores its name. */
 export const CardTitle = ({ spec, chart }: { spec: CardSpec; chart?: SavedChart }) => {
@@ -107,6 +108,7 @@ const FilterEditor = ({
     conversations: InboxConditions,
     tickets: TicketConditions,
     calls: CallConditions,
+    posts: PostConditions,
   }[records];
 
   return <Fields value={value} onChange={onChange} />;
