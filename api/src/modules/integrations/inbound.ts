@@ -2,7 +2,13 @@ import { and, eq, inArray } from 'drizzle-orm';
 import pLimit from 'p-limit';
 import { MESSAGE_RECEIVED, refusedByCore } from '#/core.ts';
 import { refusedData, type Tx, withOrg } from '#/db/client.ts';
-import { conversations, customerLinks, messageReactions, messages } from '#/db/inbox.ts';
+import {
+  conversations,
+  customerLinks,
+  integrations,
+  messageReactions,
+  messages,
+} from '#/db/inbox.ts';
 import { logger } from '#/logger.ts';
 import { submitToAgent } from '../inbox/agent.ts';
 import { customerFor } from '../inbox/customers.ts';
@@ -247,14 +253,11 @@ export const deliverInbound = async <T extends InboundMessage>(
 
 /**
  * Marks the thread's messages deleted, the customers' and the team's, once the provider reports
- * them gone. `messageIds` are the provider's; one the inbox doesn't have is skipped.
+ * them gone. `messageIds` are the provider's; one the inbox doesn't have is skipped. It looks in
+ * every channel the account serves, and in one it no longer brings messages to.
  */
-export const deliverDeletions = async (row: AccountRow, threadId: string, messageIds: string[]) => {
-  const integrationId = await integrationOf(row);
-
-  if (!integrationId) return;
-
-  await withOrg(row.orgId, async (tx) => {
+export const deliverDeletions = (row: AccountRow, threadId: string, messageIds: string[]) =>
+  withOrg(row.orgId, async (tx) => {
     if (!(await stillConnected(tx, row))) return;
 
     const found = await tx
@@ -264,25 +267,27 @@ export const deliverDeletions = async (row: AccountRow, threadId: string, messag
       })
       .from(messages)
       .innerJoin(conversations, eq(conversations.id, messages.conversationId))
+      .innerJoin(integrations, eq(integrations.id, conversations.integrationId))
       .where(
         and(
-          eq(conversations.integrationId, integrationId),
+          eq(integrations.accountId, row.id),
           eq(conversations.externalId, threadId),
           inArray(messages.externalId, messageIds),
         ),
       );
 
-    // One thread is one conversation.
-    const conversation = found[0]?.conversation;
+    // A thread is one conversation in each channel it came to, by its id.
+    const threads = new Map(found.map(({ conversation }) => [conversation.id, conversation]));
 
-    if (!conversation) return;
+    await inOrder([...threads.values()], async (conversation) => {
+      const ids = found
+        .filter((message) => message.conversation.id === conversation.id)
+        .map(({ id }) => id);
 
-    const ids = found.map(({ id }) => id);
-
-    if ((await markDeleted(tx, conversation.id, ids)).length)
-      await signalConversations(tx, row.orgId, [conversation]);
+      if ((await markDeleted(tx, conversation.id, ids)).length)
+        await signalConversations(tx, row.orgId, [conversation]);
+    });
   });
-};
 
 /**
  * Keeps each customer's reactions as the provider reports them: their set replaces what they had
