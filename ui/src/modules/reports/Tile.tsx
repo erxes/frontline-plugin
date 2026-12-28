@@ -15,6 +15,7 @@ import { Link } from 'react-router-dom';
 import { z } from 'zod';
 import { PLUGIN } from '~/plugin.ts';
 import { RetryButton } from '~/shared/List.tsx';
+import { CardTable } from './CardTable.tsx';
 import { useReportRange } from './period.ts';
 import css from './styles.css?inline';
 import { type PickState, TilePick } from './TilePick.tsx';
@@ -250,15 +251,17 @@ export const MiniTable = ({
   heads: [lead, ...numbers],
   rows,
   empty,
+  wide = false,
 }: {
   heads: [string, ...string[]];
   rows: { key: string; lead: ReactNode; numbers: ReactNode[] }[];
   empty: string;
+  wide?: boolean;
 }) => {
   if (rows.length === 0) return <Nothing>{empty}</Nothing>;
 
   return (
-    <Table>
+    <CardTable wide={wide}>
       <Table.Header>
         <Table.Row>
           <Table.Head>{lead}</Table.Head>
@@ -283,6 +286,6 @@ export const MiniTable = ({
           </Table.Row>
         ))}
       </Table.Body>
-    </Table>
+    </CardTable>
   );
 };

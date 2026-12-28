@@ -1,11 +1,12 @@
 import { IconChevronLeft, IconChevronRight } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
-import { Button, Skeleton, Table, useFormat, useOpenRecord } from 'erxes-ui';
+import { Button, cn, Skeleton, Table, useFormat, useOpenRecord } from 'erxes-ui';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { RetryButton } from '~/shared/List.tsx';
 import { MemberLine, useCustomer } from '~/shared/Person.tsx';
 import type { Records } from './cards.ts';
+import { CardTable } from './CardTable.tsx';
 import { PageLink } from './PostLine.tsx';
 import { PostSync } from './PostSync.tsx';
 import { type Cell, PAGE, RECORDS_KEY, type Page, SOURCES, useListLabels } from './records.ts';
@@ -14,9 +15,13 @@ import { Nothing } from './Tile.tsx';
 /** The customer's name, else their email or phone, else "Visitor". */
 const CustomerName = ({ id }: { id: string | null }) => useCustomer(id).name;
 
-/** A row's cell: a member by their line, a customer by name, the rest as text. */
+/** A row's cell: a member by their line, a customer by name, a link by its icon, the rest as text. */
 const CellView = ({ cell }: { cell: Cell }): ReactNode => {
+  const format = useFormat();
+
   if (typeof cell === 'string') return cell;
+
+  if (typeof cell === 'number') return format.number(cell);
 
   if ('url' in cell) return <PageLink {...cell} />;
 
@@ -112,7 +117,7 @@ const LineRow = ({
   <Table.Row>
     {line.cells.map((cell, index) => (
       <Table.Cell key={heads[index]}>
-        <span className="block max-w-48 truncate px-3">
+        <span className={cn('block truncate px-3', index > 0 && 'max-w-48')}>
           {index === 0 && line.opens !== null ? (
             <OpenButton contentType={contentType} id={line.opens ?? line.id}>
               <CellView cell={cell} />
@@ -184,7 +189,7 @@ export const CardRecords = ({
   return (
     <div className="flex flex-col gap-2">
       {sync}
-      <Table>
+      <CardTable wide={source.wide}>
         <Table.Header>
           <Table.Row>
             {heads.map((head) => (
@@ -197,7 +202,7 @@ export const CardRecords = ({
             <LineRow key={line.id} line={line} heads={heads} contentType={source.contentType} />
           ))}
         </Table.Body>
-      </Table>
+      </CardTable>
       <Pager
         total={total}
         page={cursors.length + 1}

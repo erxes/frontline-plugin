@@ -167,7 +167,7 @@ describe('post counts', () => {
 
   it('reads a commented post’s reactions and shares in a job, and waits out Meta’s rate limit', async () => {
     const { owner } = await commentsThrough(server)('org-counts-a');
-    const unread = { reactions: null, shares: null, metaComments: null, syncedAt: null };
+    const unread = { content: null, reactions: null, shares: null };
 
     expect(await reported(owner)).toMatchObject([{ postId: 'page-1_post-9', ...unread }]);
 
@@ -198,13 +198,13 @@ describe('post counts', () => {
     expect(read()).toBe(2);
     expect(calls.at(-1)?.authorization).toBe('Bearer page-token-1');
     expect(await reported(owner)).toMatchObject([
+      { content: 'New blue jackets are in', reactions: 340, shares: 7 },
+    ]);
+    expect((await owner.reports.metaPosts({})).posts).toMatchObject([
       {
-        content: 'New blue jackets are in',
         permalink: 'https://www.facebook.com/page-1/posts/9',
-        postedAt: new Date('2025-11-15T04:00:00Z'),
+        createdAt: new Date('2025-11-15T04:00:00Z'),
         metaComments: 12,
-        reactions: 340,
-        shares: 7,
       },
     ]);
 
@@ -291,7 +291,7 @@ describe('post counts', () => {
     expect(await owner.reports.refreshMetaPosts({})).toEqual({ accounts: 1 });
     await runQueued();
     expect(await reported(owner)).toMatchObject([
-      { postId: 'media-3', content: 'Sale', metaComments: 4, reactions: 25, shares: null },
+      { postId: 'media-3', content: 'Sale', reactions: 25, shares: null },
     ]);
 
     // A member who sees no channel with a page has none to read.

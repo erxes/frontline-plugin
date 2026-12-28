@@ -273,12 +273,8 @@ describe('integrations', () => {
           commenters: 1,
           lastActivityAt: start,
           content: null,
-          permalink: null,
-          postedAt: null,
-          metaComments: null,
           reactions: null,
           shares: null,
-          syncedAt: null,
         },
       ],
       days: [

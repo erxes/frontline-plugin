@@ -1,5 +1,4 @@
 import { and, count, desc, eq, inArray, type SQL, sql } from 'drizzle-orm';
-import { createSelectSchema } from 'drizzle-zod';
 import { z } from 'zod';
 import type { Tx } from '#/db/client.ts';
 import { PERMISSIONS } from '#/permissions.ts';
@@ -12,25 +11,13 @@ import { conversationFilter } from '../inbox/conversationFilter.ts';
 import { COMMENT_THREAD } from '../integrations/threads.ts';
 import { Count, countWhere, dayOf, everyDay, ReportInput, TOP, within } from './shared.ts';
 
-/** What Meta last said of a post, all null until a job read it (`metaPostStats.ts`). */
-const MetaCounts = createSelectSchema(metaPosts)
-  .pick({
-    content: true,
-    permalink: true,
-    metaComments: true,
-    reactions: true,
-    shares: true,
-    syncedAt: true,
-  })
-  .extend({
-    content: z.string().nullable(),
-    postedAt: z.date().nullable(),
-    syncedAt: z.date().nullable(),
-  });
-
-const TopPost = MetaCounts.extend({
+const TopPost = z.object({
   postId: z.string(),
   conversationId: z.string(),
+  /** Its text and what Meta counts on it, null until a job read it (`metaPostStats.ts`). */
+  content: z.string().nullable(),
+  reactions: Count.nullable(),
+  shares: Count.nullable(),
   /** What customers wrote under it, and what members replied. */
   comments: Count,
   replies: Count,
@@ -86,12 +73,8 @@ const topPostsOf = (tx: Tx, written: SQL | undefined) =>
       postId: sql<string>`${postOf}`,
       ...inboxCounts,
       content: metaPosts.content,
-      permalink: metaPosts.permalink,
-      postedAt: metaPosts.createdAt,
-      metaComments: metaPosts.metaComments,
       reactions: metaPosts.reactions,
       shares: metaPosts.shares,
-      syncedAt: metaPosts.syncedAt,
     })
     .from(messages)
     .innerJoin(conversations, eq(conversations.id, messages.conversationId))

@@ -14,9 +14,10 @@ import { choicesQuery } from '~/shared/reference.ts';
 import { useReportDate } from './period.ts';
 import type { CardSpec, Records } from './cards.ts';
 
-/** A list row's cell: text, a member or a customer, shown and downloaded by name, or a link. */
+/** A list row's cell: text, a number, a member or a customer by name, or a link. */
 export type Cell =
   | string
+  | number
   | { member: string | null }
   | { customer: string | null }
   | { url: string; label: string };
@@ -81,12 +82,12 @@ export const listFilter = (
 /** The words a list's cells need. */
 export const useListLabels = () => {
   const { t } = useTranslation('frontline');
+  const date = useReportDate();
 
   return {
     t,
-    /** A count as a CSV reads it, or a dash for one Meta doesn't give. */
-    count: (value: number | null) => (value === null ? '–' : String(value)),
-    date: useReportDate(),
+    day: (value: Date) => date(value).slice(0, 'yyyy-MM-dd'.length),
+    date,
     kinds: useKindNames(),
     conversationStatuses: useStatusNames(),
     priorities: usePriorityNames(),
@@ -110,6 +111,8 @@ export const SOURCES: Record<
       limit: number,
       labels: Labels,
     ) => Promise<Page>;
+    /** More columns than the page fits: they keep their widths and the card scrolls. */
+    wide?: true;
   }
 > = {
   conversations: {
@@ -194,6 +197,7 @@ export const SOURCES: Record<
   },
   posts: {
     contentType: CONVERSATION_TYPE,
+    wide: true,
     heads: ({ t }: Labels) => [
       t('meta-post', 'Post'),
       t('meta-posted', 'Posted'),
@@ -218,14 +222,14 @@ export const SOURCES: Record<
           opens: row.conversationId,
           cells: [
             row.content || row.id,
-            labels.date(row.createdAt),
-            labels.count(row.comments),
-            labels.count(row.replies),
-            labels.count(row.commenters),
-            labels.count(row.metaComments),
-            labels.count(row.reactions),
-            labels.count(row.shares),
-            row.lastActivityAt ? labels.date(row.lastActivityAt) : '–',
+            labels.day(row.createdAt),
+            row.comments,
+            row.replies,
+            row.commenters,
+            row.metaComments ?? '–',
+            row.reactions ?? '–',
+            row.shares ?? '–',
+            row.lastActivityAt ? labels.day(row.lastActivityAt) : '–',
             row.permalink
               ? { url: row.permalink, label: labels.t('open-facebook-post', 'Open post') }
               : '–',
@@ -267,7 +271,7 @@ export const useExportRecords = (records: Records) => {
       );
 
       const text = (cell: Cell) => {
-        if (typeof cell === 'string') return cell;
+        if (typeof cell === 'string' || typeof cell === 'number') return String(cell);
 
         if ('url' in cell) return cell.url;
 

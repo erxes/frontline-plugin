@@ -1,4 +1,4 @@
-import { PageLink, PostLine } from './PostLine.tsx';
+import { PostLine } from './PostLine.tsx';
 import { memberQueries } from '@erxes/core-contract/client';
 import type { InferClientOutputs } from '@orpc/client';
 import type { Client } from '@frontline/api';
@@ -9,13 +9,12 @@ import { DayChart, Heatmap, PieChart, type SeriesVisual } from './Charts.tsx';
 import type { Visual } from './period.ts';
 import { BarList, type BarRow, MiniTable, RateMeter, percentText } from './Tile.tsx';
 
-/** A table cell: text, a number, a member by name, a post by its text, or a link to a page. */
+/** A table cell: text, a number, a member shown by name, or a post shown by its text. */
 export type Cell =
   | string
   | number
   | { share: number | null }
   | { member: string | null }
-  | { url: string | null; label: string }
   | { postId: string; conversationId: string; content: string | null };
 
 /**
@@ -30,7 +29,13 @@ export type Figures =
       config: Record<string, { label: string; color: string }>;
     }
   | { type: 'rows'; rows: BarRow[] }
-  | { type: 'table'; heads: [string, ...string[]]; rows: { key: string; cells: Cell[] }[] }
+  | {
+      type: 'table';
+      heads: [string, ...string[]];
+      rows: { key: string; cells: Cell[] }[];
+      /** More columns than half the page fits: they keep their widths and the card scrolls. */
+      wide?: true;
+    }
   | { type: 'heatmap'; cells: InferClientOutputs<Client>['reports']['calls']['hours'] };
 
 /** The visuals each kind of figures draws in, the first by default. */
@@ -68,8 +73,6 @@ export const useFiguresTable = (figures: Figures | undefined) => {
     if ('share' in cell) return percentText(cell.share);
 
     if ('postId' in cell) return cell.content || cell.postId;
-
-    if ('url' in cell) return cell.url ?? '–';
 
     const member = cell.member ? members.get(cell.member) : undefined;
 
@@ -169,8 +172,6 @@ const CellView = ({ cell, text }: { cell: Cell; text: string }) => {
       </>
     );
 
-  if ('url' in cell) return cell.url ? <PageLink url={cell.url} label={cell.label} /> : text;
-
   return 'member' in cell ? <MemberLine id={cell.member} /> : <PostLine {...cell} />;
 };
 
@@ -207,6 +208,7 @@ export const FiguresView = ({
   return (
     <MiniTable
       heads={[lead, ...numbers]}
+      wide={figures.type === 'table' && figures.wide}
       rows={table.rows.map((row, index) => {
         const [first = '', ...rest] = row;
         const cells = figures.type === 'table' ? figures.rows[index]?.cells : undefined;
