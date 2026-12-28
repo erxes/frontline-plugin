@@ -278,11 +278,7 @@ export const MessageThread = ({ conversation, send, sending }: ThreadProps) => {
     <>
       <ReplyWindow conversation={conversation} messages={messages} />
       <PinnedBar conversationId={conversation.id} onJump={(message) => void jump(message)} />
-      <UnsentMailBar
-        unsent={email.unsent}
-        newestId={messages.at(-1)?.id}
-        onJump={(message) => void jump(message)}
-      />
+      <UnsentMailBar unsent={email.unsent} onJump={(message) => void jump(message)} />
       {conversation.callStatus !== null && <CallCard conversation={conversation} />}
       {/* Keep the pinned post outside the virtual list so it cannot cover comment actions. */}
       {facebookPost && (

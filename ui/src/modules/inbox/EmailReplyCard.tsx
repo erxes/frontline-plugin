@@ -1,14 +1,14 @@
 import { contactQueries } from '@erxes/core-contract/client';
 import { IconX } from '@tabler/icons-react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Button, editorText } from 'erxes-ui';
+import { Button } from 'erxes-ui';
 import { type SubmitEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { orpc } from '~/orpc.ts';
 import { type useSendMessage, useInboxChange } from './changes.ts';
 import { useComposerFiles } from './ComposerFiles.tsx';
 import { CardEditor, cardLook } from './ComposerEditor.tsx';
-import { type EmailComposeMode, useMailReply } from './mailDrafts.ts';
+import { type EmailComposeMode, isBlank, useMailReply } from './mailDrafts.ts';
 import { MailComposeFooter, MailHeaderFields, templateParagraphs } from './MailFields.tsx';
 import type { Conversation, Message } from './queries.ts';
 import { useSlashItems } from './slashItems.tsx';
@@ -23,6 +23,8 @@ type ReplyProps = {
   send: ReturnType<typeof useSendMessage>;
   /** Whether the card scrolls into view as it opens. */
   reveal: boolean;
+  /** The member changed something in the card. */
+  onEdit: () => void;
   onClose: () => void;
 };
 
@@ -45,6 +47,7 @@ const useEmailReplyState = ({
   conversation,
   message,
   send,
+  onEdit,
   onClose,
 }: Omit<ReplyProps, 'reveal'>) => {
   const isForward = mode === 'forward';
@@ -52,11 +55,17 @@ const useEmailReplyState = ({
   const customerEmail = useQuery(contactQueries.customer(conversation.customerId)).data
     ?.primaryEmail;
 
-  const { value, edit, attach, clear } = useMailReply(mode, message, customerEmail?.toLowerCase());
+  const reply = useMailReply(mode, message, customerEmail?.toLowerCase());
+  const { value, attach, clear } = reply;
   const [showCc, setShowCc] = useState(() => value.cc.length > 0);
   const [showBcc, setShowBcc] = useState(() => value.bcc.length > 0);
   const [version, setVersion] = useState(0);
   const closed = useRef(false);
+
+  const edit = (patch: Parameters<typeof reply.edit>[0]) => {
+    onEdit();
+    reply.edit(patch);
+  };
 
   // A file still uploading as the card closes brings no draft back.
   const files = useComposerFiles(false, (_, file) => {
@@ -76,7 +85,7 @@ const useEmailReplyState = ({
 
   const disabled =
     busy ||
-    (!editorText(html) && attachments.length === 0) ||
+    (isBlank(html) && attachments.length === 0) ||
     to.length === 0 ||
     (isForward && !subject);
 
@@ -109,7 +118,7 @@ const useEmailReplyState = ({
   };
 
   const insertTemplate = (content: string) => {
-    edit({ html: (editorText(html) ? html : '') + templateParagraphs(content) });
+    edit({ html: (isBlank(html) ? '' : html) + templateParagraphs(content) });
     setVersion((count) => count + 1);
   };
 

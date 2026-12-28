@@ -18,14 +18,14 @@ export const useEmailCompose = (
   conversation: Conversation,
   send: ReturnType<typeof useSendMessage>,
 ) => {
-  const [picked, setPicked] = useState<Card | null>(null);
+  const [picked, setPicked] = useState<(Card & { reveal: boolean }) | null>(null);
   const unsent = useUnsentMail(conversation.id);
   const active = picked ?? unsent;
   const support = useIsSupport();
 
   const actionOf = (message: Message) =>
     !support && conversation.kind === 'mail' && !message.internal
-      ? (mode: EmailComposeMode) => setPicked({ messageId: message.id, mode })
+      ? (mode: EmailComposeMode) => setPicked({ messageId: message.id, mode, reveal: true })
       : undefined;
 
   const cardOf = (message: Message) =>
@@ -37,7 +37,11 @@ export const useEmailCompose = (
         message={message}
         send={send}
         // One the thread opened by itself stays where it is as the reader scrolls past it.
-        reveal={picked !== null}
+        reveal={picked?.reveal ?? false}
+        // Emptied, it is no draft, but the member is still in it.
+        onEdit={() => {
+          if (!picked) setPicked({ ...active, reveal: false });
+        }}
         onClose={() => setPicked(null)}
       />
     ) : undefined;
@@ -45,28 +49,23 @@ export const useEmailCompose = (
   return { actionOf, cardOf, unsent: picked ? null : unsent };
 };
 
-/**
- * Over the thread, when the member's unsent mail answers a message further up than the newest, a
- * way to it.
- */
+/** Over the thread, a way to the mail the member left unsent in it, wherever its message is. */
 export const UnsentMailBar = ({
   unsent,
-  newestId,
   onJump,
 }: {
   unsent: Card | null;
-  newestId?: string;
   onJump: (message: Pick<Message, 'id' | 'createdAt'>) => void;
 }) => {
   const { t } = useTranslation('frontline');
 
-  if (!unsent || unsent.messageId === newestId) return null;
+  if (!unsent) return null;
 
   return (
     <div className="flex items-center gap-2 border-b bg-muted px-4 py-1 text-xs">
       <IconPencil className="size-3 shrink-0 text-muted-foreground" aria-hidden />
       <span className="min-w-0 flex-1 truncate">
-        {t('unsent-mail', 'You have an unsent mail further up')}
+        {t('unsent-mail', 'You have an unsent mail in this conversation')}
       </span>
       {/* It is among the messages loaded or before them, so the thread looks back from there. */}
       <Button

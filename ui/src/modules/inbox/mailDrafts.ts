@@ -6,6 +6,9 @@ import type { Message } from './queries.ts';
 
 export type EmailComposeMode = 'reply' | 'forward';
 
+/** Whether an editor's HTML holds no text. BlockNote writes U+FFFC in an empty paragraph. */
+export const isBlank = (html: string) => !editorText(html).replaceAll('\uFFFC', '').trim();
+
 const MailDraft = z.object({
   to: z.array(z.string()),
   cc: z.array(z.string()),
@@ -36,7 +39,8 @@ export const useNewMail = () => {
     /** Whether the member wrote anything a new mail doesn't start with. */
     written:
       [to, cc, bcc, attachments].some((list) => list.length > 0) ||
-      Boolean(subject.trim() || editorText(html)),
+      Boolean(subject.trim()) ||
+      !isBlank(html),
   };
 };
 
@@ -111,7 +115,7 @@ const startOf = (mode: EmailComposeMode, message: Message, customerEmail?: strin
 
 /** Whether the member changed what the card starts with; an emptied editor still holds a `<p>`. */
 const isWritten = (reply: MailReply, start: MailReply) =>
-  JSON.stringify({ ...start, ...reply, html: editorText(reply.html) ? reply.html : '' }) !==
+  JSON.stringify({ ...start, ...reply, html: isBlank(reply.html) ? '' : reply.html }) !==
   JSON.stringify(start);
 
 /**

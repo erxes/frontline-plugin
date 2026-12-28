@@ -1,12 +1,12 @@
 import { useMutation } from '@tanstack/react-query';
-import { Editor, editorText, Select, type TRecordDraftProps } from 'erxes-ui';
+import { Editor, Select, type TRecordDraftProps } from 'erxes-ui';
 import { type SubmitEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { orpc } from '~/orpc.ts';
 import { useInboxChange } from './changes.ts';
 import { useComposerFiles } from './ComposerFiles.tsx';
 import { MailComposeFooter, MailHeaderFields, templateParagraphs } from './MailFields.tsx';
-import { useNewMail } from './mailDrafts.ts';
+import { isBlank, useNewMail } from './mailDrafts.ts';
 import { useIntegrations } from './queries.ts';
 import { useSlashItems } from './slashItems.tsx';
 import { useSendShortcut } from './useSendShortcut.ts';
@@ -75,7 +75,7 @@ const useNewMailState = (onCreated: (id: string) => void, onCancel: () => void) 
     !integrationId ||
     draft.value.to.length === 0 ||
     !draft.value.subject.trim() ||
-    (!editorText(draft.value.html) && draft.value.attachments.length === 0);
+    (isBlank(draft.value.html) && draft.value.attachments.length === 0);
 
   const submit = (event?: SubmitEvent<HTMLFormElement>) => {
     event?.preventDefault();
@@ -96,7 +96,7 @@ const useNewMailState = (onCreated: (id: string) => void, onCancel: () => void) 
   const insertTemplate = (content: string) => {
     draft.save((current) => ({
       ...current,
-      html: (editorText(current.html) ? current.html : '') + templateParagraphs(content),
+      html: (isBlank(current.html) ? '' : current.html) + templateParagraphs(content),
     }));
     setVersion((count) => count + 1);
   };
