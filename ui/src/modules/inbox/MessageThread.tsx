@@ -148,7 +148,9 @@ const useQuotes = (
       return { text: t('earlier-message', 'An earlier message'), onJump: gone };
 
     return {
-      text: textOf(loaded ? quoteText(loaded) : (quotedContent ?? '')),
+      text: loaded?.deletedAt
+        ? t('message-deleted', 'Message deleted')
+        : textOf(loaded ? quoteText(loaded) : (quotedContent ?? '')),
       // It came before the reply, so it is among the messages loaded or before them.
       onJump: () => void jump({ id: replyToId, createdAt: new Date(0) }),
     };

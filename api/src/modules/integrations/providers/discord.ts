@@ -7,8 +7,8 @@ import { reportSoon } from '../catalog.ts';
 import { PERMISSIONS } from '#/permissions.ts';
 import { writesWithCore } from '#/orpc.ts';
 import { attachedFile } from '#/modules/files.ts';
-import { AccountRefused, defineProvider } from '../provider.ts';
-import { providerApi } from '../providerApi.ts';
+import { AccountRefused, defineProvider, inOrder } from '../provider.ts';
+import { providerApi, ProviderRefused } from '../providerApi.ts';
 import { botText } from './botText.ts';
 import { Account, Into, intoChannel, saveAccount } from '../store.ts';
 
@@ -91,6 +91,17 @@ export const discord = defineProvider({
       secret.token,
       Routes.channelMessageOwnReaction(threadId, message.externalId, encodeURIComponent(emoji)),
       { method: emojis.includes(emoji) ? 'PUT' : 'DELETE' },
+    );
+  },
+  // From the last part back, so the first, which the inbox knows the reply by, goes only once the
+  // rest have.
+  remove: async ({ secret }, { threadId, sent }) => {
+    await inOrder(sent.toReversed(), (id) =>
+      rest(secret.token, Routes.channelMessage(threadId, id), { method: 'DELETE' }).catch(
+        (error: unknown) => {
+          if (!(error instanceof ProviderRefused && error.status === 404)) throw error;
+        },
+      ),
     );
   },
   typing: {

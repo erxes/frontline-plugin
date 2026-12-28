@@ -1,5 +1,11 @@
 import { botText } from '@frontline/api/messenger/links';
-import { IconClock, IconExternalLink, IconFile, IconPhotoOff } from '@tabler/icons-react';
+import {
+  IconClock,
+  IconExternalLink,
+  IconFile,
+  IconPhotoOff,
+  IconTrash,
+} from '@tabler/icons-react';
 import { Button, cn, Dialog, editorText } from 'erxes-ui';
 import parse from 'html-react-parser';
 import { useState } from 'react';
@@ -85,18 +91,28 @@ const PlainText = ({ content, className }: { content: string; className: string 
  * What the message says: a member's rich text or a core agent's answer as the API sanitized it
  * (`api/src/modules/inbox/html.ts`), else its plain text. The first of a run points at its author with one square corner; the rest
  * of the run are rounded all round. A long link or word wraps inside the bubble instead of
- * stretching it, and an email's images and tables keep to its width.
+ * stretching it, and an email's images and tables keep to its width. A deleted message says only
+ * that there was one.
  */
 export const MessageBody = ({
   message,
   first = true,
   mail = false,
 }: {
-  message: Pick<Message, 'customerId' | 'userId' | 'internal' | 'html' | 'content'>;
+  message: Pick<Message, 'customerId' | 'userId' | 'internal' | 'html' | 'content' | 'deletedAt'>;
   first?: boolean;
   mail?: boolean;
 }) => {
+  const { t } = useTranslation('frontline');
   const fromCustomer = Boolean(message.customerId);
+
+  if (message.deletedAt)
+    return (
+      <span className="flex items-center gap-1.5 rounded-2xl border border-dashed px-3.5 py-2 text-sm text-muted-foreground italic">
+        <IconTrash className="size-3.5" aria-hidden />
+        {t('message-deleted', 'Message deleted')}
+      </span>
+    );
 
   const bot = !fromCustomer && !message.userId;
 
@@ -343,6 +359,7 @@ export const SendingMessage = ({ sending }: { sending: Sending }) => {
           userId: 'sending',
           internal,
           html: null,
+          deletedAt: null,
           content: editorText(sending.html ?? '') || sending.content || '',
         }}
       />

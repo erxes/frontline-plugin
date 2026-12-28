@@ -24,6 +24,7 @@ import { refuseSentTemplate, ReplyOptions, replyOptions } from './replyOptions.t
 import { Content, Html, withAgentHtml, writtenText } from './html.ts';
 import { clearDraft } from './agentDrafts.ts';
 import { takeOver } from './assign.ts';
+import { canDelete } from './deletes.ts';
 import { mentionable } from './mentions.ts';
 import { messageColumns, postMessage, queueSend } from './post.ts';
 import { Reaction, reactionsOf } from './reactions.ts';
@@ -50,7 +51,7 @@ export const Message = createSelectSchema(messages, {
     replyButtons: z.array(z.string()).nullable(),
   });
 
-/** The message `id` of a conversation the caller sees, locked, or NOT_FOUND. */
+/** The message `id` of a conversation the caller sees, locked, or NOT_FOUND; refused once deleted. */
 const messageFor = async (tx: Tx, member: PluginMember, id: string) => {
   const [message] = await tx
     .select(messageColumns)
@@ -62,6 +63,8 @@ const messageFor = async (tx: Tx, member: PluginMember, id: string) => {
 
   await conversationsFor(tx, member, [message.conversationId]);
 
+  if (message.deletedAt) throw new ORPCError('CONFLICT', { message: 'The message was deleted' });
+
   return message;
 };
 
@@ -69,8 +72,9 @@ const quoted = alias(messages, 'quoted');
 
 /**
  * A conversation's messages, newest first, `limit` at a time; the pinned ones only with `pinned`.
- * `canEdit` marks the caller's own; `reactions` are its emojis; `quotedContent` is the text of
- * the message a reply answers, so a quote shows when that one isn't loaded.
+ * `canEdit` marks the caller's own, `canDelete` a reply they may delete at the provider;
+ * `reactions` are its emojis; `quotedContent` is the text of the message a reply answers, so a
+ * quote shows when that one isn't loaded, and null once that one is deleted.
  */
 const list = reads(PERMISSIONS.inboxView)
   .route({
@@ -83,6 +87,7 @@ const list = reads(PERMISSIONS.inboxView)
         Message.extend({
           ...PrivateDelivery,
           canEdit: z.boolean(),
+          canDelete: z.boolean(),
           reactions: z.array(Reaction),
           quotedContent: z.string().nullable(),
         }),
@@ -99,9 +104,12 @@ const list = reads(PERMISSIONS.inboxView)
     const rows = await tx
       .select({
         ...messageColumns,
-        canEdit: sql<boolean>`coalesce(${messages.userId} = ${member.userId}, false)`,
+        canEdit: sql<boolean>`coalesce(${messages.userId} = ${member.userId} and ${messages.deletedAt} is null, false)`,
+        canDelete: canDelete(member, conversation.kind),
         reactions: reactionsOf(member),
-        quotedContent: quoted.content,
+        quotedContent: sql<
+          string | null
+        >`case when ${quoted.deletedAt} is null then ${quoted.content} end`,
         privateStatus: delivery.status,
         privateRefusal: delivery.refusal,
         privateConversationId: delivery.conversationId,

@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import pLimit from 'p-limit';
 import { MESSAGE_RECEIVED, refusedByCore } from '#/core.ts';
 import { refusedData, type Tx, withOrg } from '#/db/client.ts';
@@ -6,6 +6,7 @@ import { conversations, customerLinks, messageReactions, messages } from '#/db/i
 import { logger } from '#/logger.ts';
 import { submitToAgent } from '../inbox/agent.ts';
 import { customerFor } from '../inbox/customers.ts';
+import { markDeleted } from '../inbox/deletes.ts';
 import { receiveIn } from '../inbox/receive.ts';
 import { signalConversations, signalMembers } from '../inbox/shared.ts';
 import { FileRefused, storeFile } from '../files.ts';
@@ -242,6 +243,45 @@ export const deliverInbound = async <T extends InboundMessage>(
     if (changed.length > 0)
       await withOrg(row.orgId, (tx) => signalConversations(tx, row.orgId, changed));
   }
+};
+
+/**
+ * Marks the thread's messages deleted, the customers' and the team's, once the provider reports
+ * them gone. `messageIds` are the provider's; one the inbox doesn't have is skipped.
+ */
+export const deliverDeletions = async (row: AccountRow, threadId: string, messageIds: string[]) => {
+  const integrationId = await integrationOf(row);
+
+  if (!integrationId) return;
+
+  await withOrg(row.orgId, async (tx) => {
+    if (!(await stillConnected(tx, row))) return;
+
+    const found = await tx
+      .select({
+        id: messages.id,
+        conversation: { id: conversations.id, customerId: conversations.customerId },
+      })
+      .from(messages)
+      .innerJoin(conversations, eq(conversations.id, messages.conversationId))
+      .where(
+        and(
+          eq(conversations.integrationId, integrationId),
+          eq(conversations.externalId, threadId),
+          inArray(messages.externalId, messageIds),
+        ),
+      );
+
+    // One thread is one conversation.
+    const conversation = found[0]?.conversation;
+
+    if (!conversation) return;
+
+    const ids = found.map(({ id }) => id);
+
+    if ((await markDeleted(tx, conversation.id, ids)).length)
+      await signalConversations(tx, row.orgId, [conversation]);
+  });
 };
 
 /**

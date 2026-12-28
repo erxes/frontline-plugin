@@ -60,6 +60,13 @@ const attachmentTypeOf = sql<string | null>`case when ${conversations.content} =
   order by ${messages.createdAt} desc limit 1
 ) end`;
 
+/** Whether the last message the customer sees was deleted, so the list says so. */
+const lastDeleted = sql<boolean>`coalesce(${conversations.content} = '' and (
+  select ${messages.deletedAt} is not null from ${messages}
+  where ${messages.conversationId} = ${conversations.id} and not ${messages.internal}
+  order by ${messages.createdAt} desc, ${messages.id} desc limit 1
+), false)`;
+
 const priorCall = alias(calls, 'prior_call');
 const priorThread = alias(conversations, 'prior_thread');
 
@@ -105,6 +112,8 @@ export const Conversation = createSelectSchema(conversations)
     isRead: z.boolean(),
     /** The type of the last message's file, such as `image/png`, when that message has no text. */
     attachmentType: z.string().nullable(),
+    /** Whether the last message was deleted at the provider. */
+    lastDeleted: z.boolean(),
     /** A call has its own conversation. Its fields stay null without call access. */
     callDirection: z.enum(CALL_DIRECTIONS).nullable(),
     callStatus: z.enum(CALL_STATUSES).nullable(),
@@ -133,6 +142,7 @@ export const conversationRows = (tx: Tx, member: PluginMember, scope?: { ownOnly
       tagIds: tagIdsOf,
       isRead: readSql(member),
       attachmentType: attachmentTypeOf,
+      lastDeleted,
       callDirection: calls.direction,
       callStatus: calls.status,
       missedCallCount: missedCalls,

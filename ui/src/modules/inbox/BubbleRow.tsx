@@ -5,19 +5,51 @@ import {
   IconPencil,
   IconPin,
   IconPinnedOff,
+  IconTrash,
 } from '@tabler/icons-react';
-import { Button, cn, useFormat } from 'erxes-ui';
+import { Button, cn, useConfirm, useFormat } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { useCopy } from '~/shared/hooks.ts';
 import type { Message } from './queries.ts';
-import { usePinMessage } from './changes.ts';
+import { useDeleteMessage, usePinMessage } from './changes.ts';
 import type { EmailComposeMode } from './EmailReplyCard.tsx';
 import { MessageBody } from './MessageContent.tsx';
 import { Reactions } from './Reactions.tsx';
 
+/** Deletes a sent reply at its provider, once the member confirms. */
+const DeleteButton = ({ id }: { id: string }) => {
+  const { t } = useTranslation('frontline');
+  const remove = useDeleteMessage();
+  const { confirm } = useConfirm();
+
+  const ask = async () => {
+    await confirm({
+      message: t('delete-message-confirm', 'Delete this message for the customer too?'),
+      options: {
+        okLabel: t('delete', 'Delete'),
+        description: t('action-permanent', 'This action is permanent and cannot be undone.'),
+      },
+    });
+    remove.mutate({ id });
+  };
+
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      className="size-6 opacity-0 group-hover:opacity-100 focus:opacity-100"
+      aria-label={t('delete-message', 'Delete message')}
+      disabled={remove.isPending}
+      onClick={() => void ask()}
+    >
+      <IconTrash />
+    </Button>
+  );
+};
+
 /**
- * Reply, copy, pin and edit, beside the bubble on hover or focus; a pinned message keeps its unpin
- * button in view. Reply shows where a reply can answer one message.
+ * Reply, copy, pin, edit and delete, beside the bubble on hover or focus; a pinned message keeps
+ * its unpin button in view. Reply shows where a reply can answer one message.
  */
 const MessageTools = ({
   message,
@@ -77,6 +109,7 @@ const MessageTools = ({
           <IconPencil />
         </Button>
       )}
+      {message.canDelete && <DeleteButton id={message.id} />}
     </>
   );
 };
@@ -117,7 +150,7 @@ export const BubbleRow = ({
           !fromCustomer && !mail && 'flex-row-reverse',
         )}
       >
-        <MessageTools message={message} onEdit={onEdit} onReply={onReply} />
+        {!message.deletedAt && <MessageTools message={message} onEdit={onEdit} onReply={onReply} />}
         {!first && (
           <time
             dateTime={message.createdAt.toISOString()}

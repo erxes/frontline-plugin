@@ -236,12 +236,22 @@ const adapterOf = (provider: ProviderName, label: string): Adapter => ({
   },
 });
 
+/** `remove` for a provider that lets the team delete a reply it sent, with every part it went as. */
+const removesWith = (provider: ProviderName): Adapter['remove'] => {
+  return async (tx, { message: { externalId, providerData }, ...outgoing }) => {
+    const { row, account, threadId } = await threadOf(tx, provider, outgoing);
+    const sent = [...new Set([externalId, ...Parts.parse(providerData?.parts)])];
+
+    return () => through(row, async () => account.remove?.({ threadId, sent }));
+  };
+};
+
 /** The inbox's adapters for the providers' integrations, by kind. */
 export const PROVIDER_ADAPTERS = [
   adapterOf('facebook', 'Facebook Messenger'),
   adapterOf('instagram', 'Instagram'),
   { ...adapterOf('whatsapp', 'WhatsApp'), structured: true, settled: afterSend },
   adapterOf('telegram', 'Telegram'),
-  adapterOf('discord', 'Discord'),
+  { ...adapterOf('discord', 'Discord'), remove: removesWith('discord') },
   adapterOf('mail', 'Email'),
 ];
