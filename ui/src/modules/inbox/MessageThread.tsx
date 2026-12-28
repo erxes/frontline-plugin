@@ -14,7 +14,7 @@ import { focusComposer } from './ComposerEditor.tsx';
 import { isCommentThread, useQuote } from './composerDraft.ts';
 import { CommentActions, CommentComposer } from './CommentComposer.tsx';
 import { CallCard } from './ConversationCall.tsx';
-import { type EmailComposeMode, EmailReplyCard } from './EmailReplyCard.tsx';
+import { UnsentMailBar, useEmailCompose } from './emailCompose.tsx';
 import { Bubble, continues, type QuoteLink, quoteText } from './MessageBubble.tsx';
 import { SendingMessage } from './MessageContent.tsx';
 import { PinnedBar } from './PinnedBar.tsx';
@@ -250,32 +250,6 @@ type ThreadProps = {
   sending?: Sending;
 };
 
-/** Tracks which email message (if any) currently has an inline Reply or Forward card open. */
-const useEmailCompose = (conversation: Conversation, send: ReturnType<typeof useSendMessage>) => {
-  const [active, setActive] = useState<{ messageId: string; mode: EmailComposeMode } | null>(null);
-
-  const support = useIsSupport();
-
-  const actionOf = (message: Message) =>
-    !support && conversation.kind === 'mail' && !message.internal
-      ? (mode: EmailComposeMode) => setActive({ messageId: message.id, mode })
-      : undefined;
-
-  const cardOf = (message: Message) =>
-    active?.messageId === message.id ? (
-      <EmailReplyCard
-        key={`${message.id}:${active.mode}`}
-        mode={active.mode}
-        conversation={conversation}
-        message={message}
-        send={send}
-        onClose={() => setActive(null)}
-      />
-    ) : undefined;
-
-  return { actionOf, cardOf };
-};
-
 /**
  * The open conversation's messages, oldest at the top under a divider for each day, following
  * the newest as `useReader` says. Only the messages in view and a few around them render. It
@@ -304,6 +278,11 @@ export const MessageThread = ({ conversation, send, sending }: ThreadProps) => {
     <>
       <ReplyWindow conversation={conversation} messages={messages} />
       <PinnedBar conversationId={conversation.id} onJump={(message) => void jump(message)} />
+      <UnsentMailBar
+        unsent={email.unsent}
+        newestId={messages.at(-1)?.id}
+        onJump={(message) => void jump(message)}
+      />
       {conversation.callStatus !== null && <CallCard conversation={conversation} />}
       {/* Keep the pinned post outside the virtual list so it cannot cover comment actions. */}
       {facebookPost && (

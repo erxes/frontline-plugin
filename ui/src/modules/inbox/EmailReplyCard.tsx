@@ -2,87 +2,28 @@ import { contactQueries } from '@erxes/core-contract/client';
 import { IconX } from '@tabler/icons-react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Button, editorText } from 'erxes-ui';
-import { type SubmitEvent, useState } from 'react';
+import { type SubmitEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { orpc } from '~/orpc.ts';
-import type { Attachment } from '~/shared/Files.tsx';
 import { type useSendMessage, useInboxChange } from './changes.ts';
 import { useComposerFiles } from './ComposerFiles.tsx';
 import { CardEditor, cardLook } from './ComposerEditor.tsx';
-import {
-  escapeHtml,
-  MailComposeFooter,
-  MailHeaderFields,
-  templateParagraphs,
-} from './MailFields.tsx';
+import { type EmailComposeMode, useMailReply } from './mailDrafts.ts';
+import { MailComposeFooter, MailHeaderFields, templateParagraphs } from './MailFields.tsx';
 import type { Conversation, Message } from './queries.ts';
 import { useSlashItems } from './slashItems.tsx';
 import { useSendShortcut } from './useSendShortcut.ts';
 
-export type EmailComposeMode = 'reply' | 'forward';
-
-const prefixSubject = (subject: string | null, prefix: 'Re:' | 'Fwd:') => {
-  const clean = (subject ?? '').trim();
-
-  if (!clean) return prefix === 'Fwd:' ? 'Fwd:' : '';
-
-  return clean.toLowerCase().startsWith(prefix.toLowerCase()) ? clean : `${prefix} ${clean}`;
-};
-
-const forwardQuoteHtml = (message: Message) => {
-  const lines = [
-    '---------- Forwarded message ---------',
-    message.mailFrom ? `From: ${message.mailFrom}` : '',
-    message.mailSubject ? `Subject: ${message.mailSubject}` : '',
-    message.mailTo.length > 0 ? `To: ${message.mailTo.join(', ')}` : '',
-  ].filter(Boolean);
-
-  const header = lines.map((line) => `<p>${escapeHtml(line)}</p>`).join('');
-
-  const body =
-    message.html ??
-    message.content
-      .split('\n')
-      .map((line) => `<p>${escapeHtml(line)}</p>`)
-      .join('');
-
-  return `<p></p>${header}<p></p>${body}`;
-};
-
-const reveal = (node: HTMLDivElement | null) => node?.scrollIntoView({ block: 'nearest' });
+const scrollTo = (node: HTMLDivElement | null) => node?.scrollIntoView({ block: 'nearest' });
 
 type ReplyProps = {
   mode: EmailComposeMode;
   conversation: Conversation;
   message: Message;
   send: ReturnType<typeof useSendMessage>;
+  /** Whether the card scrolls into view as it opens. */
+  reveal: boolean;
   onClose: () => void;
-};
-
-const initialHeaders = (isForward: boolean, message: Message, customerEmail?: string | null) => {
-  const customer = customerEmail?.toLowerCase();
-
-  const replyTo = message.customerId
-    ? message.mailFrom
-      ? [message.mailFrom]
-      : customer
-        ? [customer]
-        : []
-    : message.mailTo.length > 0
-      ? message.mailTo
-      : customer
-        ? [customer]
-        : [];
-
-  return {
-    to: isForward ? [] : replyTo,
-    toEdited: false,
-    cc: isForward ? [] : message.mailCc,
-    bcc: [] as string[],
-    showCc: !isForward && message.mailCc.length > 0,
-    showBcc: false,
-    subject: prefixSubject(message.mailSubject, isForward ? 'Fwd:' : 'Re:'),
-  };
 };
 
 const useForwardMail = (onClose: () => void) => {
@@ -99,108 +40,108 @@ const useForwardMail = (onClose: () => void) => {
   );
 };
 
-const useEmailReplyState = ({ mode, conversation, message, send, onClose }: ReplyProps) => {
+const useEmailReplyState = ({
+  mode,
+  conversation,
+  message,
+  send,
+  onClose,
+}: Omit<ReplyProps, 'reveal'>) => {
   const isForward = mode === 'forward';
 
   const customerEmail = useQuery(contactQueries.customer(conversation.customerId)).data
     ?.primaryEmail;
 
-  const [headers, setHeaders] = useState(() => initialHeaders(isForward, message, customerEmail));
-  const [html, setHtml] = useState(() => (isForward ? forwardQuoteHtml(message) : ''));
+  const { value, edit, attach, clear } = useMailReply(mode, message, customerEmail?.toLowerCase());
+  const [showCc, setShowCc] = useState(() => value.cc.length > 0);
+  const [showBcc, setShowBcc] = useState(() => value.bcc.length > 0);
   const [version, setVersion] = useState(0);
+  const closed = useRef(false);
 
-  const [attachments, setAttachments] = useState<Attachment[]>(() =>
-    isForward ? message.attachments : [],
-  );
+  // A file still uploading as the card closes brings no draft back.
+  const files = useComposerFiles(false, (_, file) => {
+    if (!closed.current) attach(file);
+  });
 
-  const files = useComposerFiles(false, (_, file) =>
-    setAttachments((current) => [...current, file]),
-  );
+  const close = () => {
+    closed.current = true;
+    clear();
+    onClose();
+  };
 
-  const forward = useForwardMail(onClose);
-
-  const effectiveTo =
-    !isForward && !headers.toEdited && headers.to.length === 0 && customerEmail
-      ? [customerEmail.toLowerCase()]
-      : headers.to;
-
+  const forward = useForwardMail(close);
+  const { to, cc, bcc, html, attachments } = value;
+  const subject = value.subject.trim();
   const busy = files.uploading || send.isPending || forward.isPending;
 
   const disabled =
     busy ||
     (!editorText(html) && attachments.length === 0) ||
-    effectiveTo.length === 0 ||
-    (isForward && !headers.subject.trim());
+    to.length === 0 ||
+    (isForward && !subject);
 
   const submit = (event?: SubmitEvent<HTMLFormElement>) => {
     event?.preventDefault();
 
     if (disabled) return;
 
-    const subject = headers.subject.trim();
-
     if (isForward) {
-      forward.mutate({
-        messageId: message.id,
-        to: effectiveTo,
-        cc: headers.cc,
-        bcc: headers.bcc,
-        subject,
-        html,
-        attachments,
-      });
+      forward.mutate({ messageId: message.id, to, cc, bcc, subject, html, attachments });
 
       return;
     }
 
-    send.mutate(
-      {
+    // The draft goes once the reply is sent, also when the member has left the thread by then,
+    // so it can't be sent twice. A refused one stays, and `send` shows why.
+    void send
+      .mutateAsync({
         conversationId: conversation.id,
         html,
         attachments,
         internal: false,
         replyToId: message.id,
-        mailTo: effectiveTo,
-        mailCc: headers.cc,
-        mailBcc: headers.bcc,
+        mailTo: to,
+        mailCc: cc,
+        mailBcc: bcc,
         mailSubject: subject,
-      },
-      { onSuccess: onClose },
-    );
+      })
+      .then(close, () => undefined);
   };
 
   const insertTemplate = (content: string) => {
-    setHtml((current) => (editorText(current) ? current : '') + templateParagraphs(content));
+    edit({ html: (editorText(html) ? html : '') + templateParagraphs(content) });
     setVersion((count) => count + 1);
   };
 
   return {
     isForward,
-    headers: { ...headers, to: effectiveTo },
-    setHeaders,
-    html,
-    setHtml,
+    value,
+    edit,
+    showCc,
+    setShowCc,
+    showBcc,
+    setShowBcc,
     version,
-    attachments,
-    setAttachments,
     files,
     busy,
     disabled,
     submit,
     insertTemplate,
+    close,
   };
 };
 
 /**
  * Inline email reply or forward card rendered directly beneath an email message: From, To with
- * Cc/Bcc toggles, editable Subject, rich body editor, attachments, templates and Discard/Send.
+ * Cc/Bcc toggles, editable Subject, rich body editor, attachments, templates and Discard/Send. What
+ * is written stays as the member's draft until it is sent or discarded.
  */
 export const EmailReplyCard = (props: ReplyProps) => {
   const { t } = useTranslation('frontline');
-  const { conversation, onClose } = props;
+  const { conversation, reveal } = props;
   const state = useEmailReplyState(props);
   const slashItems = useSlashItems({ channelId: conversation.channelId });
-  const shortcut = useSendShortcut({ send: state.submit, cancel: onClose });
+  const shortcut = useSendShortcut({ send: state.submit, cancel: state.close });
   const heading = state.isForward ? t('forward', 'Forward') : t('reply', 'Reply');
 
   return (
@@ -219,47 +160,47 @@ export const EmailReplyCard = (props: ReplyProps) => {
           size="icon"
           className="size-6"
           aria-label={t('discard', 'Discard')}
-          onClick={onClose}
+          onClick={state.close}
         >
           <IconX />
         </Button>
       </div>
       <MailHeaderFields
         from={<span className="truncate text-sm">{conversation.integrationName}</span>}
-        to={state.headers.to}
-        onTo={(to) => state.setHeaders((prev) => ({ ...prev, to, toEdited: true }))}
-        cc={state.headers.cc}
-        onCc={(cc) => state.setHeaders((prev) => ({ ...prev, cc }))}
-        bcc={state.headers.bcc}
-        onBcc={(bcc) => state.setHeaders((prev) => ({ ...prev, bcc }))}
-        showCc={state.headers.showCc}
-        onShowCc={() => state.setHeaders((prev) => ({ ...prev, showCc: true }))}
-        showBcc={state.headers.showBcc}
-        onShowBcc={() => state.setHeaders((prev) => ({ ...prev, showBcc: true }))}
-        subject={state.headers.subject}
-        onSubject={(subject) => state.setHeaders((prev) => ({ ...prev, subject }))}
+        to={state.value.to}
+        onTo={(to) => state.edit({ to, toEdited: true })}
+        cc={state.value.cc}
+        onCc={(cc) => state.edit({ cc })}
+        bcc={state.value.bcc}
+        onBcc={(bcc) => state.edit({ bcc })}
+        showCc={state.showCc}
+        onShowCc={() => state.setShowCc(true)}
+        showBcc={state.showBcc}
+        onShowBcc={() => state.setShowBcc(true)}
+        subject={state.value.subject}
+        onSubject={(subject) => state.edit({ subject })}
       />
       <CardEditor
         key={state.version}
         tall={false}
         label={t('message', 'Message')}
         placeholder={t('write-email-placeholder', 'Write your message...')}
-        initialContent={state.html}
+        initialContent={state.value.html}
         isHTML
         slashMenuOnTop
         additionalSlashMenuItems={slashItems}
-        onChange={state.setHtml}
+        onChange={(html) => state.edit({ html })}
       />
       <MailComposeFooter
         channelId={conversation.channelId}
         files={state.files}
-        attachments={state.attachments}
-        onAttachments={state.setAttachments}
+        attachments={state.value.attachments}
+        onAttachments={(update) => state.edit({ attachments: update(state.value.attachments) })}
         onTemplate={state.insertTemplate}
         busy={state.busy}
         disabled={state.disabled}
-        onDiscard={onClose}
-        footerRef={reveal}
+        onDiscard={state.close}
+        footerRef={reveal ? scrollTo : undefined}
       />
     </form>
   );

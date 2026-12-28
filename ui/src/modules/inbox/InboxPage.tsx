@@ -33,6 +33,7 @@ import { ConversationHeader, useListShown } from './ConversationHeader.tsx';
 import { ConversationList, RowSkeletons, useListKeys } from './ConversationList.tsx';
 import { InboxEmpty } from './InboxEmpty.tsx';
 import { InboxFilter } from './InboxFilter.tsx';
+import { useNewMail } from './mailDrafts.ts';
 import { MessageThread, ThreadSkeleton } from './MessageThread.tsx';
 import {
   type Conversation,
@@ -299,6 +300,22 @@ const InboxBody = ({ onConnect }: { onConnect?: () => void }) => {
   );
 };
 
+/** Opens a new mail, or the one the member left unsent, and says which. */
+const NewMailButton = () => {
+  const { t } = useTranslation('frontline');
+  const { openNew } = useOpenRecord();
+  const { written } = useNewMail();
+
+  return (
+    <Button variant="outline" onClick={() => openNew(CONVERSATION_TYPE)}>
+      <IconMail />
+      <span className="sr-only sm:not-sr-only">
+        {written ? t('continue-mail', 'Continue mail') : t('new-mail', 'New mail')}
+      </span>
+    </Button>
+  );
+};
+
 /**
  * The inbox: every conversation of the member's channels, or of the one it is inside, under
  * core's list bar, on the left,
@@ -341,10 +358,9 @@ export const Inbox = () => {
       <AppHeader icon={IconInbox} app={{ label: t('inbox', 'Inbox') }}>
         <AvailabilityToggle />
         {mails && (
-          <Button variant="outline" onClick={() => openNew(CONVERSATION_TYPE)}>
-            <IconMail />
-            <span className="sr-only sm:not-sr-only">{t('new-mail', 'New mail')}</span>
-          </Button>
+          <QueryBoundary fallback={null}>
+            <NewMailButton />
+          </QueryBoundary>
         )}
       </AppHeader>
       <InboxFilter id={LIST} />
