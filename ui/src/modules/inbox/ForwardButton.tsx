@@ -90,7 +90,8 @@ const ForwardForm = ({
     }),
   );
 
-  const [conversationId] = picked;
+  // A search can hide the one picked, and then nothing is.
+  const conversationId = targets.find(({ id }) => picked.includes(id))?.id;
 
   return (
     <form
@@ -159,7 +160,11 @@ export const ForwardButton = ({ message }: { message: Message }) => {
       >
         <IconMailForward />
       </Popover.Trigger>
-      <Popover.Content align="end" className="w-96">
+      <Popover.Content
+        align="end"
+        className="w-96"
+        aria-label={t('forward-message', 'Forward message')}
+      >
         <ForwardForm message={message} source={source} onDone={() => setOpen(false)} />
       </Popover.Content>
     </Popover>
