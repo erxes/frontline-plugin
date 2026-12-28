@@ -74,6 +74,8 @@ const ForwardForm = ({
   const [search, setSearch] = useState('');
   const [asked] = useDebounce(search, SEARCH_PAUSE_MS);
   const [picked, setPicked] = useState<string[]>([]);
+  // Held here, as the form's own copy would empty when a send fails.
+  const [note, setNote] = useState('');
   const { targets, customers, isPending, error } = useTargets(source, asked);
   const change = useMessageChange();
 
@@ -93,17 +95,8 @@ const ForwardForm = ({
   return (
     <form
       className="flex flex-col gap-2"
-      onSubmit={(event) => {
-        event.preventDefault();
-
-        const note = new FormData(event.currentTarget).get('note');
-
-        if (conversationId)
-          forward.mutate({
-            id: message.id,
-            conversationId,
-            note: typeof note === 'string' ? note : '',
-          });
+      action={() => {
+        if (conversationId) forward.mutate({ id: message.id, conversationId, note });
       }}
     >
       <EntityPicker
@@ -119,7 +112,8 @@ const ForwardForm = ({
         searchPlaceholder={t('search-conversations', 'Search conversations')}
       />
       <Input
-        name="note"
+        value={note}
+        onChange={(event) => setNote(event.target.value)}
         maxLength={2000}
         aria-label={t('forward-note', 'Note')}
         placeholder={t('forward-note-placeholder', 'Add a note (optional)')}
