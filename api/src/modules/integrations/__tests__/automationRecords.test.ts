@@ -77,6 +77,40 @@ describe("automation pickers for a trigger's connection", () => {
     expect((await get('/records/facebook_page', noAccess)).status).toBe(403);
   });
 
+  it("lists a pipeline's statuses and the ticket tags, without those kept from the member", async () => {
+    const owner = clientAs('org-ar-t');
+    const channel = await owner.channels.create({ name: 'Support', memberIds: ['teammate'] });
+    const main = await owner.pipelines.create({ channelId: channel.id, name: 'Main' });
+    await owner.pipelines.create({ channelId: channel.id, name: 'Other' });
+    const [first, second, ...rest] = await owner.pipelines.statuses.list({ pipelineId: main.id });
+    const late = await owner.tags.create({ type: 'ticket', name: 'Late' });
+
+    await owner.tags.create({ type: 'conversation', name: 'Billing' });
+
+    if (!first || !second) throw new Error('a new pipeline has statuses');
+
+    await owner.pipelines.statuses.update({
+      id: first.id,
+      visibilityType: 'private',
+      memberIds: ['owner'],
+    });
+
+    const member = await tokens.session('org-ar-t', 'teammate', [PERMISSIONS.channelView]);
+
+    expect(await get(`/records/ticket_status?parent=${main.id}`, member)).toEqual({
+      status: 200,
+      body: [second, ...rest].map(({ id, name }) => ({ value: id, label: name })),
+    });
+    expect((await get('/records/ticket_status', member)).body).toContainEqual({
+      value: second.id,
+      label: `Main · ${second.name}`,
+    });
+    expect(await get('/records/ticket_tag', member)).toEqual({
+      status: 200,
+      body: [{ value: late.id, label: 'Late' }],
+    });
+  });
+
   it("answers web's builder from the organisation's own address", async () => {
     const preflight = await fetch(url('/records/facebook_page'), {
       method: 'OPTIONS',

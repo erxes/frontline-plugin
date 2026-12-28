@@ -20,7 +20,8 @@ import {
   TICKET_TIMELINE,
 } from '#/core.ts';
 import { PERMISSIONS } from '#/permissions.ts';
-import { AUTOMATION_ACTIONS, AUTOMATION_EVENTS } from '#/automationContract.ts';
+import { AUTOMATION_ACTIONS } from '#/automationActions.ts';
+import { AUTOMATION_EVENTS } from '#/automationContract.ts';
 import { OBJECTS } from '#/fields.ts';
 import { DELETE_EVENTS } from '#/modules/contacts/deletes.ts';
 import { MERGE_EVENTS } from '#/modules/contacts/merges.ts';
