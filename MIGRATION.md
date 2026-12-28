@@ -880,7 +880,7 @@ Procedures replace the 337 GraphQL types.
 - [x] query `callProIntegrationDetail` → `integrations.call.settings` `frontline_api/src/modules/integrations/callpro/graphql/schema/callpro.ts:13`
 - [x] query `callProCustomersByPhone` → a call's `sharedCustomerIds` on `calls.get`, core's customers with the caller's number when several have it, found in `api/src/modules/integrations/providers/call/callers.ts` `frontline_api/src/modules/integrations/callpro/graphql/schema/callpro.ts:13`
 - [x] mutation `callProCustomerSelect` → `calls.setCustomer` `frontline_api/src/modules/integrations/callpro/graphql/schema/callpro.ts:19`
-- [x] query `discordStickerAnimation` `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131` (filed https://github.com/erxes/erxes/issues/10585)
+- [x] query `discordStickerAnimation` `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131` (`ui/src/modules/inbox/LottieFile.tsx` plays the file `discordContent.ts` stores)
 - [x] query `discordBots` → `integrations.accounts.list({ provider: 'discord' })` `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131`
 - [x] query `discordBot` → folded into `integrations.accounts.list` `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131`
 - [x] query `discordBotsTotalCount` → folded into `integrations.accounts.list`, which returns them all `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131`

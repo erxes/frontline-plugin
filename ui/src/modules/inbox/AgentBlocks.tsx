@@ -194,20 +194,32 @@ const BlockView = ({ block }: { block: Block }) => {
       return <QuickReplies replies={block.replies} />;
     case 'form':
       return <FormCard form={block} />;
+    // The mark above the message's text (`ForwardedMark`).
+    case 'forwarded':
+      return null;
   }
 };
 
 /**
  * What a core agent or an automation showed below the text, as the customer's messenger shows
  * it: pictures, products, links, cards, buttons and quick replies; and the answers of a form the
- * customer sent, on the customer's side.
+ * customer sent, or the cards in a message they forwarded, on the customer's side.
  */
-export const AgentBlocks = ({ blocks }: { blocks: Block[] }) =>
+export const AgentBlocks = ({
+  blocks,
+  received = false,
+}: {
+  blocks: Block[];
+  received?: boolean;
+}) =>
   blocks.length > 0 && (
-    <ul className="flex flex-col items-end gap-2">
+    <ul className={cn('flex flex-col gap-2', received ? 'items-start' : 'items-end')}>
       {blocks.map((block) => (
         // Core sends each block once, so its content is its key.
-        <li key={JSON.stringify(block)} className={cn('flex', block.kind === 'form' && 'w-full')}>
+        <li
+          key={JSON.stringify(block)}
+          className={cn('flex max-w-full', block.kind === 'form' && 'w-full')}
+        >
           <BlockView block={block} />
         </li>
       ))}

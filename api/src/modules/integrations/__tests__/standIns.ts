@@ -1,3 +1,6 @@
+import { EventEmitter } from 'node:events';
+import { DiscordAPIError } from '@discordjs/rest';
+import type * as DiscordWs from '@discordjs/ws';
 import type * as Sdk from '@erxes/plugin-sdk';
 import { ORPCError } from '@orpc/server';
 import type * as CoreModule from '#/core.ts';
@@ -39,6 +42,34 @@ export class ImapFlow {
         yield { uid: index + 1, size: source.length, source: Buffer.from(source) };
   }
 }
+
+/** Every Discord gateway frontline opened, standing in for Discord's websocket. */
+export const gateways: WebSocketManager[] = [];
+
+class WebSocketManager extends EventEmitter {
+  destroyed = false;
+
+  options: { token: string; intents: number };
+
+  constructor(options: WebSocketManager['options']) {
+    super();
+    this.options = options;
+    gateways.push(this);
+  }
+
+  // Discord refuses a revoked token when the library asks for the gateway's address.
+  connect = async () => {
+    if (this.options.token.startsWith('revoked'))
+      throw new DiscordAPIError({ message: '401: Unauthorized', code: 0 }, 0, 401, 'GET', '', {});
+  };
+
+  destroy = async () => {
+    this.destroyed = true;
+  };
+}
+
+/** Discord's websocket library with its gateways kept in `gateways`. */
+export const discordWsStandIn = (actual: typeof DiscordWs) => ({ ...actual, WebSocketManager });
 
 /**
  * What frontline asked of core in a test: the customers senders become, the notifications

@@ -25,6 +25,7 @@
     "html-react-parser": "^6.1.9",
     "jotai": "^3.0.2",
     "jssip": "^3.13.9",
+    "lottie-web": "^5.13.0",
     "nuqs": "^2.10.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",

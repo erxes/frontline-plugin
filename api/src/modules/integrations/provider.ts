@@ -28,6 +28,8 @@ export interface InboundMessage {
   /** What only the provider's own code reads back, such as a mail's subject. */
   providerData?: Record<string, unknown>;
   attachments: StoredFile[];
+  /** What it shows besides its text and files, such as the mark of a forward. */
+  blocks?: MessageBlock[];
   /** Files the provider holds, kept in core's storage as attachments when the message is new. */
   files?: InboundFile[];
   /** The provider's id for the message this one answers, when the customer replied to one. */

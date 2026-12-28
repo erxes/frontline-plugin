@@ -1,16 +1,16 @@
-import { MessageType, Routes } from 'discord-api-types/v10';
+import { MessageFlags, MessageType, Routes } from 'discord-api-types/v10';
 import { and, desc, eq, isNotNull, max, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { withOrg } from '#/db/client.ts';
 import { conversations, integrations, messages } from '#/db/inbox.ts';
 import { logger } from '#/logger.ts';
-import { downloadFile } from '#/modules/files.ts';
 import { deliverInbound } from '../inbound.ts';
 import { type AccountRow, inOrder, type InboundMessage } from '../provider.ts';
 import { rest } from './discord.ts';
+import { contentOf, DiscordContent } from './discordContent.ts';
 
 /** The parts of a Discord message the inbox reads, from the gateway or from REST. */
-const DiscordMessage = z.object({
+const DiscordMessage = DiscordContent.extend({
   id: z.string(),
   channel_id: z.string(),
   guild_id: z.string().optional(),
@@ -21,11 +21,7 @@ const DiscordMessage = z.object({
     global_name: z.string().nullish(),
     bot: z.boolean().optional(),
   }),
-  content: z.string(),
-  mentions: z.array(z.object({ id: z.string() })),
-  attachments: z.array(
-    z.object({ filename: z.string(), content_type: z.string().optional(), url: z.string() }),
-  ),
+  flags: z.number().optional(),
   webhook_id: z.string().optional(),
 });
 
@@ -35,7 +31,7 @@ const WRITTEN = new Set<number>([MessageType.Default, MessageType.Reply]);
 /**
  * A message for the bot as the inbox reads it: a direct message, or one in a server that
  * mentions the bot, with the mention taken out. Without the Message Content intent Discord sends
- * the text and files of those only, so a message with neither is left out, as is one from a bot
+ * the content of those only, so a message that carries nothing is left out, as is one from a bot
  * or a webhook. A conversation is one channel or thread.
  */
 export const inboundOf = (
@@ -43,12 +39,16 @@ export const inboundOf = (
   message: z.infer<typeof DiscordMessage>,
 ): InboundMessage | null => {
   const forBot = !message.guild_id || message.mentions.some((user) => user.id === botId);
-  const text = message.content.replaceAll(new RegExp(`<@!?${botId}>`, 'g'), '').trim();
 
   if (!forBot || !WRITTEN.has(message.type) || message.author.bot || message.webhook_id)
     return null;
 
-  if (!text && message.attachments.length === 0) return null;
+  const { own, text, files, blocks, quotedId } = contentOf(
+    { ...message, content: message.content.replaceAll(new RegExp(`<@!?${botId}>`, 'g'), '') },
+    Boolean((message.flags ?? 0) & MessageFlags.IsVoiceMessage),
+  );
+
+  if (!text && files.length === 0) return null;
 
   return {
     threadId: message.channel_id,
@@ -58,13 +58,11 @@ export const inboundOf = (
       name: message.author.global_name ?? message.author.username,
     },
     text,
-    forAgent: Boolean(text),
+    quotedId,
+    forAgent: Boolean(own),
     attachments: [],
-    files: message.attachments.map((file) => ({
-      name: file.filename,
-      contentType: file.content_type ?? 'application/octet-stream',
-      bytes: async () => (await downloadFile(file.url, 'Discord')).bytes(),
-    })),
+    files,
+    blocks,
   };
 };
 

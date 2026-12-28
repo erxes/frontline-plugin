@@ -2,7 +2,7 @@ import { botText } from '@frontline/api/messenger/links';
 import { IconClock, IconExternalLink, IconFile, IconPhotoOff } from '@tabler/icons-react';
 import { Button, cn, Dialog, editorText } from 'erxes-ui';
 import parse from 'html-react-parser';
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Sending } from './changes.ts';
 import { type Message, useLinkPreviews } from './queries.ts';
@@ -242,9 +242,15 @@ const FileCard = ({ file }: { file: File }) => {
   );
 };
 
+/** Its player is large and only an animated sticker needs it, so it loads with the first one. */
+const LottieFile = lazy(async () => ({ default: (await import('./LottieFile.tsx')).LottieFile }));
+
+/** The registered type of a Lottie animation, which a browser's own video player can't play. */
+const LOTTIE = 'video/lottie+json';
+
 /**
- * The message's files: images as thumbnails that open whole, a video or a recording as its
- * player, and the rest as cards with their name and type. A Meta photo's type is the bare `image`.
+ * The message's files: images as thumbnails that open whole, a video, a recording or an animated
+ * sticker as its player, and the rest as cards with their name and type. A Meta photo's type is the bare `image`.
  */
 export const Attachments = ({ files }: { files: Message['attachments'] }) => {
   if (files.length === 0) return null;
@@ -252,11 +258,16 @@ export const Attachments = ({ files }: { files: Message['attachments'] }) => {
   return (
     <ul className="flex flex-wrap gap-2">
       {files.map((file) => {
-        const media = file.type?.split('/')[0];
+        const media = file.type === LOTTIE ? 'lottie' : file.type?.split('/')[0];
 
         return (
           <li key={file.url}>
             {media === 'image' && <ImageFile file={file} />}
+            {media === 'lottie' && (
+              <Suspense fallback={<div className="size-40" />}>
+                <LottieFile file={file} fallback={<FileCard file={file} />} />
+              </Suspense>
+            )}
             {media === 'video' && (
               <video
                 controls
@@ -273,7 +284,7 @@ export const Attachments = ({ files }: { files: Message['attachments'] }) => {
                 <track kind="captions" />
               </audio>
             )}
-            {media !== 'image' && media !== 'video' && media !== 'audio' && (
+            {!['image', 'lottie', 'video', 'audio'].includes(media ?? '') && (
               <FileCard file={file} />
             )}
           </li>

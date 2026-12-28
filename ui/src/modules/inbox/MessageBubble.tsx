@@ -1,6 +1,5 @@
 import {
   IconAlertTriangle,
-  IconArrowBackUp,
   IconClock,
   IconLock,
   IconRefresh,
@@ -19,6 +18,7 @@ import { useEditMessage, useRetryMessage } from './changes.ts';
 import { BubbleRow, EmailActionRow, EmailCard } from './BubbleRow.tsx';
 import type { EmailComposeMode } from './EmailReplyCard.tsx';
 import { Attachments, LinkPreviews } from './MessageContent.tsx';
+import { ForwardedMark, QuoteButton, type QuoteLink } from './MessageSource.tsx';
 import { Reactions } from './Reactions.tsx';
 import { useSendShortcut } from './useSendShortcut.ts';
 
@@ -175,7 +175,10 @@ export const quoteText = (message: Pick<Message, 'content' | 'attachments'>) =>
 const Carried = ({ message }: { message: Message }) => (
   <>
     <Attachments files={message.attachments} />
-    <AgentBlocks blocks={message.blocks} />
+    <AgentBlocks
+      blocks={message.blocks.filter((block) => block.kind !== 'forwarded')}
+      received={Boolean(message.customerId)}
+    />
     <LinkPreviews message={message} />
     {message.surveyId && <SentSurvey surveyId={message.surveyId} />}
   </>
@@ -213,25 +216,6 @@ const MessageHeading = ({
       <span aria-hidden>·</span>
       <Marks message={message} />
     </span>
-  );
-};
-
-/** The message a reply answers, over the reply; a click goes to it in the thread. */
-export type QuoteLink = { text: string; onJump: () => void };
-
-const QuoteButton = ({ quote }: { quote: QuoteLink }) => {
-  const { t } = useTranslation('frontline');
-
-  return (
-    <button
-      type="button"
-      className="flex max-w-full items-center gap-1 rounded-md border-l-2 border-primary bg-muted px-2 py-1 text-left text-xs text-muted-foreground hover:text-foreground"
-      aria-label={t('go-to-quoted', 'Go to the message it answers: {{text}}', { text: quote.text })}
-      onClick={quote.onJump}
-    >
-      <IconArrowBackUp className="size-3 shrink-0" aria-hidden />
-      <span className="truncate">{quote.text}</span>
-    </button>
   );
 };
 
@@ -334,6 +318,7 @@ export const Bubble = ({
           />
         )}
         {quote && <QuoteButton quote={quote} />}
+        <ForwardedMark blocks={message.blocks} />
         {editing ? (
           <EditBox message={message} onDone={() => setEditing(false)} />
         ) : isMail ? (
