@@ -92,7 +92,7 @@ const ForwardForm = ({
 
   return (
     <form
-      className="flex flex-col gap-2 p-2"
+      className="flex flex-col gap-2"
       onSubmit={(event) => {
         event.preventDefault();
 
@@ -165,7 +165,7 @@ export const ForwardButton = ({ message }: { message: Message }) => {
       >
         <IconMailForward />
       </Popover.Trigger>
-      <Popover.Content align="end" className="w-96 p-0">
+      <Popover.Content align="end" className="w-96">
         <ForwardForm message={message} source={source} onDone={() => setOpen(false)} />
       </Popover.Content>
     </Popover>
