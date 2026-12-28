@@ -215,19 +215,27 @@ const triggerCommentIn = async (
 /** The provider a send step's `type` replies through, or undefined for another action. */
 export const sendKindOf = (type: string) => KINDS.get(type);
 
+/** The step's fields and run context, with the blocks it shows, or BAD_REQUEST with what's wrong. */
+export const stepOf = (body: unknown) => {
+  const parsed = Call.safeParse(body);
+
+  if (!parsed.success)
+    throw new ORPCError('BAD_REQUEST', { message: z.prettifyError(parsed.error) });
+
+  return { ...parsed.data, blocks: blocksOf(parsed.data.input) };
+};
+
+/** The id of the message a step sends, the same each time core retries it with `key`. */
+export const stepMessageId = (orgId: string, key: string) =>
+  createHash('sha256').update(`${orgId}:${key}`).digest('base64url');
+
 /**
  * Runs a send step (`SEND_ACTIONS`): a reply from the member the automation runs as, sent
  * through the conversation's adapter like any reply. Core retries a step with the same
  * idempotency `key`, which names the message, so a retry adds nothing.
  */
 export const sendMessage = async (call: CoreCall, kind: string, body: unknown, key: string) => {
-  const parsed = Call.safeParse(body);
-
-  if (!parsed.success)
-    throw new ORPCError('BAD_REQUEST', { message: z.prettifyError(parsed.error) });
-
-  const { input, context } = parsed.data;
-  const blocks = blocksOf(input);
+  const { input, context, blocks } = stepOf(body);
 
   const sent = await withOrg(call.orgId, async (tx) => {
     const conversation = await conversationOf(tx, kind, context);
@@ -235,7 +243,7 @@ export const sendMessage = async (call: CoreCall, kind: string, body: unknown, k
     if (!conversation) return null;
 
     const message = await postMessage(tx, call, conversation, {
-      id: createHash('sha256').update(`${call.orgId}:${key}`).digest('base64url'),
+      id: stepMessageId(call.orgId, key),
       content: input.message,
       attachments: [],
       blocks,
