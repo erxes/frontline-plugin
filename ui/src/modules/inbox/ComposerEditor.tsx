@@ -3,6 +3,7 @@ import { Button, cn, Editor, IconTip, Kbd } from 'erxes-ui';
 import { atom, useAtomValue } from 'jotai';
 import type { ComponentProps } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { Conversation } from './queries.ts';
 import { useMentionItems, useSlashItems } from './slashItems.tsx';
 
 /** Puts the cursor in the editor inside `root`, on the next frame, once a new one has mounted. */
@@ -92,21 +93,21 @@ export const CardEditor = ({
   </div>
 );
 
-/** The reply box's editor, named and hinted for its mode; `/` also lists templates, `@` in a note teammates. */
+/** The reply box's editor, named and hinted for its mode; `/` also lists templates, `@` whom it can mention. */
 export const ReplyEditor = ({
   note,
   initialContent,
-  channelId,
+  conversation,
   onChange,
 }: {
   note: boolean;
   initialContent: string;
-  channelId: string;
+  conversation: Conversation;
   onChange: (html: string) => void;
 }) => {
   const { t } = useTranslation('frontline');
-  const slashItems = useSlashItems({ channelId });
-  const mentionItems = useMentionItems(note);
+  const slashItems = useSlashItems({ channelId: conversation.channelId });
+  const mentionItems = useMentionItems(note, conversation);
 
   return (
     <CardEditor
@@ -115,7 +116,12 @@ export const ReplyEditor = ({
       placeholder={
         note
           ? t('note-placeholder', 'Write a note. Type @ to mention a teammate, : for emoji.')
-          : t('reply-placeholder', 'Write a reply. Type / for templates, : for emoji.')
+          : mentionItems
+            ? t(
+                'reply-placeholder-mention',
+                'Write a reply. Type @ to mention someone here, / for templates, : for emoji.',
+              )
+            : t('reply-placeholder', 'Write a reply. Type / for templates, : for emoji.')
       }
       initialContent={initialContent}
       isHTML

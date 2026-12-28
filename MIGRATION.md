@@ -890,7 +890,7 @@ Procedures replace the 337 GraphQL types.
 - [x] query `discordBotChannels` `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131` (filed https://github.com/erxes/erxes/issues/10585)
 - [x] query `discordConversationChannel` `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131` (filed https://github.com/erxes/erxes/issues/10585)
 - [x] query `discordConversationChannels` `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131` (filed https://github.com/erxes/erxes/issues/10585)
-- [x] query `discordConversationParticipants` `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131` (filed https://github.com/erxes/erxes/issues/10585)
+- [x] query `discordConversationParticipants` → `conversations.participants` (`api/src/modules/inbox/participants.ts`) `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131`
 - [x] query `discordChannelMembers` `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131` (filed https://github.com/erxes/erxes/issues/10585)
 - [x] query `discordServers` `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131` (filed https://github.com/erxes/erxes/issues/10585)
 - [x] query `discordConnectedServers` `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131` (filed https://github.com/erxes/erxes/issues/10585)
