@@ -212,7 +212,12 @@ test("a ticket's comments for its customer", async ({ page, api, request }) => {
   await expectAccessible(page, panel.getByText('Anyone else?'));
 });
 
-test('a ticket drafted from a conversation', async ({ page, api, plugin, request }) => {
+test("a ticket drafted from a conversation, and its customer's conversation progress", async ({
+  page,
+  api,
+  plugin,
+  request,
+}) => {
   const rpc = await pluginApi(api, request);
   const pipeline = await pipelineIn(rpc);
   const key = await messengerIn(rpc, { welcome: 'Hi' }, pipeline.channelId);
@@ -231,6 +236,15 @@ test('a ticket drafted from a conversation', async ({ page, api, plugin, request
     .getByRole('button', { name: 'Create ticket' })
     .click();
   await expectAccessible(page, panel.getByLabel('Name'));
+
+  const { customerId } = await rpc(
+    'conversations/get',
+    { id: conversationId },
+    z.object({ customerId: z.string() }),
+  );
+
+  await page.goto(`/contacts/customers/${customerId}?tab=frontline_ui:conversations`);
+  await expectAccessible(page, page.getByRole('list', { name: 'Assignee' }));
 });
 
 test('tickets in the list, the board and the table', async ({ page, api, request }) => {
