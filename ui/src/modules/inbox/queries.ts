@@ -58,8 +58,12 @@ export const useSplitInbox = () => useMediaQuery('(min-width: 1024px)');
 /** How long the inbox gathers changes before it refetches once. */
 const REFRESH_MS = 1000;
 
-/** What any conversation's change shows in: the lists and the sidebar's counts. */
-const LISTED = [orpc.conversations.list.key(), orpc.conversations.counts.key()];
+/** What any conversation's change shows in: the lists, the sidebar's counts and a customer's progress. */
+const LISTED = [
+  orpc.conversations.list.key(),
+  orpc.conversations.counts.key(),
+  orpc.conversations.progress.key(),
+];
 
 /** What one conversation's change shows in: its row and its messages, pinned ones too. */
 const conversationKeys = (id: string) => [

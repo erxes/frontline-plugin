@@ -38,12 +38,10 @@ const dayBounds = (from: Date, to: Date, timeZone: string) => {
   return { first: format.format(from), last: format.format(to.getTime() - 1) };
 };
 
+export const TimeZone = z.string().refine(isTimeZone, { error: 'Unknown time zone', abort: true });
+
 const RangeInput = z
-  .object({
-    from: z.date(),
-    to: z.date(),
-    timeZone: z.string().refine(isTimeZone, { error: 'Unknown time zone', abort: true }),
-  })
+  .object({ from: z.date(), to: z.date(), timeZone: TimeZone })
   .refine(({ from, to }) => from < to, 'The period ends before it starts')
   .refine(({ from, to, timeZone }) => {
     const { first, last } = dayBounds(from, to, timeZone);
@@ -59,12 +57,12 @@ export type Range = z.output<typeof RangeInput>;
  */
 export const ReportInput = RangeInput.and(z.object({ filter: FilterParam.optional() }));
 
-/** Whether `column` falls in the period. */
-export const within = (column: Column, { from, to }: Range) =>
-  and(gte(column, from), lt(column, to));
+/** Whether `column` falls in the period, which may leave either end open. */
+export const within = (column: Column, { from, to }: Partial<Range>) =>
+  and(from && gte(column, from), to && lt(column, to));
 
 /** `column`'s day in the member's time zone, as `YYYY-MM-DD`. Group by its position, `sql\`1\``. */
-export const dayOf = (column: Column, { timeZone }: Range) =>
+export const dayOf = (column: Column, { timeZone }: Pick<Range, 'timeZone'>) =>
   sql<string>`to_char(${column} at time zone ${timeZone}, 'YYYY-MM-DD')`;
 
 /** A count of the rows where `condition` holds. */

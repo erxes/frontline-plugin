@@ -32,6 +32,7 @@ import { agentDraftProcedures } from '#/modules/inbox/agentDrafts.ts';
 import { agentRunProcedures } from '#/modules/inbox/agentRuns.ts';
 import { conversationProcedures } from '#/modules/inbox/conversations.ts';
 import { countProcedures } from '#/modules/inbox/counts.ts';
+import { progressProcedures } from '#/modules/inbox/progress.ts';
 import { integrationProcedures } from '#/modules/inbox/integrations.ts';
 import { accountProcedures } from '#/modules/integrations/accounts.ts';
 import { discordProcedures } from '#/modules/integrations/providers/discord.ts';
@@ -143,6 +144,7 @@ export const router = {
   conversations: {
     ...conversationProcedures,
     ...countProcedures,
+    ...progressProcedures,
     ...handBackProcedures,
     ...importProcedures,
     ...agentRunProcedures,

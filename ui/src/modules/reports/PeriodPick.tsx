@@ -90,12 +90,19 @@ const CustomRange = ({ look, change }: Selection) => {
   );
 };
 
+const ALL_TIME = 'all-time';
+
 /** Page and card periods share the same presets and custom bounds. */
 export const PeriodPick = ({
   look,
   change,
+  onAllTime,
   compact = true,
-}: Selection & {
+}: Omit<Selection, 'look'> & {
+  /** Null for all time. */
+  look: PeriodLook | null;
+  /** Offers all time above the presets. */
+  onAllTime?: () => void;
   /** The card's small trigger; the header's is full height. */
   compact?: boolean;
 }) => {
@@ -104,15 +111,18 @@ export const PeriodPick = ({
   const zone = useReportZone();
   const periods = Object.keys(names).filter((key): key is Period => key in names);
 
+  const allTime = t('all-time', 'All time');
+
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-1">
       <Select
-        value={look.period}
+        value={look?.period ?? ALL_TIME}
         onValueChange={(value) => {
           const period = periods.find((key) => key === value);
 
-          if (period === 'custom' && look.period !== 'custom')
-            change({ period, ...rangeOf(look.period, minuteEnd(), zone) });
+          if (value === ALL_TIME) onAllTime?.();
+          else if (period === 'custom' && look?.period !== 'custom')
+            change({ period, ...rangeOf(look?.period ?? '30', minuteEnd(), zone) });
           else if (period) change({ period });
         }}
       >
@@ -120,9 +130,10 @@ export const PeriodPick = ({
           className={compact ? 'h-7 w-auto' : 'w-auto'}
           aria-label={t('report-period', 'Period')}
         >
-          <Select.Value>{names[look.period]}</Select.Value>
+          <Select.Value>{look ? names[look.period] : allTime}</Select.Value>
         </Select.Trigger>
         <Select.Content>
+          {onAllTime && <Select.Item value={ALL_TIME}>{allTime}</Select.Item>}
           {periods.map((period) => (
             <Select.Item key={period} value={period}>
               {names[period]}
@@ -130,7 +141,7 @@ export const PeriodPick = ({
           ))}
         </Select.Content>
       </Select>
-      {look.period === 'custom' && <CustomRange look={look} change={change} />}
+      {look?.period === 'custom' && <CustomRange look={look} change={change} />}
     </span>
   );
 };
