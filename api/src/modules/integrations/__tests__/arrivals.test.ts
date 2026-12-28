@@ -79,6 +79,10 @@ describe('messages arriving at once', () => {
 /** How long to wait for what a gateway sent to reach the inbox. */
 const slow = { timeout: 10_000 };
 
+/** An event of the bot's direct message channel, as Discord sends it. */
+const dispatch = (t: string, d: Record<string, unknown>) =>
+  gateways[0]?.emit(WebSocketShardEvents.Dispatch, { t, d: { channel_id: 'dm-9', ...d } }, 0);
+
 /** A bot whose gateway is open in `orgId`, and a Discord that refuses to delete while `refuse`. */
 const discordBot = async (orgId: string) => {
   const discord = { refuse: false };
@@ -100,9 +104,6 @@ const discordBot = async (orgId: string) => {
   await channelFor(orgId, 'discord', account.id);
   await runQueued();
 
-  const dispatch = (t: string, d: Record<string, unknown>) =>
-    gateways[0]?.emit(WebSocketShardEvents.Dispatch, { t, d: { channel_id: 'dm-9', ...d } }, 0);
-
   const write = (id: string, content: string) =>
     dispatch('MESSAGE_CREATE', {
       id,
@@ -113,13 +114,13 @@ const discordBot = async (orgId: string) => {
       attachments: [],
     });
 
-  return { discord, calls, inbox: owner.conversations, dispatch, write };
+  return { discord, calls, inbox: owner.conversations, write };
 };
 
 describe('a message deleted at Discord', () => {
   it('goes from the inbox, whoever wrote it and wherever it was deleted', async () => {
     const orgId = 'org-arrive-gone';
-    const { discord, calls, inbox, dispatch, write } = await discordBot(orgId);
+    const { discord, calls, inbox, write } = await discordBot(orgId);
 
     write('gone-1', 'My card is 0000');
 

@@ -16,6 +16,18 @@ import type { EmailComposeMode } from './EmailReplyCard.tsx';
 import { MessageBody } from './MessageContent.tsx';
 import { Reactions } from './Reactions.tsx';
 
+/** In place of a deleted message's text: only that there was one. */
+const DeletedBody = () => {
+  const { t } = useTranslation('frontline');
+
+  return (
+    <span className="flex items-center gap-1.5 rounded-2xl border border-dashed px-3.5 py-2 text-sm text-muted-foreground italic">
+      <IconTrash className="size-3.5" aria-hidden />
+      {t('message-deleted', 'Message deleted')}
+    </span>
+  );
+};
+
 /** Deletes a sent reply at its provider, once the member confirms. */
 const DeleteButton = ({ id }: { id: string }) => {
   const { t } = useTranslation('frontline');
@@ -142,7 +154,11 @@ export const BubbleRow = ({
         !fromCustomer && !mail && 'flex-row-reverse',
       )}
     >
-      <MessageBody message={message} first={first} mail={mail} />
+      {message.deletedAt ? (
+        <DeletedBody />
+      ) : (
+        <MessageBody message={message} first={first} mail={mail} />
+      )}
       <span
         className={cn(
           'flex shrink-0 items-center gap-0.5 pt-1',
