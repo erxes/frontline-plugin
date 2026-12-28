@@ -372,5 +372,13 @@ describe('Discord channels picked for the inbox', () => {
         },
       ],
     });
+
+    // Archived, an integration reads nothing: its picks no longer split the bot, and are free.
+    await pick(integration.id, []);
+    await owner.integrations.update({ id: second.id, isActive: false });
+    expect(await listed(integration.channelId)).toEqual(['orders']);
+    expect((await pick(integration.id, ['orders'])).picks).toMatchObject([
+      { externalId: 'orders', integrationId: integration.id },
+    ]);
   });
 });

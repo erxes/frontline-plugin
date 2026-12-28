@@ -314,7 +314,7 @@ export const DiscordSettings = ({ account }: { account: Account }) => {
             const channel = channels.find((one) => one.id === integration.channelId);
 
             return (
-              <ReadOnly key={integration.id} when={!channel?.canManage}>
+              <ReadOnly key={integration.id} when={!integration.canManage}>
                 <ChannelPicks
                   label={channel?.name ?? integration.name}
                   picks={picks.filter((pick) => pick.integrationId === integration.id)}

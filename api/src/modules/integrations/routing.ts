@@ -1,4 +1,5 @@
 import { type SQLWrapper, sql } from 'drizzle-orm';
+import { integrations } from '#/db/inbox.ts';
 import { accountRooms } from '#/db/integrations.ts';
 
 /**
@@ -10,7 +11,8 @@ import { accountRooms } from '#/db/integrations.ts';
  */
 export const ROUTES_ITSELF: readonly string[] = ['call', 'callpro'];
 
-/** Whether a member picked which of the account's integrations takes a room (`accountRooms`). */
+/** Whether one of the account's active integrations takes a room a member picked (`accountRooms`). */
 export const picksRooms = (by: { accountId: SQLWrapper }) =>
   sql`exists (select 1 from ${accountRooms}
-    where ${accountRooms.accountId} = ${by.accountId} and ${accountRooms.integrationId} is not null)`;
+    join ${integrations} picking on picking.id = ${accountRooms.integrationId} and picking.is_active
+    where ${accountRooms.accountId} = ${by.accountId})`;
