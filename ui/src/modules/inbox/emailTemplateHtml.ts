@@ -98,6 +98,9 @@ const nodesOf = (node: EmailNode): (Node | string)[] => {
   return tag ? [element(tag, children)] : children;
 };
 
+const endsInLink = ({ lastChild }: Node): boolean =>
+  lastChild !== null && (lastChild instanceof HTMLAnchorElement || endsInLink(lastChild));
+
 /**
  * One of core's email templates as HTML the mail editor reads: its text, formatting, links, lists
  * and tables. A member's mail holds no pictures and no layout, so those are left out.
@@ -105,8 +108,9 @@ const nodesOf = (node: EmailNode): (Node | string)[] => {
 export const emailTemplateHtml = (content: EmailNode) => {
   const made = element('div', nodesOf(content));
 
-  // The caret lands at the end. In a link it would open the link's toolbar over the text.
-  if (made.lastElementChild?.lastChild instanceof HTMLAnchorElement) made.append(element('p', []));
+  // The caret lands at the end. In a link it would open the link's toolbar over the text. The editor
+  // drops an empty last paragraph, but keeps one that holds a line break.
+  if (endsInLink(made)) made.append(element('p', [document.createElement('br')]));
 
   return made.innerHTML;
 };
