@@ -142,6 +142,19 @@ export const useConversationCustomer = (conversation?: Conversation) => {
   return { ...contact, name: useConversationName(conversation, contact.customer) };
 };
 
+/**
+ * The customer who wrote a message of the conversation: in a Discord channel anyone there may, not
+ * only the conversation's own, who stands in for one core has no record of.
+ */
+export const useWriter = (conversation: Conversation, customerId: string | null) => {
+  const customer = useConversationCustomer(conversation);
+  const other = useCustomer(customerId === conversation.customerId ? null : customerId);
+
+  if (other.isPending) return { name: '', avatarUrl: null };
+
+  return other.found ? other : customer;
+};
+
 export const useSource = (conversation: Conversation) => {
   const { t } = useTranslation('frontline');
   const { kind, channelName, integrationName } = conversation;
