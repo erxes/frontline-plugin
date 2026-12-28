@@ -51,7 +51,25 @@ const CardInput = z.object({
   buttons: Choices.optional(),
 });
 
-/** What core POSTs for a step: its filled-in fields and the run's trigger event and subject. */
+/** The run's trigger event and subject, as core POSTs them with a step. */
+export const CallContext = z.object({
+  event: z
+    .object({
+      subjectType: z.string().nullish(),
+      subjectId: z.string().nullish(),
+      entityType: z.string().nullish(),
+      entityId: z.string().nullish(),
+      payload: z
+        .object({ conversationId: z.string().optional(), messageId: z.string().nullish() })
+        .nullish(),
+    })
+    .nullish(),
+  subject: z.object({ id: z.string() }).nullish(),
+});
+
+type CallContext = z.infer<typeof CallContext>;
+
+/** What core POSTs for a step: its filled-in fields and what the run is about. */
 const Call = z.object({
   input: z.object({
     message: z.preprocess((value) => (blank(value) ? '' : value), z.string().trim().max(10_000)),
@@ -60,20 +78,7 @@ const Call = z.object({
     quickReplies: Choices.optional(),
     cards: json(z.array(CardInput).max(MAX_CARDS)).optional(),
   }),
-  context: z.object({
-    event: z
-      .object({
-        subjectType: z.string().nullish(),
-        subjectId: z.string().nullish(),
-        entityType: z.string().nullish(),
-        entityId: z.string().nullish(),
-        payload: z
-          .object({ conversationId: z.string().optional(), messageId: z.string().nullish() })
-          .nullish(),
-      })
-      .nullish(),
-    subject: z.object({ id: z.string() }).nullish(),
-  }),
+  context: CallContext,
 });
 
 /**
@@ -156,7 +161,7 @@ const KINDS = new Map<string, string>(
  * The conversation of `kind` the step answers: the one its trigger event is about or names, else
  * the run's customer's latest.
  */
-const conversationOf = async (tx: Tx, kind: string, context: z.infer<typeof Call>['context']) => {
+export const conversationOf = async (tx: Tx, kind: string, context: CallContext) => {
   const event = context.event;
 
   const conversationId =
@@ -193,7 +198,7 @@ const conversationOf = async (tx: Tx, kind: string, context: z.infer<typeof Call
 const triggerCommentIn = async (
   tx: Tx,
   conversation: { id: string; externalId: string | null },
-  { event }: z.infer<typeof Call>['context'],
+  { event }: CallContext,
 ) => {
   const messageId = event?.payload?.messageId;
 

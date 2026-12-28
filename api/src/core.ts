@@ -109,6 +109,13 @@ export const COMMENT_RECEIVED = {
   instagram: { type: 'frontline.instagram.comment_received', label: 'Instagram comment received' },
 } as const;
 
+/** The automation step that writes a reply to a mail and leaves it for a member to send. */
+export const MAIL_DRAFT_ACTION = {
+  type: 'frontline.mail.draft',
+  label: 'Draft Email Reply',
+  description: 'Leaves a reply to the email in the inbox for a teammate to edit, send or delete',
+} as const;
+
 /**
  * Automation steps that reply to the run's customer through a provider: in the conversation the
  * trigger names, else in the customer's latest conversation of that kind.

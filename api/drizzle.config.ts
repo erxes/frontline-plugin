@@ -23,6 +23,7 @@ export default defineConfig({
     './src/db/messenger.ts',
     './src/db/integrations.ts',
     './src/db/mail.ts',
+    './src/db/mailDrafts.ts',
     './src/db/meta.ts',
     './src/db/whatsapp.ts',
     './src/db/calls.ts',

@@ -3,7 +3,7 @@ import { ORPCError } from '@orpc/server';
 import { and, count, eq, ilike, inArray, ne, or, sql } from 'drizzle-orm';
 import pLimit from 'p-limit';
 import { z } from 'zod';
-import { chunks, CONVERSATION_EVENTS, core, INBOX_NOTIFICATIONS } from '#/core.ts';
+import { chunks, core, INBOX_NOTIFICATIONS } from '#/core.ts';
 import { PERMISSIONS } from '#/permissions.ts';
 import { withOrg } from '#/db/client.ts';
 import {
@@ -20,9 +20,8 @@ import { notifyMembers } from '../notify.ts';
 import { firstPageCount, orderOf, PageInput, PageOutput } from '../paging.ts';
 import { dealSource } from './dealSource.ts';
 import { assignConversations } from './assign.ts';
-import { ANSWERED } from './replyClock.ts';
-import { onAutopilot } from './rollout.ts';
-import { holdConnection, INBOX_SCOPE, visibleIntegrations } from './shownIn.ts';
+import { INBOX_SCOPE, visibleIntegrations } from './shownIn.ts';
+import { moveToStatus } from './status.ts';
 import {
   Conversation,
   conversationById,
@@ -30,9 +29,7 @@ import {
   conversationRows,
   conversationsFor,
   Ids,
-  publishConversationEvents,
   replaceConversationTags,
-  signalConversations,
   signalMembers,
 } from './shared.ts';
 
@@ -212,12 +209,6 @@ const assign = writes(PERMISSIONS.inboxView)
     return conversationRows(tx, member).where(inArray(conversations.id, input.ids));
   });
 
-/** The agent, when the conversation's integration has one on autopilot; else whoever answers it now. */
-const agentAnswersNext = sql<string>`case when exists (
-    select 1 from ${integrations}
-    where ${integrations.id} = ${conversations.integrationId} and ${onAutopilot} and ${holdConnection}
-  ) then 'bot' else ${conversations.operator} end`;
-
 /** Moves the conversations to a status. Resolving stamps who and when; reopening clears it. */
 const setStatus = writes(PERMISSIONS.inboxView)
   .route({ summary: 'Move conversations to a status; resolving records who and when' })
@@ -225,43 +216,8 @@ const setStatus = writes(PERMISSIONS.inboxView)
   .output(z.array(Conversation))
   .handler(async ({ input, context: { tx, member } }) => {
     const rows = await conversationsFor(tx, member, input.ids);
-    const changed = rows.filter((row) => row.status !== input.status);
-    const resolved = input.status === 'resolved';
 
-    if (changed.length > 0) {
-      await tx
-        .update(conversations)
-        .set({
-          status: input.status,
-          resolvedAt: resolved ? new Date() : null,
-          resolvedBy: resolved ? member.userId : null,
-          // A resolved conversation keeps nobody waiting; the customer's next message starts again,
-          // with the integration's agent answering it when it has one.
-          ...(resolved && { ...ANSWERED, operator: agentAnswersNext }),
-        })
-        .where(
-          inArray(
-            conversations.id,
-            changed.map((row) => row.id),
-          ),
-        );
-
-      await publishConversationEvents(
-        tx,
-        member.orgId,
-        member.userId,
-        changed.map((row) => ({
-          conversationId: row.id,
-          customerId: row.customerId,
-          type: CONVERSATION_EVENTS.statusChanged.type,
-          summary: resolved
-            ? 'Resolved the conversation'
-            : `Marked the conversation ${input.status}`,
-          payload: { from: row.status, to: input.status },
-        })),
-      );
-      await signalConversations(tx, member.orgId, changed);
-    }
+    await moveToStatus(tx, member, rows, input.status);
 
     return conversationRows(tx, member).where(inArray(conversations.id, input.ids));
   });

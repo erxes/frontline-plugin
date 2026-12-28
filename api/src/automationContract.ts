@@ -14,6 +14,7 @@ import {
   TICKET_EVENTS,
 } from '#/core.ts';
 import { TICKET_PRIORITIES } from '#/db/tickets.ts';
+import { MAIL_DRAFT } from '#/mailDraftFields.ts';
 import { COMMENT_TO_DM, GET_POST, MESSAGE, META_REPLY, PRIVATE_REPLY } from '#/sendFields.ts';
 import {
   INTEGRATION_RECORDS,
@@ -294,6 +295,7 @@ export const AUTOMATION_ACTIONS: Actions = [
     fields: kind === 'facebook' || kind === 'instagram' ? META_REPLY : MESSAGE,
     outputs: SENT,
   })),
+  MAIL_DRAFT,
   ...Object.values(META_ACTIONS).flatMap(({ privateReply, getPost, commentToDm }) => [
     {
       ...commentToDm,
