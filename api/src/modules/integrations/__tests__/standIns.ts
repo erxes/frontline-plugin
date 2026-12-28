@@ -1,3 +1,6 @@
+import { EventEmitter } from 'node:events';
+import { DiscordAPIError } from '@discordjs/rest';
+import type * as DiscordWs from '@discordjs/ws';
 import type * as Sdk from '@erxes/plugin-sdk';
 import { ORPCError } from '@orpc/server';
 import type * as CoreModule from '#/core.ts';
@@ -253,6 +256,42 @@ export const coreStandIn = (actual: typeof CoreModule) => ({
     }),
   },
 });
+
+type Gateway = {
+  options: { token: string; intents: number };
+  destroyed: boolean;
+  emit: (event: string, ...args: unknown[]) => boolean;
+};
+
+/** Every Discord gateway frontline opened, standing in for Discord's websocket. */
+export const gateways: Gateway[] = [];
+
+/** Discord's websocket library with a gateway that connects at once and says what a test emits. */
+export const gatewayStandIn = (actual: typeof DiscordWs) => {
+  class WebSocketManager extends EventEmitter {
+    destroyed = false;
+
+    options: Gateway['options'];
+
+    constructor(options: Gateway['options']) {
+      super();
+      this.options = options;
+      gateways.push(this);
+    }
+
+    // Discord refuses a revoked token when the library asks for the gateway's address.
+    connect = async () => {
+      if (this.options.token.startsWith('revoked'))
+        throw new DiscordAPIError({ message: '401: Unauthorized', code: 0 }, 0, 401, 'GET', '', {});
+    };
+
+    destroy = async () => {
+      this.destroyed = true;
+    };
+  }
+
+  return { ...actual, WebSocketManager };
+};
 
 /**
  * The SDK with core's job queue answered here, core's automation calls signed with a token
