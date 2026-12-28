@@ -128,8 +128,9 @@ export const discord = defineProvider({
     return first;
   },
   // The new text goes into the messages the reply went out as, and those it no longer fills are
-  // deleted; the last one stays when it carries the files. A longer text can't grow in place: a
-  // new message would land under what came since.
+  // deleted. The first always stays, since the inbox knows the reply by its id, and the last does
+  // when it carries the files. A longer text can't grow in place: a new message would land under
+  // what came since.
   edit: async ({ secret }, { threadId, sent, text, hasFiles }) => {
     const texts = textParts(text);
 
@@ -138,12 +139,12 @@ export const discord = defineProvider({
         `The new text takes ${texts.length} Discord messages, and the reply went out as ${sent.length}. Shorten it, or send a new reply`,
       );
 
-    const kept = hasFiles
-      ? [...sent.slice(0, texts.length - 1), ...sent.slice(-1)]
-      : sent.slice(0, texts.length);
+    const kept = sent.filter(
+      (_, index) => index < texts.length || (hasFiles && index === sent.length - 1),
+    );
 
     await inOrder(
-      kept.map((id, index) => ({ id, content: texts[index] })),
+      kept.map((id, index) => ({ id, content: texts[index] ?? '' })),
       ({ id, content }) =>
         rest(secret.token, Routes.channelMessage(threadId, id), {
           method: 'PATCH',

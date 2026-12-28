@@ -160,7 +160,7 @@ interface ProviderSpec<Config, Secret> {
   send: (account: OpenAccount<Config, Secret>, message: OutboundMessage) => Promise<string>;
   /**
    * Puts a sent reply's new text in its place at the provider, and resolves to the ids of the
-   * messages it is now, for a provider that lets one change.
+   * messages it is now, the first unchanged, for a provider that lets one change.
    */
   edit?: (account: OpenAccount<Config, Secret>, reply: EditedReply) => Promise<string[]>;
   /** Puts the team's reaction on the customer's message at the provider, for one that takes them. */

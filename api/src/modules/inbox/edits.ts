@@ -117,7 +117,6 @@ const update = writesWithCore(PERMISSIONS.inboxView, EditInput, editAtProvider)
         providerData: sent
           ? sql`coalesce(${messages.providerData}, '{}'::jsonb) || ${JSON.stringify({ parts: sent })}::jsonb`
           : withoutParts,
-        ...(sent && { externalId: sent[0] }),
       })
       .where(
         and(
