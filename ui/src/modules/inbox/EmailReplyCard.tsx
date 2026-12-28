@@ -8,7 +8,7 @@ import { orpc } from '~/orpc.ts';
 import { type useSendMessage, useInboxChange } from './changes.ts';
 import { useComposerFiles } from './ComposerFiles.tsx';
 import { CardEditor, cardLook } from './ComposerEditor.tsx';
-import { type EmailComposeMode, isBlank, useMailReply } from './mailDrafts.ts';
+import { type EmailComposeMode, isBlank, useMailReply } from './unsentMail.ts';
 import { MailComposeFooter, MailHeaderFields, templateParagraphs } from './MailFields.tsx';
 import type { Conversation, Message } from './queries.ts';
 import { useSlashItems } from './slashItems.tsx';

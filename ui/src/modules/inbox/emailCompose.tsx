@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useIsSupport } from '~/shared/support.ts';
 import type { useSendMessage } from './changes.ts';
 import { EmailReplyCard } from './EmailReplyCard.tsx';
-import { type EmailComposeMode, useUnsentMail } from './mailDrafts.ts';
+import { type EmailComposeMode, useUnsentMail } from './unsentMail.ts';
 import type { Conversation, Message } from './queries.ts';
 
 type Card = { messageId: string; mode: EmailComposeMode };

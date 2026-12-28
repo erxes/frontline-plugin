@@ -6,7 +6,7 @@ import { orpc } from '~/orpc.ts';
 import { useInboxChange } from './changes.ts';
 import { useComposerFiles } from './ComposerFiles.tsx';
 import { MailComposeFooter, MailHeaderFields, templateParagraphs } from './MailFields.tsx';
-import { isBlank, useNewMail } from './mailDrafts.ts';
+import { isBlank, useNewMail } from './unsentMail.ts';
 import { useIntegrations } from './queries.ts';
 import { useSlashItems } from './slashItems.tsx';
 import { useSendShortcut } from './useSendShortcut.ts';

@@ -17,7 +17,7 @@ import type { Message } from './queries.ts';
 import { AgentBlocks } from './AgentBlocks.tsx';
 import { useEditMessage, useRetryMessage } from './changes.ts';
 import { BubbleRow, EmailActionRow, EmailCard } from './BubbleRow.tsx';
-import type { EmailComposeMode } from './mailDrafts.ts';
+import type { EmailComposeMode } from './unsentMail.ts';
 import { Attachments, LinkPreviews } from './MessageContent.tsx';
 import { Reactions } from './Reactions.tsx';
 import { useSendShortcut } from './useSendShortcut.ts';

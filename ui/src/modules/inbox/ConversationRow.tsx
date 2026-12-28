@@ -11,7 +11,7 @@ import type { usePrefetch } from '~/shared/prefetch.ts';
 import { useFacebookPost } from './facebookPost.ts';
 import { useAssign } from './changes.ts';
 import { useConversationName, useSource } from './ConversationIdentity.tsx';
-import { useUnsentMail } from './mailDrafts.ts';
+import { useUnsentMail } from './unsentMail.ts';
 import type { Conversation } from './queries.ts';
 import { isIdle, RowTitle } from './ReplyDue.tsx';
 import { RowTags } from './TagDot.tsx';

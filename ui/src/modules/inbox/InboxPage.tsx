@@ -33,7 +33,7 @@ import { ConversationHeader, useListShown } from './ConversationHeader.tsx';
 import { ConversationList, RowSkeletons, useListKeys } from './ConversationList.tsx';
 import { InboxEmpty } from './InboxEmpty.tsx';
 import { InboxFilter } from './InboxFilter.tsx';
-import { useNewMail } from './mailDrafts.ts';
+import { useNewMail } from './unsentMail.ts';
 import { MessageThread, ThreadSkeleton } from './MessageThread.tsx';
 import {
   type Conversation,
