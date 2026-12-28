@@ -1,6 +1,16 @@
 import { sql } from 'drizzle-orm';
-import { boolean, check, foreignKey, index, text, timestamp } from 'drizzle-orm/pg-core';
-import { id, table } from './table.ts';
+import {
+  boolean,
+  check,
+  foreignKey,
+  index,
+  jsonb,
+  text,
+  timestamp,
+  uniqueIndex,
+} from 'drizzle-orm/pg-core';
+import { messages } from './inbox.ts';
+import { id, type StoredFile, table } from './table.ts';
 import { tickets } from './tickets.ts';
 
 /**
@@ -15,7 +25,11 @@ export const ticketComments = table(
     orgId: text().notNull(),
     ticketId: text().notNull(),
     body: text().notNull(),
-    /** The core user who wrote it, or null for a customer's. */
+    /** The files that came or went with it by mail. */
+    attachments: jsonb().$type<StoredFile[]>().notNull().default([]),
+    /** The inbox message of the mail it came in or went out as, or null for one never mailed. */
+    messageId: text(),
+    /** The core user who wrote it, or null for a customer's, or for a mail a bot sent. */
     createdBy: text(),
     /** The customer who wrote it. */
     customerId: text(),
@@ -31,10 +45,17 @@ export const ticketComments = table(
       columns: [t.ticketId],
       foreignColumns: [tickets.id],
     }).onDelete('cascade'),
+    foreignKey({
+      name: 'frontline_ticket_comments_message_fkey',
+      columns: [t.messageId],
+      foreignColumns: [messages.id],
+    }).onDelete('set null'),
+    // A mail is on a ticket once.
+    uniqueIndex('frontline_ticket_comments_org_message_key').on(t.orgId, t.messageId),
     index('frontline_ticket_comments_org_ticket_created_idx').on(t.orgId, t.ticketId, t.createdAt),
     check(
       'frontline_ticket_comments_author_check',
-      sql`(${t.createdBy} is null) <> (${t.customerId} is null)`,
+      sql`${t.createdBy} is null or ${t.customerId} is null`,
     ),
   ],
 );

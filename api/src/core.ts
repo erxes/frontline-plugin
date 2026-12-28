@@ -221,6 +221,7 @@ export const TICKET_EVENTS = {
   fieldsChanged: { type: 'frontline.ticket.fields_changed', label: 'Ticket changed' },
   moved: { type: 'frontline.ticket.moved', label: 'Ticket moved' },
   assigned: { type: 'frontline.ticket.assigned', label: 'Ticket assigned' },
+  customerReplied: { type: 'frontline.ticket.customer_replied', label: 'Customer replied' },
   slaWarning: { type: 'frontline.ticket.sla_warning', label: 'Ticket SLA running out' },
   slaBreached: { type: 'frontline.ticket.sla_breached', label: 'Ticket SLA missed' },
 } as const;

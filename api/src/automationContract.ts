@@ -67,19 +67,23 @@ const REPLY_CLOCK: Field[] = [
   { key: 'dueAt', label: 'Due at', type: 'date' },
 ];
 
+const TICKET: Field[] = [
+  text('number', 'Ticket number'),
+  text('name', 'Ticket name'),
+  member('assigneeId', 'Assignee'),
+  pipeline('pipelineId', 'Pipeline'),
+  text('statusId', 'Status ID'),
+  text('customerId', 'Customer ID'),
+];
+
 const ticketEvents: Events = [
   {
     type: TICKET_EVENTS.created.type,
     label: TICKET_EVENTS.created.label,
     record: 'Ticket',
     fields: [
-      text('number', 'Ticket number'),
-      text('name', 'Ticket name'),
+      ...TICKET,
       { key: 'priority', label: 'Priority', type: 'number' },
-      member('assigneeId', 'Assignee'),
-      pipeline('pipelineId', 'Pipeline'),
-      text('statusId', 'Status ID'),
-      text('customerId', 'Customer ID'),
       text('companyId', 'Company ID'),
     ],
   },
@@ -113,18 +117,9 @@ const ticketEvents: Events = [
     record: 'Ticket',
     fields: [{ key: 'fields', label: 'Changed fields', type: 'list' }],
   },
-  {
-    type: TICKET_EVENTS.slaWarning.type,
-    label: TICKET_EVENTS.slaWarning.label,
-    record: 'Ticket',
-    fields: TICKET_SLA,
-  },
-  {
-    type: TICKET_EVENTS.slaBreached.type,
-    label: TICKET_EVENTS.slaBreached.label,
-    record: 'Ticket',
-    fields: TICKET_SLA,
-  },
+  { ...TICKET_EVENTS.customerReplied, record: 'Ticket', fields: TICKET },
+  { ...TICKET_EVENTS.slaWarning, record: 'Ticket', fields: TICKET_SLA },
+  { ...TICKET_EVENTS.slaBreached, record: 'Ticket', fields: TICKET_SLA },
 ];
 
 const conversationEvents: Events = [

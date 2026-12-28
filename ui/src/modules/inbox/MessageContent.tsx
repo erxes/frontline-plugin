@@ -1,3 +1,4 @@
+import { quoteStart } from '@frontline/api/mail/quote';
 import { botText } from '@frontline/api/messenger/links';
 import { IconClock, IconExternalLink, IconFile, IconPhotoOff } from '@tabler/icons-react';
 import { Button, cn, Dialog, editorText } from 'erxes-ui';
@@ -13,33 +14,6 @@ export const BotText = ({ content }: { content: string }) =>
       {label}
     </a>
   ));
-
-/** A line of an email's quoted history: `>` marks, one per level, before the text. */
-const QUOTED = /^\s*>/;
-
-/**
- * Where a plain-text email's quoted history starts: its last lines that are all `>` lines or
- * blank, with the "On … wrote:" line before them. -1 when there is none, or when the whole text is
- * quoted, so a forward still shows.
- */
-const quoteStart = (lines: string[]) => {
-  let start = -1;
-  let index = lines.length - 1;
-
-  for (; index >= 0; index -= 1) {
-    const line = lines[index] ?? '';
-
-    if (QUOTED.test(line)) start = index;
-    else if (line.trim()) break;
-  }
-
-  if (start === -1) return -1;
-
-  // The attribution, which ends with a colon in every language's mail client.
-  if ((lines[index] ?? '').trim().endsWith(':')) start = index;
-
-  return lines.slice(0, start).some((line) => line.trim()) ? start : -1;
-};
 
 /** The history an email quotes, without its `>` marks, under a ••• button that shows it. */
 const QuotedHistory = ({ lines }: { lines: string[] }) => {

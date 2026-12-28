@@ -26,6 +26,7 @@ import { useChannel } from '@/channels/useChannels.ts';
 import { orpc } from '~/orpc.ts';
 import { ActionsMenu } from '~/shared/Records.tsx';
 import { MoveToChannelDialog } from '~/shared/MoveToChannel.tsx';
+import { PipelineMailbox } from './PipelineMailbox.tsx';
 import { TicketFields } from './PipelineTickets.tsx';
 import {
   type Pipeline,
@@ -188,13 +189,14 @@ const PipelineFields = ({ pipeline }: { pipeline: Pipeline }) => {
   );
 };
 
-/** The Detail tab: the pipeline's fields, then how its tickets are numbered and named. */
+/** The Detail tab: the pipeline's fields, how its tickets are numbered and named, and its mailbox. */
 export const PipelineDetail = ({ contentId }: TRecordSlotProps) => (
   <WithPipeline id={contentId}>
     {(pipeline) => (
       <>
         <PipelineFields pipeline={pipeline} />
         <TicketFields pipeline={pipeline} />
+        <PipelineMailbox pipeline={pipeline} />
       </>
     )}
   </WithPipeline>

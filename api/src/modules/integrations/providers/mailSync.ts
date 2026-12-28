@@ -2,7 +2,8 @@ import { sql } from 'drizzle-orm';
 import { type Tx, withOrg } from '#/db/client.ts';
 import { currentConnection, integrationAccounts } from '#/db/integrations.ts';
 import { deliverInbound } from '../inbound.ts';
-import type { AccountRow } from '../provider.ts';
+import { receiveTicketMail } from '#/modules/tickets/mail.ts';
+import type { AccountRow, Kept } from '../provider.ts';
 import { stillConnected } from '../store.ts';
 import { mail, pullMail, SyncState } from './mail.ts';
 import { suppress } from './mailSuppressions.ts';
@@ -33,7 +34,13 @@ export const pullInbox = async (row: AccountRow) => {
   });
   await deliverInbound(
     row,
-    pulled.messages.map(({ uid, message }) => ({ ...message, uid })),
+    pulled.messages.map(({ uid, message }) => ({
+      ...message,
+      uid,
+      kept: message.autoReply
+        ? undefined
+        : (tx: Tx, kept: Kept) => receiveTicketMail(tx, row.id, kept),
+    })),
     (tx, { uid }) => saveSyncState(tx, row, { uidValidity, lastUid: uid }),
   );
   await withOrg(row.orgId, (tx) => saveSyncState(tx, row, pulled.state));

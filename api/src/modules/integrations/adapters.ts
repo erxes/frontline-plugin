@@ -5,6 +5,7 @@ import { z } from 'zod';
 import type { Tx } from '#/db/client.ts';
 import { customerLinks, messages } from '#/db/inbox.ts';
 import type { Adapter, Outgoing } from '../inbox/adapters.ts';
+import { keepSentMail } from '../tickets/mail.ts';
 import { afterSend } from './providers/whatsapp/receipts.ts';
 import { markRefused } from './health.ts';
 import type { AccountRow, ProviderName } from './provider.ts';
@@ -243,5 +244,6 @@ export const PROVIDER_ADAPTERS = [
   { ...adapterOf('whatsapp', 'WhatsApp'), structured: true, settled: afterSend },
   adapterOf('telegram', 'Telegram'),
   adapterOf('discord', 'Discord'),
-  adapterOf('mail', 'Email'),
+  // A mail sent from the inbox shows on the ticket its thread is on too.
+  { ...adapterOf('mail', 'Email'), settled: keepSentMail },
 ];

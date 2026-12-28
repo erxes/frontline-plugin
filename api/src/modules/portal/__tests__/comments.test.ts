@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { z } from 'zod';
 import { withOrg } from '#/db/client.ts';
@@ -122,6 +123,23 @@ describe('customer comments', () => {
       totalCount: 1,
     });
     expect((await api.get(path)).body).toMatchObject({ commentCount: 1 });
+
+    // Its own customer's answer tells the pipeline's maker, as nobody holds the ticket yet.
+    await bob.comment(ticketId, 'Mine is out too');
+    await ann.comment(ticketId, 'Thank you');
+
+    const told = await withOrg('org-pc-private', (tx) =>
+      tx.execute(
+        sql`select subject_id, notify from core_events where entity_id = ${ticketId} and type = 'frontline.ticket.customer_replied'`,
+      ),
+    );
+
+    expect(told.rows).toMatchObject([
+      {
+        subject_id: 'ann',
+        notify: { userIds: ['user-org-pc-private'], title: 'The customer replied on Light' },
+      },
+    ]);
   });
 
   it('hides the comments with the ticket, and takes none on one a customer may not read', async () => {

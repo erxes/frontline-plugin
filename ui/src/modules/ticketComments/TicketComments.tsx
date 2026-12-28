@@ -1,4 +1,6 @@
-import { IconTrash } from '@tabler/icons-react';
+import type { Client } from '@frontline/api';
+import type { InferClientOutputs } from '@orpc/client';
+import { IconPaperclip, IconRobot, IconTrash } from '@tabler/icons-react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
   Badge,
@@ -13,22 +15,83 @@ import {
 } from 'erxes-ui';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Delivery } from '@/inbox/Delivery.tsx';
 import { useChoices, useTicket } from '@/tickets/queries.ts';
 import { orpc } from '~/orpc.ts';
+import { type Attachment, FileList, FilePicker } from '~/shared/Files.tsx';
 import { useChange } from '~/shared/hooks.ts';
 import { ContactChip, MemberChip } from '~/shared/Person.tsx';
 import { useIsSupport } from '~/shared/support.ts';
 
+/** How many files one mailed comment takes, as the API allows. */
+const MAX_FILES = 20;
+
+/** Where a comment goes as mail, said before it is sent; nothing while no mailbox feeds the pipeline. */
+const MailHint = ({ from, to }: { from: string; to: string | null }) => {
+  const { t } = useTranslation('frontline');
+
+  return (
+    <p className="text-xs text-muted-foreground">
+      {to
+        ? t('ticket-comment-mailed', 'Emailed to {{to}} from {{from}}', { to, from })
+        : t(
+            'ticket-comment-no-address',
+            'Not emailed: the customer has no address, or theirs bounced. They read it in their ticket.',
+          )}
+    </p>
+  );
+};
+
+/** The comment's text; Ctrl or ⌘ with Enter sends it. */
+const CommentText = ({
+  value,
+  isPublic,
+  onChange,
+}: {
+  value: string;
+  isPublic: boolean;
+  onChange: (value: string) => void;
+}) => {
+  const { t } = useTranslation('frontline');
+
+  return (
+    <Textarea
+      aria-label={t('ticket-comment-body', 'Comment')}
+      placeholder={
+        isPublic
+          ? t('ticket-comment-placeholder-public', 'Write a public comment')
+          : t('ticket-comment-placeholder', 'Write to the customer')
+      }
+      value={value}
+      maxLength={5000}
+      aria-keyshortcuts="Control+Enter Meta+Enter"
+      onKeyDown={(event) => {
+        if (
+          event.key === 'Enter' &&
+          (event.ctrlKey || event.metaKey) &&
+          !event.nativeEvent.isComposing
+        ) {
+          event.preventDefault();
+          event.currentTarget.form?.requestSubmit();
+        }
+      }}
+      onChange={(event) => onChange(event.target.value)}
+    />
+  );
+};
+
 /**
- * Writes a comment on the ticket, to its customer or, while it shows publicly, to everyone once
- * the member asks so.
+ * Writes a comment on the ticket, to its customer, with files when it is mailed to them too, or,
+ * while the ticket shows publicly, to everyone once the member asks so.
  */
 const CommentForm = ({ ticketId }: { ticketId: string }) => {
   const { t } = useTranslation('frontline');
   const [body, setBody] = useState('');
+  const [files, setFiles] = useState<Attachment[]>([]);
   const [toEveryone, setToEveryone] = useState(false);
   const { data: ticket } = useTicket(ticketId);
   const { pipelines } = useChoices();
+  const mail = useQuery(orpc.tickets.mailAddress.queryOptions({ input: { ticketId } })).data;
 
   const add = useMutation(
     orpc.tickets.addComment.mutationOptions(useChange(orpc.tickets.comments.key())),
@@ -45,32 +108,31 @@ const CommentForm = ({ ticketId }: { ticketId: string }) => {
         event.preventDefault();
 
         if (!body.trim() || add.isPending) return;
-        add.mutate({ ticketId, body, isPublic }, { onSuccess: () => setBody('') });
+        add.mutate(
+          { ticketId, body, isPublic, attachments: files },
+          {
+            onSuccess: () => {
+              setBody('');
+              setFiles([]);
+            },
+          },
+        );
       }}
     >
-      <Textarea
-        aria-label={t('ticket-comment-body', 'Comment')}
-        placeholder={
-          isPublic
-            ? t('ticket-comment-placeholder-public', 'Write a public comment')
-            : t('ticket-comment-placeholder', 'Write to the customer')
-        }
-        value={body}
-        maxLength={5000}
-        aria-keyshortcuts="Control+Enter Meta+Enter"
-        onKeyDown={(event) => {
-          if (
-            event.key === 'Enter' &&
-            (event.ctrlKey || event.metaKey) &&
-            !event.nativeEvent.isComposing
-          ) {
-            event.preventDefault();
-            event.currentTarget.form?.requestSubmit();
-          }
-        }}
-        onChange={(event) => setBody(event.target.value)}
+      <CommentText value={body} isPublic={isPublic} onChange={setBody} />
+      {mail && <MailHint {...mail} />}
+      <FileList
+        files={files}
+        onRemove={(file) => setFiles((current) => current.filter((one) => one.url !== file.url))}
       />
       <div className="flex items-center justify-end gap-3">
+        {mail?.to && files.length < MAX_FILES && (
+          <FilePicker
+            label={t('attach-file', 'Attach file')}
+            icon={<IconPaperclip />}
+            onUploaded={(file) => setFiles((current) => [...current, file])}
+          />
+        )}
         {canShow && (
           <span className="flex items-center gap-2 text-xs">
             <Switch
@@ -88,6 +150,35 @@ const CommentForm = ({ ticketId }: { ticketId: string }) => {
         </Button>
       </div>
     </form>
+  );
+};
+
+type Comment = InferClientOutputs<Client>['tickets']['comments'][number];
+
+/** Who wrote the comment: a customer, a member, or a bot by mail; and whether it is mail or public. */
+const Author = ({ comment }: { comment: Comment }) => {
+  const { t } = useTranslation('frontline');
+
+  return (
+    <span className="flex min-w-0 items-center gap-2">
+      {comment.customerId && (
+        <ContactChip
+          contentId={comment.customerId}
+          placeholder={comment.customerName ?? undefined}
+        />
+      )}
+      <MemberChip id={comment.createdBy} />
+      {!comment.customerId && !comment.createdBy && (
+        <span className="flex items-center gap-1">
+          <IconRobot className="size-3" aria-hidden />
+          {t('bot', 'Bot')}
+        </span>
+      )}
+      {comment.messageId && (
+        <Badge variant="secondary">{t('ticket-comment-by-email', 'Email')}</Badge>
+      )}
+      {comment.isPublic && <Badge variant="info">{t('ticket-comment-is-public', 'Public')}</Badge>}
+    </span>
   );
 };
 
@@ -137,19 +228,7 @@ export const TicketComments = ({ contentId }: TRecordSlotProps) => {
         {query.data.map((comment) => (
           <li key={comment.id} className="flex flex-col gap-1 rounded-lg border p-2 text-xs">
             <div className="flex min-h-7 items-center justify-between gap-2">
-              <span className="flex min-w-0 items-center gap-2">
-                {comment.customerId ? (
-                  <ContactChip
-                    contentId={comment.customerId}
-                    placeholder={comment.customerName ?? undefined}
-                  />
-                ) : (
-                  <MemberChip id={comment.createdBy} />
-                )}
-                {comment.isPublic && (
-                  <Badge variant="info">{t('ticket-comment-is-public', 'Public')}</Badge>
-                )}
-              </span>
+              <Author comment={comment} />
               {comment.canRemove && (
                 <Button
                   variant="ghost"
@@ -161,8 +240,17 @@ export const TicketComments = ({ contentId }: TRecordSlotProps) => {
                 </Button>
               )}
             </div>
-            <p className="whitespace-pre-wrap">{comment.body}</p>
+            <p className="whitespace-pre-wrap wrap-anywhere empty:hidden">{comment.body}</p>
+            <FileList files={comment.attachments} />
             <span className="text-muted-foreground">{format.dateTime(comment.createdAt)}</span>
+            {comment.messageId && (
+              <Delivery
+                messageId={comment.messageId}
+                status={comment.deliveryStatus}
+                kind="mail"
+                onRetried={change.onSuccess}
+              />
+            )}
           </li>
         ))}
       </ol>

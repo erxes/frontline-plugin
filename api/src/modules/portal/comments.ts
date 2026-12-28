@@ -9,6 +9,7 @@ import { logger } from '#/logger.ts';
 import { PageInput, PageOutput } from '../paging.ts';
 import { commentPage, ShownComment, shownColumns } from '../tickets/commentRows.ts';
 import { CommentBody } from '../tickets/comments.ts';
+import { publishCustomerReplied } from '../tickets/events.ts';
 import { signalTickets } from '../tickets/shared.ts';
 import { shownPublicly } from '../tickets/shownPublicly.ts';
 import { asCustomer, atPortal, type Customer, customerOf } from './customer.ts';
@@ -80,7 +81,8 @@ const firstNameOf = async ({ orgId, customerId }: Customer) => {
 
 /**
  * The customer comments on a ticket they read. On a public one everyone reads it; on their own
- * that isn't, only the team does, whatever the ticket shows later.
+ * that isn't, only the team does, whatever the ticket shows later. The ticket's people hear of
+ * its own customer's.
  */
 const create = asCustomer
   .route({
@@ -107,6 +109,8 @@ const create = asCustomer
         .returning(shownColumns);
 
       if (!comment) throw new ORPCError('INTERNAL_SERVER_ERROR');
+
+      if (ticket.mine) await publishCustomerReplied(tx, orgId, { ticketId, customerId });
 
       await signalTickets(tx, customer, [ticket]);
 

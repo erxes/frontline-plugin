@@ -4,7 +4,7 @@ import { TICKET_EVENTS, TICKET_REMOVED, TICKET_TIMELINE } from '#/core.ts';
 import type { Tx } from '#/db/client.ts';
 import { channels, channelMembers } from '#/db/schema.ts';
 import { visibleTo } from '../pipelines/rights.ts';
-import { pipelineStatuses, tickets } from '#/db/tickets.ts';
+import { pipelines, pipelineStatuses, tickets } from '#/db/tickets.ts';
 import { auditRemoved as audit, publishEvents, type RecordEvent, same } from '../events.ts';
 
 /** Who made the change: a member, or the plugin itself (`userId` null), as a job does. */
@@ -102,6 +102,53 @@ export const publish = async (tx: Tx, actor: Actor, events: TicketEvent[]) => {
       },
     })),
   );
+};
+
+/**
+ * The customer wrote on the ticket, by mail or in a portal: its assignee, members and followers
+ * hear of it, or its pipeline's maker while it has none.
+ */
+export const publishCustomerReplied = async (
+  tx: Tx,
+  orgId: string,
+  { ticketId, customerId }: { ticketId: string; customerId: string },
+) => {
+  const [ticket] = await tx
+    .select({
+      number: tickets.number,
+      name: tickets.name,
+      assigneeId: tickets.assigneeId,
+      assignedMemberIds: tickets.assignedMemberIds,
+      subscribedUserIds: tickets.subscribedUserIds,
+      pipelineId: tickets.pipelineId,
+      statusId: tickets.statusId,
+      madeBy: pipelines.createdBy,
+    })
+    .from(tickets)
+    .innerJoin(pipelines, eq(pipelines.id, tickets.pipelineId))
+    .where(eq(tickets.id, ticketId));
+
+  if (!ticket) return;
+
+  const { assignedMemberIds, subscribedUserIds, madeBy, ...payload } = ticket;
+
+  const people = [ticket.assigneeId, ...assignedMemberIds, ...subscribedUserIds].filter(
+    (id) => id !== null,
+  );
+
+  await publish(tx, { orgId, userId: null }, [
+    {
+      ticketId,
+      type: TICKET_EVENTS.customerReplied.type,
+      summary: 'The customer replied',
+      payload: { ...payload, customerId },
+      customerId,
+      notify: {
+        userIds: people.length > 0 ? people : [madeBy],
+        title: `The customer replied on ${ticket.name}`,
+      },
+    },
+  ]);
 };
 
 /** Records the deleted tickets in core's audit log, which outlives their timelines. */

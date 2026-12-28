@@ -35,6 +35,7 @@ const TICKET_NOTICES = [
   { event: TICKET_EVENTS.assigned, label: 'A ticket is assigned to you' },
   { event: TICKET_EVENTS.moved, label: 'A ticket you follow moves' },
   { event: TICKET_EVENTS.fieldsChanged, label: 'A ticket you follow changes' },
+  { event: TICKET_EVENTS.customerReplied, label: 'A customer replies on your ticket' },
   { event: TICKET_EVENTS.slaWarning, label: "Your ticket's SLA is running out" },
   { event: TICKET_EVENTS.slaBreached, label: "Your ticket's SLA is missed" },
 ];
