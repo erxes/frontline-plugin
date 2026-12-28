@@ -125,11 +125,11 @@ test("a customer's Conversations tab counts them by status, assignee, source and
     z.object({ customerId: z.string() }),
   );
 
-  const path = `${INBOX}?panel=/detail/core:customer/${customerId}`;
-  const panel = recordPanel(page);
+  // The customer's own page opens on the tab its address names.
+  const path = `/contacts/customers/${customerId}?tab=frontline_ui:conversations`;
+  const panel = page.getByRole('tabpanel', { name: 'Conversations' });
 
   await page.goto(path);
-  await openConversationsTab(page);
   await expect(panel.getByRole('heading', { name: 'Progress' })).toBeVisible();
   await expect(panel.getByRole('list', { name: 'Assignee' })).toContainText('Unassigned');
   await expect(panel.getByRole('button', { name: 'New: 1, Open: 0, Resolved: 0' })).toBeVisible();
@@ -141,7 +141,6 @@ test("a customer's Conversations tab counts them by status, assignee, source and
     z.array(z.unknown()),
   );
   await page.reload();
-  await openConversationsTab(page);
   await panel.getByRole('button', { name: 'Tag', exact: true }).click();
   await expect(panel.getByRole('list', { name: 'Tag' })).toContainText(tag);
   await expect(panel.getByRole('list', { name: 'Tag' })).toContainText('100% of 1 resolved');
@@ -154,12 +153,12 @@ test("a customer's Conversations tab counts them by status, assignee, source and
   await pick(page, panel.getByRole('combobox', { name: 'Period' }), 'All time');
   await expect(panel.getByRole('list', { name: 'Source' })).toBeVisible();
 
+  // One outside the channel learns nothing of it.
+  const theirs = teammate.page.getByRole('tabpanel', { name: 'Conversations' });
+
   await teammate.page.goto(path);
-  await openConversationsTab(teammate.page);
-  await expect(recordPanel(teammate.page).getByText('No conversations yet')).toBeVisible();
-  await expect(
-    recordPanel(teammate.page).getByRole('heading', { name: 'Progress' }),
-  ).toBeHidden();
+  await expect(theirs.getByText('No conversations yet')).toBeVisible();
+  await expect(theirs.getByRole('heading', { name: 'Progress' })).toBeHidden();
 });
 
 test('a conversation opens on its own page with its customer and status, resolves from its menu, and shows its properties', async ({

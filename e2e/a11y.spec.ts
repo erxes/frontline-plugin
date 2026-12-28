@@ -69,7 +69,8 @@ test('a messenger and its settings', async ({ page }) => {
 });
 
 test('a conversation in the inbox', async ({ page, api, plugin, request }) => {
-  const key = await messengerIn(await pluginApi(api, request), { welcome: 'Hi' });
+  const rpc = await pluginApi(api, request);
+  const key = await messengerIn(rpc, { welcome: 'Hi' });
   const name = `Ada ${unique()}`;
   const thread = page.getByRole('list', { name: 'Messages' });
   const first = thread.getByRole('article', { name: 'Message' }).first();
@@ -90,6 +91,16 @@ test('a conversation in the inbox', async ({ page, api, plugin, request }) => {
   await expectAccessible(page, page.getByRole('textbox', { name: 'Internal note' }));
   await page.goto(`${INBOX}/conversations/${conversationId}`);
   await expectAccessible(page, page.getByText('New', { exact: true }));
+
+  // The customer's progress, above their conversations.
+  const { customerId } = await rpc(
+    'conversations/get',
+    { id: conversationId },
+    z.object({ customerId: z.string() }),
+  );
+
+  await page.goto(`/contacts/customers/${customerId}?tab=frontline_ui:conversations`);
+  await expectAccessible(page, page.getByRole('list', { name: 'Assignee' }));
 });
 
 test('the messenger on a website', async ({ page, api, plugin, request }) => {
