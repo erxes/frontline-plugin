@@ -103,7 +103,7 @@ const listeningBot = async (orgId: string) => {
   const calls = fakeProviders(({ url }) =>
     url.hostname === 'discord.com'
       ? { id: `bot-${orgId}`, username: 'help-bot' }
-      : new Response(FILE_BYTES),
+      : new Response(url.pathname === '/stickers/11.json' ? '{}' : FILE_BYTES),
   );
 
   const owner = clientAs(orgId);
@@ -181,6 +181,13 @@ describe('what a Discord message carries', () => {
     expect(calls.map(({ url }) => url.href)).toContain(
       'https://cdn.discordapp.com/stickers/11.json',
     );
+    // What Discord sends isn't an animation, so the message says which file is missing.
+    expect(
+      await arrives('m-3', { sticker_items: [{ id: '13', name: 'Torn', format_type: 3 }] }),
+    ).toMatchObject({
+      content: 'Sticker · Torn\n\n[Torn.json could not be saved]',
+      attachments: [],
+    });
     expect(await arrives('m-2', { flags: 8192, attachments: [recording] })).toMatchObject({
       content: 'Voice message',
       attachments: [{ name: 'voice-message.ogg', type: 'audio/ogg' }],

@@ -60,7 +60,7 @@ const CardView = ({ card }: { card: Card }) => (
         className="h-36 w-full object-cover"
       />
     )}
-    <div className="flex flex-col gap-2 p-3">
+    <div className="flex flex-col gap-2 p-3 wrap-anywhere">
       {card.url ? (
         <a href={card.url} target="_blank" rel="noreferrer" className="font-medium underline">
           {card.title}

@@ -1,7 +1,7 @@
 import { StickerFormatType } from 'discord-api-types/v10';
 import { z } from 'zod';
 import type { MessageBlock } from '#/db/blocks.ts';
-import { downloadFile } from '#/modules/files.ts';
+import { downloadFile, FileRefused } from '#/modules/files.ts';
 import type { InboundFile } from '../provider.ts';
 
 const Mention = z.object({
@@ -76,12 +76,24 @@ const fileAt = (name: string, contentType: string, url: string): InboundFile => 
   bytes: async () => (await downloadFile(url, 'Discord')).bytes(),
 });
 
+const LOTTIE: number = StickerFormatType.Lottie;
+
+/** An animation's bytes, refused unless they are JSON: the thread's player crashes on others. */
+const animationOf = async (file: InboundFile) => {
+  const bytes = await file.bytes();
+
+  try {
+    JSON.parse(new TextDecoder().decode(bytes));
+  } catch (cause) {
+    throw new FileRefused(`${file.name} is not an animation`, { cause });
+  }
+
+  return bytes;
+};
+
 /** The files Discord draws stickers from; every other format is a PNG. */
 const STICKERS = new Map<number, { host: string; extension: string; type: string }>([
-  [
-    StickerFormatType.Lottie,
-    { host: 'cdn.discordapp.com', extension: 'json', type: 'video/lottie+json' },
-  ],
+  [LOTTIE, { host: 'cdn.discordapp.com', extension: 'json', type: 'video/lottie+json' }],
   [StickerFormatType.GIF, { host: 'media.discordapp.net', extension: 'gif', type: 'image/gif' }],
 ]);
 
@@ -90,11 +102,13 @@ const PNG = { host: 'media.discordapp.net', extension: 'png', type: 'image/png' 
 const stickerFile = (sticker: NonNullable<Content['sticker_items']>[number]) => {
   const { host, extension, type } = STICKERS.get(sticker.format_type) ?? PNG;
 
-  return fileAt(
+  const file = fileAt(
     `${sticker.name}.${extension}`,
     type,
     `https://${host}/stickers/${sticker.id}.${extension}`,
   );
+
+  return sticker.format_type === LOTTIE ? { ...file, bytes: () => animationOf(file) } : file;
 };
 
 const filesOf = ({ attachments, sticker_items: stickers = [] }: Content) => [
