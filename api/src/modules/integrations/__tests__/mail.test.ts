@@ -189,7 +189,7 @@ const mailToAnswer = async (orgId: string) => {
   await channelFor(orgId, 'mail', account.id);
   mailbox.sent.length = 0;
   mailbox.inbox.push(
-    'From: Saraa <saraa@example.mn>\r\nTo: support@shop.mn\r\nSubject: Late order\r\nMessage-ID: <late-1@example.mn>\r\n\r\nWhere is it?',
+    'From: Saraa <saraa@example.mn>\r\nTo: support@shop.mn\r\nCc: boss@example.mn\r\nSubject: Late order\r\nMessage-ID: <late-1@example.mn>\r\n\r\nWhere is it?',
   );
   await runJob({ orgId, name: JOBS.mailSync.name, payload: {} });
 
@@ -203,7 +203,7 @@ const mailToAnswer = async (orgId: string) => {
       { orgId, run },
     );
 
-  return { owner, conversationId, draft };
+  return { owner, conversationId, mailId: mail?.id ?? '', draft };
 };
 
 describe('a reply an automation drafts', () => {
@@ -243,6 +243,7 @@ describe('a reply an automation drafts', () => {
     expect(mailbox.sent).toMatchObject([
       {
         to: 'saraa@example.mn',
+        cc: ['boss@example.mn'],
         subject: 'Re: Late order (sent)',
         text: 'It ships tomorrow.',
         inReplyTo: '<late-1@example.mn>',
@@ -258,6 +259,33 @@ describe('a reply an automation drafts', () => {
     expect((await owner.conversations.messages.list({ conversationId })).messages[0]).toMatchObject(
       { content: 'It ships tomorrow.', userId: 'user-org-draft-a' },
     );
+  });
+
+  it('retires once a member answers the mail, and not for a note', async () => {
+    const { owner, conversationId, mailId, draft } = await mailToAnswer('org-draft-c');
+    const drafts = () => owner.conversations.mailDrafts.list({ conversationId });
+
+    await draft({ content: 'It ships today.' });
+
+    const id = (await drafts())[0]?.id ?? '';
+
+    await owner.conversations.messages.create({ conversationId, content: 'Hm', internal: true });
+    expect(await drafts()).toHaveLength(1);
+
+    await owner.conversations.messages.create({
+      conversationId,
+      content: 'It came back to us.',
+      replyToId: mailId,
+    });
+    expect(await drafts()).toEqual([]);
+    await expect(owner.conversations.mailDrafts.send({ id })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    // Nor does a step that ran late draft one to a mail that is answered.
+    await draft({ content: 'It ships today.' }, 'run-late');
+    expect(await drafts()).toEqual([]);
+    await runQueued();
+    expect(mailbox.sent).toMatchObject([{ text: 'It came back to us.' }]);
   });
 
   it('goes unsent when a member deletes it, and needs a message', async () => {

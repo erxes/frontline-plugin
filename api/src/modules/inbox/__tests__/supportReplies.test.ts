@@ -110,8 +110,8 @@ describe('erxes support on a visit', () => {
     );
   });
 
-  it("can't send mail, private replies, page posts or ticket comments", async () => {
-    const { integrations, tickets } = supportIn('org-sup-c');
+  it("can't send mail or a drafted one, private replies, page posts or ticket comments", async () => {
+    const { conversations, integrations, tickets } = supportIn('org-sup-c');
     const mail = { to: ['a@example.mn'], subject: 'Hi', content: 'Hello' };
 
     await expect(
@@ -128,6 +128,11 @@ describe('erxes support on a visit', () => {
     ).rejects.toMatchObject(refused);
     await expect(
       integrations.meta.posts.comment({ accountId: 'any', postId: 'any', message: 'Hello' }),
+    ).rejects.toMatchObject(refused);
+    await expect(conversations.mailDrafts.send({ id: 'any' })).rejects.toMatchObject(refused);
+    await expect(conversations.mailDrafts.remove({ id: 'any' })).rejects.toMatchObject(refused);
+    await expect(
+      conversations.mailDrafts.update({ id: 'any', subject: 'Hi', content: 'Hello' }),
     ).rejects.toMatchObject(refused);
     await expect(tickets.addComment({ ticketId: 'any', body: 'Hello' })).rejects.toMatchObject(
       refused,

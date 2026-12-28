@@ -3,20 +3,34 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import type { InferClientOutputs } from '@orpc/client';
 import type { Client } from '@frontline/api';
 import { Button, Input, Textarea, useConfirm } from 'erxes-ui';
-import { type SubmitEvent, useState } from 'react';
+import type { SubmitEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import { z } from 'zod';
 import { orpc } from '~/orpc.ts';
+import { draftsOf, useDraft } from '~/shared/drafts.ts';
 import { useChange } from '~/shared/hooks.ts';
 import { useIsSupport } from '~/shared/support.ts';
 import { useInboxChange } from './changes.ts';
 
 type MailDraft = InferClientOutputs<Client>['conversations']['mailDrafts']['list'][number];
 
+const Edit = z.object({ subject: z.string(), content: z.string() });
+
+type Edit = z.infer<typeof Edit>;
+
+/** A member's unsaved changes to a draft; null while they aren't editing it. */
+const draftEdits = draftsOf('mail-draft-edit', Edit.nullable());
+
+type FormProps = {
+  id: string;
+  edit: Edit;
+  onChange: (change: Partial<Edit>) => void;
+  onClose: () => void;
+};
+
 /** The draft's subject and text while a member changes them. */
-const DraftForm = ({ draft, onClose }: { draft: MailDraft; onClose: () => void }) => {
+const DraftForm = ({ id, edit: { subject, content }, onChange, onClose }: FormProps) => {
   const { t } = useTranslation('frontline');
-  const [subject, setSubject] = useState(draft.subject);
-  const [content, setContent] = useState(draft.content);
   const change = useChange(orpc.conversations.mailDrafts.key());
 
   const save = useMutation(
@@ -31,7 +45,7 @@ const DraftForm = ({ draft, onClose }: { draft: MailDraft; onClose: () => void }
 
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
-    save.mutate({ id: draft.id, subject, content });
+    save.mutate({ id, subject, content });
   };
 
   return (
@@ -40,14 +54,14 @@ const DraftForm = ({ draft, onClose }: { draft: MailDraft; onClose: () => void }
         aria-label={t('subject', 'Subject')}
         value={subject}
         maxLength={500}
-        onChange={(event) => setSubject(event.currentTarget.value)}
+        onChange={(event) => onChange({ subject: event.currentTarget.value })}
       />
       <Textarea
         aria-label={t('message', 'Message')}
         className="max-h-64 min-h-28"
         value={content}
         maxLength={10_000}
-        onChange={(event) => setContent(event.currentTarget.value)}
+        onChange={(event) => onChange({ content: event.currentTarget.value })}
       />
       <span className="flex gap-2">
         <Button type="submit" size="sm" disabled={!content.trim() || save.isPending}>
@@ -109,7 +123,8 @@ const DraftActions = ({ id, onEdit }: { id: string; onEdit: () => void }) => {
 
 const DraftCard = ({ draft }: { draft: MailDraft }) => {
   const { t } = useTranslation('frontline');
-  const [editing, setEditing] = useState(false);
+  const { value: edit, save, clear } = useDraft(draftEdits, draft.id, null);
+  const { subject, content } = draft;
   const support = useIsSupport();
 
   return (
@@ -122,19 +137,28 @@ const DraftCard = ({ draft }: { draft: MailDraft }) => {
         <span className="shrink-0 font-medium">{t('agent-draft', 'AI draft')}</span>
         {draft.to && (
           <span className="truncate text-xs text-muted-foreground">
-            {t('mail-draft-to', 'Reply to {{address}}', { address: draft.to })}
+            {t('mail-draft-to', 'Reply to {{address}}', {
+              address: [draft.to, ...draft.cc].join(', '),
+            })}
           </span>
         )}
       </span>
-      {editing ? (
-        <DraftForm draft={draft} onClose={() => setEditing(false)} />
+      {edit ? (
+        <DraftForm
+          id={draft.id}
+          edit={edit}
+          onChange={(change) => save((current) => ({ ...(current ?? edit), ...change }))}
+          onClose={clear}
+        />
       ) : (
         <>
           <span className="font-medium break-words">
             {draft.subject || t('no-subject', '(No subject)')}
           </span>
           <p className="break-words whitespace-pre-wrap">{draft.content}</p>
-          {!support && <DraftActions id={draft.id} onEdit={() => setEditing(true)} />}
+          {!support && (
+            <DraftActions id={draft.id} onEdit={() => save(() => ({ subject, content }))} />
+          )}
         </>
       )}
     </section>

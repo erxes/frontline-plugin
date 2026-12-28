@@ -1,6 +1,7 @@
 import type { PluginMember } from '@erxes/plugin-sdk';
 import { ORPCError } from '@orpc/server';
-import { asc, eq, getTableColumns } from 'drizzle-orm';
+import { and, asc, eq, getTableColumns, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { createSelectSchema } from 'drizzle-zod';
 import { z } from 'zod';
 import type { Tx } from '#/db/client.ts';
@@ -22,11 +23,32 @@ const { orgId: _orgId, ...draftColumns } = getTableColumns(mailDrafts);
 
 const Input = z.object({ id: z.string() });
 
-/** The draft and its conversation, locked, or NOT_FOUND once it was sent, deleted or never seen. */
+/** Who it goes to: the sender of the mail it answers and those in its Cc, as the inbox's Reply does. */
+const recipients = { to: mailHeaderColumns.mailFrom, cc: mailHeaderColumns.mailCc };
+
+const reply = alias(messages, 'reply');
+const answered = alias(messages, 'answered');
+
+/**
+ * Whether the draft's mail, joined as `messages`, still waits for an answer: a member's reply to
+ * it, or one after it that answers no older mail, retires the draft, so a customer never gets two.
+ */
+const unanswered = sql`not exists (
+  select 1 from ${messages} as ${sql.identifier('reply')}
+  left join ${messages} as ${sql.identifier('answered')} on ${answered.id} = ${reply.replyToId}
+  where ${reply.conversationId} = ${mailDrafts.conversationId}
+    and ${reply.userId} is not null and not ${reply.internal}
+    and (${reply.replyToId} = ${messages.id}
+      or (${reply.createdAt} > ${messages.createdAt}
+        and coalesce(${answered.createdAt} >= ${messages.createdAt}, true))))`;
+
+/** The draft and its conversation, locked, or NOT_FOUND once its mail was answered or it was deleted. */
 const draftFor = async (tx: Tx, member: PluginMember, id: string) => {
   refuseSupport(member);
 
-  const gone = new ORPCError('NOT_FOUND', { message: 'This draft was already sent or deleted' });
+  const gone = new ORPCError('NOT_FOUND', {
+    message: 'This draft was deleted, or its mail already answered',
+  });
 
   const [found] = await tx
     .select({ conversationId: mailDrafts.conversationId })
@@ -37,12 +59,12 @@ const draftFor = async (tx: Tx, member: PluginMember, id: string) => {
 
   const [conversation] = await conversationsFor(tx, member, [found.conversationId]);
 
-  // Another member may have sent it while this one waited for the lock.
+  // Another member may have sent it, or answered the mail, while this one waited for the lock.
   const [draft] = await tx
-    .select({ ...draftColumns, to: mailHeaderColumns.mailFrom })
+    .select({ ...draftColumns, ...recipients })
     .from(mailDrafts)
     .innerJoin(messages, eq(messages.id, mailDrafts.messageId))
-    .where(eq(mailDrafts.id, id));
+    .where(and(eq(mailDrafts.id, id), unanswered));
 
   if (!conversation || !draft) throw gone;
 
@@ -50,17 +72,19 @@ const draftFor = async (tx: Tx, member: PluginMember, id: string) => {
 };
 
 const list = reads(PERMISSIONS.inboxView)
-  .route({ summary: 'List the replies automations drafted to the mails of a conversation' })
+  .route({
+    summary: 'List the drafted replies to the mails of a conversation that wait for an answer',
+  })
   .input(z.object({ conversationId: z.string() }))
-  .output(z.array(MailDraft.extend({ to: z.string().nullable() })))
+  .output(z.array(MailDraft.extend({ to: z.string().nullable(), cc: z.array(z.string()) })))
   .handler(async ({ input, context: { tx, member } }) => {
     await conversationById(tx, member, input.conversationId);
 
     return tx
-      .select({ ...draftColumns, to: mailHeaderColumns.mailFrom })
+      .select({ ...draftColumns, ...recipients })
       .from(mailDrafts)
       .innerJoin(messages, eq(messages.id, mailDrafts.messageId))
-      .where(eq(mailDrafts.conversationId, input.conversationId))
+      .where(and(eq(mailDrafts.conversationId, input.conversationId), unanswered))
       .orderBy(asc(mailDrafts.createdAt), asc(mailDrafts.id));
   });
 
@@ -110,7 +134,11 @@ const send = writes(PERMISSIONS.inboxView)
       internal: false,
       mentionedUserIds: [],
       replyToId: draft.messageId,
-      providerData: { subject: draft.subject, ...(draft.to && { to: [draft.to] }) },
+      providerData: {
+        subject: draft.subject,
+        ...(draft.to && { to: [draft.to] }),
+        ...(draft.cc.length > 0 && { cc: draft.cc }),
+      },
     });
 
     if (draft.resolves) await moveToStatus(tx, member, [conversation], 'resolved');
