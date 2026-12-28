@@ -1,4 +1,6 @@
+import { IconExternalLink } from '@tabler/icons-react';
 import { PostLine } from './PostLine.tsx';
+import { PostSync } from './PostSync.tsx';
 import { memberQueries } from '@erxes/core-contract/client';
 import type { InferClientOutputs } from '@orpc/client';
 import type { Client } from '@frontline/api';
@@ -9,13 +11,14 @@ import { DayChart, Heatmap, PieChart, type SeriesVisual } from './Charts.tsx';
 import type { Visual } from './period.ts';
 import { BarList, type BarRow, MiniTable, RateMeter, percentText } from './Tile.tsx';
 
-/** A table cell: text, a number, a member shown by name, or a post shown by its text. */
+/** A table cell: text, a number, a member by name, a post by its text, or a link to a page. */
 export type Cell =
   | string
   | number
   | { share: number | null }
   | { member: string | null }
-  | { postId: string; conversationId: string };
+  | { url: string | null; label: string }
+  | { postId: string; conversationId: string; content: string | null };
 
 /**
  * What a report card counts, before it is drawn: counts by day per series, a count per row
@@ -29,7 +32,13 @@ export type Figures =
       config: Record<string, { label: string; color: string }>;
     }
   | { type: 'rows'; rows: BarRow[] }
-  | { type: 'table'; heads: [string, ...string[]]; rows: { key: string; cells: Cell[] }[] }
+  | {
+      type: 'table';
+      heads: [string, ...string[]];
+      rows: { key: string; cells: Cell[] }[];
+      /** A table of Meta's counts: when they were last read, or null before the first time. */
+      synced?: { at: Date | null };
+    }
   | { type: 'heatmap'; cells: InferClientOutputs<Client>['reports']['calls']['hours'] };
 
 /** The visuals each kind of figures draws in, the first by default. */
@@ -66,7 +75,9 @@ export const useFiguresTable = (figures: Figures | undefined) => {
 
     if ('share' in cell) return percentText(cell.share);
 
-    if ('postId' in cell) return cell.postId;
+    if ('postId' in cell) return cell.content || cell.postId;
+
+    if ('url' in cell) return cell.url ?? '–';
 
     const member = cell.member ? members.get(cell.member) : undefined;
 
@@ -166,6 +177,21 @@ const CellView = ({ cell, text }: { cell: Cell; text: string }) => {
       </>
     );
 
+  if ('url' in cell)
+    return cell.url ? (
+      <a
+        href={cell.url}
+        target="_blank"
+        rel="noreferrer"
+        aria-label={cell.label}
+        className="inline-flex hover:underline"
+      >
+        <IconExternalLink className="size-4" />
+      </a>
+    ) : (
+      text
+    );
+
   return 'member' in cell ? <MemberLine id={cell.member} /> : <PostLine {...cell} />;
 };
 
@@ -198,29 +224,33 @@ export const FiguresView = ({
     return <Heatmap cells={figures.cells} empty={empty} />;
 
   const [lead = '', ...numbers] = table.heads;
+  const synced = figures.type === 'table' && figures.rows.length > 0 && figures.synced;
 
   return (
-    <MiniTable
-      heads={[lead, ...numbers]}
-      rows={table.rows.map((row, index) => {
-        const [first = '', ...rest] = row;
-        const cells = figures.type === 'table' ? figures.rows[index]?.cells : undefined;
+    <>
+      {synced && <PostSync at={synced.at} />}
+      <MiniTable
+        heads={[lead, ...numbers]}
+        rows={table.rows.map((row, index) => {
+          const [first = '', ...rest] = row;
+          const cells = figures.type === 'table' ? figures.rows[index]?.cells : undefined;
 
-        return {
-          key: figures.type === 'table' ? (figures.rows[index]?.key ?? first) : `${index}`,
-          lead: cells?.[0] === undefined ? first : <CellView cell={cells[0]} text={first} />,
-          numbers: rest.map((text, i) => {
-            const cell = cells?.[i + 1];
+          return {
+            key: figures.type === 'table' ? (figures.rows[index]?.key ?? first) : `${index}`,
+            lead: cells?.[0] === undefined ? first : <CellView cell={cells[0]} text={first} />,
+            numbers: rest.map((text, i) => {
+              const cell = cells?.[i + 1];
 
-            return cell === undefined ? (
-              text
-            ) : (
-              <CellView key={table.heads[i + 1]} cell={cell} text={text} />
-            );
-          }),
-        };
-      })}
-      empty={empty}
-    />
+              return cell === undefined ? (
+                text
+              ) : (
+                <CellView key={table.heads[i + 1]} cell={cell} text={text} />
+              );
+            }),
+          };
+        })}
+        empty={empty}
+      />
+    </>
   );
 };

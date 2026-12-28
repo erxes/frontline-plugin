@@ -108,6 +108,38 @@ export const metaBots = table(
   ],
 );
 
+/**
+ * What Meta last said of a post customers comment on: its text, and its own counts for the report.
+ * `providers/metaPostStats.ts` reads them in a job. A count Meta gives none of is null, such as an
+ * Instagram post's shares.
+ */
+export const metaPosts = table(
+  'meta_posts',
+  {
+    orgId: text().notNull(),
+    /** Meta's id of it, the one its comment threads name. */
+    postId: text().notNull(),
+    accountId: text().notNull(),
+    content: text().notNull(),
+    permalink: text(),
+    postedAt: timestamp({ withTimezone: true }),
+    /** Every comment and reply Meta counts, those from before the page was connected too. */
+    metaComments: integer(),
+    reactions: integer(),
+    shares: integer(),
+    syncedAt: timestamp({ withTimezone: true }).notNull(),
+  },
+  (t) => [
+    primaryKey({ name: 'frontline_meta_posts_pkey', columns: [t.orgId, t.postId] }),
+    foreignKey({
+      name: 'frontline_meta_posts_account_fkey',
+      columns: [t.orgId, t.accountId],
+      foreignColumns: [integrationAccounts.orgId, integrationAccounts.id],
+    }).onDelete('cascade'),
+    index('frontline_meta_posts_org_account_idx').on(t.orgId, t.accountId),
+  ],
+);
+
 export const PRIVATE_REPLY_STATUSES = ['sending', 'sent', 'refused', 'unknown'] as const;
 
 export const metaPrivateReplies = table(

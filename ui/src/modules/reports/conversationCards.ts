@@ -1,6 +1,13 @@
 // The overview's cards, over conversations, and the Facebook and Instagram page's.
 import { cardsOf, CHART, fromReport, useConversationsData, useMetaData } from './cardKit.ts';
 
+/** When Meta's counts of any of the posts were last read, or null before the first time. */
+const lastSynced = (posts: { syncedAt: Date | null }[]) =>
+  posts.reduce<Date | null>(
+    (last, { syncedAt }) => (syncedAt && (!last || syncedAt > last) ? syncedAt : last),
+    null,
+  );
+
 /** The overview's cards, over conversations. */
 export const CONVERSATION_CARDS = cardsOf(
   'conversations',
@@ -153,21 +160,32 @@ export const META_CARDS = cardsOf(
       draws: 'table',
       Body: fromReport(useMetaData, (report, { t, date }) => ({
         type: 'table',
+        synced: { at: lastSynced(report.topPosts) },
         heads: [
           t('meta-post', 'Post'),
+          t('meta-posted', 'Posted'),
           t('meta-comments', 'Comments'),
           t('replies', 'Replies'),
           t('meta-commenters', 'Commenters'),
+          t('meta-comments-there', 'Comments on Meta'),
+          t('meta-reactions', 'Reactions'),
+          t('meta-shares', 'Shares'),
           t('last-activity', 'Last activity'),
+          t('link', 'Link'),
         ],
         rows: report.topPosts.map((post) => ({
           key: post.postId,
           cells: [
-            { postId: post.postId, conversationId: post.conversationId },
+            { postId: post.postId, conversationId: post.conversationId, content: post.content },
+            post.postedAt ? date(post.postedAt) : '–',
             post.comments,
             post.replies,
             post.commenters,
+            post.metaComments ?? '–',
+            post.reactions ?? '–',
+            post.shares ?? '–',
             date(post.lastActivityAt),
+            { url: post.permalink, label: t('open-facebook-post', 'Open post') },
           ],
         })),
       })),

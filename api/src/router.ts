@@ -40,6 +40,7 @@ import { metaBotProcedures } from '#/modules/integrations/providers/metaBots.ts'
 import { metaConnectProcedures } from '#/modules/integrations/providers/metaConnect.ts';
 import { permissions } from '#/modules/integrations/providers/metaPermissions.ts';
 import { metaPostProcedures } from '#/modules/integrations/providers/metaPosts.ts';
+import { refreshMetaPosts } from '#/modules/integrations/providers/metaPostStats.ts';
 import { privateReply } from '#/modules/integrations/providers/metaReplies.ts';
 import { whatsappProcedures } from '#/modules/integrations/providers/whatsapp/signup.ts';
 import { templateProcedures } from '#/modules/integrations/providers/whatsapp/templates.ts';
@@ -165,6 +166,7 @@ export const router = {
     conversations: conversationReport,
     calls: callReport,
     meta: metaReport,
+    refreshMetaPosts,
     charts: chartProcedures,
   },
 };

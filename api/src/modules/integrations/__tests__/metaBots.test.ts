@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from 'vite-plus/test';
 import { z } from 'zod';
+import { JOBS } from '#/core.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { clientAs } from '#/test/member.ts';
-import { fakeProviders, graphApi, serve } from './fakes.ts';
+import { fakeProviders, graphApi, runJob, runQueued, serve } from './fakes.ts';
+import { commentsThrough, metaRefusal } from './metaComments.ts';
+import { asked } from './standIns.ts';
 
 vi.mock('#/core.ts', async (importOriginal) =>
   (await import('./standIns.ts')).coreStandIn(await importOriginal()),
@@ -11,7 +15,14 @@ vi.mock('@erxes/plugin-sdk', async (importOriginal) =>
   (await import('./standIns.ts')).sdkStandIn(await importOriginal()),
 );
 
-const { connectMeta: connected } = serve();
+const server = serve();
+const { connectMeta: connected } = server;
+
+const QueuedJob = z.object({
+  orgId: z.string(),
+  name: z.string(),
+  payload: z.record(z.string(), z.unknown()),
+});
 
 describe('bots', () => {
   const settings = {
@@ -117,5 +128,126 @@ describe('bots', () => {
       'persistent_menu',
       'ice_breakers',
     ]);
+  });
+});
+
+const reported = async (owner: ReturnType<typeof clientAs>) => {
+  const now = Date.now();
+
+  const { topPosts } = await owner.reports.meta({
+    from: new Date(now - 86_400_000),
+    to: new Date(now + 60_000),
+    timeZone: 'Asia/Ulaanbaatar',
+  });
+
+  return topPosts;
+};
+
+const refusePost = (code: number) =>
+  fakeProviders((call) =>
+    call.url.pathname.endsWith('/page-1_post-9') ? metaRefusal(code) : graphApi(call),
+  );
+
+describe('post counts', () => {
+  const counts = {
+    id: 'page-1_post-9',
+    message: 'New blue jackets are in',
+    permalink_url: 'https://www.facebook.com/page-1/posts/9',
+    created_time: '2025-11-15T04:00:00+0000',
+    comments: { data: [], summary: { order: 'chronological', total_count: 12 } },
+    reactions: { data: [], summary: { total_count: 340 } },
+    shares: { count: 7 },
+  };
+
+  it('reads a commented post’s reactions and shares in a job, and waits out Meta’s rate limit', async () => {
+    const { owner } = await commentsThrough(server)('org-counts-a');
+    const unread = { reactions: null, shares: null, metaComments: null, syncedAt: null };
+
+    expect(await reported(owner)).toMatchObject([{ postId: 'page-1_post-9', ...unread }]);
+
+    let limited = true;
+
+    const calls = fakeProviders((call) =>
+      call.url.pathname.endsWith('/page-1_post-9')
+        ? limited
+          ? metaRefusal(32, undefined, 'Page request limit reached')
+          : counts
+        : graphApi(call),
+    );
+
+    // The daily run queues one job for the page and one for its Instagram account.
+    await runJob({ orgId: 'org-counts-a', name: JOBS.metaPosts.name, payload: {} });
+    expect(calls).toHaveLength(0);
+
+    const queued = asked.jobs.splice(0).map((job) => QueuedJob.parse(job));
+    const run = async () => Promise.all(queued.map((job) => runJob(job)));
+
+    // The job fails, so core tries it again later.
+    await expect(run()).rejects.toThrow('Page request limit reached');
+    expect(await reported(owner)).toMatchObject([unread]);
+
+    limited = false;
+    await run();
+    expect(calls.at(-1)?.authorization).toBe('Bearer page-token-1');
+    expect(await reported(owner)).toMatchObject([
+      {
+        content: 'New blue jackets are in',
+        permalink: 'https://www.facebook.com/page-1/posts/9',
+        postedAt: new Date('2025-11-15T04:00:00Z'),
+        metaComments: 12,
+        reactions: 340,
+        shares: 7,
+      },
+    ]);
+
+    // A retry leaves alone what the last try read.
+    const read = calls.length;
+    await run();
+    expect(calls).toHaveLength(read);
+  });
+
+  it('reads an Instagram account’s likes, which come without shares, when a member asks', async () => {
+    const { owner } = await commentsThrough(server)('org-counts-b', 'instagram');
+
+    fakeProviders((call) =>
+      call.url.pathname.endsWith('/media-3')
+        ? { id: 'media-3', caption: 'Sale', comments_count: 4, like_count: 25 }
+        : graphApi(call),
+    );
+
+    expect(await owner.reports.refreshMetaPosts({})).toEqual({ accounts: 1 });
+    await runQueued();
+    expect(await reported(owner)).toMatchObject([
+      { postId: 'media-3', content: 'Sale', metaComments: 4, reactions: 25, shares: null },
+    ]);
+
+    // A member who sees no channel with a page has none to read.
+    await expect(
+      clientAs('org-counts-b', [PERMISSIONS.inboxView], 'outsider').reports.refreshMetaPosts({}),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+
+  it('keeps the other counts when Meta refuses one post, and marks the page when it refuses the token', async () => {
+    const { owner, account } = await commentsThrough(server)('org-counts-c');
+
+    const run = () =>
+      runJob({
+        orgId: 'org-counts-c',
+        name: JOBS.metaPosts.name,
+        payload: { accountId: account.id, since: new Date().toISOString() },
+      });
+
+    const status = async () =>
+      (await owner.integrations.accounts.list({})).accounts.find(({ id }) => id === account.id)
+        ?.status;
+
+    // 100: the post was deleted.
+    refusePost(100);
+    await run();
+    expect(await status()).toBe('healthy');
+
+    refusePost(190);
+    await run();
+    expect(await status()).toBe('broken');
   });
 });
