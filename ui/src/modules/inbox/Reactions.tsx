@@ -54,6 +54,7 @@ export const Reactions = ({
           variant="outline"
           size="sm"
           pressed={reaction.mine}
+          className={reaction.emoji.startsWith(':') ? 'disabled:opacity-100' : undefined}
           aria-label={t('reaction-count', '{{emoji}} {{count}}', reaction)}
           // A server's own emoji comes as its `:name:`, which only the customer can put there.
           disabled={!emojis || reaction.emoji.startsWith(':') || react.isPending}
