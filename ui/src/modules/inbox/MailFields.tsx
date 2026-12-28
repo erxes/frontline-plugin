@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import type { Attachment } from '~/shared/Files.tsx';
 import { AttachButton, AttachedFiles, type useComposerFiles } from './ComposerFiles.tsx';
 import { ShortcutHint } from './ComposerEditor.tsx';
+import { EmailTemplatePicker } from './EmailTemplatePicker.tsx';
 import { MailRecipients } from './MailRecipients.tsx';
 import { TemplatePicker } from './TemplatePicker.tsx';
 
@@ -137,6 +138,8 @@ type FooterProps = {
   attachments: Attachment[];
   onAttachments: (update: (files: Attachment[]) => Attachment[]) => void;
   onTemplate: (content: string) => void;
+  /** Puts one of core's email templates, as HTML, in the mail. Only a new mail offers them. */
+  onEmailTemplate?: (html: string) => void;
   busy: boolean;
   disabled: boolean;
   onDiscard: () => void;
@@ -150,6 +153,7 @@ export const MailComposeFooter = ({
   attachments,
   onAttachments,
   onTemplate,
+  onEmailTemplate,
   busy,
   disabled,
   onDiscard,
@@ -168,6 +172,7 @@ export const MailComposeFooter = ({
       />
       <div ref={footerRef} className="flex min-w-0 shrink-0 items-center gap-1 border-t px-3 py-2">
         {channelId && <TemplatePicker channelId={channelId} onPick={onTemplate} />}
+        {onEmailTemplate && <EmailTemplatePicker onPick={onEmailTemplate} />}
         <AttachButton files={files} />
         <Separator orientation="vertical" className="mx-1 h-4" />
         <ShortcutHint action={t('shortcut-send', 'to send')} />

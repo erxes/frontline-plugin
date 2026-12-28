@@ -328,8 +328,7 @@ Procedures replace the 337 GraphQL types.
 - [x] `ContactWidgetSection` (2 files). A customer's tickets are core's `relationTabs` (`ui/src/modules/tickets/TicketRelations.tsx`), and their conversations' events show on the customer's Activity tab (`CONVERSATION_EVENTS` in `api/src/core.ts`)
 - [x] `DashboardWidgetEmptyState` (2 files). Each tile's empty text, `Nothing` in `ui/src/modules/reports/Tile.tsx`
 - [x] `EditorMentionItem` (2 files). An internal note's `/` menu lists teammates (`ui/src/modules/inbox/slashItems.tsx`); the API reads the mentions from the note (`api/src/modules/inbox/html.ts`). (filed https://github.com/erxes/erxes/issues/10605)
-- [x] `EmailTemplate` (2 files) (filed https://github.com/erxes/erxes/issues/10652)
-  - note: no mail compose screen yet: `integrations.mail.compose` has no UI
+- [x] `EmailTemplate` (2 files). Core's own type, read by `ui/src/modules/inbox/EmailTemplatePicker.tsx` (the "A compose screen with core's email templates" row in DECISIONS.md)
 - [x] `FIELD_TYPES` (2 files). Ticket properties, core's `frontline.ticket` fields and `ui/src/modules/tickets/TicketProperties.tsx`
 - [x] `getHostContacts` (2 files). A customer's tickets are core's `relationTabs` (`ui/src/modules/tickets/TicketRelations.tsx`), and their conversations' events show on the customer's Activity tab (`CONVERSATION_EVENTS` in `api/src/core.ts`)
 - [x] `ICustomer` (2 files). erxes-ui's `ContactLink` with `contactQueries` (`ui/src/modules/inbox/ConversationHeader.tsx`, `ui/src/modules/calls/CallHistoryPage.tsx`)
@@ -359,8 +358,7 @@ Procedures replace the 337 GraphQL types.
 - [x] `DataExtensionCreateFields` (1 files). Ticket properties, core's `frontline.ticket` fields and `ui/src/modules/tickets/TicketProperties.tsx`
 - [x] `DataExtensionRecordSection` (1 files). Ticket properties, core's `frontline.ticket` fields and `ui/src/modules/tickets/TicketProperties.tsx`
 - [x] `DepartmentsInline` (1 files). Frontline teams, `useTeams` in `ui/src/modules/tickets/TicketLinks.tsx`
-- [x] `EmailTemplatePicker` (1 files) (filed https://github.com/erxes/erxes/issues/10652)
-  - note: no mail compose screen yet: `integrations.mail.compose` has no UI
+- [x] `EmailTemplatePicker` (1 files). `ui/src/modules/inbox/EmailTemplatePicker.tsx`, in `MailNew` (the "A compose screen with core's email templates" row in DECISIONS.md)
 - [x] `ExportFieldSelection` (1 files). (filed https://github.com/erxes/erxes/issues/10582)
 - [x] `FieldsInDetail` (1 files). Core's Fields tab on the conversation record type, `dataFields` in `ui/src/config.tsx`
 - [x] `FieldsInGroup` (1 files). Ticket properties, core's `frontline.ticket` fields and `ui/src/modules/tickets/TicketProperties.tsx`
@@ -413,8 +411,7 @@ Procedures replace the 337 GraphQL types.
 - [x] `useGetTags` (1 files). Frontline tags, `ui/src/modules/tickets/TicketLinks.tsx`
 - [x] `useMembersInlineContext` (1 files). erxes-ui's `MemberInline` with `memberQueries` (`ui/src/modules/surveys/SurveyRows.tsx`)
 - [x] `useRelationWidget` (1 files). Core's `relationTabs`, `ui/src/modules/tickets/TicketRelations.tsx`
-- [x] `useRenderEmailTemplate` (1 files) (filed https://github.com/erxes/erxes/issues/10652)
-  - note: no mail compose screen yet: `integrations.mail.compose` has no UI
+- [x] `useRenderEmailTemplate` (1 files). `ui/src/modules/inbox/emailTemplateHtml.ts` (the "A compose screen with core's email templates" row in DECISIONS.md)
 - [x] `useSystemFieldRules` (1 files). Ticket properties, core's `frontline.ticket` fields and `ui/src/modules/tickets/TicketProperties.tsx`, each naming the pipelines it shows on (the "Core's fields and field groups per pipeline, and ticket configs choosing a layout" row in DECISIONS.md)
 - [x] `useTags` (1 files). Frontline tags, `ui/src/modules/tickets/TicketLinks.tsx`
 - [x] `useTemplateRequirementOptions` (1 files). Core draws automation forms from `manifest.actions` and their `fields`, and triggers from `manifest.events` (`api/src/core.ts`)
