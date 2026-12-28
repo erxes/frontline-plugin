@@ -888,7 +888,7 @@ Procedures replace the 337 GraphQL types.
 - [x] query `discordGuilds` → `integrations.discord.channels`, its `servers` `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131`
 - [x] query `discordGuildChannels` → `integrations.discord.channels` `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131`
 - [x] query `discordBotChannels` → `integrations.discord.channels` `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131`
-- [x] query `discordConversationChannel` → `roomName` and `parentRoomName` on the conversation `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131`
+- [x] query `discordConversationChannel` → `conversations.get`, its `roomName` and `parentRoomName` `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131`
 - [x] query `discordConversationChannels` → `conversations.rooms`, and the `subject.roomId` filter `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131`
 - [x] query `discordConversationParticipants` `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131` (filed https://github.com/erxes/erxes/issues/10585)
 - [x] query `discordChannelMembers` `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131` (filed https://github.com/erxes/erxes/issues/10585)
