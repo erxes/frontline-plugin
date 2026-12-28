@@ -1,13 +1,19 @@
 import { enqueueJob } from '@erxes/plugin-sdk';
 import { ORPCError } from '@orpc/server';
-import { RouteBases, Routes } from 'discord-api-types/v10';
+import { MessageReferenceType, RouteBases, Routes } from 'discord-api-types/v10';
 import { z } from 'zod';
 import { JOBS } from '#/core.ts';
 import { reportSoon } from '../catalog.ts';
 import { PERMISSIONS } from '#/permissions.ts';
 import { writesWithCore } from '#/orpc.ts';
 import { attachedFile } from '#/modules/files.ts';
-import { AccountRefused, defineProvider } from '../provider.ts';
+import {
+  AccountRefused,
+  defineProvider,
+  type OutboundMessage,
+  sendInParts,
+  SendRejected,
+} from '../provider.ts';
 import { providerApi } from '../providerApi.ts';
 import { botText } from './botText.ts';
 import { Account, Into, intoChannel, saveAccount } from '../store.ts';
@@ -50,6 +56,43 @@ const why = (error: unknown) => (error instanceof Error ? error.message : 'Disco
 
 const botOf = async (token: string) => User.parse(await rest(token, Routes.user('@me')));
 
+/** A message to forward as Discord does, with the member's note (`inbox/forwards.ts`). */
+const Forwarded = z.object({
+  forward: z.object({ threadId: z.string(), messageId: z.string(), note: z.string() }),
+});
+
+/**
+ * Forwards the message, then sends the note as a message of its own, as Discord's app does: a
+ * forward carries no text. The reply is known by the forward's id.
+ */
+const sendForward = async (
+  token: string,
+  { threadId, parts }: OutboundMessage,
+  { note, ...from }: z.infer<typeof Forwarded>['forward'],
+) => {
+  const bodies = [
+    {
+      message_reference: {
+        type: MessageReferenceType.Forward,
+        channel_id: from.threadId,
+        message_id: from.messageId,
+      },
+    },
+    ...(note ? [{ content: note }] : []),
+  ];
+
+  const [first] = await sendInParts(
+    parts,
+    bodies,
+    async (body) =>
+      Sent.parse(await rest(token, Routes.channelMessages(threadId), { method: 'POST', body })).id,
+  );
+
+  if (!first) throw new SendRejected('Discord forwarded nothing');
+
+  return first;
+};
+
 /** A Discord bot: a conversation is one channel or thread it was added to. */
 export const discord = defineProvider({
   name: 'discord',
@@ -60,6 +103,10 @@ export const discord = defineProvider({
   // reply fails rather than goes without them. A quoted message that is gone sends the reply on
   // its own.
   send: async ({ row, secret }, message) => {
+    const { forward } = Forwarded.safeParse(message.providerData).data ?? {};
+
+    if (forward) return sendForward(secret.token, message, forward);
+
     const files = await Promise.all(
       message.attachments.map((file) => attachedFile(row.orgId, file)),
     );

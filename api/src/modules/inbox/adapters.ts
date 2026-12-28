@@ -73,6 +73,11 @@ export type Adapter = {
   ) => Promise<Typing | null>;
   /** Whether its customers see a survey message and vote on it, as the messenger's visitors do. */
   surveys?: boolean;
+  /**
+   * Its provider forwards a message between two threads of one account, named by
+   * `providerData.forward` (`forwards.ts`). Others get its text and files as a reply.
+   */
+  forwards?: boolean;
   /** Supports structured location and button replies. */
   structured?: boolean;
   /** Apply early receipts or record a final failure in the settlement transaction. */

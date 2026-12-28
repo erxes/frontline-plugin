@@ -12,12 +12,13 @@ import { useCopy } from '~/shared/hooks.ts';
 import type { Message } from './queries.ts';
 import { usePinMessage } from './changes.ts';
 import type { EmailComposeMode } from './EmailReplyCard.tsx';
+import { ForwardButton } from './ForwardButton.tsx';
 import { MessageBody } from './MessageContent.tsx';
 import { Reactions } from './Reactions.tsx';
 
 /**
- * Reply, copy, pin and edit, beside the bubble on hover or focus; a pinned message keeps its unpin
- * button in view. Reply shows where a reply can answer one message.
+ * Reply, copy, pin, forward and edit, beside the bubble on hover or focus; a pinned message keeps
+ * its unpin button in view. Reply shows where a reply can answer one message.
  */
 const MessageTools = ({
   message,
@@ -66,6 +67,7 @@ const MessageTools = ({
       >
         {pinned ? <IconPinnedOff /> : <IconPin />}
       </Button>
+      <ForwardButton message={message} />
       {message.canEdit && (
         <Button
           variant="ghost"

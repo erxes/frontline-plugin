@@ -90,11 +90,11 @@ const settle = (
   });
 
 /**
- * The reply's provider data without the parts sent so far, and null when nothing else is left.
- * A sent reply drops them, so the next reply never takes it for the message it answers, and an
- * edited one drops them, so Send again sends the edited text too.
+ * The reply's provider data without the parts sent so far and the message it forwards, and null
+ * when nothing else is left. A sent reply drops them, so the next reply never takes it for the
+ * message it answers, and an edited one drops them, so Send again sends the edited text too.
  */
-export const withoutParts = sql`nullif(${messages.providerData} - 'parts', '{}'::jsonb)`;
+export const withoutParts = sql`nullif(${messages.providerData} - 'parts' - 'forward', '{}'::jsonb)`;
 
 /** Keeps the provider's ids of the parts of the reply sent so far, for an attempt after this. */
 const recordParts = (orgId: string, messageId: string) => (sent: string[]) =>
