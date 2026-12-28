@@ -36,7 +36,7 @@ export const MAX_QUICK_REPLIES = 13;
  * has a picture, a title and its own buttons, and cards in a row go as one carousel; `buttons` go
  * under the message's text; `quick_replies` are choices the customer taps instead of typing, gone
  * once one is tapped; `form` is the form's title and each question's label with its answer, as
- * the visitor sent them; `poll` is a poll the customer posted, whose question is the message's
+ * the visitor sent them; `poll` is a poll the customer or the team posted, whose question is the message's
  * text, with each answer's votes so far.
  */
 export const MessageBlock = z.discriminatedUnion('kind', [

@@ -24,9 +24,9 @@ const filesNow = (had: StoredFile[], files: InboundFile[]) => {
 };
 
 /**
- * Changes a customer's message in the inbox as it changed at the provider. The conversation
- * neither reopens nor turns unread, and no agent or automation hears of it. A message the inbox
- * doesn't have, or one the team wrote, stays as it is. `changeOf` runs only for a message that
+ * Changes a message in the inbox as it changed at the provider: a customer's, or the votes on a
+ * poll the team sent. The conversation neither reopens nor turns unread, and no agent or
+ * automation hears of it. A message the inbox doesn't have stays as it is. `changeOf` runs only for a message that
  * can change, so it may ask the provider what the message is now; null changes nothing.
  */
 export const deliverChange = async (
@@ -37,11 +37,11 @@ export const deliverChange = async (
   const integrationId = await integrationOf(row);
   const kept = integrationId ? await keptMessage(row.orgId, integrationId, about) : undefined;
 
-  if (!kept?.customerId) return;
+  if (!kept) return;
 
   const change = await changeOf();
 
-  if (!change) return;
+  if (!change || (change.edited && !kept.customerId)) return;
 
   const { edited, blocks } = change;
 

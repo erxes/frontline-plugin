@@ -75,6 +75,8 @@ export type Adapter = {
   surveys?: boolean;
   /** Supports structured location and button replies. */
   structured?: boolean;
+  /** Takes a member's poll. */
+  polls?: boolean;
   /** Apply early receipts or record a final failure in the settlement transaction. */
   settled?: (tx: Tx, orgId: string, messageId: string, error?: unknown) => Promise<void>;
   /** Its conversations take internal notes only: a phone call has no thread to answer in. */

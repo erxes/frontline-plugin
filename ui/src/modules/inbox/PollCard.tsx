@@ -7,7 +7,7 @@ import type { Message } from './queries.ts';
 type Poll = Extract<Message['blocks'][number], { kind: 'poll' }>;
 
 /**
- * A poll the customer posted, under its question, which is the message's text: each answer with
+ * A poll the customer or the team posted, under its question, which is the message's text: each answer with
  * its votes, and whether voting is still open.
  */
 export const PollCard = ({ poll }: { poll: Poll }) => {

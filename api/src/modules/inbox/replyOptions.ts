@@ -35,13 +35,16 @@ export const replyOptions = (
   return { latitude, longitude, replyButtons };
 };
 
-/** A WhatsApp template goes out as Meta approved it, so its text never changes. */
-export const refuseSentTemplate = async (tx: Tx, messageId: string) => {
+/** A WhatsApp template goes out as Meta approved it, and a poll's question has votes on it. */
+export const refuseFixed = async (tx: Tx, messageId: string) => {
   const [sent] = await tx
-    .select({ providerData: messages.providerData })
+    .select({ providerData: messages.providerData, blocks: messages.blocks })
     .from(messages)
     .where(eq(messages.id, messageId));
 
   if (sent?.providerData?.template)
     throw new ORPCError('BAD_REQUEST', { message: 'A sent template cannot be edited' });
+
+  if (sent?.blocks.some((block) => block.kind === 'poll'))
+    throw new ORPCError('BAD_REQUEST', { message: 'A sent poll cannot be edited' });
 };

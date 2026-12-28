@@ -102,8 +102,11 @@ const answers = (small: number, large: number) => [
  * message channel, and `inbox` the organisation's one conversation with its messages, newest first.
  */
 const discordBot = async (orgId: string) => {
-  const calls = fakeProviders(({ url }) => {
+  const calls = fakeProviders(({ url, method }) => {
     if (url.hostname === 'cdn.discordapp.com') return new Response(FILE_BYTES);
+
+    if (method === 'POST' && url.pathname.endsWith('/dm-6/messages'))
+      return { id: 'p-1', channel_id: 'dm-6' };
 
     return url.pathname.endsWith('/messages/p-1')
       ? { ...direct, id: 'p-1', poll: poll([3, 1]) }
@@ -119,6 +122,7 @@ const discordBot = async (orgId: string) => {
 
   return {
     calls,
+    owner,
     dispatch: (t: string, d: Record<string, unknown>) =>
       gateways
         .find((gateway) => gateway.options.token === token)
@@ -242,6 +246,50 @@ describe('a Discord message that changes', () => {
       expect((await inbox()).messages).toMatchObject([
         { editedAt: null, blocks: [{ closed: true, answers: answers(4, 1) }] },
       ]);
+    });
+  });
+
+  it('sends a member’s poll and counts its votes', async () => {
+    const { calls, owner, dispatch, inbox } = await discordBot('org-arrive-ask');
+
+    dispatch('MESSAGE_CREATE', { ...direct, id: 'm-1', content: 'I need a tent' });
+    await soon(async () => {
+      expect((await inbox()).messages).toHaveLength(1);
+    });
+
+    const conversationId = (await inbox()).conversation?.id ?? '';
+    const ask = { conversationId, content: 'Which size fits?' };
+    const two = { answers: ['Small', 'Large'], hours: 72 as const };
+
+    // A note isn't sent, so it can't ask.
+    await expect(
+      owner.conversations.messages.create({ ...ask, poll: two, internal: true }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+
+    const sent = await owner.conversations.messages.create({ ...ask, poll: two });
+
+    await runQueued();
+    expect(calls.at(-1)?.body).toMatchObject({
+      payload_json: JSON.stringify({
+        poll: {
+          question: { text: 'Which size fits?' },
+          answers: [{ poll_media: { text: 'Small' } }, { poll_media: { text: 'Large' } }],
+          duration: 72,
+          allow_multiselect: false,
+        },
+        attachments: [],
+      }),
+    });
+    await expect(
+      owner.conversations.messages.update({ id: sent.id, content: 'Which colour?' }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+
+    dispatch('MESSAGE_POLL_VOTE_ADD', { user_id: 'user-6', answer_id: 1, message_id: 'p-1' });
+    await soon(async () => {
+      expect((await inbox()).messages[0]).toMatchObject({
+        content: 'Which size fits?',
+        blocks: [{ kind: 'poll', closed: false, answers: answers(3, 1) }],
+      });
     });
   });
 });

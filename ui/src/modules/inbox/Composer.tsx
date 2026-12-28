@@ -10,6 +10,7 @@ import { type Mode, ModeBar, Toolbar } from './ComposerBars.tsx';
 import { type Quote, useDraft } from './composerDraft.ts';
 import { cardLook, focusComposer, ReplyEditor } from './ComposerEditor.tsx';
 import { TemplateSuggestions, useTemplateSuggestions } from './TemplateSuggestions.tsx';
+import { PollComposer, usePollReply } from './PollComposer.tsx';
 import { WhatsAppComposer, useWhatsAppReply } from './WhatsAppComposer.tsx';
 import { useSendShortcut } from './useSendShortcut.ts';
 
@@ -80,6 +81,7 @@ const submitOf =
     draft,
     held,
     reply,
+    poll,
     renew,
   }: {
     conversation: Conversation;
@@ -87,6 +89,7 @@ const submitOf =
     draft: ReturnType<typeof useDraft>;
     held: boolean;
     reply: ReturnType<typeof useWhatsAppReply>;
+    poll: ReturnType<typeof usePollReply>;
     renew: () => void;
   }) =>
   (event?: SubmitEvent<HTMLFormElement>) => {
@@ -107,11 +110,13 @@ const submitOf =
         attachments,
         internal: note,
         ...reply.options,
+        poll: poll.poll,
         replyToId: note ? undefined : draft.replyToId,
       },
       {
         onSuccess: () => {
           if (reply.enabled) reply.change('text');
+          poll.setPoll(undefined);
         },
         onError: () => {
           draft.restore({ html, attachments, quote, note });
@@ -196,7 +201,13 @@ const useComposer = ({ conversation, send, comment }: ComposerProps) => {
     editorText(html),
   );
 
-  const held = empty || busy || Boolean(reply.error);
+  const poll = usePollReply(
+    !note && !comment && conversation.kind === 'discord',
+    attachments,
+    editorText(html),
+  );
+
+  const held = empty || busy || Boolean(reply.error ?? poll.error);
 
   const switchTab = (toNote: boolean) => {
     if (comment) comment.switchTab(toNote);
@@ -204,7 +215,7 @@ const useComposer = ({ conversation, send, comment }: ComposerProps) => {
     focusComposer();
   };
 
-  const submit = submitOf({ conversation, send, draft, held, reply, renew });
+  const submit = submitOf({ conversation, send, draft, held, reply, poll, renew });
 
   const shortcut = useSendShortcut({ send: submit });
 
@@ -235,6 +246,7 @@ const useComposer = ({ conversation, send, comment }: ComposerProps) => {
     files,
     busy,
     reply,
+    poll,
     held,
     switchTab,
     restart,
@@ -269,6 +281,7 @@ export const Composer = ({ conversation, send, comment }: ComposerProps) => {
     files,
     busy,
     reply,
+    poll,
     held,
     switchTab,
     restart,
@@ -302,6 +315,7 @@ export const Composer = ({ conversation, send, comment }: ComposerProps) => {
         <AgentDraftBar {...agentDraft} />
         {!note && draft.quote && <Quoted quote={draft.quote} onRemove={draft.unquote} />}
         {reply.enabled && <WhatsAppComposer reply={reply} conversationId={conversation.id} />}
+        {poll.enabled && <PollComposer reply={poll} />}
         <TemplateSuggestions {...suggestions} />
         <ReplyEditor
           // A new editor per mode names itself for it, and one after each send starts empty.

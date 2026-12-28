@@ -20,11 +20,12 @@ import {
 } from '../integrations/providers/metaPrivateReplyResult.ts';
 import { notifyMembers } from '../notify.ts';
 import { orderOf, PageInput } from '../paging.ts';
-import { refuseSentTemplate, ReplyOptions, replyOptions } from './replyOptions.ts';
+import { refuseFixed, ReplyOptions, replyOptions } from './replyOptions.ts';
 import { Content, Html, withAgentHtml, writtenText } from './html.ts';
 import { clearDraft } from './agentDrafts.ts';
 import { takeOver } from './assign.ts';
 import { mentionable } from './mentions.ts';
+import { NewPoll, pollBlock } from './polls.ts';
 import { messageColumns, postMessage, queueSend } from './post.ts';
 import { Reaction, reactionsOf } from './reactions.ts';
 import { withoutParts } from './send.ts';
@@ -144,6 +145,7 @@ const create = writes(PERMISSIONS.inboxView)
       mentionedUserIds: z.array(z.string()).max(50).default([]),
       replyToId: z.string().nullable().default(null),
       ...ReplyOptions.shape,
+      poll: NewPoll.optional(),
       mailTo: MailRecipientsInput.optional(),
       mailCc: MailRecipientsInput.optional(),
       mailBcc: MailRecipientsInput.optional(),
@@ -214,6 +216,7 @@ const create = writes(PERMISSIONS.inboxView)
       mentionedUserIds,
       replyToId: input.replyToId,
       providerData: options ?? mailData,
+      blocks: input.poll && [pollBlock(input.poll, { ...input, content: text.content })],
     });
 
     afterCommit(() =>
@@ -246,7 +249,7 @@ const update = writes(PERMISSIONS.inboxView)
 
     if (!message.internal) refuseSupport(member);
 
-    await refuseSentTemplate(tx, input.id);
+    await refuseFixed(tx, input.id);
 
     const [updated] = await tx
       .update(messages)

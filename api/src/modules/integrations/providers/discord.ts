@@ -1,13 +1,13 @@
 import { enqueueJob } from '@erxes/plugin-sdk';
 import { ORPCError } from '@orpc/server';
-import { RouteBases, Routes } from 'discord-api-types/v10';
+import { type RESTAPIPoll, RouteBases, Routes } from 'discord-api-types/v10';
 import { z } from 'zod';
 import { JOBS } from '#/core.ts';
 import { reportSoon } from '../catalog.ts';
 import { PERMISSIONS } from '#/permissions.ts';
 import { writesWithCore } from '#/orpc.ts';
 import { attachedFile } from '#/modules/files.ts';
-import { AccountRefused, defineProvider } from '../provider.ts';
+import { AccountRefused, defineProvider, type OutboundMessage } from '../provider.ts';
 import { providerApi } from '../providerApi.ts';
 import { botText } from './botText.ts';
 import { Account, Into, intoChannel, saveAccount } from '../store.ts';
@@ -50,6 +50,23 @@ const why = (error: unknown) => (error instanceof Error ? error.message : 'Disco
 
 const botOf = async (token: string) => User.parse(await rest(token, Routes.user('@me')));
 
+/** The poll a member sent, as Discord takes it; its question is the message's text. */
+const pollOf = ({ text, blocks }: OutboundMessage) => {
+  const poll = blocks.find((block) => block.kind === 'poll');
+
+  if (!poll) return null;
+
+  const left = poll.endsAt ? Date.parse(poll.endsAt) - Date.now() : 0;
+
+  return {
+    question: { text },
+    answers: poll.answers.map((answer) => ({ poll_media: { text: answer.text } })),
+    // Whole hours, at least one.
+    duration: Math.max(1, Math.round(left / (60 * 60 * 1000))),
+    allow_multiselect: poll.multiple,
+  } satisfies RESTAPIPoll;
+};
+
 /** A Discord bot: a conversation is one channel or thread it was added to. */
 export const discord = defineProvider({
   name: 'discord',
@@ -64,13 +81,14 @@ export const discord = defineProvider({
       message.attachments.map((file) => attachedFile(row.orgId, file)),
     );
 
+    const poll = pollOf(message);
     const body = new FormData();
 
     body.set(
       'payload_json',
       JSON.stringify({
         // Discord shows markdown, so a bot's answer goes as written.
-        content: botText(message, { markdown: true }),
+        ...(poll ? { poll } : { content: botText(message, { markdown: true }) }),
         attachments: files.map((file, id) => ({ id, filename: file.name })),
         ...(message.quotedId && {
           message_reference: { message_id: message.quotedId, fail_if_not_exists: false },

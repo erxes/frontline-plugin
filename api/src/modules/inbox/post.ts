@@ -84,6 +84,10 @@ export const postMessage = async (
     throw new ORPCError('BAD_REQUEST', {
       message: 'This conversation does not support locations or reply buttons.',
     });
+
+  if (written.blocks?.some((block) => block.kind === 'poll') && !adapter?.polls)
+    throw new ORPCError('BAD_REQUEST', { message: 'This conversation takes no polls' });
+
   const queued = !written.internal && Boolean(adapter?.send);
 
   const [message] = await tx

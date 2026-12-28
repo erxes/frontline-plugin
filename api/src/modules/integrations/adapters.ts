@@ -242,6 +242,6 @@ export const PROVIDER_ADAPTERS = [
   adapterOf('instagram', 'Instagram'),
   { ...adapterOf('whatsapp', 'WhatsApp'), structured: true, settled: afterSend },
   adapterOf('telegram', 'Telegram'),
-  adapterOf('discord', 'Discord'),
+  { ...adapterOf('discord', 'Discord'), polls: true },
   adapterOf('mail', 'Email'),
 ];
