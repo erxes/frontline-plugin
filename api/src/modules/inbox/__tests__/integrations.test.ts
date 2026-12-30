@@ -266,7 +266,16 @@ describe('integrations', () => {
       comments: 2,
       posts: 1,
       topPosts: [
-        { postId: 'post-1', comments: 1, replies: 1, commenters: 1, lastActivityAt: start },
+        {
+          postId: 'post-1',
+          comments: 1,
+          replies: 1,
+          commenters: 1,
+          lastActivityAt: start,
+          content: null,
+          reactions: null,
+          shares: null,
+        },
       ],
       days: [
         { day: '2026-03-01', conversations: 1, messages: 2, comments: 2 },

@@ -15,7 +15,7 @@ export type Cell =
   | number
   | { share: number | null }
   | { member: string | null }
-  | { postId: string; conversationId: string };
+  | { postId: string; conversationId: string; content: string | null };
 
 /**
  * What a report card counts, before it is drawn: counts by day per series, a count per row
@@ -29,7 +29,13 @@ export type Figures =
       config: Record<string, { label: string; color: string }>;
     }
   | { type: 'rows'; rows: BarRow[] }
-  | { type: 'table'; heads: [string, ...string[]]; rows: { key: string; cells: Cell[] }[] }
+  | {
+      type: 'table';
+      heads: [string, ...string[]];
+      rows: { key: string; cells: Cell[] }[];
+      /** More columns than half the page fits: they keep their widths and the card scrolls. */
+      wide?: true;
+    }
   | { type: 'heatmap'; cells: InferClientOutputs<Client>['reports']['calls']['hours'] };
 
 /** The visuals each kind of figures draws in, the first by default. */
@@ -66,7 +72,7 @@ export const useFiguresTable = (figures: Figures | undefined) => {
 
     if ('share' in cell) return percentText(cell.share);
 
-    if ('postId' in cell) return cell.postId;
+    if ('postId' in cell) return cell.content || cell.postId;
 
     const member = cell.member ? members.get(cell.member) : undefined;
 
@@ -202,6 +208,7 @@ export const FiguresView = ({
   return (
     <MiniTable
       heads={[lead, ...numbers]}
+      wide={figures.type === 'table' && figures.wide}
       rows={table.rows.map((row, index) => {
         const [first = '', ...rest] = row;
         const cells = figures.type === 'table' ? figures.rows[index]?.cells : undefined;

@@ -1,13 +1,29 @@
-import { and, count, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, type SQL, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import type { Tx } from '#/db/client.ts';
 import { PERMISSIONS } from '#/permissions.ts';
 import { conversations, integrations, messages } from '#/db/inbox.ts';
+import { metaPosts } from '#/db/meta.ts';
 import { compileFilter } from '../filter.ts';
 import { reads } from '#/orpc.ts';
 import { visibleIntegrations } from '../inbox/shownIn.ts';
 import { conversationFilter } from '../inbox/conversationFilter.ts';
 import { COMMENT_THREAD } from '../integrations/threads.ts';
 import { Count, countWhere, dayOf, everyDay, ReportInput, TOP, within } from './shared.ts';
+
+const TopPost = z.object({
+  postId: z.string(),
+  conversationId: z.string(),
+  /** Its text and what Meta counts on it, null until a job read it (`metaPostStats.ts`). */
+  content: z.string().nullable(),
+  reactions: Count.nullable(),
+  shares: Count.nullable(),
+  /** What customers wrote under it, and what members replied. */
+  comments: Count,
+  replies: Count,
+  commenters: Count,
+  lastActivityAt: z.date(),
+});
 
 const MetaReport = z.object({
   /** Messenger and Instagram direct conversations that started in the period. */
@@ -22,34 +38,51 @@ const MetaReport = z.object({
   comments: Count,
   posts: Count,
   /** The posts with the most comments in the period, and a thread under each to read it by. */
-  topPosts: z.array(
-    z.object({
-      postId: z.string(),
-      conversationId: z.string(),
-      /** What customers wrote under it, and what members replied. */
-      comments: Count,
-      replies: Count,
-      commenters: Count,
-      lastActivityAt: z.date(),
-    }),
-  ),
+  topPosts: z.array(TopPost),
   days: z.array(
     z.object({ day: z.string(), conversations: Count, messages: Count, comments: Count }),
   ),
 });
 
-const commentThread = sql`coalesce(${conversations.externalId} like ${`${COMMENT_THREAD}%`}, false)`;
+export const commentThread = sql`coalesce(${conversations.externalId} like ${`${COMMENT_THREAD}%`}, false)`;
 
 const direct = sql`not ${commentThread}`;
 
 /** The thread's post, the middle of its external id. */
-const postOf = sql`split_part(${conversations.externalId}, ':', 2)`;
+export const postOf = sql`split_part(${conversations.externalId}, ':', 2)`;
 
 /** A message from neither the customer nor a member: the bot's. */
 const fromBot = sql`${messages.customerId} is null and ${messages.userId} is null`;
 
 const sum = <Row>(rows: Row[], pick: (row: Row) => number) =>
   rows.reduce((total, row) => total + pick(row), 0);
+
+/** What the messages of a post's threads count to, and a thread to read the post by. */
+export const inboxCounts = {
+  conversationId: sql<string>`min(${conversations.id})`,
+  comments: countWhere(sql`${messages.customerId} is not null`),
+  replies: countWhere(sql`${messages.userId} is not null`),
+  commenters: sql<number>`count(distinct ${messages.customerId})`.mapWith(Number),
+  lastActivityAt: sql<Date>`max(${messages.createdAt})`.mapWith(messages.createdAt),
+};
+
+/** The posts with the most comments among the messages `written` keeps, with Meta's counts. */
+const topPostsOf = (tx: Tx, written: SQL | undefined) =>
+  tx
+    .select({
+      postId: sql<string>`${postOf}`,
+      ...inboxCounts,
+      content: metaPosts.content,
+      reactions: metaPosts.reactions,
+      shares: metaPosts.shares,
+    })
+    .from(messages)
+    .innerJoin(conversations, eq(conversations.id, messages.conversationId))
+    .leftJoin(metaPosts, eq(metaPosts.id, postOf))
+    .where(and(written, commentThread))
+    .groupBy(sql`1`, metaPosts.orgId, metaPosts.id)
+    .orderBy(desc(count()), sql`1`)
+    .limit(TOP);
 
 /**
  * The Facebook pages' and Instagram accounts' activity in the member's channels the card's filter
@@ -115,21 +148,7 @@ export const metaReport = reads(PERMISSIONS.inboxView)
       .innerJoin(conversations, eq(conversations.id, messages.conversationId))
       .where(and(written, commentThread));
 
-    const topPosts = await tx
-      .select({
-        postId: sql<string>`${postOf}`,
-        conversationId: sql<string>`min(${conversations.id})`,
-        comments: countWhere(sql`${messages.customerId} is not null`),
-        replies: countWhere(sql`${messages.userId} is not null`),
-        commenters: sql<number>`count(distinct ${messages.customerId})`.mapWith(Number),
-        lastActivityAt: sql<Date>`max(${messages.createdAt})`.mapWith(messages.createdAt),
-      })
-      .from(messages)
-      .innerJoin(conversations, eq(conversations.id, messages.conversationId))
-      .where(and(written, commentThread))
-      .groupBy(sql`1`)
-      .orderBy(desc(count()), sql`1`)
-      .limit(TOP);
+    const topPosts = await topPostsOf(tx, written);
 
     const openedOn = new Map(opened.map((row) => [row.day, row]));
     const wroteOn = new Map(wrote.map((row) => [row.day, row]));

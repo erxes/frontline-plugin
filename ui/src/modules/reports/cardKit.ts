@@ -51,8 +51,8 @@ export const pipelineOf = (filter: TConditionGroup | null) => {
     : null;
 };
 
-/** The lists whose filter a card's filter is: the inbox's, the tickets' or the calls'. */
-export type Records = 'conversations' | 'tickets' | 'calls';
+/** The lists whose filter a card's filter is: the inbox's, the tickets', the calls' or the posts'. */
+export type Records = 'conversations' | 'tickets' | 'calls' | 'posts';
 
 /** A translation key and its English text. */
 type Text = [key: string, text: string];
@@ -89,10 +89,10 @@ export type CardSpec = {
   | { draws: 'list'; Body?: never }
 );
 
-/** A card as written below; its page gives it its section, records and width. */
+/** A card as written below; its page gives it its section, width and, unless it has its own, records. */
 type Draft = CardSpec extends infer Spec
   ? Spec extends CardSpec
-    ? Omit<Spec, 'section' | 'records' | 'wide'>
+    ? Omit<Spec, 'section' | 'records' | 'wide'> & { records?: Records }
     : never
   : never;
 
@@ -103,7 +103,12 @@ export const cardsOf = (
   wide: CardSpec['draws'][],
   drafts: Draft[],
 ): CardSpec[] =>
-  drafts.map((draft) => ({ ...draft, section, records, wide: wide.includes(draft.draws) }));
+  drafts.map((draft) => ({
+    ...draft,
+    section,
+    records: draft.records ?? records,
+    wide: wide.includes(draft.draws),
+  }));
 
 /** A chart card's body from a report's query and the figures it draws of the report. */
 export const fromReport = <Data>(

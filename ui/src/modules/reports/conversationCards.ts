@@ -153,24 +153,36 @@ export const META_CARDS = cardsOf(
       draws: 'table',
       Body: fromReport(useMetaData, (report, { t, date }) => ({
         type: 'table',
+        wide: true,
         heads: [
           t('meta-post', 'Post'),
           t('meta-comments', 'Comments'),
           t('replies', 'Replies'),
           t('meta-commenters', 'Commenters'),
+          t('meta-reactions', 'Reactions'),
+          t('meta-shares', 'Shares'),
           t('last-activity', 'Last activity'),
         ],
         rows: report.topPosts.map((post) => ({
           key: post.postId,
           cells: [
-            { postId: post.postId, conversationId: post.conversationId },
+            { postId: post.postId, conversationId: post.conversationId, content: post.content },
             post.comments,
             post.replies,
             post.commenters,
+            post.reactions ?? '–',
+            post.shares ?? '–',
             date(post.lastActivityAt),
           ],
         })),
       })),
+    },
+    {
+      kind: 'meta-published',
+      title: ['meta-published', 'Posts published'],
+      empty: ['no-meta-published', 'No posts published in this period.'],
+      records: 'posts',
+      draws: 'list',
     },
     {
       kind: 'meta-list',

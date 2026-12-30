@@ -23,6 +23,7 @@ import { portalProcedures } from '#/modules/pipelines/portals.ts';
 import { statusProcedures } from '#/modules/pipelines/statuses.ts';
 import { callReport } from '#/modules/reports/calls.ts';
 import { conversationReport } from '#/modules/reports/conversations.ts';
+import { metaPostList } from '#/modules/reports/metaPosts.ts';
 import { metaReport } from '#/modules/reports/meta.ts';
 import { chartProcedures } from '#/modules/reports/charts.ts';
 import { ticketPropertyReport, ticketReport } from '#/modules/reports/tickets.ts';
@@ -40,6 +41,7 @@ import { metaBotProcedures } from '#/modules/integrations/providers/metaBots.ts'
 import { metaConnectProcedures } from '#/modules/integrations/providers/metaConnect.ts';
 import { permissions } from '#/modules/integrations/providers/metaPermissions.ts';
 import { metaPostProcedures } from '#/modules/integrations/providers/metaPosts.ts';
+import { refreshMetaPosts } from '#/modules/integrations/providers/metaPostStats.ts';
 import { privateReply } from '#/modules/integrations/providers/metaReplies.ts';
 import { whatsappProcedures } from '#/modules/integrations/providers/whatsapp/signup.ts';
 import { templateProcedures } from '#/modules/integrations/providers/whatsapp/templates.ts';
@@ -165,6 +167,8 @@ export const router = {
     conversations: conversationReport,
     calls: callReport,
     meta: metaReport,
+    metaPosts: metaPostList,
+    refreshMetaPosts,
     charts: chartProcedures,
   },
 };

@@ -12,14 +12,30 @@ import { useKindNames } from '~/shared/kinds.tsx';
 import { between, filtersOn } from '~/shared/listPath.ts';
 import { choicesQuery } from '~/shared/reference.ts';
 import { useReportDate } from './period.ts';
-import type { Records } from './cards.ts';
+import type { CardSpec, Records } from './cards.ts';
 
-/** A list row's cell: text, or a member or a customer, shown and downloaded by name. */
-export type Cell = string | { member: string | null } | { customer: string | null };
+/** A list row's cell: text, a number, a member or a customer by name, or a link. */
+export type Cell =
+  | string
+  | number
+  | { member: string | null }
+  | { customer: string | null }
+  | { url: string; label: string };
 
-type Line = { id: string; cells: Cell[] };
+type Line = {
+  id: string;
+  cells: Cell[];
+  /** The record the row opens when it isn't its own: a post's thread, or null for none. */
+  opens?: string | null;
+};
 
-export type Page = { lines: Line[]; nextCursor: string | null; totalCount?: number };
+export type Page = {
+  lines: Line[];
+  nextCursor: string | null;
+  totalCount?: number;
+  /** Of posts, when Meta's counts were last read, or null before the first time. */
+  synced?: Date | null;
+};
 
 /** How many rows a page of the card shows, and how many an export asks for at a time. */
 export const PAGE = 10;
@@ -28,21 +44,29 @@ export const PAGE = 10;
 export const RECORDS_KEY = ['frontline', 'report-list'];
 const EXPORT_PAGE = 50;
 
+/** The Facebook page's list keeps to Facebook and Instagram conversations. */
+const META_RULE: TConditionRule = {
+  path: 'subject.kind',
+  op: 'in',
+  value: ['facebook', 'facebook-post', 'instagram'],
+};
+
 /**
  * The list's filter: the card's, and the days of its period on the date the report counts by.
  * A conversation list shows every status and a ticket list archived tickets too, unless the
  * card's filter names them, as the report counts them all.
  */
 export const listFilter = (
-  records: Records,
+  { records, section }: Pick<CardSpec, 'records' | 'section'>,
   filter: TConditionGroup | null,
   range: { from: Date; to: Date },
-  base: TConditionRule[] = [],
 ) => {
-  const rules: TConditionGroup['rules'] = [
-    ...base,
-    ...between(records === 'calls' ? 'subject.startedAt' : 'subject.createdAt', range),
-  ];
+  const rules: TConditionGroup['rules'] = between(
+    records === 'calls' ? 'subject.startedAt' : 'subject.createdAt',
+    range,
+  );
+
+  if (records === 'conversations' && section === 'meta') rules.push(META_RULE);
 
   if (records === 'conversations' && !filtersOn(filter, 'subject.status'))
     rules.push({ path: 'subject.status', op: 'in', value: ['new', 'open', 'resolved'] });
@@ -58,10 +82,12 @@ export const listFilter = (
 /** The words a list's cells need. */
 export const useListLabels = () => {
   const { t } = useTranslation('frontline');
+  const date = useReportDate();
 
   return {
     t,
-    date: useReportDate(),
+    day: (value: Date) => date(value).slice(0, 'yyyy-MM-dd'.length),
+    date,
     kinds: useKindNames(),
     conversationStatuses: useStatusNames(),
     priorities: usePriorityNames(),
@@ -74,7 +100,21 @@ export const useListLabels = () => {
 type Labels = ReturnType<typeof useListLabels>;
 
 /** Each list: its record type, its columns and a page of rows, from the list procedure. */
-export const SOURCES = {
+export const SOURCES: Record<
+  Records,
+  {
+    contentType: string;
+    heads: (labels: Labels) => string[];
+    fetch: (
+      filter: string,
+      cursor: string | undefined,
+      limit: number,
+      labels: Labels,
+    ) => Promise<Page>;
+    /** More columns than the page fits: they keep their widths and the card scrolls. */
+    wide?: true;
+  }
+> = {
   conversations: {
     contentType: CONVERSATION_TYPE,
     heads: ({ t }: Labels) => [
@@ -155,19 +195,49 @@ export const SOURCES = {
         })),
       })),
   },
-} satisfies Record<
-  Records,
-  {
-    contentType: string;
-    heads: (labels: Labels) => string[];
-    fetch: (
-      filter: string,
-      cursor: string | undefined,
-      limit: number,
-      labels: Labels,
-    ) => Promise<Page>;
-  }
->;
+  posts: {
+    contentType: CONVERSATION_TYPE,
+    wide: true,
+    heads: ({ t }: Labels) => [
+      t('meta-post', 'Post'),
+      t('meta-posted', 'Posted'),
+      t('meta-comments', 'Comments'),
+      t('replies', 'Replies'),
+      t('meta-commenters', 'Commenters'),
+      t('meta-comments-there', 'Comments on Meta'),
+      t('meta-reactions', 'Reactions'),
+      t('meta-shares', 'Shares'),
+      t('last-activity', 'Last activity'),
+      t('link', 'Link'),
+    ],
+    fetch: (filter: string, cursor: string | undefined, limit: number, labels: Labels) =>
+      orpc.reports.metaPosts.call({ filter, cursor, limit }).then((page) => ({
+        ...page,
+        synced: page.posts.reduce<Date | null>(
+          (last, { syncedAt }) => (last && last > syncedAt ? last : syncedAt),
+          null,
+        ),
+        lines: page.posts.map((row) => ({
+          id: row.id,
+          opens: row.conversationId,
+          cells: [
+            row.content || row.id,
+            labels.day(row.createdAt),
+            row.comments,
+            row.replies,
+            row.commenters,
+            row.metaComments ?? '–',
+            row.reactions ?? '–',
+            row.shares ?? '–',
+            row.lastActivityAt ? labels.day(row.lastActivityAt) : '–',
+            row.permalink
+              ? { url: row.permalink, label: labels.t('open-facebook-post', 'Open post') }
+              : '–',
+          ],
+        })),
+      })),
+  },
+};
 
 /** The customer a cell names, if it names one. */
 const customerIdOf = (cell: Cell) =>
@@ -201,7 +271,9 @@ export const useExportRecords = (records: Records) => {
       );
 
       const text = (cell: Cell) => {
-        if (typeof cell === 'string') return cell;
+        if (typeof cell === 'string' || typeof cell === 'number') return String(cell);
+
+        if ('url' in cell) return cell.url;
 
         if ('member' in cell) return cell.member ? (members.get(cell.member) ?? cell.member) : '';
 

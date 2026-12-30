@@ -1,20 +1,29 @@
 import { IconChevronLeft, IconChevronRight } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
-import { Button, Skeleton, Table, useFormat, useOpenRecord } from 'erxes-ui';
+import { Button, cn, Skeleton, Table, useFormat, useOpenRecord } from 'erxes-ui';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { RetryButton } from '~/shared/List.tsx';
 import { MemberLine, useCustomer } from '~/shared/Person.tsx';
 import type { Records } from './cards.ts';
+import { CardTable } from './CardTable.tsx';
+import { PageLink } from './PostLine.tsx';
+import { PostSync } from './PostSync.tsx';
 import { type Cell, PAGE, RECORDS_KEY, type Page, SOURCES, useListLabels } from './records.ts';
 import { Nothing } from './Tile.tsx';
 
 /** The customer's name, else their email or phone, else "Visitor". */
 const CustomerName = ({ id }: { id: string | null }) => useCustomer(id).name;
 
-/** A row's cell: a member by their line, a customer by name, the rest as text. */
+/** A row's cell: a member by their line, a customer by name, a link by its icon, the rest as text. */
 const CellView = ({ cell }: { cell: Cell }): ReactNode => {
+  const format = useFormat();
+
   if (typeof cell === 'string') return cell;
+
+  if (typeof cell === 'number') return format.number(cell);
+
+  if ('url' in cell) return <PageLink {...cell} />;
 
   return 'member' in cell ? <MemberLine id={cell.member} /> : <CustomerName id={cell.customer} />;
 };
@@ -95,6 +104,33 @@ const Pager = ({
   );
 };
 
+/** A row's cells, the first of which opens the record, or a post's thread when it has one. */
+const LineRow = ({
+  line,
+  heads,
+  contentType,
+}: {
+  line: Page['lines'][number];
+  heads: string[];
+  contentType: string;
+}) => (
+  <Table.Row>
+    {line.cells.map((cell, index) => (
+      <Table.Cell key={heads[index]}>
+        <span className={cn('block truncate px-3', index > 0 && 'max-w-48')}>
+          {index === 0 && line.opens !== null ? (
+            <OpenButton contentType={contentType} id={line.opens ?? line.id}>
+              <CellView cell={cell} />
+            </OpenButton>
+          ) : (
+            <CellView cell={cell} />
+          )}
+        </span>
+      </Table.Cell>
+    ))}
+  </Table.Row>
+);
+
 /**
  * The records a card counts, `PAGE` at a time, newest first, with how many there are and
  * Previous and Next. A row's first cell opens its record in core's side panel.
@@ -137,14 +173,23 @@ export const CardRecords = ({
 
   if (!query.data) return <Skeleton className="h-48" />;
 
-  if (query.data.lines.length === 0 && cursors.length === 0) return <Nothing>{empty}</Nothing>;
+  const sync = records === 'posts' && <PostSync at={query.data.synced ?? null} />;
+
+  if (query.data.lines.length === 0 && cursors.length === 0)
+    return (
+      <>
+        {sync}
+        <Nothing>{empty}</Nothing>
+      </>
+    );
 
   const heads = source.heads(labels);
   const next = query.data.nextCursor;
 
   return (
     <div className="flex flex-col gap-2">
-      <Table>
+      {sync}
+      <CardTable wide={source.wide}>
         <Table.Header>
           <Table.Row>
             {heads.map((head) => (
@@ -154,24 +199,10 @@ export const CardRecords = ({
         </Table.Header>
         <Table.Body>
           {query.data.lines.map((line) => (
-            <Table.Row key={line.id}>
-              {line.cells.map((cell, index) => (
-                <Table.Cell key={heads[index]}>
-                  <span className="block max-w-48 truncate px-3">
-                    {index === 0 ? (
-                      <OpenButton contentType={source.contentType} id={line.id}>
-                        <CellView cell={cell} />
-                      </OpenButton>
-                    ) : (
-                      <CellView cell={cell} />
-                    )}
-                  </span>
-                </Table.Cell>
-              ))}
-            </Table.Row>
+            <LineRow key={line.id} line={line} heads={heads} contentType={source.contentType} />
           ))}
         </Table.Body>
-      </Table>
+      </CardTable>
       <Pager
         total={total}
         page={cursors.length + 1}

@@ -313,6 +313,15 @@ export const JOBS = {
     name: 'integrations.meta-files',
     retry: { attempts: 5, delay: 60, maxDelay: 1800 },
   },
+  /**
+   * Reads the posts pages and accounts published, and Meta's comment, reaction and share counts,
+   * for the Facebook and Instagram report: every night, and when a member asks.
+   */
+  metaPosts: {
+    name: 'integrations.meta-posts',
+    cron: '43 4 * * *',
+    retry: { attempts: 5, delay: 60, maxDelay: 1800 },
+  },
   /** Fills a linked customer's missing name and avatar from their provider. */
   customerPicture: {
     name: 'integrations.customer-picture',
