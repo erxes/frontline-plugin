@@ -1,13 +1,5 @@
 import { isDefinedError } from '@orpc/client';
 import { CATEGORY_ICON } from '~/shared/icons.ts';
-import {
-  IconAlignLeft,
-  IconBook,
-  IconCode,
-  IconFolderUp,
-  IconIcons,
-  IconLetterCase,
-} from '@tabler/icons-react';
 import { useMutation } from '@tanstack/react-query';
 import {
   IconPicker,
@@ -23,6 +15,7 @@ import { TextRow } from '~/shared/TextRow.tsx';
 import { ParentSelect, TopicSelect } from './CategoryTree.tsx';
 import { useTakenCode } from './TopicNew.tsx';
 import { useKbChange } from './useKnowledgeBase.ts';
+import { PanelError } from '~/shared/Panel.tsx';
 
 /** Where a new category sits; a null parent puts it at the top of the topic. */
 type Placement = { topicId: string; parentId: string | null };
@@ -45,13 +38,13 @@ const PlacementRows = ({
 
   return (
     <>
-      <PanelFormRow label={t('kb-topic', 'Topic')} icon={IconBook} required>
+      <PanelFormRow label={t('kb-topic', 'Topic')} required>
         <TopicSelect
           value={value.topicId}
           onChange={(topicId) => onChange({ topicId, parentId: null })}
         />
       </PanelFormRow>
-      <PanelFormRow label={t('kb-parent-category', 'Parent category')} icon={IconFolderUp}>
+      <PanelFormRow label={t('kb-parent-category', 'Parent category')}>
         <ParentSelect
           topicId={value.topicId}
           value={value.parentId}
@@ -63,7 +56,7 @@ const PlacementRows = ({
 };
 
 /**
- * A new category in core's side panel: icon, title, description, code, and where it sits. Nothing
+ * A new category in core's side panel: title, where it sits, icon, description and code. Nothing
  * saves until Save; CODE_TAKEN shows under the code.
  */
 export const CategoryNew = ({ defaults, onCreated, onCancel }: TRecordDraftProps) => {
@@ -104,7 +97,9 @@ export const CategoryNew = ({ defaults, onCreated, onCancel }: TRecordDraftProps
         saving={create.isPending}
         saveLabel={t('kb-create-category', 'Create category')}
       >
-        <PanelFormRow label={t('icon', 'Icon')} icon={IconIcons}>
+        <TextRow label={t('title', 'Title')} name="title" required />
+        <PlacementRows value={placement} onChange={setPlacement} />
+        <PanelFormRow label={t('icon', 'Icon')}>
           <IconPicker
             aria-label={t('icon', 'Icon')}
             value={icon ?? CATEGORY_ICON}
@@ -112,25 +107,10 @@ export const CategoryNew = ({ defaults, onCreated, onCancel }: TRecordDraftProps
             className="w-min"
           />
         </PanelFormRow>
-        <TextRow
-          label={t('title', 'Title')}
-          icon={IconLetterCase}
-          name="title"
-          required
-          placeholder={t('kb-enter-category-title', 'Enter category title')}
-        />
-        <TextRow
-          label={t('description', 'Description')}
-          icon={IconAlignLeft}
-          name="description"
-          multiline
-        />
-        <TextRow label={t('kb-code', 'Code')} icon={IconCode} name="code" error={takenCode} />
-        <PlacementRows value={placement} onChange={setPlacement} />
+        <TextRow label={t('description', 'Description')} name="description" multiline />
+        <TextRow label={t('kb-code', 'Code')} name="code" error={takenCode} />
         {create.error && !isDefinedError(create.error) && (
-          <p role="alert" className="text-xs text-destructive-text">
-            {create.error.message}
-          </p>
+          <PanelError bare>{create.error.message}</PanelError>
         )}
       </PanelFormLayout>
     </form>

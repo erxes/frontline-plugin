@@ -1,5 +1,4 @@
 import { isDefinedError, type ORPCError } from '@orpc/client';
-import { IconAlignLeft, IconCode, IconLanguage, IconLetterCase } from '@tabler/icons-react';
 import { useMutation } from '@tanstack/react-query';
 import { PanelFormLayout, PanelFormRow, type TRecordDraftProps, textOf } from 'erxes-ui';
 import { type SubmitEvent, useState } from 'react';
@@ -9,6 +8,7 @@ import { orpc } from '~/orpc.ts';
 import { TextRow } from '~/shared/TextRow.tsx';
 import { LanguageSelect } from './LanguageSelect.tsx';
 import { topicPath, useKbChange } from './useKnowledgeBase.ts';
+import { PanelError } from '~/shared/Panel.tsx';
 
 /** Why a topic or category save failed: CODE_TAKEN names the code another record has. */
 export const useTakenCode = (error: ORPCError<'CODE_TAKEN', { code: string }> | Error | null) => {
@@ -63,33 +63,19 @@ export const TopicNew = ({ onCancel }: TRecordDraftProps) => {
         saving={create.isPending}
         saveLabel={t('kb-create-topic', 'Create topic')}
       >
-        <TextRow
-          label={t('title', 'Title')}
-          icon={IconLetterCase}
-          name="title"
-          required
-          placeholder={t('kb-enter-topic-title', 'Enter topic title')}
-        />
-        <TextRow
-          label={t('description', 'Description')}
-          icon={IconAlignLeft}
-          name="description"
-          multiline
-        />
+        <TextRow label={t('title', 'Title')} name="title" required />
+        <TextRow label={t('description', 'Description')} name="description" multiline />
         <TextRow
           label={t('kb-code', 'Code')}
-          icon={IconCode}
           name="code"
           error={takenCode}
-          placeholder={t('kb-topic-code-help', 'Optional short code used in embeds and links.')}
+          hint={t('kb-topic-code-help', 'Optional short code used in embeds and links.')}
         />
-        <PanelFormRow label={t('language', 'Language')} icon={IconLanguage}>
+        <PanelFormRow label={t('language', 'Language')}>
           <LanguageSelect value={languageCode} onChange={setLanguageCode} />
         </PanelFormRow>
         {create.error && !isDefinedError(create.error) && (
-          <p role="alert" className="text-xs text-destructive-text">
-            {create.error.message}
-          </p>
+          <PanelError bare>{create.error.message}</PanelError>
         )}
       </PanelFormLayout>
     </form>

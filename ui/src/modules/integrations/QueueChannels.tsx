@@ -1,4 +1,3 @@
-import { IconArrowsSplit } from '@tabler/icons-react';
 import { PanelField, PanelSection, Select } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { useChannels } from '@/channels/useChannels.ts';
@@ -31,7 +30,7 @@ export const QueueChannels = ({
     );
 
   return (
-    <PanelSection title={t('queue-channels', 'Queue channels')} icon={IconArrowsSplit}>
+    <PanelSection title={t('queue-channels', 'Queue channels')}>
       {queues.map((queue) => (
         <PanelField key={queue.queue} label={queue.queue} cell={false}>
           <Select

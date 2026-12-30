@@ -1,31 +1,23 @@
-import {
-  IconCalendarPlus,
-  IconDots,
-  IconForms,
-  IconMessage,
-  IconTrash,
-  IconUser,
-} from '@tabler/icons-react';
+import { IconDots, IconForms, IconMessage, IconTrash } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Button,
   PanelField,
   PanelSection,
   Skeleton,
-  TextField,
   type TRecordSlotProps,
   useFormat,
+  TextField,
+  RecordLink,
 } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { orpc } from '~/orpc.ts';
-import { InfoRow, PanelSkeleton, PageLink, ReadOnly } from '~/shared/Panel.tsx';
+import { InfoRow, PanelSkeleton, PageLink, ReadOnly, PanelError } from '~/shared/Panel.tsx';
 import { ContactChip } from '~/shared/Person.tsx';
 import { ActionsMenu, useConfirmDelete } from '~/shared/Records.tsx';
 import { useAnswerText } from './answers.ts';
 import { DraftAttachment } from '~/shared/drafts.ts';
 import { type Attachment, FileList, FilePicker } from '~/shared/Files.tsx';
-import { FormInput } from './FormPreview.tsx';
-import { SELECT_TYPES } from './fieldTypes.ts';
 import {
   type FormField,
   formPath,
@@ -34,6 +26,9 @@ import {
   useFormChange,
   useFormFields,
 } from './useForms.ts';
+import { FormInput } from './FormPreview.tsx';
+import { SELECT_TYPES } from './fieldTypes.ts';
+import { FORM_TYPE } from '~/plugin.ts';
 
 const useSubmission = (id: string) =>
   useQuery(orpc.forms.submissions.get.queryOptions({ input: { id } }));
@@ -58,20 +53,36 @@ export const useDeleteSubmissions = () => {
   return { deleteSubmissions, isPending: remove.isPending };
 };
 
-/** The panel header's title: when it was sent. */
+/** When it was sent, which is what tells one submission from another. */
 export const SubmissionTitle = ({ contentId }: TRecordSlotProps) => {
   const { t } = useTranslation('frontline');
   const format = useFormat();
   const submission = useSubmission(contentId);
 
-  if (submission.isPending) return <Skeleton className="h-4 w-32" />;
+  if (submission.isPending) return <Skeleton className="h-5 w-40" />;
+
+  return submission.data
+    ? t('submission-of', 'Sent {{at}}', { at: format.dateTime(submission.data.createdAt) })
+    : submission.error?.message;
+};
+
+/** Under it: who sent it, and through which form. */
+export const SubmissionSubtitle = ({ contentId }: TRecordSlotProps) => {
+  const { data: submission } = useSubmission(contentId);
+  const { data: form } = useForm(submission?.formId ?? '');
+
+  if (!submission) return null;
 
   return (
-    <span className="truncate">
-      {submission.data
-        ? t('submission-of', 'Sent {{at}}', { at: format.dateTime(submission.data.createdAt) })
-        : submission.error?.message}
-    </span>
+    <>
+      {submission.customerId && <ContactChip contentId={submission.customerId} />}
+      {form && (
+        <RecordLink look="chip" record={{ contentType: FORM_TYPE, contentId: form.id }}>
+          <IconForms className="size-4 shrink-0" />
+          <span className="truncate">{form.name}</span>
+        </RecordLink>
+      )}
+    </>
   );
 };
 
@@ -174,7 +185,7 @@ const AnswerRow = ({ submission, field }: { submission: Submission; field: FormF
         <fieldset disabled={isPending} className="flex min-w-0 flex-col gap-1">
           <FormInput field={field} value={value} onChange={save} />
           {value !== undefined && (
-            <Button variant="ghost" size="sm" onClick={() => save(null)}>
+            <Button variant="ghost" className="self-start" onClick={() => save(null)}>
               {t('clear', 'Clear')}
             </Button>
           )}
@@ -222,14 +233,13 @@ const RemovedAnswers = ({
   return (
     <PanelSection title={t('submission-removed-fields', 'Removed fields')}>
       {removed.map(([fieldId, value], index) => (
-        <PanelField
+        <InfoRow
           key={fieldId}
           icon={IconMessage}
           label={t('submission-removed-field', 'Removed field {{n}}', { n: index + 1 })}
-          cell={false}
         >
-          <span className="px-2 text-xs">{answerText(value)}</span>
-        </PanelField>
+          {answerText(value)}
+        </InfoRow>
       ))}
     </PanelSection>
   );
@@ -237,25 +247,11 @@ const RemovedAnswers = ({
 
 const SubmissionFields = ({ submission }: { submission: Submission }) => {
   const { t } = useTranslation('frontline');
-  const format = useFormat();
   const form = useForm(submission.formId).data;
   const fields = useFormFields(submission.formId).data ?? [];
 
   return (
     <>
-      <PanelSection title={t('submission', 'Submission')}>
-        <PageLink
-          to={formPath(submission.formId, 'submissions')}
-          label={form?.name ?? '…'}
-          count={<IconForms className="size-4" />}
-        />
-        <PanelField icon={IconUser} label={t('customer', 'Customer')} cell={false}>
-          {submission.customerId && <ContactChip contentId={submission.customerId} />}
-        </PanelField>
-        <InfoRow icon={IconCalendarPlus} label={t('submitted-at', 'Sent at')}>
-          {format.dateTime(submission.createdAt)}
-        </InfoRow>
-      </PanelSection>
       <ReadOnly when={!form?.canManage}>
         <PanelSection title={t('submission-answers', 'Answers')}>
           {fields.map((field) => (
@@ -264,22 +260,24 @@ const SubmissionFields = ({ submission }: { submission: Submission }) => {
         </PanelSection>
       </ReadOnly>
       <RemovedAnswers submission={submission} fields={fields} />
+      <PanelSection title={t('form', 'Form')}>
+        <PageLink
+          to={formPath(submission.formId, 'submissions')}
+          label={t('all-submissions', 'All submissions')}
+          count={form?.submissionCount}
+        />
+      </PanelSection>
     </>
   );
 };
 
-/** The Detail tab: who sent it and when, and each answer. */
+/** The Detail tab: each answer, then the form's other submissions. */
 export const SubmissionDetail = ({ contentId }: TRecordSlotProps) => {
   const submission = useSubmission(contentId);
 
   if (submission.isPending) return <PanelSkeleton />;
 
-  if (submission.isError)
-    return (
-      <p role="alert" className="p-3 text-xs text-destructive-text">
-        {submission.error.message}
-      </p>
-    );
+  if (submission.isError) return <PanelError>{submission.error.message}</PanelError>;
 
   return <SubmissionFields submission={submission.data} />;
 };

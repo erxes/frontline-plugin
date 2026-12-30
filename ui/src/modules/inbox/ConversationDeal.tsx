@@ -2,7 +2,7 @@ import { pluginReadScope } from '@erxes/core-contract';
 import { orpc as core } from '@erxes/core-contract/client';
 import { IconBriefcase2 } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
-import { Button, IconTip, pluginJson, useCurrentRecord, useOpenRecord } from 'erxes-ui';
+import { Button, IconTip, pluginJson, useCurrentRecord, useOpenRecord, RecordLink } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { useConversationDraft } from './ConversationTickets.tsx';
@@ -18,7 +18,7 @@ const LinkedDeal = z.object({
 /** Sales owns the draft and visibility. Refetch when the draft becomes a saved deal. */
 export const ConversationDeal = ({ conversation }: { conversation: Conversation }) => {
   const { t } = useTranslation('frontline');
-  const { open, openNew, canOpen } = useOpenRecord();
+  const { openNew, canOpen } = useOpenRecord();
   const current = useCurrentRecord();
   const draft = useConversationDraft(conversation);
 
@@ -64,32 +64,33 @@ export const ConversationDeal = ({ conversation }: { conversation: Conversation 
   )
     return null;
 
-  const label = deal
-    ? t('open-deal', 'Open deal {{name}}', { name: deal.name })
-    : t('create-deal', 'Create deal');
+  if (deal)
+    return (
+      <RecordLink
+        record={{ contentType: DEAL, contentId: deal.id }}
+        title={deal.name}
+        look="chip"
+        className="shrink-0"
+      >
+        <IconBriefcase2 aria-hidden className="size-4 shrink-0" />
+        <span className="max-w-24 truncate">{deal.name}</span>
+      </RecordLink>
+    );
 
-  const activate = () => {
-    if (deal) return open({ contentType: DEAL, contentId: deal.id });
-
-    openNew(DEAL, draft.defaults());
-  };
+  const label = t('create-deal', 'Create deal');
 
   return (
     <IconTip label={label}>
       <Button
         className="shrink-0"
         size="sm"
-        variant={deal ? 'secondary' : 'outline'}
+        variant="outline"
         aria-label={label}
-        disabled={!deal && draft.isPending}
-        onClick={activate}
+        disabled={draft.isPending}
+        onClick={() => openNew(DEAL, draft.defaults())}
       >
         <IconBriefcase2 />
-        {deal ? (
-          <span className="max-w-24 truncate">{deal.name}</span>
-        ) : (
-          <span className="hidden @3xl:inline">{label}</span>
-        )}
+        <span className="hidden @3xl:inline">{label}</span>
       </Button>
     </IconTip>
   );

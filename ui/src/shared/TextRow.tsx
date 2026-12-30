@@ -1,15 +1,13 @@
-import type { Icon } from '@tabler/icons-react';
 import { Input, PanelFormRow, Textarea } from 'erxes-ui';
 import { type FocusEvent, type ReactNode, useId } from 'react';
 
 /**
  * A draft's text field in core's side panel: the row and the input the form reads by `name`,
  * a text box with `multiline`. The row's label names the input (`htmlFor`), so a click on the
- * label focuses it.
+ * label focuses it. A `placeholder` gives an example, never the label again.
  */
 export const TextRow = ({
   label,
-  icon,
   name,
   required,
   error,
@@ -22,7 +20,6 @@ export const TextRow = ({
   onBlur,
 }: {
   label: string;
-  icon: Icon;
   name: string;
   required?: boolean;
   error?: string;
@@ -52,19 +49,8 @@ export const TextRow = ({
   };
 
   return (
-    <PanelFormRow
-      label={label}
-      icon={icon}
-      required={required}
-      error={error}
-      hint={hint}
-      htmlFor={id}
-    >
-      {multiline ? (
-        <Textarea {...field} />
-      ) : (
-        <Input {...field} type={type} variant="bordered" text="sm" />
-      )}
+    <PanelFormRow label={label} required={required} error={error} hint={hint} htmlFor={id}>
+      {multiline ? <Textarea {...field} /> : <Input {...field} type={type} />}
     </PanelFormRow>
   );
 };

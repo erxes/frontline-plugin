@@ -28,7 +28,7 @@ import {
 } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { MemberLine } from '~/shared/Person.tsx';
+import { MemberChip } from '~/shared/Person.tsx';
 import { KB_TOPIC_TYPE } from '~/plugin.ts';
 import { CreateButton, ListEmpty, ListError } from '~/shared/List.tsx';
 import { DeleteButton, RowActions, SelectionBar, TextCell } from '~/shared/Records.tsx';
@@ -116,7 +116,7 @@ const useColumns = (): RecordTableColumnDef<Topic>[] => {
     )),
     column<Topic>('createdBy', t('created-by', 'Created by'), IconUser, 180, (topic) => (
       <RecordTableInlineCell>
-        <MemberLine id={topic.createdBy} />
+        <MemberChip id={topic.createdBy} />
       </RecordTableInlineCell>
     )),
     column<Topic>('createdAt', t('created-at', 'Created at'), IconCalendarPlus, 130, (topic) => (

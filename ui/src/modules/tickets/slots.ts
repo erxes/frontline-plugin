@@ -11,5 +11,7 @@ export {
 export {
   TicketActions as Actions,
   TicketDetail as Detail,
+  TicketSubtitle as Subtitle,
+  TicketSummary as Summary,
   TicketTitle as Title,
 } from './TicketPanel.tsx';

@@ -28,7 +28,7 @@ import type { Paging } from '~/shared/paging.ts';
 import { column as columnOf, DateCell, PagedRows } from '~/shared/Table.tsx';
 import { FormName, LastAnswer, StatusBadge, useFormActions } from './FormCells.tsx';
 import { FORM_STATUSES, type Form, formTags, useEditForm, useStatusNames } from './useForms.ts';
-import { MemberLine } from '~/shared/Person.tsx';
+import { MemberChip } from '~/shared/Person.tsx';
 import { TagBadges, TagsField } from '~/shared/Pickers.tsx';
 
 const RowMenu = ({ form }: { form: Form }) => {
@@ -75,7 +75,7 @@ const FormRow = ({ form }: { form: Form }) => {
         <LastAnswer form={form} />
       </span>
       <span className="hidden w-36 shrink-0 md:block">
-        <MemberLine id={form.createdBy} />
+        <MemberChip id={form.createdBy} />
       </span>
       <RowDate date={form.updatedAt} />
       <RowMenu form={form} />
@@ -175,7 +175,7 @@ const useColumns = (manage: boolean): RecordTableColumnDef<Form>[] => {
     )),
     column('createdBy', t('created-by', 'Created by'), IconUser, 200, (form) => (
       <RecordTableInlineCell>
-        <MemberLine id={form.createdBy} />
+        <MemberChip id={form.createdBy} />
       </RecordTableInlineCell>
     )),
     column('updatedAt', t('updated-at', 'Updated at'), IconCalendarUp, 140, (form) => (

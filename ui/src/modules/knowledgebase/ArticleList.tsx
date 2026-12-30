@@ -11,7 +11,7 @@ import {
   useArticleActions,
 } from './ArticleCells.tsx';
 import { ARTICLE_STATUSES, type Article, useStatusNames } from './useKnowledgeBase.ts';
-import { MemberLine } from '~/shared/Person.tsx';
+import { MemberChip } from '~/shared/Person.tsx';
 
 const RowMenu = ({ article }: { article: Article }) => {
   const { t } = useTranslation('frontline');
@@ -46,7 +46,7 @@ const ArticleRow = ({ article, topicId }: { article: Article; topicId: string })
       <CategoryPicker article={article} topicId={topicId} />
     </span>
     <span className="hidden w-36 shrink-0 @3xl:block">
-      <MemberLine id={article.createdBy} />
+      <MemberChip id={article.createdBy} />
     </span>
     <span className="hidden @xl:block">
       <RowDate date={article.updatedAt} />

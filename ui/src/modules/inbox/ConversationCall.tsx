@@ -1,6 +1,6 @@
-import { IconChevronRight, IconPhone } from '@tabler/icons-react';
+import { IconChevronRight } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
-import { Button, PanelSection, useFormat, useOpenRecord } from 'erxes-ui';
+import { PanelSection, useFormat, RecordLink } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { CALL_ICONS, CallPreview } from '@/calls/CallFields.tsx';
 import { RecordingPlayer } from '@/calls/RecordingPlayer.tsx';
@@ -32,7 +32,6 @@ const useConversationCall = (conversation: Conversation) => {
 export const CallCard = ({ conversation }: { conversation: Conversation }) => {
   const { t } = useTranslation('frontline');
   const format = useFormat();
-  const { open } = useOpenRecord();
   const call = useConversationCall(conversation);
 
   if (!call) return null;
@@ -54,14 +53,12 @@ export const CallCard = ({ conversation }: { conversation: Conversation }) => {
         </span>
         <span className="flex shrink-0 items-center gap-1">
           <CallBack callback={call} />
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => open({ contentType: CALL_TYPE, contentId: call.id })}
-          >
-            {t('open-call', 'Open the call')}
-            <IconChevronRight />
-          </Button>
+          <RecordLink record={{ contentType: CALL_TYPE, contentId: call.id }}>
+            <span className="inline-flex items-center gap-1 px-2 text-sm">
+              {t('open-call', 'Open the call')}
+              <IconChevronRight aria-hidden className="size-4" />
+            </span>
+          </RecordLink>
         </span>
       </div>
       {call.status === 'answered' && <RecordingPlayer call={call} />}
@@ -76,14 +73,13 @@ export const CallCard = ({ conversation }: { conversation: Conversation }) => {
 export const ConversationCallSection = ({ conversation }: { conversation: Conversation }) => {
   const { t } = useTranslation('frontline');
   const format = useFormat();
-  const { open } = useOpenRecord();
   const call = useConversationCall(conversation);
 
   if (!call) return null;
 
   return (
     <>
-      <PanelSection title={t('call', 'Call')} icon={IconPhone}>
+      <PanelSection title={t('call', 'Call')}>
         <InfoRow icon={CALL_ICONS.status} label={t('status', 'Status')}>
           <CallPreview direction={call.direction} status={call.status} />
         </InfoRow>
@@ -96,14 +92,10 @@ export const ConversationCallSection = ({ conversation }: { conversation: Conver
           </InfoRow>
         )}
         <RecordingPlayer call={call} />
-        <button
-          type="button"
-          onClick={() => open({ contentType: CALL_TYPE, contentId: call.id })}
-          className="flex h-8 w-full items-center justify-between rounded px-2 text-xs hover:bg-accent"
-        >
-          <span>{t('open-call', 'Open the call')}</span>
-          <IconChevronRight className="size-4 text-muted-foreground" />
-        </button>
+        <RecordLink record={{ contentType: CALL_TYPE, contentId: call.id }} look="row">
+          <span className="flex-1">{t('open-call', 'Open the call')}</span>
+          <IconChevronRight aria-hidden className="size-4 text-muted-foreground" />
+        </RecordLink>
       </PanelSection>
       <SharedCustomers call={call} />
     </>

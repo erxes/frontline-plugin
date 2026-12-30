@@ -177,7 +177,7 @@ test("a portal's customer files a ticket, and it goes public once the team shows
   // The team finds it waiting, and shows it.
   await page.goto(`/frontline/tickets?pipeline=${id}`);
   await filterBy(page, 'Show publicly', 'No');
-  await page.getByRole('button', { name: ticket, exact: true }).click();
+  await page.getByRole('link', { name: ticket, exact: true }).click();
   await panel.getByRole('switch', { name: 'Show publicly' }).click();
   await expect(panel.getByRole('switch', { name: 'Show publicly' })).toBeChecked();
   await expect.poll(async () => (await fetch(address)).text()).toContain(ticket);

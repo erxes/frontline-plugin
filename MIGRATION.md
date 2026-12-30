@@ -441,7 +441,7 @@ Procedures replace the 337 GraphQL types.
 - [x] mutation `channelRemoveMember` → `channels.removeMembers` `frontline_api/src/modules/channel/graphql/schemas/channel.ts:59`
 - [x] mutation `channelRemoveMembers` → `channels.removeMembers`, refused when it would leave no admin `frontline_api/src/modules/channel/graphql/schemas/channel.ts:59`
 - [x] mutation `channelUpdateMember` → `channels.setRole` `frontline_api/src/modules/channel/graphql/schemas/channel.ts:59`
-- [x] mutation `channelMoveResources` → each pipeline and template moves on its own panel (`ui/src/modules/pipelines/PipelinePanel.tsx`, `ui/src/modules/responseTemplates/ResponseTemplatePanel.tsx`) (decision) `frontline_api/src/modules/channel/graphql/schemas/channel.ts:59`
+- [x] mutation `channelMoveResources` → Move to channel in each pipeline's and template's menu (`ui/src/modules/pipelines/PipelinePanel.tsx`, `ui/src/modules/responseTemplates/ResponseTemplatePanel.tsx`) (decision) `frontline_api/src/modules/channel/graphql/schemas/channel.ts:59`
 
 ### Pages
 

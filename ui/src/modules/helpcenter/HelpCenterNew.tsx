@@ -1,4 +1,3 @@
-import { IconAlignLeft, IconBook, IconLetterCase } from '@tabler/icons-react';
 import { useMutation } from '@tanstack/react-query';
 import { PanelFormLayout, PanelFormRow, type TRecordDraftProps, textOf } from 'erxes-ui';
 import { type SubmitEvent, useState } from 'react';
@@ -8,6 +7,7 @@ import { orpc } from '~/orpc.ts';
 import { TextRow } from '~/shared/TextRow.tsx';
 import { PickerField } from '~/shared/Pickers.tsx';
 import { helpCenterPath, useHelpCenterChange, useTopicOptions } from './queries.ts';
+import { PanelError } from '~/shared/Panel.tsx';
 
 /**
  * A new help center in core's side panel: its title, description and topic. Once created it
@@ -47,9 +47,9 @@ export const HelpCenterNew = ({ onCancel }: TRecordDraftProps) => {
         saving={create.isPending}
         saveLabel={t('create-help-center', 'Create help center')}
       >
-        <TextRow label={t('title', 'Title')} icon={IconLetterCase} name="title" required />
-        <TextRow label={t('description', 'Description')} icon={IconAlignLeft} name="description" />
-        <PanelFormRow label={t('kb-topic', 'Knowledge base topic')} icon={IconBook}>
+        <TextRow label={t('title', 'Title')} name="title" required />
+        <TextRow label={t('description', 'Description')} name="description" />
+        <PanelFormRow label={t('kb-topic', 'Knowledge base topic')}>
           <PickerField
             label={t('kb-topic', 'Knowledge base topic')}
             placeholder={t('none', 'None')}
@@ -64,11 +64,7 @@ export const HelpCenterNew = ({ onCancel }: TRecordDraftProps) => {
             noneLabel={t('none', 'None')}
           />
         </PanelFormRow>
-        {create.error && (
-          <p role="alert" className="text-xs text-destructive-text">
-            {create.error.message}
-          </p>
-        )}
+        {create.error && <PanelError bare>{create.error.message}</PanelError>}
       </PanelFormLayout>
     </form>
   );

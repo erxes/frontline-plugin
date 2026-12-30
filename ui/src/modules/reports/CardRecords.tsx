@@ -1,10 +1,10 @@
 import { IconChevronLeft, IconChevronRight } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
-import { Button, Skeleton, Table, useFormat, useOpenRecord } from 'erxes-ui';
+import { Button, Skeleton, Table, useFormat, RecordLink } from 'erxes-ui';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { RetryButton } from '~/shared/List.tsx';
-import { MemberLine, useCustomer } from '~/shared/Person.tsx';
+import { useCustomer, MemberChip, ContactChip, MemberLine } from '~/shared/Person.tsx';
 import type { Records } from './cards.ts';
 import { type Cell, PAGE, RECORDS_KEY, type Page, SOURCES, useListLabels } from './records.ts';
 import { Nothing } from './Tile.tsx';
@@ -12,33 +12,23 @@ import { Nothing } from './Tile.tsx';
 /** The customer's name, else their email or phone, else "Visitor". */
 const CustomerName = ({ id }: { id: string | null }) => useCustomer(id).name;
 
-/** A row's cell: a member by their line, a customer by name, the rest as text. */
-const CellView = ({ cell }: { cell: Cell }): ReactNode => {
+/** A row's first cell, the text of the link to its record. */
+const LinkText = ({ cell }: { cell: Cell }): ReactNode => {
   if (typeof cell === 'string') return cell;
 
   return 'member' in cell ? <MemberLine id={cell.member} /> : <CustomerName id={cell.customer} />;
 };
 
-/** A row's first cell: it opens the record in core's side panel. */
-const OpenButton = ({
-  contentType,
-  id,
-  children,
-}: {
-  contentType: string;
-  id: string;
-  children: ReactNode;
-}) => {
-  const { open } = useOpenRecord();
+/** A row's other cells: a member or customer is a link to them, the rest is text. */
+const CellView = ({ cell }: { cell: Cell }): ReactNode => {
+  if (typeof cell === 'string') return cell;
 
-  return (
-    <button
-      type="button"
-      className="max-w-full truncate text-left hover:underline"
-      onClick={() => open({ contentType, contentId: id })}
-    >
-      {children}
-    </button>
+  if ('member' in cell) return <MemberChip id={cell.member} />;
+
+  return cell.customer ? (
+    <ContactChip contentId={cell.customer} />
+  ) : (
+    <CustomerName id={cell.customer} />
   );
 };
 
@@ -159,9 +149,9 @@ export const CardRecords = ({
                 <Table.Cell key={heads[index]}>
                   <span className="block max-w-48 truncate px-3">
                     {index === 0 ? (
-                      <OpenButton contentType={source.contentType} id={line.id}>
-                        <CellView cell={cell} />
-                      </OpenButton>
+                      <RecordLink record={{ contentType: source.contentType, contentId: line.id }}>
+                        <LinkText cell={cell} />
+                      </RecordLink>
                     ) : (
                       <CellView cell={cell} />
                     )}

@@ -11,6 +11,7 @@ import { useQuery } from '@tanstack/react-query';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { tagsOf } from '~/shared/reference.ts';
+import { useInForm } from './hooks.ts';
 
 /** A choice, with an optional `hint` shown muted beside it, such as what it already is. */
 type Option = { value: string; label: string; hint?: string };
@@ -29,8 +30,8 @@ const OptionRow = ({ label, hint }: Option) =>
 export const SEARCH_PAUSE_MS = 250;
 
 /**
- * A side panel value picked in place from `options`: one, or several with `multiple`. Its
- * trigger shows `display`, or `placeholder` while nothing is picked.
+ * A value picked in place from `options`, in a panel row or as a box in a form's: one, or
+ * several with `multiple`. Its trigger shows `display`, or `placeholder` while nothing is picked.
  */
 export const PickerField = ({
   label,
@@ -58,15 +59,15 @@ export const PickerField = ({
   onSearchChange?: (search: string) => void;
 }) => {
   const [open, setOpen] = useState(false);
+  const inForm = useInForm();
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <RecordTableInlineCell.Trigger variant="field" empty={value.length === 0}>
-        {value.length === 0 ? (
-          <span className="truncate text-foreground">{placeholder}</span>
-        ) : (
-          display
-        )}
+      <RecordTableInlineCell.Trigger
+        variant={inForm ? 'input' : 'field'}
+        empty={value.length === 0}
+      >
+        {value.length === 0 ? <span className="truncate">{placeholder}</span> : display}
       </RecordTableInlineCell.Trigger>
       <RecordTableInlineCell.Content>
         <EntityPicker
@@ -304,7 +305,7 @@ export const TagsField = ({
     <PickerField
       label={t('tags', 'Tags')}
       placeholder={t('no-tags', 'No tags')}
-      display={<Badges labels={value.map((id) => name.get(id) ?? '')} />}
+      display={<Badges labels={value.map((id) => name.get(id) ?? '')} max={3} />}
       options={rows.map((tag) => ({ value: tag.id, label: tag.name }))}
       loading={list.isPending}
       error={list.error}

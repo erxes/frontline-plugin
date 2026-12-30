@@ -1,4 +1,3 @@
-import { IconBrandFacebook, IconFiles } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { PanelFormRow } from 'erxes-ui';
 import { useState } from 'react';
@@ -58,7 +57,6 @@ const PageFields = ({ connectionId, channelId }: { connectionId: string; channel
   return (
     <PanelFormRow
       label={label}
-      icon={IconFiles}
       required
       hint={
         channelId
@@ -118,8 +116,8 @@ export const MetaFields = ({ channelId }: { channelId?: string }) => {
 
   if (connections.data && options.length === 0)
     return (
-      <PanelFormRow label={label} icon={IconBrandFacebook} hint={hint}>
-        <Link to={connections.data.settingsPath} className="text-sm underline">
+      <PanelFormRow label={label} hint={hint}>
+        <Link to={connections.data.settingsPath} className="underline">
           {t('facebook-connection-none', 'Connect Facebook in Settings › Integrations › Facebook')}
         </Link>
       </PanelFormRow>
@@ -127,12 +125,7 @@ export const MetaFields = ({ channelId }: { channelId?: string }) => {
 
   return (
     <>
-      <PanelFormRow
-        label={label}
-        icon={IconBrandFacebook}
-        required
-        hint={channelId ? undefined : hint}
-      >
+      <PanelFormRow label={label} required hint={channelId ? undefined : hint}>
         <PickerField
           label={label}
           display={options.find((option) => option.value === connectionId)?.label ?? connectionId}

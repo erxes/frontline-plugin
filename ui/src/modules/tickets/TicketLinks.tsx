@@ -1,32 +1,20 @@
-import { contactSearchQueries } from '@erxes/core-contract/client';
+import { contactQueries, contactSearchQueries } from '@erxes/core-contract/client';
 import {
   IconBuilding,
   IconBuildingStore,
   IconEye,
-  IconPencil,
   IconSitemap,
   IconTag,
-  IconUser,
   IconUserCircle,
-  IconUsers,
 } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
-import {
-  Button,
-  EntityPicker,
-  PanelField,
-  PanelSection,
-  Popover,
-  type TContactContentType,
-  useContactOptions,
-} from 'erxes-ui';
-import { useState } from 'react';
+import { ContactRelationInput, PanelField, PanelSection, type TContactKind } from 'erxes-ui';
+import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import { orpc } from '~/orpc.ts';
-import { MembersField } from '~/shared/MemberPicker.tsx';
-import { ContactChip } from '~/shared/Person.tsx';
-import { useDebounce } from 'use-debounce';
-import { PickerField, SEARCH_PAUSE_MS, TagBadges, TagsField } from '~/shared/Pickers.tsx';
+import { MembersField } from '~/shared/MembersField.tsx';
+import { ReadOnly } from '~/shared/Panel.tsx';
+import { PickerField, TagBadges, TagsField } from '~/shared/Pickers.tsx';
 import { tagsOf } from '~/shared/reference.ts';
 import { type Ticket, type TicketRow, type TicketRowActions, useEditTicket } from './queries.ts';
 
@@ -37,105 +25,30 @@ export const ticketTags = tagsOf('ticket');
 export const useTeams = (kind: 'department' | 'branch') =>
   useQuery(orpc.teams.list.queryOptions({ input: { kind } })).data ?? [];
 
-/** Who owns the ticket, who else works it, and who follows it, together. */
-export const TicketPeople = ({ ticket }: { ticket: Ticket }) => {
-  const { t } = useTranslation('frontline');
-  const edit = useEditTicket(ticket.id);
-
-  return (
-    <PanelSection title={t('people', 'People')}>
-      <PanelField icon={IconUser} label={t('assignee', 'Assignee')} cell={false}>
-        <MembersField
-          label={t('assignee', 'Assignee')}
-          value={ticket.assigneeId ? [ticket.assigneeId] : []}
-          onValueChange={([assigneeId]) => edit({ assigneeId: assigneeId ?? null })}
-          noneLabel={t('no-assignee', 'No assignee')}
-          single
-        />
-      </PanelField>
-      <PanelField icon={IconUsers} label={t('also-assigned', 'Also assigned')} cell={false}>
-        <MembersField
-          label={t('also-assigned', 'Also assigned')}
-          value={ticket.assignedMemberIds}
-          onValueChange={(assignedMemberIds) => edit({ assignedMemberIds })}
-        />
-      </PanelField>
-      <PanelField icon={IconEye} label={t('followers', 'Followers')} cell={false}>
-        <MembersField
-          label={t('followers', 'Followers')}
-          value={ticket.subscribedUserIds}
-          onValueChange={(subscribedUserIds) => edit({ subscribedUserIds })}
-        />
-      </PanelField>
-    </PanelSection>
-  );
-};
-
-/**
- * A customer or company of a ticket or its draft: core's link that opens it beside the page, and
- * a button that picks another from core's list.
- */
+/** A ticket's or its draft's one customer or company: a link to them, and what picks another. */
 export const ContactField = ({
-  contentType,
-  label,
+  kind,
   value,
   onChange,
+  readOnly = false,
 }: {
-  contentType: TContactContentType;
-  label: string;
+  kind: TContactKind;
   value: string | null;
   onChange: (id: string | null) => void;
+  readOnly?: boolean;
 }) => {
-  const { t } = useTranslation('frontline');
-  const [search, setSearch] = useState('');
-  const [open, setOpen] = useState(false);
-  const [asked] = useDebounce(search, SEARCH_PAUSE_MS);
-
-  const contacts = useContactOptions(
-    contactSearchQueries,
-    contentType === 'core:customer' ? 'customer' : 'company',
-    value ? [value] : [],
-    asked,
-  );
+  const scope = useId();
 
   return (
-    <span className="flex min-w-0 flex-1 items-center gap-1 px-2">
-      {value ? (
-        <ContactChip contentType={contentType} contentId={value} />
-      ) : (
-        <span className="truncate text-xs text-muted-foreground">{t('none', 'None')}</span>
-      )}
-      <Popover open={open} onOpenChange={setOpen}>
-        <Popover.Trigger
-          render={
-            <Button
-              variant="ghost"
-              size="icon"
-              className="ml-auto"
-              aria-label={t('change-field', 'Change {{field}}', { field: label })}
-            />
-          }
-        >
-          <IconPencil className="text-muted-foreground" />
-        </Popover.Trigger>
-        <Popover.Content align="end">
-          <EntityPicker
-            items={contacts.options}
-            itemKey={(option) => ({ id: option.value, label: option.label })}
-            value={value ? [value] : []}
-            onValueChange={([id]) => {
-              onChange(id ?? null);
-              setOpen(false);
-            }}
-            noneLabel={t('none', 'None')}
-            loading={contacts.loading}
-            error={contacts.error}
-            onSearchChange={setSearch}
-            searchPlaceholder={label}
-          />
-        </Popover.Content>
-      </Popover>
-    </span>
+    <ContactRelationInput
+      kind={kind}
+      value={value ? [value] : []}
+      multiple={false}
+      scope={`frontline-contact.${scope}`}
+      contacts={contactQueries}
+      contactSearch={contactSearchQueries}
+      onValueChange={readOnly ? undefined : ([id]) => onChange(id ?? null)}
+    />
   );
 };
 
@@ -148,18 +61,23 @@ export const TicketContacts = ({ ticket }: { ticket: Ticket }) => {
     <PanelSection title={t('contacts', 'Contacts')}>
       <PanelField icon={IconUserCircle} label={t('customer', 'Customer')} cell={false}>
         <ContactField
-          contentType="core:customer"
-          label={t('customer', 'Customer')}
+          kind="customer"
           value={ticket.customerId}
           onChange={(customerId) => edit({ customerId })}
+          readOnly={!ticket.canEdit}
         />
       </PanelField>
-      <PanelField icon={IconBuilding} label={t('company', 'Company')} cell={false}>
+      <PanelField
+        icon={IconBuilding}
+        label={t('company', 'Company')}
+        cell={false}
+        empty={!ticket.companyId}
+      >
         <ContactField
-          contentType="core:company"
-          label={t('company', 'Company')}
+          kind="company"
           value={ticket.companyId}
           onChange={(companyId) => edit({ companyId })}
+          readOnly={!ticket.canEdit}
         />
       </PanelField>
     </PanelSection>
@@ -210,34 +128,53 @@ export const TicketTagCell = ({ ticket, act }: { ticket: TicketRow; act: TicketR
     <TicketTags tagIds={ticket.tagIds} />
   );
 
-/** Its tags, branch and department. */
+/** Its tags, branch and department, and who follows it. */
 export const TicketLabels = ({ ticket }: { ticket: Ticket }) => {
   const { t } = useTranslation('frontline');
   const edit = useEditTicket(ticket.id);
 
   return (
     <PanelSection title={t('labels', 'Labels')}>
-      <PanelField icon={IconTag} label={t('tags', 'Tags')}>
-        <TagsField
-          tags={ticketTags}
-          value={ticket.tagIds}
-          onChange={(tagIds) => edit({ tagIds })}
-        />
-      </PanelField>
-      <PanelField icon={IconBuildingStore} label={t('branch', 'Branch')}>
-        <TeamField
-          kind="branch"
-          label={t('branch', 'Branch')}
-          value={ticket.branchId}
-          onChange={(branchId) => edit({ branchId })}
-        />
-      </PanelField>
-      <PanelField icon={IconSitemap} label={t('department', 'Department')}>
-        <TeamField
-          kind="department"
+      <ReadOnly when={!ticket.canEdit}>
+        <PanelField icon={IconTag} label={t('tags', 'Tags')}>
+          <TagsField
+            tags={ticketTags}
+            value={ticket.tagIds}
+            onChange={(tagIds) => edit({ tagIds })}
+          />
+        </PanelField>
+        <PanelField icon={IconBuildingStore} label={t('branch', 'Branch')} empty={!ticket.branchId}>
+          <TeamField
+            kind="branch"
+            label={t('branch', 'Branch')}
+            value={ticket.branchId}
+            onChange={(branchId) => edit({ branchId })}
+          />
+        </PanelField>
+        <PanelField
+          icon={IconSitemap}
           label={t('department', 'Department')}
-          value={ticket.departmentId}
-          onChange={(departmentId) => edit({ departmentId })}
+          empty={!ticket.departmentId}
+        >
+          <TeamField
+            kind="department"
+            label={t('department', 'Department')}
+            value={ticket.departmentId}
+            onChange={(departmentId) => edit({ departmentId })}
+          />
+        </PanelField>
+      </ReadOnly>
+      <PanelField
+        icon={IconEye}
+        label={t('followers', 'Followers')}
+        cell={false}
+        empty={ticket.subscribedUserIds.length === 0}
+      >
+        <MembersField
+          label={t('followers', 'Followers')}
+          value={ticket.subscribedUserIds}
+          onValueChange={(subscribedUserIds) => edit({ subscribedUserIds })}
+          readOnly={!ticket.canEdit}
         />
       </PanelField>
     </PanelSection>

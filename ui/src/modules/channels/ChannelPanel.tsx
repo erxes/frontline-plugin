@@ -1,46 +1,110 @@
 import {
   IconAlignLeft,
-  IconCalendarPlus,
   IconDots,
   IconIcons,
-  IconLetterCase,
   IconInbox,
-  IconPlugConnected,
   IconTicket,
   IconTrash,
-  IconUser,
 } from '@tabler/icons-react';
 import { useMutation } from '@tanstack/react-query';
-import { CHANNEL_ICON } from '~/shared/icons.ts';
 import {
+  Badge,
   Button,
   IconPicker,
   PanelField,
   PanelSection,
+  RecordNextStep,
   Skeleton,
   Spinner,
   TextField,
   type TRecordSlotProps,
-  useFormat,
+  useRecordPanel,
 } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { useChoices } from '@/tickets/queries.ts';
 import { orpc } from '~/orpc.ts';
-import { InfoRow, PageLink, ReadOnly } from '~/shared/Panel.tsx';
-import { ActionsMenu } from '~/shared/Records.tsx';
 import { channelPath } from '~/shared/channelScope.ts';
+import { CHANNEL_ICON } from '~/shared/icons.ts';
 import { channelTicketsPath } from '~/shared/listPath.ts';
+import {
+  InfoRow,
+  PageLink,
+  PanelError,
+  ReadOnly,
+  RecordMeta,
+  TitleField,
+} from '~/shared/Panel.tsx';
+import { ActionsMenu } from '~/shared/Records.tsx';
 import { useIntegrationCount } from './ChannelIntegrations.tsx';
 import { type Channel, useChannel, useChannelChange, useDeleteChannels } from './useChannels.ts';
-import { MemberChip } from '~/shared/Person.tsx';
 
-/** The panel header's title: the channel's name. */
+/** Saves one field of the channel at a time, refetching the lists after it. */
+const useEditChannel = () => {
+  const update = useMutation(orpc.channels.update.mutationOptions(useChannelChange()));
+
+  return (
+    channel: Channel,
+    fields: { name?: string; description?: string; icon?: string | null },
+  ) => update.mutate({ id: channel.id, name: channel.name, ...fields });
+};
+
+/** The channel's name, renamed in place by its admins. */
 export const ChannelTitle = ({ contentId }: TRecordSlotProps) => {
   const channel = useChannel(contentId);
+  const edit = useEditChannel();
 
-  if (channel.isPending) return <Skeleton className="h-4 w-32" />;
+  if (channel.isPending) return <Skeleton className="h-5 w-40" />;
 
-  return <span className="truncate">{channel.data?.name ?? channel.error?.message}</span>;
+  if (channel.isError) return channel.error.message;
+
+  return (
+    <TitleField
+      scope={`frontline-channel.${contentId}.name`}
+      value={channel.data.name}
+      canEdit={channel.data.canManage}
+      onSave={(name) => edit(channel.data, { name })}
+    />
+  );
+};
+
+/** Under the name: how many work the channel. */
+export const ChannelSubtitle = ({ contentId }: TRecordSlotProps) => {
+  const { t } = useTranslation('frontline');
+  const { data: channel } = useChannel(contentId);
+
+  if (!channel) return null;
+
+  return (
+    <Badge variant="secondary">
+      {t('member-count', {
+        defaultValue: '{{count}} members',
+        defaultValue_one: '{{count}} member',
+        count: channel.memberIds.length,
+      })}
+    </Badge>
+  );
+};
+
+/** Until the channel takes conversations in, the step its admins are missing. */
+export const ChannelSummary = ({ contentId }: TRecordSlotProps) => {
+  const { t } = useTranslation('frontline');
+  const { data: channel } = useChannel(contentId);
+  const integrations = useIntegrationCount(contentId);
+  const panel = useRecordPanel();
+
+  if (!channel?.canManage || integrations !== 0) return null;
+
+  return (
+    <RecordNextStep
+      text={t('no-channel-integrations', 'No conversations come into this channel yet.')}
+    >
+      {panel && (
+        <Button size="lg" onClick={() => panel.setTab('integrations')}>
+          {t('add-integration', 'Add integration')}
+        </Button>
+      )}
+    </RecordNextStep>
+  );
 };
 
 /** The header's menu, for the channel's admins: delete it. */
@@ -70,22 +134,9 @@ export const ChannelActions = ({ contentId }: TRecordSlotProps) => {
   );
 };
 
-/** Saves one field of the channel at a time, refetching the lists after it. */
-const useEditChannel = (channel: Channel) => {
-  const update = useMutation(orpc.channels.update.mutationOptions(useChannelChange()));
-
-  return (fields: { name?: string; description?: string; icon?: string | null }) =>
-    update.mutate({ id: channel.id, name: channel.name, ...fields });
-};
-
-/**
- * Where the channel's work lands: its conversations in the inbox and the tickets of its first
- * pipeline. Until it takes conversations in and turns them into tickets, the steps that are
- * left show instead, each leading to the tab that does it.
- */
+/** Where the channel's work lands: its conversations and the tickets of its first pipeline. */
 const ChannelWork = ({ channel }: { channel: Channel }) => {
   const { t } = useTranslation('frontline');
-  const integrations = useIntegrationCount(channel.id);
   const pipeline = useChoices().pipelines.find((one) => one.channelId === channel.id);
 
   return (
@@ -94,25 +145,21 @@ const ChannelWork = ({ channel }: { channel: Channel }) => {
         <PageLink
           to={channelPath(channel.id, 'inbox')}
           label={t('open-in-inbox', 'Open in inbox')}
-          count=""
         />
       </PanelField>
-      <PanelField icon={IconTicket} label={t('tickets', 'Tickets')} cell={false}>
-        {pipeline ? (
+      {pipeline ? (
+        <PanelField icon={IconTicket} label={t('tickets', 'Tickets')} cell={false}>
           <PageLink
             to={channelTicketsPath(pipeline.channelId, pipeline.id)}
             label={t('open-tickets', 'Open tickets')}
             count={pipeline.name}
           />
-        ) : (
-          <span className="px-2 text-xs text-muted-foreground">
+        </PanelField>
+      ) : (
+        <InfoRow icon={IconTicket} label={t('tickets', 'Tickets')}>
+          <span className="text-muted-foreground">
             {t('no-pipeline-short', 'No ticket pipeline yet')}
           </span>
-        )}
-      </PanelField>
-      {integrations === 0 && (
-        <InfoRow icon={IconPlugConnected} label={t('next-step', 'Next step')}>
-          {t('add-first-integration', 'Add a messenger or connect a page in the Integrations tab.')}
         </InfoRow>
       )}
     </PanelSection>
@@ -122,54 +169,38 @@ const ChannelWork = ({ channel }: { channel: Channel }) => {
 /** The channel's own fields, edited in place by its admins and read only for its other members. */
 const ChannelFields = ({ channel }: { channel: Channel }) => {
   const { t } = useTranslation('frontline');
-  const format = useFormat();
-  const edit = useEditChannel(channel);
-  const scope = `frontline-channel.${channel.id}`;
+  const edit = useEditChannel();
 
   return (
-    <PanelSection title={t('channel', 'Channel')}>
+    <PanelSection title={t('general', 'General')}>
       <ReadOnly when={!channel.canManage}>
-        <PanelField icon={IconLetterCase} label={t('name', 'Name')}>
+        <PanelField
+          icon={IconAlignLeft}
+          label={t('description', 'Description')}
+          empty={!channel.description}
+        >
           <TextField
-            scope={`${scope}.name`}
-            value={channel.name}
-            placeholder={t('name', 'Name')}
-            onSave={(name) => {
-              const next = name.trim();
-
-              if (next && next !== channel.name) edit({ name: next });
-            }}
-          />
-        </PanelField>
-        <PanelField icon={IconAlignLeft} label={t('description', 'Description')}>
-          <TextField
-            scope={`${scope}.description`}
+            scope={`frontline-channel.${channel.id}.description`}
             value={channel.description}
-            placeholder={t('description', 'Description')}
-            onSave={(description) => edit({ description: description.trim() })}
+            placeholder={t('add-description', 'Add a description')}
+            onSave={(description) => edit(channel, { description: description.trim() })}
           />
         </PanelField>
         <PanelField icon={IconIcons} label={t('icon', 'Icon')} cell={false}>
           <IconPicker
             aria-label={t('icon', 'Icon')}
             value={channel.icon ?? CHANNEL_ICON}
-            onValueChange={(icon) => edit({ icon })}
+            onValueChange={(icon) => edit(channel, { icon })}
             className="w-min"
           />
         </PanelField>
       </ReadOnly>
-      <InfoRow icon={IconUser} label={t('created-by', 'Created by')}>
-        <MemberChip id={channel.createdBy} />
-      </InfoRow>
-      <InfoRow icon={IconCalendarPlus} label={t('created-at', 'Created at')}>
-        {format.dateTime(channel.createdAt)}
-      </InfoRow>
     </PanelSection>
   );
 };
 
 /**
- * The Detail tab: the channel's fields, then where its work lands. Its integrations, pipelines,
+ * The Detail tab: where the channel's work lands, then its fields. Its integrations, pipelines,
  * members and templates are the panel's other tabs.
  */
 export const ChannelDetail = ({ contentId }: TRecordSlotProps) => {
@@ -177,18 +208,13 @@ export const ChannelDetail = ({ contentId }: TRecordSlotProps) => {
 
   if (channel.isPending) return <Spinner area="lg" />;
 
-  if (channel.isError) {
-    return (
-      <p role="alert" className="p-3 text-xs text-destructive-text">
-        {channel.error.message}
-      </p>
-    );
-  }
+  if (channel.isError) return <PanelError>{channel.error.message}</PanelError>;
 
   return (
     <>
-      <ChannelFields channel={channel.data} />
       <ChannelWork channel={channel.data} />
+      <ChannelFields channel={channel.data} />
+      <RecordMeta createdBy={channel.data.createdBy} createdAt={channel.data.createdAt} />
     </>
   );
 };

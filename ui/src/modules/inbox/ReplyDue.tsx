@@ -120,6 +120,20 @@ export const RowTitle = ({
   );
 };
 
+/** What the panel says of the customer's wait, and how urgent; null when nobody waits. */
+export const useReplyWait = (conversation: Conversation) => {
+  const now = useMinute(conversation.replyDueAt?.getTime());
+  const text = useReplyStateText();
+  const state = replyStateOf(conversation, now);
+
+  if (!state) return null;
+
+  return {
+    text: text(state, conversation, now),
+    tone: state === 'overdue' ? ('destructive' as const) : ('warning' as const),
+  };
+};
+
 /** The open conversation's wait in its header: how long until the reply is due, or how late. */
 export const ReplyDue = ({ conversation }: { conversation: Conversation }) => {
   const now = useMinute(conversation.replyDueAt?.getTime());

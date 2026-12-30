@@ -10,11 +10,11 @@ import {
   IconUserShield,
 } from '@tabler/icons-react';
 import { useMutation } from '@tanstack/react-query';
-import { PanelField, PanelSection, Spinner, Switch, type TRecordSlotProps } from 'erxes-ui';
+import { PanelField, PanelSection, Spinner, type TRecordSlotProps } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { orpc } from '~/orpc.ts';
-import { ReadOnly } from '~/shared/Panel.tsx';
-import { MembersField } from '~/shared/MemberPicker.tsx';
+import { SwitchRow } from '~/shared/Panel.tsx';
+import { MembersField } from '~/shared/MembersField.tsx';
 import { CustomerComments, PipelinePortals } from './PipelinePortals.tsx';
 import { PublicFields, PublicTickets } from './PipelinePublic.tsx';
 import { WithPipeline } from './PipelinePanel.tsx';
@@ -39,21 +39,22 @@ const PipelineAccess = ({ pipeline }: { pipeline: Pipeline }) => {
 
   return (
     <PanelSection title={t('pipeline', 'Pipeline')}>
-      <PanelField icon={IconLock} label={t('pipeline-private', 'Private to its members')}>
-        <Switch
-          aria-label={t('pipeline-private-of', '{{name}} is private', { name: pipeline.name })}
-          checked={isPrivate}
-          disabled={!pipeline.canManage}
-          onCheckedChange={(on) => edit({ visibility: on ? 'private' : 'public' })}
-          className="mx-2"
-        />
-      </PanelField>
+      <SwitchRow
+        icon={IconLock}
+        label={t('pipeline-private', 'Private to its members')}
+
+        aria-label={t('pipeline-private-of', '{{name}} is private', { name: pipeline.name })}
+        checked={isPrivate}
+        disabled={!pipeline.canManage}
+        onCheckedChange={(on) => edit({ visibility: on ? 'private' : 'public' })}
+      />
       {isPrivate && (
         <PanelField icon={IconEye} label={t('status-members', 'Who sees it')} cell={false}>
           <MembersField
             label={t('status-members-of', 'Who sees {{name}}', { name: pipeline.name })}
             value={pipeline.memberIds}
             onValueChange={(memberIds) => edit({ memberIds })}
+            readOnly={!pipeline.canManage}
           />
         </PanelField>
       )}
@@ -98,16 +99,17 @@ const VisibilityFields = ({ pipeline }: { pipeline: Pipeline }) => {
   return (
     <PanelSection title={t('ticket-visibility', 'Ticket visibility')}>
       {checks.map((check) => (
-        <PanelField key={check.field} icon={check.icon} label={check.label}>
-          <Switch
-            aria-label={check.hint}
-            title={check.hint}
-            checked={pipeline[check.field]}
-            disabled={!pipeline.canManage}
-            onCheckedChange={(on) => edit({ [check.field]: on })}
-            className="mx-2"
-          />
-        </PanelField>
+        <SwitchRow
+          key={check.field}
+          icon={check.icon}
+          label={check.label}
+
+          aria-label={check.hint}
+          title={check.hint}
+          checked={pipeline[check.field]}
+          disabled={!pipeline.canManage}
+          onCheckedChange={(on) => edit({ [check.field]: on })}
+        />
       ))}
       <PanelField
         icon={IconUserShield}
@@ -118,6 +120,7 @@ const VisibilityFields = ({ pipeline }: { pipeline: Pipeline }) => {
           label={t('sees-every-ticket', 'Sees every ticket')}
           value={pipeline.excludeCheckUserIds}
           onValueChange={(excludeCheckUserIds) => edit({ excludeCheckUserIds })}
+          readOnly={!pipeline.canManage}
         />
       </PanelField>
     </PanelSection>
@@ -136,21 +139,22 @@ const StatusRights = ({ status, disabled }: { status: Status; disabled: boolean 
 
   return (
     <PanelSection title={status.name}>
-      <PanelField icon={IconLock} label={t('status-private', 'Private to its members')}>
-        <Switch
-          aria-label={t('status-private-of', '{{name}} is private', { name: status.name })}
-          checked={isPrivate}
-          disabled={disabled}
-          onCheckedChange={(on) => save({ visibilityType: on ? 'private' : 'public' })}
-          className="mx-2"
-        />
-      </PanelField>
+      <SwitchRow
+        icon={IconLock}
+        label={t('status-private', 'Private to its members')}
+
+        aria-label={t('status-private-of', '{{name}} is private', { name: status.name })}
+        checked={isPrivate}
+        disabled={disabled}
+        onCheckedChange={(on) => save({ visibilityType: on ? 'private' : 'public' })}
+      />
       {isPrivate && (
         <PanelField icon={IconEye} label={t('status-members', 'Who sees it')} cell={false}>
           <MembersField
             label={t('status-members-of', 'Who sees {{name}}', { name: status.name })}
             value={status.memberIds}
             onValueChange={(memberIds) => save({ memberIds })}
+            readOnly={disabled}
           />
         </PanelField>
       )}
@@ -163,6 +167,7 @@ const StatusRights = ({ status, disabled }: { status: Status; disabled: boolean 
           label={t('status-editors-of', 'Who edits tickets in {{name}}', { name: status.name })}
           value={status.canEditMemberIds}
           onValueChange={(canEditMemberIds) => save({ canEditMemberIds })}
+          readOnly={disabled}
         />
       </PanelField>
       <PanelField
@@ -174,6 +179,7 @@ const StatusRights = ({ status, disabled }: { status: Status; disabled: boolean 
           label={t('status-movers-of', 'Who moves tickets in {{name}}', { name: status.name })}
           value={status.canMoveMemberIds}
           onValueChange={(canMoveMemberIds) => save({ canMoveMemberIds })}
+          readOnly={disabled}
         />
       </PanelField>
     </PanelSection>
@@ -193,18 +199,19 @@ const StatusesRights = ({ pipelineId, disabled }: { pipelineId: string; disabled
 /**
  * The pipeline's Permissions tab: who sees it, which customers file tickets in it, which tickets
  * its channel's members see, and per status who sees it, edits its tickets and moves them. Nobody
- * listed means every member of the channel. Only the channel's admins change it.
+ * listed means every member of the channel. Only the channel's admins change it; the names stay
+ * links for everyone.
  */
 export const PipelinePermissions = ({ contentId }: TRecordSlotProps) => (
   <WithPipeline id={contentId}>
     {(pipeline) => (
-      <ReadOnly when={!pipeline.canManage}>
+      <>
         <PipelineAccess pipeline={pipeline} />
         <PublicFields pipeline={pipeline} />
         <PipelinePortals pipeline={pipeline} />
         <VisibilityFields pipeline={pipeline} />
         <StatusesRights pipelineId={pipeline.id} disabled={!pipeline.canManage} />
-      </ReadOnly>
+      </>
     )}
   </WithPipeline>
 );

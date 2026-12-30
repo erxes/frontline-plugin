@@ -3,6 +3,7 @@ import { Button, NumberField, PanelField, PanelSection, TextField } from 'erxes-
 import { useTranslation } from 'react-i18next';
 import { ActionsMenu } from '~/shared/Records.tsx';
 import { type Pipeline, useEditPipeline } from './queries.ts';
+import { InfoRow, ReadOnly } from '~/shared/Panel.tsx';
 
 type Token = { token: string; label: string };
 
@@ -98,10 +99,7 @@ export const TicketFields = ({ pipeline }: { pipeline: Pipeline }) => {
 
   return (
     <PanelSection title={t('tickets', 'Tickets')}>
-      <fieldset
-        disabled={!pipeline.canManage}
-        className="contents [&_button:disabled]:cursor-default [&_button:disabled]:opacity-100"
-      >
+      <ReadOnly when={!pipeline.canManage}>
         <PanelField icon={IconHash} label={t('ticket-number', 'Ticket number')}>
           <FormatField
             scope={`${scope}.numberConfig`}
@@ -128,14 +126,14 @@ export const TicketFields = ({ pipeline }: { pipeline: Pipeline }) => {
             onSave={(nameConfig) => edit({ nameConfig })}
           />
         </PanelField>
-      </fieldset>
+      </ReadOnly>
       {pipeline.nameConfig && (
-        <p className="px-2 text-xs text-warning-text">
+        <p className="py-1 text-sm text-warning-text">
           {t('ticket-name-unused', 'This template is unused. Members enter the ticket name.')}
         </p>
       )}
-      <PanelField icon={IconEye} label={t('preview', 'Preview')} cell={false}>
-        <output aria-live="polite" className="truncate px-2 font-mono text-xs">
+      <InfoRow icon={IconEye} label={t('preview', 'Preview')}>
+        <output aria-live="polite" className="truncate font-mono">
           {preview ? (
             <>
               <span className="text-muted-foreground">{preview.prefix}</span>
@@ -147,7 +145,7 @@ export const TicketFields = ({ pipeline }: { pipeline: Pipeline }) => {
             </span>
           )}
         </output>
-      </PanelField>
+      </InfoRow>
     </PanelSection>
   );
 };

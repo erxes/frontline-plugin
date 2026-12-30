@@ -21,13 +21,19 @@ import {
   ViewBar,
 } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
-import { MemberLine } from '~/shared/Person.tsx';
+import { MemberChip } from '~/shared/Person.tsx';
 import { useParams } from 'react-router-dom';
 import { ChannelsHeader } from '@/channels/ChannelsHeader.tsx';
 import { type Channel, useChannel } from '@/channels/useChannels.ts';
 import { RESPONSE_TEMPLATE_TYPE } from '~/plugin.ts';
 import { CreateButton, ListEmpty } from '~/shared/List.tsx';
-import { DeleteButton, RowActions, SelectionBar, TextCell } from '~/shared/Records.tsx';
+import {
+  DeleteButton,
+  RowActions,
+  SelectionBar,
+  TextCell,
+  RecordNameCell,
+} from '~/shared/Records.tsx';
 import { column as columnOf, DateCell, PagedRows } from '~/shared/Table.tsx';
 import {
   type ResponseTemplate,
@@ -36,23 +42,6 @@ import {
 } from './useResponseTemplates.ts';
 
 const column = columnOf<ResponseTemplate>;
-
-/** The name opens the template in core's side panel, as a customer's name does. */
-const NameCell = ({ template }: { template: ResponseTemplate }) => {
-  const { open } = useOpenRecord();
-
-  return (
-    <RecordTableInlineCell>
-      <Button
-        variant="ghost"
-        className="w-full justify-start"
-        onClick={() => open({ contentType: RESPONSE_TEMPLATE_TYPE, contentId: template.id })}
-      >
-        {template.name}
-      </Button>
-    </RecordTableInlineCell>
-  );
-};
 
 const MoreCell = ({ template }: { template: ResponseTemplate }) => {
   const { t } = useTranslation('frontline');
@@ -90,14 +79,16 @@ const useColumns = (canManage: boolean): RecordTableColumnDef<ResponseTemplate>[
   return [
     ...(canManage ? manage : []),
     column('name', t('name', 'Name'), IconLetterCase, 240, (template) => (
-      <NameCell template={template} />
+      <RecordNameCell record={{ contentType: RESPONSE_TEMPLATE_TYPE, contentId: template.id }}>
+        {template.name}
+      </RecordNameCell>
     )),
     column('content', t('content', 'Content'), IconAlignLeft, 320, (template) => (
       <TextCell value={editorText(template.content)} />
     )),
     column('createdBy', t('created-by', 'Created by'), IconUser, 180, (template) => (
       <RecordTableInlineCell>
-        <MemberLine id={template.createdBy} />
+        <MemberChip id={template.createdBy} />
       </RecordTableInlineCell>
     )),
     column('createdAt', t('created-at', 'Created at'), IconCalendarPlus, 130, (template) => (

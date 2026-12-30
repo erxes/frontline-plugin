@@ -9,6 +9,7 @@ import {
   pick,
   pluginApi,
   recordPanel,
+  recordTitle,
   recordPath,
   type Rpc,
   test,
@@ -69,14 +70,14 @@ test('channel account health opens for account viewers only', async ({
   const name = `Account health for ${phone}`;
 
   await page.goto(path);
-  const health = page.getByRole('button', { name });
+  const health = page.getByRole('link', { name });
   await expectAccessible(page, health);
   await health.click();
   await expectAccessible(page, recordPanel(page).getByText('Checked at'));
 
   await viewer.page.goto(path);
-  await expect(viewer.page.getByRole('button', { name: new RegExp(phone) })).toBeVisible();
-  await expect(viewer.page.getByRole('button', { name })).toBeHidden();
+  await expect(viewer.page.getByRole('link', { name: new RegExp(phone) })).toBeVisible();
+  await expect(viewer.page.getByRole('link', { name })).toBeHidden();
   await expect(viewer.page.getByText('Active', { exact: true })).toBeHidden();
 });
 
@@ -187,7 +188,7 @@ test("a ticket's draft, the ticket it saves and its activity", async ({ page, ap
   await panel.getByLabel('Name').fill(name);
   await expectAccessible(page, panel.getByLabel('Name'));
   await panel.getByRole('button', { name: 'Create ticket' }).click();
-  await expectAccessible(page, panel.getByRole('button', { name: `Name ${name}` }));
+  await expectAccessible(page, recordTitle(panel, name));
   await panel.getByRole('tab', { name: 'Activity' }).click();
   await expectAccessible(page, panel.getByText(`Created ${name} in New`));
 });
@@ -244,17 +245,21 @@ test('tickets in the list, the board and the table', async ({ page, api, request
   await page.goto(`/frontline/tickets?pipeline=${pipeline.id}`);
 
   // The row's name: its pickers' screen-reader names hold it too.
-  const row = page.getByRole('region', { name: 'New' }).getByRole('button', {
+  const row = page.getByRole('region', { name: 'New' }).getByRole('link', {
     name: new RegExp(`^\\S*\\s?${name}$`),
   });
 
   await expectAccessible(page, row);
 
-  for (const display of ['Board', 'Table']) {
+  // A card of the board is dragged by its name; in the table it is a link, as in the list.
+  for (const [display, role] of [
+    ['Board', 'button'],
+    ['Table', 'link'],
+  ] as const) {
     await page.getByRole('button', { name: 'Display' }).click();
     await page.getByRole('button', { name: display, exact: true }).click();
     await page.keyboard.press('Escape');
-    await expectAccessible(page, page.getByRole('button', { name, exact: true }));
+    await expectAccessible(page, page.getByRole(role, { name, exact: true }));
   }
 });
 

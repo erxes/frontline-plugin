@@ -1,4 +1,4 @@
-import { IconBrandWhatsapp, IconBuilding, IconKey, IconPhone } from '@tabler/icons-react';
+import { IconBrandWhatsapp, IconKey } from '@tabler/icons-react';
 import { useMutation } from '@tanstack/react-query';
 import {
   Button,
@@ -18,6 +18,7 @@ import { ChannelRow, useNewRecordChannel } from '~/shared/ChannelSelect.tsx';
 import { integrationPage } from './keys.ts';
 import { useSignup } from './useSignup.ts';
 import { TokenForm } from './WhatsAppToken.tsx';
+import { PanelError } from '~/shared/Panel.tsx';
 
 const api = orpc.integrations.whatsapp;
 
@@ -37,12 +38,12 @@ const NumberFields = ({
 
   return (
     <>
-      <PanelFormRow label={t('wa-business', 'Business account')} icon={IconBuilding}>
+      <PanelFormRow label={t('wa-business', 'Business account')}>
         <span className="text-sm">
           {pending.businessName} · {pending.wabaId}
         </span>
       </PanelFormRow>
-      <PanelFormRow required label={t('wa-number', 'WhatsApp number')} icon={IconPhone}>
+      <PanelFormRow required label={t('wa-number', 'WhatsApp number')}>
         <Select
           value={selected}
           onValueChange={(value) => typeof value === 'string' && onChange(value)}
@@ -60,7 +61,7 @@ const NumberFields = ({
         </Select>
       </PanelFormRow>
       {phone && (
-        <PanelFormRow label={t('wa-phone-status', 'Number status')} icon={IconPhone}>
+        <PanelFormRow label={t('wa-phone-status', 'Number status')}>
           <span className="text-sm">
             {phone.status} · {phone.id}
           </span>
@@ -70,7 +71,6 @@ const NumberFields = ({
         <PanelFormRow
           required
           label={t('wa-pin', 'Registration PIN')}
-          icon={IconKey}
           hint={t(
             'wa-pin-hint',
             'Enter this number’s six-digit PIN. If it has none, choose one and keep it safe. We never save it.',
@@ -256,11 +256,7 @@ export const WhatsAppNew = ({ defaults, onCancel, onCreated }: TRecordDraftProps
             missing={t('wa-channel', 'Create a channel to receive messages.')}
           />
         )}
-        {connect.error && (
-          <p role="alert" className="text-xs text-destructive-text">
-            {connect.error.message}
-          </p>
-        )}
+        {connect.error && <PanelError bare>{connect.error.message}</PanelError>}
       </PanelFormLayout>
     </form>
   );

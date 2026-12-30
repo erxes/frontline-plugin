@@ -30,7 +30,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { FORMS_PATH } from '@/forms/useForms.ts';
-import { MemberLine, MemberAvatars } from '~/shared/Person.tsx';
+import { MemberAvatars, MemberChip } from '~/shared/Person.tsx';
 import { CHANNEL_TYPE } from '~/plugin.ts';
 import { channelPath, channelSettingsPath } from '~/shared/channelScope.ts';
 import { channelRule, listPath } from '~/shared/listPath.ts';
@@ -152,7 +152,7 @@ const useColumns = (): RecordTableColumnDef<Channel>[] => {
     )),
     column('createdBy', t('created-by', 'Created by'), IconUser, 180, (channel) => (
       <RecordTableInlineCell>
-        <MemberLine id={channel.createdBy} />
+        <MemberChip id={channel.createdBy} />
       </RecordTableInlineCell>
     )),
     column('createdAt', t('created-at', 'Created at'), IconCalendarPlus, 130, (channel) => (

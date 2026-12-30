@@ -96,12 +96,7 @@ const MergeButton = ({ lead, matchId }: { lead: Lead; matchId: string }) => {
   const merge = useMerge(lead, matchId);
 
   return (
-    <Button
-      variant="outline"
-      size="sm"
-      disabled={merge.isPending}
-      onClick={() => void merge.start()}
-    >
+    <Button variant="outline" disabled={merge.isPending} onClick={() => void merge.start()}>
       <IconArrowMerge />
       {t('merge', 'Merge')}
     </Button>
@@ -116,7 +111,7 @@ const Match = ({ conversation, lead }: { conversation: Conversation; lead: Lead 
   if (!match) return null;
 
   return (
-    <Alert className="mx-2 w-auto">
+    <Alert>
       <IconArrowMerge />
       <Alert.Title>
         {conversation.takenEmail

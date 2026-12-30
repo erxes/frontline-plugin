@@ -37,7 +37,7 @@ import {
   surveyPath,
   useStatusNames,
 } from './useSurveys.ts';
-import { MemberLine } from '~/shared/Person.tsx';
+import { MemberChip } from '~/shared/Person.tsx';
 
 const RowMenu = ({ survey }: { survey: Survey }) => {
   const { t } = useTranslation('frontline');
@@ -114,7 +114,7 @@ const SurveyRow = ({ survey }: { survey: ListedSurvey }) => {
         <ChannelLabel id={survey.channelId} />
       </span>
       <span className="hidden w-36 shrink-0 @5xl:block">
-        <MemberLine id={survey.createdBy} />
+        <MemberChip id={survey.createdBy} />
       </span>
       <span className="hidden @3xl:block">
         <RowDate date={survey.updatedAt} />
@@ -214,7 +214,7 @@ const useColumns = (manage: boolean): RecordTableColumnDef<Survey>[] => {
     )),
     column('createdBy', t('created-by', 'Created by'), IconUser, 200, (survey) => (
       <RecordTableInlineCell>
-        <MemberLine id={survey.createdBy} />
+        <MemberChip id={survey.createdBy} />
       </RecordTableInlineCell>
     )),
     column('updatedAt', t('updated-at', 'Updated at'), IconCalendarUp, 140, (survey) => (

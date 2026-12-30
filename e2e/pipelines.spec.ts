@@ -1,4 +1,4 @@
-import type { APIRequestContext, Page } from '@playwright/test';
+import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { z } from 'zod';
 import {
   confirmDelete,
@@ -6,27 +6,34 @@ import {
   expect,
   Id,
   moveByKeys,
+  pick,
   pluginApi,
   recordPanel,
   recordPath,
+  recordTitle,
   test,
   unique,
 } from './fixtures.ts';
 import { createPipeline, openChannelPipelines } from './pipelines.ts';
 
 /**
- * Opens a panel field's in-place editor, types `value` and saves it with Enter. The editor is the
- * open popover's one box: core's number editor has no name of its own (erxes/erxes#10607).
+ * Opens the in-place editor of a field in `area`, types `value` and saves it with Enter. The
+ * editor is the open popover's one box: core's number editor has no name of its own
+ * (erxes/erxes#10607).
  */
-const editField = async (page: Page, field: RegExp, value: string) => {
-  await recordPanel(page).getByRole('button', { name: field }).click();
+const editIn = async (area: Locator, field: RegExp, value: string) => {
+  await area.getByRole('button', { name: field }).click();
 
-  const editor = page.getByRole('dialog').getByRole('textbox');
+  const editor = area.page().getByRole('dialog').getByRole('textbox');
 
   await editor.fill(value);
   await editor.press('Enter');
   await expect(editor).toBeHidden();
 };
+
+/** The same for a field of the open record. */
+const editField = (page: Page, field: RegExp, value: string) =>
+  editIn(recordPanel(page), field, value);
 
 /** The photo as a ticket keeps it: in core's storage, which gives it to members only. */
 const stored = async (
@@ -64,7 +71,7 @@ test('a channel admin creates a pipeline and sets its ticket numbers; a member r
   await panel.getByLabel('Description').fill('Refunds and exchanges');
 
   await panel.getByRole('button', { name: 'Create pipeline' }).click();
-  await expect(panel.getByRole('button', { name: 'Name Returns' })).toBeVisible();
+  await expect(recordTitle(panel, 'Returns')).toBeVisible();
   await expect(page.getByRole('row', { name: /Returns/ })).toBeVisible();
 
   // The ticket number is edited in place, and the preview shows what a ticket made today gets.
@@ -78,11 +85,11 @@ test('a channel admin creates a pipeline and sets its ticket numbers; a member r
 
   // A member of the channel reads its pipelines and can't change them.
   await teammate.page.goto(page.url().split('?')[0] ?? '');
-  await expect(teammate.page.getByRole('button', { name: 'Returns' })).toBeVisible();
+  await expect(teammate.page.getByRole('link', { name: 'Returns' })).toBeVisible();
   await expect(teammate.page.getByRole('button', { name: 'Create pipeline' })).toBeHidden();
   await expect(teammate.page.getByRole('button', { name: 'Actions for Returns' })).toBeHidden();
 
-  await teammate.page.getByRole('button', { name: 'Returns' }).click();
+  await teammate.page.getByRole('link', { name: 'Returns' }).click();
   await expect(
     recordPanel(teammate.page).getByRole('button', { name: /^Ticket number/ }),
   ).toBeDisabled();
@@ -156,17 +163,21 @@ test("a channel admin sets a pipeline's SLA", async ({ page }) => {
   await createPipeline(page);
   await panel.getByRole('tab', { name: 'SLA' }).click();
   await panel.getByRole('switch', { name: 'Keep an SLA' }).click();
-  await editField(page, /^First response for Critical/, '1');
-  await editField(page, /^Resolution for Critical/, '4');
+
+  // Each priority is a section with its two times.
+  const critical = panel
+    .locator('section')
+    .filter({ has: page.getByRole('heading', { name: 'Critical', exact: true }) });
+
+  await editIn(critical, /^First response/, '1');
+  await editIn(critical, /^Resolution/, '4');
   await editField(page, /^Warn before/, '0.5');
 
   await page.reload();
   await panel.getByRole('tab', { name: 'SLA' }).click();
   await expect(panel.getByRole('switch', { name: 'Keep an SLA' })).toBeChecked();
-  await expect(
-    panel.getByRole('button', { name: /^First response for Critical 1 h/ }),
-  ).toBeVisible();
-  await expect(panel.getByRole('button', { name: /^Resolution for Critical 4 h/ })).toBeVisible();
+  await expect(critical.getByRole('button', { name: /^First response 1 h/ })).toBeVisible();
+  await expect(critical.getByRole('button', { name: /^Resolution 4 h/ })).toBeVisible();
   await expect(panel.getByRole('button', { name: /^Warn before 0\.5 h/ })).toBeVisible();
 });
 
@@ -330,7 +341,12 @@ test('a channel admin moves a pipeline to another channel and deletes it there',
   await page.goto(pipelines);
   await page.getByRole('button', { name: `Actions for ${pipeline}` }).click();
   await page.getByRole('option', { name: 'Move to channel' }).click();
-  await page.getByRole('dialog').getByRole('option', { name: other }).click();
+
+  // The pipeline opens with the question at its top.
+  const move = recordPanel(page).getByRole('form', { name: 'Move to channel' });
+
+  await pick(page, move.getByRole('combobox', { name: 'Channel' }), other);
+  await move.getByRole('button', { name: 'Move', exact: true }).click();
   await expect(page.getByText(`Moved to ${other}`)).toBeVisible();
   await expect(page.getByText('No pipelines yet')).toBeVisible();
 

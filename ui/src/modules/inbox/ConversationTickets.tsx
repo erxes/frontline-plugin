@@ -1,6 +1,6 @@
 import { IconPlus, IconTicket } from '@tabler/icons-react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { Button, IconTip, PanelSection, Popover, Skeleton, useOpenRecord } from 'erxes-ui';
+import { Button, IconTip, Popover, useOpenRecord, RecordLink } from 'erxes-ui';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { orpc } from '~/orpc.ts';
@@ -49,30 +49,20 @@ const CHIPS = 2;
 type Ticket = { id: string; name: string; number: string | null };
 
 /** A ticket by its number, or its name when its pipeline doesn't number tickets; it opens in core's panel. */
-export const TicketChip = ({ ticket }: { ticket: Ticket }) => {
-  const { t } = useTranslation('frontline');
-  const { open } = useOpenRecord();
-
-  return (
-    <IconTip label={ticket.name}>
-      <Button
-        variant="secondary"
-        size="xs"
-        className="shrink-0"
-        aria-label={t('open-ticket', 'Open ticket {{name}}', {
-          name: ticket.number ?? ticket.name,
-        })}
-        onClick={() => open({ contentType: TICKET_TYPE, contentId: ticket.id })}
-      >
-        <IconTicket />
-        {ticket.number ?? <span className="max-w-24 truncate">{ticket.name}</span>}
-      </Button>
-    </IconTip>
-  );
-};
+export const TicketChip = ({ ticket }: { ticket: Ticket }) => (
+  <RecordLink
+    record={{ contentType: TICKET_TYPE, contentId: ticket.id }}
+    title={ticket.name}
+    look="chip"
+    className="shrink-0"
+  >
+    <IconTicket aria-hidden className="size-4 shrink-0" />
+    <span className="max-w-24 truncate">{ticket.number ?? ticket.name}</span>
+  </RecordLink>
+);
 
 /** The conversation's tickets, active and archived, oldest first. */
-const useConversationTickets = (conversationId: string) => {
+export const useConversationTickets = (conversationId: string) => {
   const filter = {
     match: 'all',
     rules: [
@@ -137,64 +127,17 @@ export const TicketChips = ({ conversationId }: { conversationId: string }) => {
 };
 
 /** A ticket in the header's list: its number, if its pipeline numbers them, and its name. */
-const TicketRow = ({ ticket, onOpen }: { ticket: Ticket; onOpen?: () => void }) => {
-  const { t } = useTranslation('frontline');
-  const { open } = useOpenRecord();
-
-  return (
-    <Button
-      variant="ghost"
-      size="sm"
-      className="justify-start"
-      aria-label={t('open-ticket', 'Open ticket {{name}}', { name: ticket.number ?? ticket.name })}
-      onClick={() => {
-        onOpen?.();
-        open({ contentType: TICKET_TYPE, contentId: ticket.id });
-      }}
-    >
-      <IconTicket />
-      {ticket.number && <span className="shrink-0 text-muted-foreground">{ticket.number}</span>}
-      <span className="min-w-0 truncate">{ticket.name}</span>
-    </Button>
-  );
-};
-
-/** A refused or unavailable ticket list leaves the conversation and reply box usable. */
-export const LinkedTickets = ({ conversationId }: { conversationId: string }) => {
-  const { t } = useTranslation('frontline');
-  const query = useConversationTickets(conversationId);
-
-  if (!query.isEnabled) return null;
-
-  return (
-    <PanelSection title={t('tickets', 'Tickets')} icon={IconTicket}>
-      {query.isPending && <Skeleton className="h-6 w-full" />}
-      {query.error && (
-        <div className="flex items-center justify-between gap-2 px-2 text-xs">
-          {t('tickets-unavailable', 'Could not load tickets')}
-          <Button
-            size="xs"
-            variant="outline"
-            disabled={query.isFetching}
-            onClick={() => void query.refetch()}
-          >
-            {t('try-again', 'Try again')}
-          </Button>
-        </div>
+const TicketRow = ({ ticket }: { ticket: Ticket }) => (
+  <RecordLink record={{ contentType: TICKET_TYPE, contentId: ticket.id }} look="row">
+    <IconTicket aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+    <span className="min-w-0 truncate">
+      {ticket.number && (
+        <span className="text-muted-foreground tabular-nums">{ticket.number} </span>
       )}
-      {query.isSuccess && query.data.tickets.length === 0 && (
-        <p className="px-2 text-xs text-muted-foreground">
-          {t('no-tickets-yet', 'No tickets yet')}
-        </p>
-      )}
-      <div className="flex flex-col gap-0.5">
-        {query.data?.tickets.toReversed().map((ticket) => (
-          <TicketRow key={ticket.id} ticket={ticket} />
-        ))}
-      </div>
-    </PanelSection>
-  );
-};
+      {ticket.name}
+    </span>
+  </RecordLink>
+);
 
 /**
  * The conversation's tickets, as the old inbox showed its `sourceConversationIds`, behind one
@@ -221,7 +164,6 @@ export const ConversationTickets = ({ conversation }: { conversation: Conversati
   const create = () => {
     const inChannel = pipelines.filter((row) => row.channelId === conversation.channelId);
 
-    setListed(false);
     openNew(TICKET_TYPE, {
       ...draft.defaults(),
       pipelineId: inChannel.length === 1 ? inChannel[0]?.id : undefined,
@@ -262,10 +204,15 @@ export const ConversationTickets = ({ conversation }: { conversation: Conversati
           }
         />
       </IconTip>
-      <Popover.Content align="end" className="w-72">
+      <Popover.Content
+        align="end"
+        className="w-72"
+        // A ticket opens in core's panel over this list, so any click in it closes it.
+        onClickCapture={() => setListed(false)}
+      >
         <div className="flex flex-col gap-0.5">
           {tickets.toReversed().map((ticket) => (
-            <TicketRow key={ticket.id} ticket={ticket} onOpen={() => setListed(false)} />
+            <TicketRow key={ticket.id} ticket={ticket} />
           ))}
           <Button
             variant="ghost"

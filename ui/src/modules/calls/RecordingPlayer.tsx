@@ -11,7 +11,7 @@ export const RecordingPlayer = ({ call }: { call: Pick<Call, 'recording' | 'reco
         controls
         preload="metadata"
         src={call.recording.url}
-        className="w-full px-2"
+        className="w-full"
         aria-label={call.recording.name}
       >
         <track kind="captions" />
@@ -19,7 +19,7 @@ export const RecordingPlayer = ({ call }: { call: Pick<Call, 'recording' | 'reco
     );
 
   return (
-    <p className="px-2 text-xs text-muted-foreground">
+    <p className="text-sm text-muted-foreground">
       {call.recordingFile
         ? t('recording-copying', 'The PBX recorded this call; the copy is on its way.')
         : t('no-recording', 'No recording')}

@@ -15,7 +15,7 @@ import {
 import { RecordTable, type RecordTableColumnDef, RecordTableInlineCell } from 'erxes-ui';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { MemberLine } from '~/shared/Person.tsx';
+import { MemberChip } from '~/shared/Person.tsx';
 import { RowActions } from '~/shared/Records.tsx';
 import type { Paging } from '~/shared/paging.ts';
 import { column as columnOf, DateCell, PagedRows } from '~/shared/Table.tsx';
@@ -116,7 +116,7 @@ const useColumns = (): RecordTableColumnDef<TicketRow>[] => {
     )),
     column('createdBy', t('created-by', 'Created by'), IconUserCircle, 180, (ticket) => (
       <RecordTableInlineCell>
-        <MemberLine id={ticket.createdBy} />
+        <MemberChip id={ticket.createdBy} />
       </RecordTableInlineCell>
     )),
     column('createdAt', t('created-at', 'Created at'), IconCalendarPlus, 130, (ticket) => (

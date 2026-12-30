@@ -1,14 +1,6 @@
 import { memberQueries } from '@erxes/core-contract/client';
 import { CHANNEL_ICON } from '~/shared/icons.ts';
 import { isDefinedError } from '@orpc/client';
-import {
-  IconAlignLeft,
-  IconGitBranch,
-  IconIcons,
-  IconLetterCase,
-  IconMessageCircle,
-  IconUsers,
-} from '@tabler/icons-react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
   EntityPicker,
@@ -26,10 +18,11 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { channelSettingsPath } from '~/shared/channelScope.ts';
 import { MemberLine } from '~/shared/Person.tsx';
-import { MembersField } from '~/shared/MemberPicker.tsx';
+import { MembersField } from '~/shared/MembersField.tsx';
 import { orpc } from '~/orpc.ts';
 import { TextRow } from '~/shared/TextRow.tsx';
 import { useChange } from '~/shared/hooks.ts';
+import { PanelError } from '~/shared/Panel.tsx';
 
 /** Team members to pick, several at once, leaving out `exclude`. */
 export const MemberPicker = ({
@@ -71,7 +64,7 @@ const MembersRow = ({
   const { t } = useTranslation('frontline');
 
   return (
-    <PanelFormRow label={t('members', 'Members')} icon={IconUsers}>
+    <PanelFormRow label={t('members', 'Members')}>
       <MembersField label={t('members', 'Members')} value={value} onValueChange={onValueChange} />
     </PanelFormRow>
   );
@@ -152,23 +145,16 @@ const useOpenChannel = (close: () => void) => {
 const StarterRow = ({
   label,
   hint,
-  icon,
   checked,
   onCheckedChange,
 }: {
   label: string;
   hint: string;
-  icon: typeof IconUsers;
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
 }) => (
-  <PanelFormRow label={label} icon={icon} hint={hint}>
-    <Switch
-      aria-label={label}
-      checked={checked}
-      onCheckedChange={onCheckedChange}
-      className="mx-2"
-    />
+  <PanelFormRow label={label} hint={hint}>
+    <Switch aria-label={label} checked={checked} onCheckedChange={onCheckedChange} />
   </PanelFormRow>
 );
 
@@ -209,17 +195,8 @@ export const ChannelNew = ({ onCancel }: TRecordDraftProps) => {
         saving={create.isPending}
         saveLabel={t('create-channel', 'Create channel')}
       >
-        <PanelFormRow label={t('icon', 'Icon')} icon={IconIcons}>
-          <IconPicker
-            aria-label={t('icon', 'Icon')}
-            value={icon ?? CHANNEL_ICON}
-            onValueChange={setIcon}
-            className="w-min"
-          />
-        </PanelFormRow>
         <TextRow
           label={t('name', 'Name')}
-          icon={IconLetterCase}
           name="name"
           required
           error={
@@ -227,33 +204,31 @@ export const ChannelNew = ({ onCancel }: TRecordDraftProps) => {
               ? undefined
               : t('name-taken', 'Another channel is already called {{name}}.', { name: takenName })
           }
-          placeholder={t('name', 'Name')}
         />
-        <TextRow
-          label={t('description', 'Description')}
-          icon={IconAlignLeft}
-          name="description"
-          multiline
-        />
+        <PanelFormRow label={t('icon', 'Icon')}>
+          <IconPicker
+            aria-label={t('icon', 'Icon')}
+            value={icon ?? CHANNEL_ICON}
+            onValueChange={setIcon}
+            className="w-min"
+          />
+        </PanelFormRow>
+        <TextRow label={t('description', 'Description')} name="description" multiline />
         <MembersRow value={memberIds} onValueChange={setMemberIds} />
         <StarterRow
           label={t('website-messenger', 'Website messenger')}
           hint={t('starter-messenger-hint', 'A chat widget for your site, set up after Save')}
-          icon={IconMessageCircle}
           checked={starters.messenger}
           onCheckedChange={(messenger) => setStarters((value) => ({ ...value, messenger }))}
         />
         <StarterRow
           label={t('ticket-pipeline', 'Ticket pipeline')}
           hint={t('starter-pipeline-hint', 'Support, with the default statuses')}
-          icon={IconGitBranch}
           checked={starters.pipeline}
           onCheckedChange={(pipeline) => setStarters((value) => ({ ...value, pipeline }))}
         />
         {create.error && !isDefinedError(create.error) && (
-          <p role="alert" className="text-xs text-destructive-text">
-            {create.error.message}
-          </p>
+          <PanelError bare>{create.error.message}</PanelError>
         )}
       </PanelFormLayout>
     </form>

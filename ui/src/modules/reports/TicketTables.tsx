@@ -1,6 +1,6 @@
 import { useFormat } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
-import { MemberLine } from '~/shared/Person.tsx';
+import { MemberChip } from '~/shared/Person.tsx';
 import { useTicketReport } from './queries.ts';
 import { useTicketLinks } from './ticketLinks.ts';
 import { Count, MiniTable, RateMeter, shareOf, Tile } from './Tile.tsx';
@@ -90,7 +90,7 @@ export const TicketsByAssignee = () => {
           rows={data.assignees.map((row) => ({
             key: row.userId ?? 'nobody',
             lead: row.userId ? (
-              <MemberLine id={row.userId} />
+              <MemberChip id={row.userId} />
             ) : (
               <span className="text-muted-foreground">{t('no-assignee', 'No assignee')}</span>
             ),

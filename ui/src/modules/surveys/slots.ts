@@ -4,5 +4,7 @@ export { SurveyNew as New } from './SurveyNew.tsx';
 export {
   SurveyActions as Actions,
   SurveyDetail as Detail,
+  SurveySubtitle as Subtitle,
+  SurveySummary as Summary,
   SurveyTitleSlot as Title,
 } from './SurveyPanel.tsx';

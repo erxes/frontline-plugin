@@ -22,7 +22,7 @@ import { useChoices } from '@/tickets/queries.ts';
 import { orpc } from '~/orpc.ts';
 import { PIPELINE_TYPE, RESPONSE_TEMPLATE_TYPE } from '~/plugin.ts';
 import { channelTicketsPath } from '~/shared/listPath.ts';
-import { MemberLine } from '~/shared/Person.tsx';
+import { MemberChip } from '~/shared/Person.tsx';
 import { TemplatesTable } from '@/responseTemplates/ResponseTemplatesPage.tsx';
 import { templatesQuery } from '~/shared/reference.ts';
 import { ChannelIntegrations } from './ChannelIntegrations.tsx';
@@ -35,6 +35,8 @@ import {
   useChannelChange,
   useRoleNames,
 } from './useChannels.ts';
+import { PanelError } from '~/shared/Panel.tsx';
+import { RecordRow, RecordRows, TabBody } from '~/shared/RecordRows.tsx';
 
 /** A tab's body once the channel loads: its error, or `children` given the channel. */
 const WithChannel = ({
@@ -49,27 +51,15 @@ const WithChannel = ({
   if (channel.isPending) return <Spinner area="lg" />;
 
   if (channel.isError) {
-    return (
-      <p role="alert" className="p-3 text-xs text-destructive-text">
-        {channel.error.message}
-      </p>
-    );
+    return <PanelError>{channel.error.message}</PanelError>;
   }
 
   return children(channel.data);
 };
 
-/** A tab's top row: what it lists, and its one action, such as Create pipeline. */
-export const TabBar = ({ label, children }: { label: string; children?: ReactNode }) => (
-  <div className="flex min-h-11 items-center justify-between gap-2 border-b px-4 py-2">
-    <span className="text-xs font-medium text-accent-foreground">{label}</span>
-    <span className="flex items-center gap-1">{children}</span>
-  </div>
-);
-
-/** A tab with nothing in it yet: what would be here. */
-export const TabEmpty = ({ children }: { children: string }) => (
-  <p className="px-4 py-6 text-center text-xs text-muted-foreground">{children}</p>
+/** A tab's first row: what adds one, then the link to the full page. */
+export const TabActions = ({ children }: { children: ReactNode }) => (
+  <div className="flex flex-wrap items-center gap-2">{children}</div>
 );
 
 /** A link to the full page of what a tab lists, for its filters and bulk actions. */
@@ -77,12 +67,7 @@ export const FullPageLink = ({ to, label }: { to: string; label: string }) => {
   const { t } = useTranslation('frontline');
 
   return (
-    <Link
-      to={to}
-      aria-label={label}
-      title={label}
-      className={buttonVariants({ variant: 'ghost', size: 'sm' })}
-    >
+    <Link to={to} aria-label={label} title={label} className={buttonVariants({ variant: 'ghost' })}>
       <IconExternalLink />
       {t('manage', 'Manage')}
     </Link>
@@ -95,71 +80,63 @@ export const ChannelIntegrationsTab = ({ contentId }: TRecordSlotProps) => (
 );
 
 /**
- * The Ticket pipelines tab: the channel's pipelines, each opening in the panel with its statuses
- * and SLA, and a link to its tickets. Its admins create one here.
+ * The Pipelines tab: the channel's ticket pipelines, each a link to its statuses and SLA, with a
+ * link to its tickets beside it. Its admins create one here.
  */
-export const ChannelPipelinesTab = ({ contentId }: TRecordSlotProps) => {
+export const ChannelPipelinesTab = ({ contentId }: TRecordSlotProps) => (
+  <WithChannel id={contentId}>{(channel) => <PipelineRows channel={channel} />}</WithChannel>
+);
+
+const PipelineRows = ({ channel }: { channel: Channel }) => {
   const { t } = useTranslation('frontline');
-  const { open, openNew } = useOpenRecord();
+  const { openNew } = useOpenRecord();
   const { pipelines, isPending } = useChoices();
-  const own = pipelines.filter((pipeline) => pipeline.channelId === contentId);
+  const own = pipelines.filter((pipeline) => pipeline.channelId === channel.id);
 
   return (
-    <WithChannel id={contentId}>
-      {(channel) => (
-        <>
-          <TabBar label={t('ticket-pipelines', 'Ticket pipelines')}>
-            <FullPageLink
-              to={channelSettingsPath(channel.id, 'pipelines/all')}
-              label={t('manage-channel-pipelines', 'Manage channel pipelines')}
-            />
-            {channel.canManage && (
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => openNew(PIPELINE_TYPE, { channelId: channel.id })}
+    <TabBody>
+      <TabActions>
+        {channel.canManage && (
+          <Button
+            variant="secondary"
+            onClick={() => openNew(PIPELINE_TYPE, { channelId: channel.id })}
+          >
+            <IconPlus />
+            {t('create-pipeline', 'Create pipeline')}
+          </Button>
+        )}
+        <FullPageLink
+          to={channelSettingsPath(channel.id, 'pipelines/all')}
+          label={t('manage-channel-pipelines', 'Manage channel pipelines')}
+        />
+      </TabActions>
+      <RecordRows
+        loading={isPending}
+        empty={own.length === 0}
+        none={t(
+          'no-channel-pipelines',
+          'No pipeline yet. A pipeline turns this channel’s requests into tickets.',
+        )}
+      >
+        {own.map((pipeline) => (
+          <RecordRow
+            key={pipeline.id}
+            record={{ contentType: PIPELINE_TYPE, contentId: pipeline.id }}
+            icon={<IconGitBranch />}
+            name={pipeline.name}
+            action={
+              <Link
+                to={channelTicketsPath(pipeline.channelId, pipeline.id)}
+                className={buttonVariants({ variant: 'ghost' })}
               >
-                <IconPlus />
-                {t('create-pipeline', 'Create pipeline')}
-              </Button>
-            )}
-          </TabBar>
-          {isPending ? (
-            <Spinner area="lg" />
-          ) : own.length === 0 ? (
-            <TabEmpty>
-              {t(
-                'no-channel-pipelines',
-                'No pipeline yet. A pipeline turns this channel’s requests into tickets.',
-              )}
-            </TabEmpty>
-          ) : (
-            <ul className="flex flex-col p-2">
-              {own.map((pipeline) => (
-                <li key={pipeline.id} className="flex items-center gap-1">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="min-w-0 flex-1 justify-start"
-                    onClick={() => open({ contentType: PIPELINE_TYPE, contentId: pipeline.id })}
-                  >
-                    <IconGitBranch />
-                    <span className="truncate">{pipeline.name}</span>
-                  </Button>
-                  <Link
-                    to={channelTicketsPath(pipeline.channelId, pipeline.id)}
-                    className={buttonVariants({ variant: 'ghost', size: 'sm' })}
-                  >
-                    <IconTicket />
-                    {t('tickets', 'Tickets')}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-        </>
-      )}
-    </WithChannel>
+                <IconTicket />
+                {t('tickets', 'Tickets')}
+              </Link>
+            }
+          />
+        ))}
+      </RecordRows>
+    </TabBody>
   );
 };
 
@@ -170,7 +147,7 @@ const RoleSelect = ({ channel, member }: { channel: Channel; member: ChannelMemb
   const setRole = useMutation(orpc.channels.setRole.mutationOptions(useChannelChange()));
 
   if (!channel.canManage || channel.ownerId) {
-    return <span className="px-2 text-xs text-muted-foreground">{roles[member.role]}</span>;
+    return <span className="px-2 text-sm text-muted-foreground">{roles[member.role]}</span>;
   }
 
   return (
@@ -199,9 +176,9 @@ const MemberRow = ({ channel, member }: { channel: Channel; member: ChannelMembe
   const { removeMembers } = useRemoveMembers(channel.id);
 
   return (
-    <li className="flex items-center gap-2 rounded px-2 py-1 hover:bg-accent">
-      <span className="min-w-0 flex-1 text-xs">
-        <MemberLine id={member.userId} />
+    <li className="flex min-h-9 items-center gap-2 px-2">
+      <span className="flex min-w-0 flex-1">
+        <MemberChip id={member.userId} />
       </span>
       <RoleSelect channel={channel} member={member} />
       {channel.canManage && !channel.ownerId && (
@@ -223,28 +200,24 @@ const MemberRows = ({ channel }: { channel: Channel }) => {
   const members = useQuery(orpc.channels.members.queryOptions({ input: { id: channel.id } }));
 
   return (
-    <>
-      <TabBar label={t('members', 'Members')}>
+    <TabBody>
+      <TabActions>
+        <AddMembers channel={channel} />
         <FullPageLink
           to={channelSettingsPath(channel.id, 'members/all')}
           label={t('manage-channel-members', 'Manage channel members')}
         />
-        <AddMembers channel={channel} />
-      </TabBar>
-      {members.error ? (
-        <p role="alert" className="p-3 text-xs text-destructive-text">
-          {members.error.message}
-        </p>
-      ) : !members.data ? (
-        <Spinner area="lg" />
-      ) : (
-        <ul className="flex flex-col p-2">
-          {members.data.map((member) => (
-            <MemberRow key={member.userId} channel={channel} member={member} />
-          ))}
-        </ul>
-      )}
-    </>
+      </TabActions>
+      <RecordRows
+        loading={members.isPending}
+        error={members.error}
+        empty={members.data?.length === 0}
+      >
+        {members.data?.map((member) => (
+          <MemberRow key={member.userId} channel={channel} member={member} />
+        ))}
+      </RecordRows>
+    </TabBody>
   );
 };
 
@@ -258,62 +231,50 @@ export const ChannelMembersTab = ({ contentId }: TRecordSlotProps) => (
 
 export const TemplateRows = ({ channel, full = false }: { channel: Channel; full?: boolean }) => {
   const { t } = useTranslation('frontline');
-  const { open, openNew } = useOpenRecord();
+  const { openNew } = useOpenRecord();
   const create = () => openNew(RESPONSE_TEMPLATE_TYPE, { channelId: channel.id });
   const templates = useQuery({ ...templatesQuery(channel.id), enabled: !full });
   const rows = templates.data?.templates ?? [];
 
   return (
-    <>
-      <TabBar label={t('response-templates', 'Response templates')}>
-        <FullPageLink
-          to={channelSettingsPath(channel.id, 'templates/all')}
-          label={t('manage-channel-response-templates', 'Manage channel response templates')}
-        />
+    <TabBody>
+      <TabActions>
         {channel.canManage && (
-          <Button variant="secondary" size="sm" onClick={create}>
+          <Button variant="secondary" onClick={create}>
             <IconPlus />
             {t('create', 'Create')}
           </Button>
         )}
-      </TabBar>
+        <FullPageLink
+          to={channelSettingsPath(channel.id, 'templates/all')}
+          label={t('manage-channel-response-templates', 'Manage channel response templates')}
+        />
+      </TabActions>
       {full ? (
         <div className="flex h-128 flex-col">
           <TemplatesTable channel={channel} onCreate={create} />
         </div>
-      ) : templates.error ? (
-        <p role="alert" className="p-3 text-xs text-destructive-text">
-          {templates.error.message}
-        </p>
-      ) : templates.isPending ? (
-        <Spinner area="lg" />
-      ) : rows.length === 0 ? (
-        <TabEmpty>
-          {t(
+      ) : (
+        <RecordRows
+          loading={templates.isPending}
+          error={templates.error}
+          empty={rows.length === 0}
+          none={t(
             'response-templates-description',
             'Saved replies that members of this channel insert into a conversation.',
           )}
-        </TabEmpty>
-      ) : (
-        <ul className="flex flex-col p-2">
+        >
           {rows.map((template) => (
-            <li key={template.id}>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="w-full justify-start"
-                onClick={() =>
-                  open({ contentType: RESPONSE_TEMPLATE_TYPE, contentId: template.id })
-                }
-              >
-                <IconMessageReply />
-                <span className="truncate">{template.name}</span>
-              </Button>
-            </li>
+            <RecordRow
+              key={template.id}
+              record={{ contentType: RESPONSE_TEMPLATE_TYPE, contentId: template.id }}
+              icon={<IconMessageReply />}
+              name={template.name}
+            />
           ))}
-        </ul>
+        </RecordRows>
       )}
-    </>
+    </TabBody>
   );
 };
 

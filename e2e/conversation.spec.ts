@@ -8,17 +8,20 @@ import {
   messengerIn,
   pluginApi,
   recordPanel,
+  recordTitle,
   test,
   unique,
   visitorOf,
 } from './fixtures.ts';
 
-/** Types `day` into the date field as a person does, closes the calendar its click opened and leaves. */
+/** Opens the date field and types `day` as a person does. The calendar closes once a day is taken. */
 const typeDay = async (field: Locator, day: string) => {
+  const calendar = field.page().getByRole('dialog').getByRole('textbox');
+
   await field.click();
-  await field.pressSequentially(day);
-  await field.press('Escape');
-  await field.press('Tab');
+  await calendar.pressSequentially(day);
+
+  return calendar;
 };
 
 test('a member makes a ticket from the open conversation, which shows it and which it links back to', async ({
@@ -59,27 +62,32 @@ test('a member makes a ticket from the open conversation, which shows it and whi
   await expect(panel.getByText(name)).toBeVisible();
   await expect(panel.getByRole('combobox', { name: 'Pipeline' })).toContainText(pipeline);
 
-  // A target date before the start date isn't taken.
-  const start = panel.getByRole('textbox', { name: 'Start date' });
-  const target = panel.getByRole('textbox', { name: 'Target date' });
+  const start = panel.getByRole('button', { name: /^Start date/ });
+  const target = panel.getByRole('button', { name: /^Target date/ });
 
-  await typeDay(start, '2026-11-05');
-  await expect(start).not.toHaveValue('');
-  await typeDay(target, '2026-11-03');
-  await expect(target).toHaveValue('');
-  await typeDay(target, '2026-11-09');
-  await expect(target).not.toHaveValue('');
+  await panel.getByText('More details').click();
+  await expect(await typeDay(start, '2026-11-05')).toBeHidden();
+  await expect(start).toContainText('5');
+
+  // A target date before the start date isn't taken: the calendar stays open for another.
+  const refused = await typeDay(target, '2026-11-03');
+  await refused.press('Enter');
+  await expect(target).toContainText('Set a date');
+  await refused.press('Escape');
+  await expect(refused).toBeHidden();
+  await expect(await typeDay(target, '2026-11-09')).toBeHidden();
+  await expect(target).toContainText('9');
   await panel.getByRole('button', { name: 'Create ticket' }).click();
-  await expect(panel.getByRole('button', { name: `Name ${question}` })).toBeVisible();
+  await expect(recordTitle(panel, question)).toBeVisible();
 
   // The header counts the conversation's tickets and lists them; one opens in core's panel and
   // links back.
   await panel.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(panel).toBeHidden();
   await header.getByRole('button', { name: 'Tickets: 1' }).click();
-  await page.getByRole('button', { name: `Open ticket ${question}` }).click();
-  await expect(panel.getByRole('button', { name: `Name ${question}` })).toBeVisible();
-  await panel.getByRole('link', { name: 'Open in the inbox', exact: true }).click();
+  await page.getByRole('link', { name: question, exact: true }).click();
+  await expect(recordTitle(panel, question)).toBeVisible();
+  await panel.getByRole('link', { name: 'Open in inbox', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`conversationId=${conversationId}`));
   await expect(page.getByRole('list', { name: 'Messages' })).toContainText(question);
 
@@ -126,7 +134,7 @@ test('a conversation opens on its own page with its customer and status, resolve
   await page.getByRole('tab', { name: 'Fields' }).click();
   await expect(page.getByRole('tabpanel', { name: 'Fields' })).toBeVisible();
 
-  await page.getByRole('link', { name: /Open in the inbox/ }).click();
+  await page.getByRole('link', { name: /Open in inbox/ }).click();
   await expect(page).toHaveURL(new RegExp(`conversationId=${conversationId}`));
 
   // A member without the inbox permission reads none of it.

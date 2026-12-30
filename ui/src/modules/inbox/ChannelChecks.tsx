@@ -1,4 +1,3 @@
-import { IconCircles } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { PanelFormRow } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
@@ -41,7 +40,6 @@ export const ChannelChecks = ({
   return (
     <PanelFormRow
       label={t('channels', 'Channels')}
-      icon={IconCircles}
       required
       error={
         managed.length === 0

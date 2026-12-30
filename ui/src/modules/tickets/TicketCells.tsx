@@ -14,8 +14,8 @@ import {
 } from '@tabler/icons-react';
 import { orpc as core } from '@erxes/core-contract/client';
 import { useQuery } from '@tanstack/react-query';
-import { Button, cn, CopyText, Select, toast, useOpenRecord } from 'erxes-ui';
-import type { ComponentProps } from 'react';
+import { Button, cn, CopyText, RecordLink, Select, toast } from 'erxes-ui';
+import type { ComponentProps, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type Priority, PRIORITIES, usePriorityNames } from '@/pipelines/queries.ts';
 import { StageIcon } from '@/pipelines/StageIcon.tsx';
@@ -34,25 +34,29 @@ export const TicketNumber = ({ number }: { number: string | null }) =>
     </CopyText>
   );
 
-export const TicketName = ({ ticket }: { ticket: TicketRow }) => {
-  const { open } = useOpenRecord();
+/**
+ * A link to the ticket, drawn as `children`: it opens in core's side panel, and Ctrl, ⌘ or middle
+ * click its own page. Pointing at it loads the panel first.
+ */
+export const TicketLink = ({ ticket, children }: { ticket: TicketRow; children: ReactNode }) => {
   const prefetch = usePrefetch(prefetchTicket);
 
   return (
-    <div className="flex min-w-0 flex-col items-start">
-      <Button
-        variant="ghost"
-        size="flush"
-        className="max-w-full justify-start"
-        onClick={() => open({ contentType: TICKET_TYPE, contentId: ticket.id })}
-        {...prefetch(ticket.id)}
-      >
-        <span className="truncate">{ticket.name}</span>
-      </Button>
-      <TicketNumber number={ticket.number} />
-    </div>
+    <span className="flex max-w-full min-w-0" {...prefetch(ticket.id)}>
+      <RecordLink record={{ contentType: TICKET_TYPE, contentId: ticket.id }} title={ticket.name}>
+        <span className="block truncate font-medium">{children}</span>
+      </RecordLink>
+    </span>
   );
 };
+
+/** The ticket's name, a link to it, over its number. */
+export const TicketName = ({ ticket }: { ticket: TicketRow }) => (
+  <div className="flex min-w-0 flex-col items-start">
+    <TicketLink ticket={ticket}>{ticket.name}</TicketLink>
+    <TicketNumber number={ticket.number} />
+  </div>
+);
 
 /** A pipeline's statuses by stage, each with its stage's icon in its colour. */
 export const StatusSelect = ({
@@ -61,6 +65,7 @@ export const StatusSelect = ({
   onChange,
   label,
   variant,
+  fit = false,
   disabled,
 }: {
   pipelineId: string;
@@ -68,13 +73,15 @@ export const StatusSelect = ({
   onChange: (statusId: string) => void;
   label: string;
   variant?: Variant;
+  /** As wide as its status, under a ticket's name, instead of filling its row. */
+  fit?: boolean;
   disabled?: boolean;
 }) => {
   const statuses = useChoices().statuses.filter((status) => status.pipelineId === pipelineId);
 
   return (
     <Select value={value} onValueChange={(next) => next && onChange(next)} disabled={disabled}>
-      <Select.Trigger variant={variant} aria-label={label}>
+      <Select.Trigger variant={variant} aria-label={label} className={fit ? 'w-auto' : undefined}>
         <Select.Value placeholder={label} />
       </Select.Trigger>
       <Select.Content>

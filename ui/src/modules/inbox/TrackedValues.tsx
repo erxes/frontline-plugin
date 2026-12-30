@@ -10,7 +10,7 @@ import {
 } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { orpc } from '~/orpc.ts';
-import { InfoRow } from '~/shared/Panel.tsx';
+import { InfoRow, PanelError, PanelNote } from '~/shared/Panel.tsx';
 import { type Conversation, useVisitor } from './queries.ts';
 
 type Row = Awaited<ReturnType<typeof orpc.trackedValues.list.call>>[number];
@@ -25,14 +25,19 @@ const useTrackedValues = (recordType: Row['recordType'], recordIds: string[]) =>
 const useShown = () => {
   const format = useFormat();
 
-  return (row: Row) => (row.dateValue ? format.date(row.dateValue) : (row.stringValue ?? '—'));
+  return (row: Row) => (row.dateValue ? format.date(row.dateValue) : row.stringValue);
 };
 
 const Values = ({ rows }: { rows: Row[] }) => {
   const shown = useShown();
 
   return rows.map((row) => (
-    <InfoRow key={`${row.recordId}:${row.key}`} icon={IconChecklist} label={row.key}>
+    <InfoRow
+      key={`${row.recordId}:${row.key}`}
+      icon={IconChecklist}
+      label={row.key}
+      empty={!shown(row)}
+    >
       <span className="truncate" title={row.stringValue ?? undefined}>
         {shown(row)}
       </span>
@@ -51,13 +56,9 @@ const VisitorRows = ({ visitor }: { visitor: NonNullable<Visitor> }) => {
     <>
       <InfoRow icon={IconPlugConnected} label={t('status', 'Status')}>
         {visitor.isOnline ? (
-          <Badge variant="success" size="sm">
-            {t('online', 'Online')}
-          </Badge>
+          <Badge variant="success">{t('online', 'Online')}</Badge>
         ) : (
-          <Badge variant="secondary" size="sm">
-            {t('offline', 'Offline')}
-          </Badge>
+          <Badge variant="secondary">{t('offline', 'Offline')}</Badge>
         )}
       </InfoRow>
       <InfoRow icon={IconClock} label={t('last-online', 'Last online')}>
@@ -75,11 +76,7 @@ const Tracked = ({ visitor, rows }: { visitor: Visitor | undefined; rows: Row[] 
   const { t } = useTranslation('frontline');
 
   if (!visitor && !rows.length)
-    return (
-      <p className="px-2 text-xs text-muted-foreground">
-        {t('no-tracked-data-yet', 'No tracked data yet')}
-      </p>
-    );
+    return <PanelNote>{t('no-tracked-data-yet', 'No tracked data yet')}</PanelNote>;
 
   return (
     <>
@@ -100,19 +97,20 @@ export const TrackedValuesSection = ({
   const query = useTrackedValues('customer', [conversation.customerId]);
 
   return (
-    <PanelSection title={t('tracked-data', 'Tracked data')} icon={IconChecklist}>
+    <PanelSection title={t('tracked-data', 'Tracked data')}>
       {query.isPending && <Skeleton className="h-6 w-full" />}
-      {query.error && <p className="px-2 text-xs text-destructive-text">{query.error.message}</p>}
+      {query.error && <PanelError bare>{query.error.message}</PanelError>}
       {query.isSuccess && <Tracked visitor={visitor} rows={query.data} />}
     </PanelSection>
   );
 };
 
 /**
- * The Tracked data tab on a customer's or company's panel: a customer's messenger visits, and
+ * The Tracking tab on a customer's or company's panel: a customer's messenger visits, and
  * what websites told the messenger about them under keys that are no field.
  */
 export const TrackedValuesTab = ({ contentType, customerIds, companyIds }: TRelationTabProps) => {
+  const { t } = useTranslation('frontline');
   const company = contentType === 'core:company';
   const customerId = company ? undefined : customerIds[0];
 
@@ -130,11 +128,11 @@ export const TrackedValuesTab = ({ contentType, customerIds, companyIds }: TRela
 
   const error = values.error ?? visitor.error;
 
-  if (error) return <p className="m-3 text-xs text-destructive-text">{error.message}</p>;
+  if (error) return <PanelError>{error.message}</PanelError>;
 
   return (
-    <div className="flex flex-col p-2">
+    <PanelSection title={t('tracked-data', 'Tracked data')}>
       <Tracked visitor={visitor.data} rows={values.data ?? []} />
-    </div>
+    </PanelSection>
   );
 };

@@ -1,13 +1,10 @@
 import {
-  IconCalendarPlus,
-  IconCalendarUp,
   IconDots,
   IconEye,
   IconFolder,
-  IconLetterCase,
   IconNotes,
-  IconUser,
   IconWorldUpload,
+  IconLock,
 } from '@tabler/icons-react';
 import { useMutation } from '@tanstack/react-query';
 import {
@@ -19,16 +16,25 @@ import {
   TextField,
   type TRecordSlotProps,
   useFormat,
+  Badge,
+  RecordFacts,
+  RecordNextStep,
 } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { orpc } from '~/orpc.ts';
-import { InfoRow, PanelSkeleton, ReadOnly } from '~/shared/Panel.tsx';
+import {
+  InfoRow,
+  PanelSkeleton,
+  ReadOnly,
+  PanelError,
+  TitleField,
+  RecordMeta,
+} from '~/shared/Panel.tsx';
 import { ActionsMenu } from '~/shared/Records.tsx';
-import { useArticleActions } from './ArticleCells.tsx';
+import { useArticleActions, StatusPicker } from './ArticleCells.tsx';
 import { type ArticleEdit, Media, Publishing } from './ArticleOptions.tsx';
-import { CategorySelect } from './CategoryTree.tsx';
+import { CategorySelect, TopicLink, CategoryLink } from './CategoryTree.tsx';
 import { type ArticleDetail, useArticle, useKbAccess, useKbChange } from './useKnowledgeBase.ts';
-import { MemberChip } from '~/shared/Person.tsx';
 
 /** Saves one change to the article at a time, refetching the lists after it. */
 export const useEditArticle = (article: ArticleDetail) => {
@@ -37,13 +43,107 @@ export const useEditArticle = (article: ArticleDetail) => {
   return (fields: ArticleEdit) => update.mutate({ id: article.id, ...fields });
 };
 
-/** The panel header's title: the article's title. */
+/** The article's title, renamed in place by article managers. */
 export const ArticleTitleSlot = ({ contentId }: TRecordSlotProps) => {
   const article = useArticle(contentId);
 
-  if (article.isPending) return <Skeleton className="h-4 w-32" />;
+  if (article.isPending) return <Skeleton className="h-5 w-40" />;
 
-  return <span className="truncate">{article.data?.title ?? article.error?.message}</span>;
+  if (article.isError) return article.error.message;
+
+  return <TitleText article={article.data} />;
+};
+
+const TitleText = ({ article }: { article: ArticleDetail }) => {
+  const can = useKbAccess();
+  const edit = useEditArticle(article);
+
+  return (
+    <TitleField
+      scope={`frontline-kb-article.${article.id}.title`}
+      value={article.title}
+      canEdit={can.articles}
+      onSave={(title) => edit({ title })}
+    />
+  );
+};
+
+/** Under the title: its status, whether only the team reads it, and where it is filed. */
+export const ArticleSubtitle = ({ contentId }: TRecordSlotProps) => {
+  const { t } = useTranslation('frontline');
+  const { data: article } = useArticle(contentId);
+
+  if (!article) return null;
+
+  return (
+    <>
+      <span className="flex">
+        <StatusPicker article={article} />
+      </span>
+      {article.isPrivate && (
+        <Badge variant="secondary">
+          <IconLock />
+          {t('kb-is-private', 'Private')}
+        </Badge>
+      )}
+      <TopicLink id={article.topicId} />
+      <CategoryLink topicId={article.topicId} id={article.categoryId} />
+    </>
+  );
+};
+
+/** What readers see of an article that isn't live, and publishing it. */
+const PublishStep = ({ article }: { article: ArticleDetail }) => {
+  const { t } = useTranslation('frontline');
+  const format = useFormat();
+  const can = useKbAccess();
+  const edit = useEditArticle(article);
+
+  if (article.status === 'publish' || !can.articles) return null;
+
+  return (
+    <RecordNextStep
+      text={
+        article.scheduledAt && article.status === 'scheduled'
+          ? t('kb-goes-live-at', 'Goes live {{date}}', {
+              date: format.dateTime(article.scheduledAt),
+            })
+          : t('kb-not-live', 'Readers cannot see it')
+      }
+    >
+      <Button size="lg" onClick={() => edit({ status: 'publish' })}>
+        {article.status === 'scheduled'
+          ? t('kb-publish-now', 'Publish now')
+          : t('kb-publish', 'Publish')}
+      </Button>
+    </RecordNextStep>
+  );
+};
+
+/** How a live article does, or what keeps one from going live. */
+export const ArticleSummary = ({ contentId }: TRecordSlotProps) => {
+  const { t } = useTranslation('frontline');
+  const format = useFormat();
+  const { data: article } = useArticle(contentId);
+
+  if (!article) return null;
+
+  return (
+    <>
+      {article.publishedAt && (
+        <RecordFacts
+          facts={[
+            { label: t('kb-views', 'Views'), value: format.number(article.viewCount) },
+            {
+              label: t('kb-published-at', 'Published at'),
+              value: format.date(article.publishedAt),
+            },
+          ]}
+        />
+      )}
+      <PublishStep article={article} />
+    </>
+  );
 };
 
 export const ArticleMenu = ({ article }: { article: ArticleDetail }) => {
@@ -71,41 +171,28 @@ export const ArticleActions = ({ contentId }: TRecordSlotProps) => {
   return article ? <ArticleMenu article={article} /> : null;
 };
 
-/** The article's title, summary and category. */
+/** The article's summary and category. */
 const General = ({ article }: { article: ArticleDetail }) => {
   const { t } = useTranslation('frontline');
   const edit = useEditArticle(article);
-  const scope = `frontline-kb-article.${article.id}`;
 
   return (
-    <PanelSection title={t('kb-article', 'Article')}>
-      <PanelField icon={IconLetterCase} label={t('title', 'Title')}>
+    <PanelSection title={t('general', 'General')}>
+      <PanelField icon={IconNotes} label={t('kb-summary', 'Summary')} empty={!article.summary}>
         <TextField
-          scope={`${scope}.title`}
-          value={article.title}
-          placeholder={t('title', 'Title')}
-          onSave={(title) => {
-            const next = title.trim();
-
-            if (next && next !== article.title) edit({ title: next });
-          }}
-        />
-      </PanelField>
-      <PanelField icon={IconNotes} label={t('kb-summary', 'Summary')}>
-        <TextField
-          scope={`${scope}.summary`}
+          scope={`frontline-kb-article.${article.id}.summary`}
           value={article.summary ?? ''}
           placeholder={t('kb-summary', 'Summary')}
           onSave={(summary) => edit({ summary })}
         />
       </PanelField>
-      <PanelField icon={IconFolder} label={t('kb-category', 'Category')}>
+      <PanelField icon={IconFolder} label={t('kb-category', 'Category')} cell={false}>
         <CategorySelect
           topicId={article.topicId}
           value={article.categoryId}
           onChange={(categoryId) => edit({ categoryId })}
           label={t('kb-category', 'Category')}
-          flush
+          variant="field"
         />
       </PanelField>
     </PanelSection>
@@ -117,25 +204,21 @@ export const History = ({ article }: { article: ArticleDetail }) => {
   const { t } = useTranslation('frontline');
   const format = useFormat();
 
-  const at = (label: string, icon: typeof IconCalendarPlus, date: Date | null) =>
-    date && (
-      <InfoRow icon={icon} label={label}>
-        {format.dateTime(date)}
-      </InfoRow>
-    );
-
   return (
-    <PanelSection title={t('kb-history', 'History')}>
+    <RecordMeta
+      createdBy={article.createdBy}
+      createdAt={article.createdAt}
+      updatedAt={article.updatedAt}
+    >
       <InfoRow icon={IconEye} label={t('kb-views', 'Views')}>
         {article.viewCount}
       </InfoRow>
-      {at(t('kb-published-at', 'Published at'), IconWorldUpload, article.publishedAt)}
-      <InfoRow icon={IconUser} label={t('created-by', 'Created by')}>
-        <MemberChip id={article.createdBy} />
-      </InfoRow>
-      {at(t('created-at', 'Created at'), IconCalendarPlus, article.createdAt)}
-      {at(t('updated-at', 'Updated at'), IconCalendarUp, article.updatedAt)}
-    </PanelSection>
+      {article.publishedAt && (
+        <InfoRow icon={IconWorldUpload} label={t('kb-published-at', 'Published at')}>
+          {format.dateTime(article.publishedAt)}
+        </InfoRow>
+      )}
+    </RecordMeta>
   );
 };
 
@@ -162,12 +245,7 @@ export const ArticleDetailSlot = ({ contentId }: TRecordSlotProps) => {
 
   if (article.isPending) return <PanelSkeleton />;
 
-  if (article.isError)
-    return (
-      <p role="alert" className="p-3 text-xs text-destructive-text">
-        {article.error.message}
-      </p>
-    );
+  if (article.isError) return <PanelError>{article.error.message}</PanelError>;
 
   return <ArticleFields article={article.data} />;
 };
@@ -193,12 +271,7 @@ export const ArticleContent = ({ contentId }: TRecordSlotProps) => {
 
   if (article.isPending) return <PanelSkeleton />;
 
-  if (article.isError)
-    return (
-      <p role="alert" className="p-3 text-xs text-destructive-text">
-        {article.error.message}
-      </p>
-    );
+  if (article.isError) return <PanelError>{article.error.message}</PanelError>;
 
   return <ContentEditor key={article.data.id} article={article.data} />;
 };

@@ -1,10 +1,11 @@
 import { IconCircleCheck, IconLink, IconWorld } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
-import { CopyText, PanelField, PanelSection, Skeleton, Switch, useConfirm } from 'erxes-ui';
+import { CopyText, PanelSection, Skeleton, useConfirm } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { iconOf } from '@/tickets/fieldKinds.ts';
 import { orpc } from '~/orpc.ts';
 import { type Pipeline, useEditPipeline } from './queries.ts';
+import { PanelError, SwitchRow, InfoRow } from '~/shared/Panel.tsx';
 
 /** A private pipeline's tickets show to nobody outside. */
 const showsPublicly = (pipeline: Pipeline) =>
@@ -14,21 +15,14 @@ const showsPublicly = (pipeline: Pipeline) =>
 const PublicAddress = ({ id }: { id: string }) => {
   const address = useQuery(orpc.pipelines.publicAddress.queryOptions({ input: { id } }));
 
-  if (address.error)
-    return (
-      <p role="alert" className="px-2 text-xs text-destructive-text">
-        {address.error.message}
-      </p>
-    );
+  if (address.error) return <PanelError bare>{address.error.message}</PanelError>;
 
-  if (!address.data) return <Skeleton className="mx-2 h-4" />;
+  if (!address.data) return <Skeleton className="h-4 w-full" />;
 
   return (
-    <div className="min-w-0 px-2">
-      <CopyText value={address.data.url} className="max-w-full">
-        <span className="truncate font-mono text-xs">{address.data.url}</span>
-      </CopyText>
-    </div>
+    <CopyText value={address.data.url} className="max-w-full">
+      <span className="truncate font-mono">{address.data.url}</span>
+    </CopyText>
   );
 };
 
@@ -58,40 +52,33 @@ export const PublicTickets = ({ pipeline }: { pipeline: Pipeline }) => {
 
   return (
     <>
-      <PanelField icon={IconWorld} label={t('ticket-public', 'Show publicly')}>
-        <Switch
-          aria-label={t('pipeline-public-of', 'Show tickets of {{name}} publicly', {
-            name: pipeline.name,
-          })}
-          checked={shown}
-          disabled={!pipeline.canManage || isPrivate}
-          onCheckedChange={(on) => (on ? show() : edit({ publicTickets: false }))}
-          className="mx-2"
-        />
-      </PanelField>
+      <SwitchRow
+        icon={IconWorld}
+        label={t('ticket-public', 'Show publicly')}
+
+        aria-label={t('pipeline-public-of', 'Show tickets of {{name}} publicly', {
+          name: pipeline.name,
+        })}
+        checked={shown}
+        disabled={!pipeline.canManage || isPrivate}
+        onCheckedChange={(on) => (on ? show() : edit({ publicTickets: false }))}
+      />
       {shown && (
         <>
-          <PanelField
+          <SwitchRow
             icon={IconCircleCheck}
             label={t('pipeline-approve-public', 'Approve tickets first')}
-          >
-            <Switch
-              aria-label={t(
-                'pipeline-approve-public-of',
-                "Approve customers' tickets of {{name}}",
-                {
-                  name: pipeline.name,
-                },
-              )}
-              checked={pipeline.approvePublic}
-              disabled={!pipeline.canManage}
-              onCheckedChange={(approvePublic) => edit({ approvePublic })}
-              className="mx-2"
-            />
-          </PanelField>
-          <PanelField icon={IconLink} label={t('public-address', 'Public address')} cell={false}>
+
+            aria-label={t('pipeline-approve-public-of', "Approve customers' tickets of {{name}}", {
+              name: pipeline.name,
+            })}
+            checked={pipeline.approvePublic}
+            disabled={!pipeline.canManage}
+            onCheckedChange={(approvePublic) => edit({ approvePublic })}
+          />
+          <InfoRow icon={IconLink} label={t('public-address', 'Public address')}>
             <PublicAddress id={pipeline.id} />
-          </PanelField>
+          </InfoRow>
         </>
       )}
     </>
@@ -112,27 +99,24 @@ export const PublicFields = ({ pipeline }: { pipeline: Pipeline }) => {
 
   return (
     <PanelSection title={t('pipeline-public-fields', 'Fields shown publicly')}>
-      {fields.error && (
-        <p role="alert" className="px-2 text-xs text-destructive-text">
-          {fields.error.message}
-        </p>
-      )}
+      {fields.error && <PanelError bare>{fields.error.message}</PanelError>}
       {fields.data?.map((field) => (
-        <PanelField key={field.id} icon={iconOf(field)} label={field.label}>
-          <Switch
-            aria-label={t('pipeline-public-field', 'Show {{name}} publicly', { name: field.label })}
-            checked={publicFieldIds.includes(field.id)}
-            disabled={!pipeline.canManage}
-            onCheckedChange={(on) =>
-              edit({
-                publicFieldIds: on
-                  ? [...publicFieldIds, field.id]
-                  : publicFieldIds.filter((picked) => picked !== field.id),
-              })
-            }
-            className="mx-2"
-          />
-        </PanelField>
+        <SwitchRow
+          key={field.id}
+          icon={iconOf(field)}
+          label={field.label}
+
+          aria-label={t('pipeline-public-field', 'Show {{name}} publicly', { name: field.label })}
+          checked={publicFieldIds.includes(field.id)}
+          disabled={!pipeline.canManage}
+          onCheckedChange={(on) =>
+            edit({
+              publicFieldIds: on
+                ? [...publicFieldIds, field.id]
+                : publicFieldIds.filter((picked) => picked !== field.id),
+            })
+          }
+        />
       ))}
     </PanelSection>
   );

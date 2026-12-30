@@ -1,6 +1,6 @@
 import { useFormat } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
-import { MemberLine } from '~/shared/Person.tsx';
+import { MemberChip } from '~/shared/Person.tsx';
 import { useKindNames } from '~/shared/kinds.tsx';
 import { DayChart } from './Charts.tsx';
 import { conversationLinks } from './conversationLinks.ts';
@@ -184,7 +184,7 @@ export const ConversationResponders = () => {
           ]}
           rows={report.members.map((row) => ({
             key: row.userId,
-            lead: <MemberLine id={row.userId} />,
+            lead: <MemberChip id={row.userId} />,
             numbers: [
               format.number(row.replies),
               format.number(row.conversations),

@@ -1,13 +1,10 @@
 import {
   IconAlignLeft,
   IconArrowBarToRight,
-  IconCalendarPlus,
-  IconCalendarUp,
-  IconCircles,
   IconDots,
-  IconLetterCase,
   IconTrash,
-  IconUser,
+  IconLock,
+  IconTicket,
 } from '@tabler/icons-react';
 import { useMutation } from '@tanstack/react-query';
 import {
@@ -18,14 +15,13 @@ import {
   Spinner,
   TextField,
   type TRecordSlotProps,
-  useFormat,
+  Badge,
 } from 'erxes-ui';
-import { type ComponentProps, type ReactNode, useState } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useChannel } from '@/channels/useChannels.ts';
 import { orpc } from '~/orpc.ts';
 import { ActionsMenu } from '~/shared/Records.tsx';
-import { MoveToChannelDialog } from '~/shared/MoveToChannel.tsx';
+import { MoveToChannel, useStartMove } from '~/shared/MoveToChannel.tsx';
 import { TicketFields } from './PipelineTickets.tsx';
 import {
   type Pipeline,
@@ -34,8 +30,10 @@ import {
   usePipeline,
   usePipelineChange,
 } from './queries.ts';
-import { InfoRow } from '~/shared/Panel.tsx';
-import { MemberChip } from '~/shared/Person.tsx';
+import { PanelError, TitleField, PageLink, ReadOnly, RecordMeta } from '~/shared/Panel.tsx';
+import { ChannelLink } from '~/shared/ChannelSelect.tsx';
+import { channelTicketsPath } from '~/shared/listPath.ts';
+import { PIPELINE_TYPE } from '~/plugin.ts';
 
 /**
  * The pipeline's menu, behind `trigger`: move it to another channel the member is an admin of,
@@ -50,39 +48,28 @@ export const PipelineMenu = ({
 }) => {
   const { t } = useTranslation('frontline');
   const { deletePipelines } = useDeletePipelines();
-  const move = useMutation(orpc.pipelines.update.mutationOptions(usePipelineChange()));
-  const [moving, setMoving] = useState(false);
+  const startMove = useStartMove({ contentType: PIPELINE_TYPE, contentId: pipeline.id });
 
   if (!pipeline.canManage) return null;
 
   return (
-    <>
-      <ActionsMenu
-        trigger={trigger}
-        actions={[
-          {
-            value: 'move',
-            icon: <IconArrowBarToRight />,
-            label: t('move-to-channel', 'Move to channel'),
-            onSelect: () => setMoving(true),
-          },
-          {
-            value: 'delete',
-            icon: <IconTrash />,
-            label: t('delete', 'Delete'),
-            onSelect: () => void deletePipelines([pipeline.id]),
-          },
-        ]}
-      />
-      {moving && (
-        <MoveToChannelDialog
-          name={pipeline.name}
-          channelId={pipeline.channelId}
-          onMove={(channelId) => move.mutateAsync({ id: pipeline.id, channelId })}
-          onClose={() => setMoving(false)}
-        />
-      )}
-    </>
+    <ActionsMenu
+      trigger={trigger}
+      actions={[
+        {
+          value: 'move',
+          icon: <IconArrowBarToRight />,
+          label: t('move-to-channel', 'Move to channel'),
+          onSelect: startMove,
+        },
+        {
+          value: 'delete',
+          icon: <IconTrash />,
+          label: t('delete', 'Delete'),
+          onSelect: () => void deletePipelines([pipeline.id]),
+        },
+      ]}
+    />
   );
 };
 
@@ -98,24 +85,64 @@ export const WithPipeline = ({
 
   if (pipeline.isPending) return <Spinner area="lg" />;
 
-  if (pipeline.isError) {
-    return (
-      <p role="alert" className="p-3 text-xs text-destructive-text">
-        {pipeline.error.message}
-      </p>
-    );
-  }
+  if (pipeline.isError) return <PanelError>{pipeline.error.message}</PanelError>;
 
   return children(pipeline.data);
 };
 
-/** The panel header's title: the pipeline's name. */
+/** The pipeline's name, renamed in place by its channel's admins. */
 export const PipelineTitle = ({ contentId }: TRecordSlotProps) => {
   const pipeline = usePipeline(contentId);
+  const edit = useEditPipeline(contentId);
 
-  if (pipeline.isPending) return <Skeleton className="h-4 w-32" />;
+  if (pipeline.isPending) return <Skeleton className="h-5 w-40" />;
 
-  return <span className="truncate">{pipeline.data?.name ?? pipeline.error?.message}</span>;
+  if (pipeline.isError) return pipeline.error.message;
+
+  return (
+    <TitleField
+      scope={`frontline-pipeline.${contentId}.name`}
+      value={pipeline.data.name}
+      canEdit={pipeline.data.canManage}
+      onSave={(name) => edit({ name })}
+    />
+  );
+};
+
+/** Under the name: its channel, and whether only its members see it. */
+export const PipelineSubtitle = ({ contentId }: TRecordSlotProps) => {
+  const { t } = useTranslation('frontline');
+  const { data: pipeline } = usePipeline(contentId);
+
+  if (!pipeline) return null;
+
+  return (
+    <>
+      <ChannelLink id={pipeline.channelId} />
+      {pipeline.visibility === 'private' && (
+        <Badge variant="secondary">
+          <IconLock />
+          {t('private', 'Private')}
+        </Badge>
+      )}
+    </>
+  );
+};
+
+/** Asks which channel the pipeline moves to, once its menu's "Move to channel" is picked. */
+export const PipelineSummary = ({ contentId }: TRecordSlotProps) => {
+  const { data: pipeline } = usePipeline(contentId);
+  const move = useMutation(orpc.pipelines.update.mutationOptions(usePipelineChange()));
+
+  if (!pipeline?.canManage) return null;
+
+  return (
+    <MoveToChannel
+      id={pipeline.id}
+      channelId={pipeline.channelId}
+      onMove={(channelId) => move.mutateAsync({ id: pipeline.id, channelId })}
+    />
+  );
 };
 
 /** The header's menu, for its channel's admins. */
@@ -137,53 +164,29 @@ export const PipelineActions = ({ contentId }: TRecordSlotProps) => {
   );
 };
 
-/** The pipeline's name and description, edited in place, and where and when it was made. */
+/** What the pipeline is for, edited in place, and the page its tickets are on. */
 const PipelineFields = ({ pipeline }: { pipeline: Pipeline }) => {
   const { t } = useTranslation('frontline');
-  const format = useFormat();
   const edit = useEditPipeline(pipeline.id);
-  const channel = useChannel(pipeline.channelId);
-  const scope = `frontline-pipeline.${pipeline.id}`;
 
   return (
-    <PanelSection title={t('pipeline', 'Pipeline')}>
-      <fieldset
-        disabled={!pipeline.canManage}
-        className="contents [&_button:disabled]:cursor-default [&_button:disabled]:opacity-100"
-      >
-        <PanelField icon={IconLetterCase} label={t('name', 'Name')}>
-          <TextField
-            scope={`${scope}.name`}
-            value={pipeline.name}
-            placeholder={t('name', 'Name')}
-            onSave={(name) => {
-              const next = name.trim();
-
-              if (next && next !== pipeline.name) edit({ name: next });
-            }}
-          />
-        </PanelField>
+    <PanelSection title={t('general', 'General')}>
+      <ReadOnly when={!pipeline.canManage}>
         <PanelField icon={IconAlignLeft} label={t('description', 'Description')}>
           <TextField
-            scope={`${scope}.description`}
+            scope={`frontline-pipeline.${pipeline.id}.description`}
             value={pipeline.description ?? ''}
-            placeholder={t('description', 'Description')}
+            placeholder={t('add-description', 'Add a description')}
             onSave={(description) => edit({ description })}
           />
         </PanelField>
-      </fieldset>
-      <PanelField icon={IconCircles} label={t('channel', 'Channel')} cell={false}>
-        <span className="truncate px-2 text-xs">{channel.data?.name}</span>
+      </ReadOnly>
+      <PanelField icon={IconTicket} label={t('tickets', 'Tickets')} cell={false}>
+        <PageLink
+          to={channelTicketsPath(pipeline.channelId, pipeline.id)}
+          label={t('open-tickets', 'Open tickets')}
+        />
       </PanelField>
-      <InfoRow icon={IconUser} label={t('created-by', 'Created by')}>
-        <MemberChip id={pipeline.createdBy} />
-      </InfoRow>
-      <InfoRow icon={IconCalendarPlus} label={t('created-at', 'Created at')}>
-        {format.dateTime(pipeline.createdAt)}
-      </InfoRow>
-      <InfoRow icon={IconCalendarUp} label={t('updated-at', 'Updated at')}>
-        {format.dateTime(pipeline.updatedAt)}
-      </InfoRow>
     </PanelSection>
   );
 };
@@ -195,6 +198,11 @@ export const PipelineDetail = ({ contentId }: TRecordSlotProps) => (
       <>
         <PipelineFields pipeline={pipeline} />
         <TicketFields pipeline={pipeline} />
+        <RecordMeta
+          createdBy={pipeline.createdBy}
+          createdAt={pipeline.createdAt}
+          updatedAt={pipeline.updatedAt}
+        />
       </>
     )}
   </WithPipeline>

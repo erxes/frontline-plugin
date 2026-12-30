@@ -4,6 +4,8 @@ export { IntegrationNew as New } from './IntegrationNew.tsx';
 export {
   IntegrationActions as Actions,
   IntegrationDetail as Detail,
+  IntegrationSubtitle as Subtitle,
+  IntegrationSummary as Summary,
   IntegrationTitle as Title,
 } from './IntegrationPanel.tsx';
 

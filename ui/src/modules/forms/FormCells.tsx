@@ -12,7 +12,7 @@ import { Badge, buttonVariants, RelativeDateDisplay, toast } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
 import { orpc } from '~/orpc.ts';
-import { PersonLine, useCustomer } from '~/shared/Person.tsx';
+import { useCustomer, ContactChip } from '~/shared/Person.tsx';
 import type { RowAction } from '~/shared/Records.tsx';
 import {
   type Form,
@@ -119,18 +119,21 @@ export const useFormActions = (form: Pick<Form, 'id' | 'status' | 'canManage'>):
 
 /** Who sent the form's newest submission and how long ago, or nothing before its first. */
 export const LastAnswer = ({ form }: { form: Form }) => {
-  const { name, avatarUrl } = useCustomer(form.lastSubmittedBy);
   const at = form.lastSubmittedAt?.toISOString();
 
   if (!at) return null;
 
   return (
-    <PersonLine name={name} src={avatarUrl} size="sm">
+    <span className="flex min-w-0 items-center gap-2">
+      {form.lastSubmittedBy ? <ContactChip contentId={form.lastSubmittedBy} /> : <Visitor />}
       <span className="shrink-0 text-muted-foreground">
         <RelativeDateDisplay value={at}>
           <RelativeDateDisplay.Value value={at} />
         </RelativeDateDisplay>
       </span>
-    </PersonLine>
+    </span>
   );
 };
+
+/** What a sender who left no name is called. */
+const Visitor = () => useCustomer(null).name;

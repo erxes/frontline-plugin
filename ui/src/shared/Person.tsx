@@ -1,5 +1,5 @@
 import { contactQueries, memberQueries } from '@erxes/core-contract/client';
-import { IconArrowUpRight, IconUser } from '@tabler/icons-react';
+import { IconUser } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import {
   Avatar,
@@ -8,21 +8,21 @@ import {
   companyTitle,
   customerTitle,
   type CustomerContact,
-  MEMBER_CONTENT_TYPE,
+  MemberLink,
   memberName,
   readImage,
-  type RecordRef,
+  RecordChip,
   Skeleton,
   type TContactContentType,
   useMembersById,
-  useOpenRecord,
 } from 'erxes-ui';
 import { createContext, type ReactNode, use } from 'react';
 import { useTranslation } from 'react-i18next';
 
-// Every person in frontline, customer or member, is drawn from this file: erxes-ui's own
-// avatars (`ContactLink`, `MemberLink`, `MemberInline`) fall back to one grey letter, so a list
-// of people reads as a column of the same grey circle.
+// Every person in frontline, customer or member, is drawn from this file. A name that opens its
+// record is erxes-ui's chip (`ContactChip`, `MemberChip`), as in core and the other plugins. In
+// lists and pickers they show by `PersonLine` and `PersonAvatar`, whose initials are tinted: by
+// erxes-ui's own avatars a list of people reads as a column of the same grey circle.
 
 /**
  * The theme's text tints for a fallback avatar's initials, one picked per name; the integration
@@ -114,7 +114,7 @@ export const MemberAvatars = ({ ids, compact = false }: { ids: string[]; compact
   );
 };
 
-/** A person's avatar and name on one line, in a row's small text. */
+/** A person's avatar and name on one line, in the text size around it. */
 export const PersonLine = ({
   name,
   src,
@@ -126,68 +126,12 @@ export const PersonLine = ({
   size?: AvatarProps['size'];
   children?: ReactNode;
 }) => (
-  <span className="flex min-w-0 items-center gap-2 text-xs">
+  <span className="flex min-w-0 items-center gap-2">
     <PersonAvatar name={name} src={src} size={size} />
     <span className="truncate">{name}</span>
     {children}
   </span>
 );
-
-const CHIP =
-  'group/chip inline-flex h-6 max-w-full items-center gap-1 rounded-sm bg-muted px-1 text-xs font-medium';
-
-/**
- * A person as a chip: avatar and name. Inside erxes a click opens them in core's side panel
- * beside the page, as erxes-ui's `RecordChip` does; elsewhere it is only the name.
- */
-const PersonChip = ({
-  record,
-  name,
-  avatarUrl,
-  loading,
-}: {
-  record: RecordRef;
-  name: string;
-  avatarUrl?: string | null;
-  loading: boolean;
-}) => {
-  const { open, canOpen } = useOpenRecord();
-
-  if (loading) return <Skeleton radius="sm" className="h-6 w-24" />;
-
-  const face = (
-    <>
-      <PersonAvatar name={name} src={avatarUrl} size="sm" className="size-4" />
-      <span className="truncate">{name}</span>
-    </>
-  );
-
-  if (!canOpen)
-    return (
-      <span title={name} className={CHIP}>
-        {face}
-      </span>
-    );
-
-  return (
-    <button
-      type="button"
-      onClick={() => open(record)}
-      title={name}
-      data-panel-inline=""
-      className={cn(
-        CHIP,
-        'hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-      )}
-    >
-      {face}
-      <IconArrowUpRight
-        aria-hidden="true"
-        className="size-3 flex-none text-muted-foreground opacity-0 group-hover/chip:opacity-100 group-focus-visible/chip:opacity-100"
-      />
-    </button>
-  );
-};
 
 export const PageCustomers = createContext<Map<string, CustomerContact> | null>(null);
 
@@ -245,13 +189,14 @@ const ContactFace = ({
   };
 }) =>
   !data && !isPending ? (
-    <span className="text-xs text-muted-foreground">{placeholder || unnamed}</span>
+    <span className="text-muted-foreground">{placeholder || unnamed}</span>
   ) : (
-    <PersonChip
+    <RecordChip
       record={{ contentType, contentId }}
       name={data?.title || placeholder || unnamed}
       avatarUrl={data?.avatarUrl}
       loading={isPending}
+      failed={false}
     />
   );
 
@@ -303,23 +248,12 @@ export const useMember = (id: string | null | undefined) => {
 };
 
 /**
- * A member in a panel row: a chip that opens them in core's side panel. A row inside a button
- * (a card, a picker) uses `MemberLine`, since a chip there would be a button in a button.
+ * A member by name: a click shows who they are, with Message and Open profile, as in core. A row
+ * inside a button (a card, a picker) uses `MemberLine`, since a link there would be a button in a
+ * button.
  */
-export const MemberChip = ({ id }: { id: string | null | undefined }) => {
-  const { member, name } = useMember(id);
-
-  if (!id) return null;
-
-  return (
-    <PersonChip
-      record={{ contentType: MEMBER_CONTENT_TYPE, contentId: id }}
-      name={name}
-      avatarUrl={member?.avatarUrl}
-      loading={!member}
-    />
-  );
-};
+export const MemberChip = ({ id }: { id: string | null | undefined }) =>
+  id ? <MemberLink memberId={id} members={memberQueries} /> : null;
 
 /** A member's avatar alone, `label` with their name on hover and for screen readers. */
 export const MemberAvatar = ({
@@ -358,7 +292,7 @@ export const MemberLine = ({
 }) => {
   const { member, name } = useMember(id);
 
-  if (!id) return <span className="truncate text-xs text-muted-foreground">{placeholder}</span>;
+  if (!id) return <span className="truncate text-muted-foreground">{placeholder}</span>;
 
   if (!member) return <Skeleton className="h-4 w-24" />;
 

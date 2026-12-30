@@ -1,12 +1,11 @@
-import { memberQueries } from '@erxes/core-contract/client';
-import { IconUsers } from '@tabler/icons-react';
 import type { InferClientInputs } from '@orpc/client';
 import type { Client } from '@frontline/api';
-import { memberName, PanelSection, useMembersById } from 'erxes-ui';
+import { PanelSection } from 'erxes-ui';
 import { type ComponentProps, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MemberSelect } from '~/shared/MemberPicker.tsx';
 import { AddRow, ItemRow } from './parts.tsx';
+import { useInForm } from '~/shared/hooks.ts';
 
 type Lines = InferClientInputs<Client>['integrations']['call']['saveSettings'];
 
@@ -74,44 +73,33 @@ export const OperatorList = ({
   const { t } = useTranslation('frontline');
   const [userId, setUserId] = useState<string | null>(null);
   const operatorFields = useOperatorFields(callPro);
-
-  const members = useMembersById(
-    operators.map((operator) => operator.userId),
-    memberQueries,
-  );
+  const inForm = useInForm();
 
   return (
-    <PanelSection title={t('operators', 'Operators')} icon={IconUsers}>
+    <PanelSection title={t('operators', 'Operators')} nested={inForm}>
       <ul aria-label={t('operators', 'Operators')}>
-        {operators.map((operator) => {
-          const member = members.get(operator.userId);
-
-          return (
-            <ItemRow
-              key={operator.extension}
-              label={operator.extension}
-              hint={[
-                member && memberName(member),
-                (operator.sipPassword || softphones.has(operator.extension)) &&
-                  t('with-softphone', 'softphone'),
-              ]
-                .filter(Boolean)
-                .join(', ')}
-              onRemove={() =>
-                onChange(operators.filter((each) => each.extension !== operator.extension))
-              }
-            />
-          );
-        })}
+        {operators.map((operator) => (
+          <ItemRow
+            key={operator.extension}
+            label={operator.extension}
+            memberId={operator.userId}
+            hint={
+              operator.sipPassword || softphones.has(operator.extension)
+                ? t('with-softphone', 'softphone')
+                : undefined
+            }
+            onRemove={() =>
+              onChange(operators.filter((each) => each.extension !== operator.extension))
+            }
+          />
+        ))}
       </ul>
-      <div className="px-2 py-1">
-        <MemberSelect
-          value={userId}
-          onValueChange={setUserId}
-          placeholder={t('operator-member', 'Member who answers')}
-          aria-label={t('operator-member', 'Member who answers')}
-        />
-      </div>
+      <MemberSelect
+        value={userId}
+        onValueChange={setUserId}
+        placeholder={t('operator-member', 'Member who answers')}
+        aria-label={t('operator-member', 'Member who answers')}
+      />
       {userId && (
         <AddRow
           fields={operatorFields}

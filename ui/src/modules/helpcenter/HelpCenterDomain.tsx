@@ -88,7 +88,7 @@ const Connected = ({
       </p>
       <Records center={center} />
       {center.domainErrors.map((message) => (
-        <p key={message} className="text-xs text-destructive-text">
+        <p key={message} className="text-sm text-destructive-text">
           {message}
         </p>
       ))}
@@ -157,7 +157,7 @@ export const DomainForm = ({ center }: { center: HelpCenter }) => {
       </form>
       {center.hostname && <Connected center={center} actions={actions} />}
       {actions.error && (
-        <p role="alert" className="text-xs text-destructive-text">
+        <p role="alert" className="text-sm text-destructive-text">
           {actions.error.message}
         </p>
       )}

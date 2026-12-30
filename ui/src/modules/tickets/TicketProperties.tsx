@@ -1,19 +1,19 @@
 import { fieldRequired, fieldShows, groupApplies, isEmptyValue } from '@erxes/core-contract';
 import { orpc as core } from '@erxes/core-contract/client';
 import { useQuery } from '@tanstack/react-query';
-import { PanelFormRow, type TDataValue, type TListFilterField, textOf, useFormat } from 'erxes-ui';
+import {
+  PanelFormMore,
+  PanelFormRow,
+  PanelSection,
+  type TDataValue,
+  type TListFilterField,
+  textOf,
+  useFormat,
+} from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { TICKET_FIELDS } from '~/plugin.ts';
 import { Badges } from '~/shared/Pickers.tsx';
-import {
-  type Field,
-  ICONS,
-  iconOf,
-  type Kind,
-  kindOf,
-  useOptionLabel,
-  textsOf,
-} from './fieldKinds.ts';
+import { type Field, ICONS, type Kind, kindOf, useOptionLabel, textsOf } from './fieldKinds.ts';
 import { FieldInput } from './PropertyInputs.tsx';
 import type { TicketRow } from './queries.ts';
 
@@ -96,16 +96,20 @@ export const TicketPropertyBadges = ({ ticket }: { ticket: TicketRow }) => {
 /**
  * A new ticket's rows for the fields its pipeline shows and the create form asks for, each while
  * its `visibleWhen` and `hiddenWhen` show it by the values filled in so far. A change that hides a field drops its value,
- * and so on down the fields that read it, so a ticket keeps only what its form showed. Core
- * refuses a required one left empty.
+ * and so on down the fields that read it, so a ticket keeps only what its form showed. A group
+ * with a required field stands in the form, the others fold. Core refuses a required one left
+ * empty.
  */
 export const PropertyRows = ({
   pipelineId,
   values,
+  submitted,
   onChange,
 }: {
   pipelineId: string;
   values: Values;
+  /** Save was tried, so an empty required field says so. */
+  submitted: boolean;
   onChange: (values: Values) => void;
 }) => {
   const { t } = useTranslation('frontline');
@@ -140,30 +144,38 @@ export const PropertyRows = ({
   const required = (field: Field) => fieldRequired(field.settings, keys);
   const groups = Map.groupBy(shownBy(values), (field) => field.groupId);
 
-  return Array.from(groups, ([id, fields]) => {
-    const open = fields.some(required);
+  const rowsOf = (fields: Field[]) =>
+    fields.map((field) => {
+      const missing = required(field) && isEmptyValue(values[field.id]);
 
-    return (
-      <details key={id ?? 'other'} open={open}>
-        <summary className="cursor-pointer px-2 py-2 text-xs font-medium">
-          {fields[0]?.groupLabel || t('ticket-additional-fields', 'Additional fields')} ·{' '}
-          {fields.length}
-        </summary>
-        {fields.map((field) => (
-          <div
-            key={field.id}
-            data-required-empty={required(field) && isEmptyValue(values[field.id]) ? '' : undefined}
+      return (
+        <div key={field.id} data-required-empty={missing ? '' : undefined}>
+          <PanelFormRow
+            label={field.label}
+            required={required(field)}
+            error={submitted && missing ? t('field-needed', 'Fill this in.') : undefined}
           >
-            <PanelFormRow label={field.label} icon={iconOf(field)} required={required(field)}>
-              <FieldInput
-                field={field}
-                value={values[field.id] ?? undefined}
-                onChange={(value) => set(field.id, value)}
-              />
-            </PanelFormRow>
-          </div>
-        ))}
-      </details>
+            <FieldInput
+              field={field}
+              value={values[field.id] ?? undefined}
+              onChange={(value) => set(field.id, value)}
+            />
+          </PanelFormRow>
+        </div>
+      );
+    });
+
+  return Array.from(groups, ([id, fields]) => {
+    const label = fields[0]?.groupLabel || t('ticket-additional-fields', 'Additional fields');
+
+    return fields.some(required) ? (
+      <PanelSection key={id ?? 'other'} nested title={label}>
+        {rowsOf(fields)}
+      </PanelSection>
+    ) : (
+      <PanelFormMore key={id ?? 'other'} label={`${label} · ${fields.length}`}>
+        {rowsOf(fields)}
+      </PanelFormMore>
     );
   });
 };

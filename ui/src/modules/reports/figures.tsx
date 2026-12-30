@@ -4,7 +4,7 @@ import type { InferClientOutputs } from '@orpc/client';
 import type { Client } from '@frontline/api';
 import { memberName, useFormat, useMembersById } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
-import { MemberLine } from '~/shared/Person.tsx';
+import { MemberChip } from '~/shared/Person.tsx';
 import { DayChart, Heatmap, PieChart, type SeriesVisual } from './Charts.tsx';
 import type { Visual } from './period.ts';
 import { BarList, type BarRow, MiniTable, RateMeter, percentText } from './Tile.tsx';
@@ -166,7 +166,7 @@ const CellView = ({ cell, text }: { cell: Cell; text: string }) => {
       </>
     );
 
-  return 'member' in cell ? <MemberLine id={cell.member} /> : <PostLine {...cell} />;
+  return 'member' in cell ? <MemberChip id={cell.member} /> : <PostLine {...cell} />;
 };
 
 /** The figures drawn as `visual`, or as its type's first when it can't take that one. */

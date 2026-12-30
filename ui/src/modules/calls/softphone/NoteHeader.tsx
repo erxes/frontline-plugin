@@ -1,6 +1,6 @@
 import { IconCheck, IconExternalLink, IconRefresh, IconX } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
-import { Button, useOpenRecord } from 'erxes-ui';
+import { Button, RecordLink } from 'erxes-ui';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { orpc } from '~/orpc.ts';
@@ -69,7 +69,6 @@ export const NoteHeader = ({
   onClose: () => void;
 }) => {
   const { t } = useTranslation('frontline');
-  const { open } = useOpenRecord();
   const who = caller ?? customerPhone;
 
   const calls = useQuery({
@@ -87,15 +86,9 @@ export const NoteHeader = ({
       <span className="flex min-w-0 items-center gap-3">
         <PersonAvatar name={who} size="lg" />
         <span className="flex min-w-0 flex-col items-start">
-          <button
-            type="button"
-            data-panel-inline=""
-            title={who}
-            onClick={() => open({ contentType: 'core:customer', contentId: customerId })}
-            className="max-w-full min-w-0 truncate rounded-sm text-left text-sm font-semibold tabular-nums hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-          >
-            {who}
-          </button>
+          <RecordLink record={{ contentType: 'core:customer', contentId: customerId }} title={who}>
+            <span className="block truncate text-sm font-semibold tabular-nums">{who}</span>
+          </RecordLink>
           <span className="truncate text-xs text-muted-foreground tabular-nums">
             {[caller && customerPhone, callCount].filter(Boolean).join(' · ')}
           </span>
@@ -103,15 +96,15 @@ export const NoteHeader = ({
       </span>
       <div className="flex shrink-0 items-center gap-1">
         {resolve}
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label={t('open-conversation', 'Open the conversation')}
-          onClick={() => open({ contentType: CONVERSATION_TYPE, contentId: conversationId })}
+        <RecordLink
+          record={{ contentType: CONVERSATION_TYPE, contentId: conversationId }}
+          title={t('open-conversation', 'Open the conversation')}
         >
-          <IconExternalLink />
-        </Button>
+          <span className="flex size-7 items-center justify-center text-muted-foreground">
+            <IconExternalLink aria-hidden className="size-4" />
+          </span>
+          <span className="sr-only">{t('open-conversation', 'Open the conversation')}</span>
+        </RecordLink>
         <Button
           type="button"
           variant="ghost"

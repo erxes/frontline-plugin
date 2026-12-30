@@ -4,6 +4,8 @@ export { ChannelNew as New } from './ChannelNew.tsx';
 export {
   ChannelActions as Actions,
   ChannelDetail as Detail,
+  ChannelSubtitle as Subtitle,
+  ChannelSummary as Summary,
   ChannelTitle as Title,
 } from './ChannelPanel.tsx';
 

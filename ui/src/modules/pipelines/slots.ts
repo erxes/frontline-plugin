@@ -4,6 +4,8 @@ export { PipelineNew as New } from './PipelineNew.tsx';
 export {
   PipelineActions as Actions,
   PipelineDetail as Detail,
+  PipelineSubtitle as Subtitle,
+  PipelineSummary as Summary,
   PipelineTitle as Title,
 } from './PipelinePanel.tsx';
 

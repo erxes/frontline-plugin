@@ -54,7 +54,7 @@ test('each status of the list loads its own tickets, more on Load more', async (
   await expect(page.getByText('1 selected')).toBeVisible();
 
   // Full view unmounts the list. Back and closing the panel both keep the second page in view.
-  const oldest = fresh.getByRole('button', { name: 'Ask 0', exact: true });
+  const oldest = fresh.getByRole('link', { name: 'Ask 0', exact: true });
   const panel = recordPanel(page);
 
   await oldest.click();

@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { MemberLine } from '~/shared/Person.tsx';
 import { nameOf, TicketChips } from '@/inbox/ConversationTickets.tsx';
 import { TICKET_TYPE } from '~/plugin.ts';
+import { LoadPage } from '~/shared/List.tsx';
 import { TagsField } from '~/shared/Pickers.tsx';
 import { choicesQuery } from '~/shared/reference.ts';
 import { useSetCallTags } from '@/calls/queries.ts';
@@ -174,30 +175,34 @@ const NoteText = ({
   );
 };
 
-/** Each call owns one inbox conversation. Read its notes from the same cache as the thread. */
-export const SavedNotes = ({ conversationId }: { conversationId: string }) => {
-  const { t } = useTranslation('frontline');
+/**
+ * Each call owns one inbox conversation. Read its notes from the same cache as the thread; `none`
+ * is what shows while it has none.
+ */
+export const SavedNotes = ({
+  conversationId,
+  none,
+}: {
+  conversationId: string;
+  none?: ReactNode;
+}) => {
   useConversationSignal(conversationId);
   const query = useInfiniteQuery({ ...messagesOptions(conversationId), retry: false });
+  const notes = threadOf(query.data).filter((row) => row.internal);
 
   return (
     <>
-      {query.hasNextPage && (
-        <Button type="button" variant="ghost" size="sm" onClick={() => void query.fetchNextPage()}>
-          {t('load-more', 'Load more')}
-        </Button>
-      )}
-      {threadOf(query.data)
-        .filter((row) => row.internal)
-        .map((row) => (
-          <div
-            key={row.id}
-            className="rounded border border-warning/40 bg-warning/10 p-2 text-xs whitespace-pre-wrap wrap-anywhere"
-          >
-            {row.userId && <MemberLine id={row.userId} size="sm" />}
-            {row.content || row.attachments.map((file) => file.name).join(', ')}
-          </div>
-        ))}
+      <LoadPage paging={query} />
+      {query.isSuccess && !query.hasNextPage && notes.length === 0 && none}
+      {notes.map((row) => (
+        <div
+          key={row.id}
+          className="rounded border border-warning/40 bg-warning/10 p-3 text-sm whitespace-pre-wrap wrap-anywhere"
+        >
+          {row.userId && <MemberLine id={row.userId} size="sm" />}
+          {row.content || row.attachments.map((file) => file.name).join(', ')}
+        </div>
+      ))}
     </>
   );
 };

@@ -4,6 +4,7 @@ import { type ChangeEvent, type KeyboardEvent, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { Account } from './useIntegrations.ts';
+import { MemberChip } from '~/shared/Person.tsx';
 // What the integrations page and the account and bot panels share.
 
 /** Whether the provider last answered for the account or bot. */
@@ -28,23 +29,26 @@ export const StatusBadge = ({
   );
 };
 
-/** One row of a panel's list: its text, and a button that takes it out. */
+/** One row of a panel's list: its text, who it is, and a button that takes it out. */
 export const ItemRow = ({
   label,
   hint,
+  memberId,
   onRemove,
 }: {
   label: string;
   hint?: string;
+  memberId?: string;
   onRemove: () => void;
 }) => {
   const { t } = useTranslation('frontline');
 
   return (
-    <li className="flex items-center gap-2 px-2 py-1 text-xs">
-      <span className="flex-1 truncate">
-        {label}
-        {hint && <span className="ml-2 text-muted-foreground">{hint}</span>}
+    <li className="flex min-h-9 items-center gap-2 text-sm">
+      <span className="flex min-w-0 flex-1 items-center gap-2">
+        <span className="truncate">{label}</span>
+        {memberId && <MemberChip id={memberId} />}
+        {hint && <span className="truncate text-muted-foreground">{hint}</span>}
       </span>
       <Button
         type="button"
@@ -118,7 +122,7 @@ export const AddRow = ({
   };
 
   return (
-    <fieldset ref={row} className="m-0 flex min-w-0 items-center gap-2 border-0 px-2 py-1">
+    <fieldset ref={row} className="m-0 flex min-w-0 items-center gap-2 border-0 p-0 py-1">
       {fields.map((field) => (
         <Input
           key={field.name}
@@ -131,8 +135,6 @@ export const AddRow = ({
           onChange={(event: ChangeEvent<HTMLInputElement>) =>
             event.currentTarget.setCustomValidity('')
           }
-          variant="bordered"
-          text="sm"
           onKeyDown={(event: KeyboardEvent<HTMLInputElement>) => {
             if (event.key !== 'Enter') return;
 

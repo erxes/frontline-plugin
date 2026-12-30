@@ -4,6 +4,7 @@ import {
   expectPage,
   recordPath,
   recordPanel,
+  recordTitle,
   test,
   unique,
 } from './fixtures.ts';
@@ -46,7 +47,7 @@ test("a channel admin writes, edits and deletes the channel's response templates
   await expect(page.getByText('1 record')).toBeVisible();
 
   // The name is edited in place.
-  await panel.getByRole('button', { name: 'Name Greeting', exact: true }).click();
+  await recordTitle(panel, 'Greeting').getByRole('button').click();
   await page.getByRole('textbox', { name: 'Name' }).fill('Welcome');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('row', { name: /Welcome/ })).toBeVisible();
@@ -76,15 +77,16 @@ test("a channel admin writes, edits and deletes the channel's response templates
 
   // A member of the channel reads its templates and can't change them.
   await teammate.page.goto(list.toString());
-  await expect(teammate.page.getByRole('button', { name: 'Welcome', exact: true })).toBeVisible();
+  await expect(teammate.page.getByRole('link', { name: 'Welcome', exact: true })).toBeVisible();
   await expect(
     teammate.page.getByRole('button', { name: 'Create response template' }),
   ).toBeHidden();
   await expect(teammate.page.getByRole('button', { name: 'Actions for Welcome' })).toBeHidden();
-  await teammate.page.getByRole('button', { name: 'Welcome', exact: true }).click();
-  await expect(
-    recordPanel(teammate.page).getByRole('button', { name: 'Name Welcome', exact: true }),
-  ).toBeDisabled();
+  await teammate.page.getByRole('link', { name: 'Welcome', exact: true }).click();
+  const theirTitle = recordTitle(recordPanel(teammate.page), 'Welcome');
+
+  await expect(theirTitle).toBeVisible();
+  await expect(theirTitle.getByRole('button')).toHaveCount(0);
   await expect(
     recordPanel(teammate.page).getByRole('button', { name: 'Response template actions' }),
   ).toBeHidden();

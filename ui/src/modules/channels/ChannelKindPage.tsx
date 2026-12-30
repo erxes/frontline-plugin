@@ -10,6 +10,7 @@ import { INTEGRATION_TYPE } from '~/plugin.ts';
 import { KindIcon } from '~/shared/kinds.tsx';
 import { ChannelIntegrationList } from './ChannelIntegrations.tsx';
 import type { Channel } from './useChannels.ts';
+import { TabBody } from '~/shared/RecordRows.tsx';
 
 /**
  * The accounts of `kind` the organisation connected in core's Integrations that no channel uses
@@ -105,7 +106,9 @@ export const ChannelKindPage = ({ channel, kind }: { channel: Channel; kind: str
       </div>
       <Form.Section title={t('in-this-channel', 'In this channel')}>
         <Card className="overflow-hidden">
-          <ChannelIntegrationList channelId={channel.id} kind={kind} />
+          <TabBody>
+            <ChannelIntegrationList channelId={channel.id} kind={kind} />
+          </TabBody>
         </Card>
       </Form.Section>
       {channel.canManage && (kind === 'messenger' || canRead) && (

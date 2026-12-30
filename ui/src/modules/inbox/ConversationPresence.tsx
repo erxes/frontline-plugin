@@ -25,7 +25,7 @@ export const ConversationMenu = ({ conversation }: { conversation: Conversation 
     ? t('agent-drafting', 'The AI agent drafts, people answer')
     : bot
       ? agent
-        ? t('agent-answering', 'The AI agent answers')
+        ? t('agent-answers', 'The AI agent answers')
         : t('bot-answering', 'The bot answers')
       : t('person-answering', 'A person answers');
 

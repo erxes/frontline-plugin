@@ -21,7 +21,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { AppHeader } from '~/shared/Header.tsx';
 import { CreateButton, ListError } from '~/shared/List.tsx';
 import { useCan } from '~/shared/permissions.ts';
-import { MemberLine } from '~/shared/Person.tsx';
+import { MemberChip } from '~/shared/Person.tsx';
 import { RowActions } from '~/shared/Records.tsx';
 import { column as columnOf, DateCell, Rows } from '~/shared/Table.tsx';
 import { ApprovalNotice } from './ApprovalNotice.tsx';
@@ -88,7 +88,7 @@ const useColumns = (manage: boolean): RecordTableColumnDef<ListedAgent>[] => {
     )),
     column('createdBy', t('created-by', 'Created by'), IconUser, 200, (agent) => (
       <RecordTableInlineCell>
-        <MemberLine id={agent.createdBy} />
+        <MemberChip id={agent.createdBy} />
       </RecordTableInlineCell>
     )),
     column('createdAt', t('created-at', 'Created at'), IconCalendarPlus, 140, (agent) => (

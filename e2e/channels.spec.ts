@@ -37,7 +37,7 @@ test('the owner creates a channel with a teammate, who sees its settings read-on
   await expect(page.getByRole('link', { name: 'Exit settings' })).toBeVisible();
   await expect(page.getByRole('link', { name: `Settings of ${name}` })).toBeVisible();
   await channelSections(page).getByRole('link', { name: 'Pipelines' }).click();
-  await expect(page.getByRole('button', { name: 'Support', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Support', exact: true })).toBeVisible();
   await channelSections(page).getByRole('link', { name: 'Members' }).click();
   await expect(page.getByText(teammate.fullName)).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Role: Admin' })).toBeVisible();
