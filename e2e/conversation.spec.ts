@@ -14,17 +14,14 @@ import {
   visitorOf,
 } from './fixtures.ts';
 
-/** Opens the date field, types `day` as a person does and closes the calendar. */
+/** Opens the date field and types `day` as a person does. The calendar closes once a day is taken. */
 const typeDay = async (field: Locator, day: string) => {
   const calendar = field.page().getByRole('dialog').getByRole('textbox');
 
   await field.click();
   await calendar.pressSequentially(day);
-  await calendar.press('Enter');
 
-  if (await calendar.isVisible()) await calendar.press('Escape');
-
-  await expect(calendar).toBeHidden();
+  return calendar;
 };
 
 test('a member makes a ticket from the open conversation, which shows it and which it links back to', async ({
@@ -65,16 +62,20 @@ test('a member makes a ticket from the open conversation, which shows it and whi
   await expect(panel.getByText(name)).toBeVisible();
   await expect(panel.getByRole('combobox', { name: 'Pipeline' })).toContainText(pipeline);
 
-  // A target date before the start date isn't taken.
   const start = panel.getByRole('button', { name: /^Start date/ });
   const target = panel.getByRole('button', { name: /^Target date/ });
 
   await panel.getByText('More details').click();
-  await typeDay(start, '2026-11-05');
+  await expect(await typeDay(start, '2026-11-05')).toBeHidden();
   await expect(start).toContainText('5');
-  await typeDay(target, '2026-11-03');
+
+  // A target date before the start date isn't taken: the calendar stays open for another.
+  const refused = await typeDay(target, '2026-11-03');
+  await refused.press('Enter');
   await expect(target).toContainText('Set a date');
-  await typeDay(target, '2026-11-09');
+  await refused.press('Escape');
+  await expect(refused).toBeHidden();
+  await expect(await typeDay(target, '2026-11-09')).toBeHidden();
   await expect(target).toContainText('9');
   await panel.getByRole('button', { name: 'Create ticket' }).click();
   await expect(recordTitle(panel, question)).toBeVisible();
