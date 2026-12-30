@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  type AnyPgColumn,
   bigint,
   boolean,
   check,
@@ -13,6 +14,7 @@ import {
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
+import { integrations } from './inbox.ts';
 import { channels } from './schema.ts';
 import { type FieldValues, type StoredFile, id, stamps, table } from './table.ts';
 
@@ -53,6 +55,9 @@ export const SlaPolicy = z.object({
 
 /** Who a pipeline or a status shows to: every member of its channel, or only the ones it lists. */
 const VISIBILITIES = ['public', 'private'] as const;
+
+/** Named apart from the table, whose type would else depend on its statuses', which name it. */
+const mailStatus = (): AnyPgColumn => pipelineStatuses.id;
 
 /**
  * A channel's ticket workflow: its statuses, how its tickets are numbered and
@@ -106,6 +111,13 @@ export const pipelines = table(
       .notNull()
       .default(sql`'{}'`),
     /**
+     * The channel's mail integration whose new mail opens tickets here (`modules/tickets/mail.ts`).
+     * A mailbox feeds one pipeline (`modules/pipelines/mailbox.ts`).
+     */
+    mailIntegrationId: text(),
+    /** The status those tickets start in, or null for the pipeline's first. */
+    mailStatusId: text(),
+    /**
      * Narrow what members see of its tickets to their own (created or assigned), plus those they
      * follow or nobody holds (`isCheckUser`), their departments' (`isCheckDepartment`) and their
      * branches' (`isCheckBranch`). Channel admins and `excludeCheckUserIds` see every ticket.
@@ -127,6 +139,17 @@ export const pipelines = table(
       columns: [t.orgId, t.channelId],
       foreignColumns: [channels.orgId, channels.id],
     }).onDelete('cascade'),
+    foreignKey({
+      name: 'frontline_pipelines_mail_integration_fkey',
+      columns: [t.mailIntegrationId],
+      foreignColumns: [integrations.id],
+    }).onDelete('set null'),
+    foreignKey({
+      name: 'frontline_pipelines_mail_status_fkey',
+      columns: [t.mailStatusId],
+      foreignColumns: [mailStatus()],
+    }).onDelete('set null'),
+    index('frontline_pipelines_org_mail_integration_idx').on(t.orgId, t.mailIntegrationId),
     unique('frontline_pipelines_org_id_key').on(t.orgId, t.id),
     // What a ticket's foreign key names, so a ticket's channel is always its pipeline's.
     unique('frontline_pipelines_org_channel_id_key').on(t.orgId, t.channelId, t.id),

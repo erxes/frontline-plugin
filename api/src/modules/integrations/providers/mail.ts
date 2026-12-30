@@ -10,7 +10,7 @@ import { logger } from '#/logger.ts';
 import { attachedFile } from '#/modules/files.ts';
 import { isBlockedIp, reachableAddress, reachableLookup } from '#/modules/outbound.ts';
 import { defineProvider, type InboundMessage } from '../provider.ts';
-import { automated } from './mailAutomated.ts';
+import { automated, autoReply } from './mailAutomated.ts';
 import { botText } from './botText.ts';
 import { addressesOf, MailData, replySubject } from './mailData.ts';
 import { readReport, type Reported, sentId, suppressedAmong } from './mailSuppressions.ts';
@@ -108,8 +108,11 @@ const parsedAddresses = (
 /** A parsed `Content-Type` header. */
 const ContentType = z.object({ value: z.string(), params: z.record(z.string(), z.string()) });
 
+/** A customer's mail, and whether a program answered with it, which opens no ticket. */
+type InboundMail = InboundMessage & { autoReply: boolean };
+
 /** What one fetched mail is to frontline: a customer's message, or a report on what it sent. */
-type ReadMail = { message: InboundMessage } | { suppressed: Reported[] };
+type ReadMail = { message: InboundMail } | { suppressed: Reported[] };
 
 /**
  * One mail as frontline reads it, or null for one without a sender or id, or one the mailbox sent
@@ -150,6 +153,7 @@ export const readMail = async (
       author: { externalId: sender, name: from?.name || sender, email: sender },
       text,
       forAgent: Boolean(text.trim()) && !automated(mail.headers),
+      autoReply: autoReply(mail.headers),
       providerData: {
         subject: mail.subject,
         root,
@@ -233,7 +237,7 @@ export const pullMail = async (
           state: { uidValidity, lastUid: mailbox.uidNext - 1 },
         };
 
-      const messages: { uid: number; message: InboundMessage }[] = [];
+      const messages: { uid: number; message: InboundMail }[] = [];
       const suppressed: Reported[] = [];
       // `n:*` names the newest mail even when its uid is below n, so only higher uids count.
       const found = await client.search({ uid: `${state.lastUid + 1}:*` }, { uid: true });

@@ -4,7 +4,7 @@ import { JOBS, SEND_ATTEMPTS } from '#/core.ts';
 import { withOrg } from '#/db/client.ts';
 import { clientAs } from '#/test/member.ts';
 import { channelFor, fakeProviders, fixture, runJob, runQueued } from './fakes.ts';
-import { asked, mailbox } from './standIns.ts';
+import { asked, mailbox, mailLogin } from './standIns.ts';
 
 vi.mock('#/core.ts', async (importOriginal) =>
   (await import('./standIns.ts')).coreStandIn(await importOriginal()),
@@ -16,34 +16,13 @@ vi.mock('@erxes/plugin-sdk', async (importOriginal) =>
 
 vi.mock('imapflow', async () => ({ ImapFlow: (await import('./standIns.ts')).ImapFlow }));
 
-vi.mock('nodemailer', () => ({
-  createTransport: () => ({
-    verify: async () => {
-      if (mailbox.smtpDown) throw new Error('SMTP refused login');
-
-      return true;
-    },
-    sendMail: async (mail: (typeof mailbox.sent)[number]) => {
-      mailbox.sent.push(mail);
-
-      return { messageId: mail.messageId ?? `<reply-${mailbox.sent.length}@shop.mn>` };
-    },
-  }),
+vi.mock('nodemailer', async () => ({
+  createTransport: (await import('./standIns.ts')).createTransport,
 }));
-
-// A public address, which the fakes above answer without DNS.
-const server = { host: '93.184.215.14', port: 993, secure: true, user: 'support@shop.mn' };
-
-const login = {
-  address: 'support@shop.mn',
-  name: 'Shop support',
-  imap: { ...server, password: 'imap-secret' },
-  smtp: { ...server, port: 465, password: 'smtp-secret' },
-};
 
 /** A channel of `orgId` reading the mailbox support@shop.mn: its mail integration. */
 const mailChannel = async (orgId: string) => {
-  const account = await clientAs(orgId).integrations.mail.connect(login);
+  const account = await clientAs(orgId).integrations.mail.connect(mailLogin);
 
   return channelFor(orgId, 'mail', account.id);
 };
@@ -366,7 +345,7 @@ describe('mail', () => {
       'From: bat@example.mn\r\nMessage-ID: <after-repair@example.mn>\r\n\r\nReceived after repair',
     );
 
-    const connected = await owner.integrations.mail.connect(login);
+    const connected = await owner.integrations.mail.connect(mailLogin);
 
     expect(connected.syncState).toMatchObject({ lastUid: 2 });
     await sync('org-mail-d');

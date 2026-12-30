@@ -19,6 +19,7 @@
     "./helpcenter": "./src/modules/helpcenter/public.ts",
     "./conditions": "./src/modules/tickets/conditions.ts",
     "./logic": "./src/modules/forms/logic.ts",
+    "./mail/quote": "./src/modules/integrations/providers/mailQuote.ts",
     "./messenger": "./src/modules/messenger/routes.ts",
     "./messenger/links": "./src/modules/messenger/links.ts",
     "./messenger/view": "./src/modules/messenger/view.ts",

@@ -5,10 +5,15 @@ import { createSelectSchema } from 'drizzle-zod';
 import { z } from 'zod';
 import { PERMISSIONS } from '#/permissions.ts';
 import type { Tx } from '#/db/client.ts';
+import { DELIVERY_STATUSES, messages } from '#/db/inbox.ts';
+import { Attachment, StoredFile } from '#/db/table.ts';
 import { ticketComments } from '#/db/ticketComments.ts';
 import { pipelines, pipelineStatuses, tickets } from '#/db/tickets.ts';
-import { reads, writes } from '#/orpc.ts';
+import { reads, readsWithCore, writes, writesWithCore } from '#/orpc.ts';
+import { messageColumns } from '../inbox/post.ts';
 import { refuseSupport } from '../support.ts';
+import { markAnswered } from './mail.ts';
+import { mailAnswer, mailTarget } from './mailAnswer.ts';
 import { seenTicket, signalTickets, ticketsFor } from './shared.ts';
 import { shownPublicly } from './shownPublicly.ts';
 
@@ -18,10 +23,14 @@ export const CommentBody = z.string().trim().min(1, 'Write a comment').max(5000)
 /** The row without `org_id`, which the caller already knows. */
 const { orgId, ...commentColumns } = getTableColumns(ticketComments);
 
-/** The row, with whether the caller may remove it, which the query selects. */
-const Comment = createSelectSchema(ticketComments)
+/** The row, with whether the caller may remove it and how its mail fares, which the query selects. */
+const Comment = createSelectSchema(ticketComments, { attachments: () => z.array(StoredFile) })
   .omit({ orgId: true })
-  .extend({ canRemove: z.boolean() });
+  .extend({
+    canRemove: z.boolean(),
+    /** The delivery of the mail it went out as; null for a customer's, or one never mailed. */
+    deliveryStatus: z.enum(DELIVERY_STATUSES).nullable(),
+  });
 
 /**
  * The ticket the caller may change, as `signalTickets` takes it, so the customer's tab refetches.
@@ -64,43 +73,88 @@ const comments = reads(PERMISSIONS.channelView)
       .select({
         ...commentColumns,
         canRemove: sql<boolean>`${canEdit} and ${removable(member)}`,
+        deliveryStatus: messageColumns.deliveryStatus,
       })
       .from(ticketComments)
+      .leftJoin(messages, eq(messages.id, ticketComments.messageId))
       .where(eq(ticketComments.ticketId, ticketId))
       .orderBy(asc(ticketComments.createdAt), asc(ticketComments.id));
   });
 
-/**
- * Writes to the ticket's customer, as any member who may change the ticket can; their messenger's
- * ticket tab shows it at once. With `isPublic`, everyone who reads the public ticket reads it.
- */
-const addComment = writes(PERMISSIONS.channelView)
+/** Where a comment on the ticket goes as mail (`mailTarget`), for the box to say so beforehand. */
+const mailAddress = readsWithCore(
+  PERMISSIONS.channelView,
+  z.object({ ticketId: z.string() }),
+  (member, { ticketId }) => mailTarget(member, ticketId),
+)
   .route({
     summary:
-      "Write to a ticket's customer, shown at once in their messenger ticket tab, or to everyone who reads the public ticket",
+      "Get the addresses a comment on a ticket is mailed from and to; null when no mailbox feeds the ticket's pipeline",
   })
-  .input(
-    z.object({ ticketId: z.string(), body: CommentBody, isPublic: z.boolean().default(false) }),
-  )
-  .output(Comment)
-  .handler(async ({ input: { ticketId, body, isPublic }, context: { tx, member } }) => {
+  .output(z.object({ from: z.string(), to: z.string().nullable() }).nullable())
+  .handler(({ context: { fromCore } }) => fromCore);
+
+/**
+ * Writes to the ticket's customer, as any member who may change the ticket can; their messenger's
+ * ticket tab shows it at once, and it is mailed when a mailbox feeds the ticket's pipeline
+ * (`mailTarget`), which is what carries `attachments`. With `isPublic`, everyone who reads the
+ * public ticket reads it.
+ */
+const addComment = writesWithCore(
+  PERMISSIONS.channelView,
+  z.object({
+    ticketId: z.string(),
+    body: CommentBody,
+    isPublic: z.boolean().default(false),
+    attachments: z.array(Attachment).max(20).default([]),
+  }),
+  (member, { ticketId }) => {
+    // Before the lookup, so erxes support learns nothing of the ticket and core is not asked.
     refuseSupport(member);
+
+    return mailTarget(member, ticketId);
+  },
+)
+  .route({
+    summary:
+      "Write to a ticket's customer, shown at once in their messenger ticket tab and mailed when the pipeline has a mailbox, or to everyone who reads the public ticket",
+  })
+  .output(Comment)
+  .handler(async ({ input, context: { tx, member, fromCore: target } }) => {
+    const { ticketId, body, isPublic, attachments } = input;
 
     const ticket = await changeable(tx, member, ticketId);
 
     if (isPublic && !(await isShownPublicly(tx, ticketId)))
       throw new ORPCError('BAD_REQUEST', { message: 'Show the ticket publicly first' });
 
+    if (attachments.length > 0 && !target?.to)
+      throw new ORPCError('BAD_REQUEST', { message: 'Files go with an email only' });
+
+    const mailed = target?.to
+      ? await mailAnswer(tx, member, { ...target, to: target.to }, { content: body, attachments })
+      : null;
+
     const [comment] = await tx
       .insert(ticketComments)
-      .values({ orgId: member.orgId, ticketId, body, isPublic, createdBy: member.userId })
+      .values({
+        orgId: member.orgId,
+        ticketId,
+        body,
+        isPublic,
+        attachments,
+        messageId: mailed?.messageId,
+        createdBy: member.userId,
+      })
       .returning(commentColumns);
 
     if (!comment) throw new ORPCError('INTERNAL_SERVER_ERROR');
 
+    if (mailed) await markAnswered(tx, ticketId, member.userId);
+
     await signalTickets(tx, member, ticket);
 
-    return { ...comment, canRemove: true };
+    return { ...comment, canRemove: true, deliveryStatus: mailed && ('queued' as const) };
   });
 
 /** Removes a comment the caller wrote, or a customer's, for everyone who read it. */
@@ -124,4 +178,4 @@ const removeComment = writes(PERMISSIONS.channelView)
     return { id };
   });
 
-export const commentProcedures = { comments, addComment, removeComment };
+export const commentProcedures = { comments, mailAddress, addComment, removeComment };

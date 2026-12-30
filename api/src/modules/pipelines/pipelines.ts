@@ -21,6 +21,7 @@ import { FilterInput, likeText } from '../filter.ts';
 import { firstPageCount, orderOf, PageInput, PageOutput } from '../paging.ts';
 import { refreshSla } from '../tickets/sla.ts';
 import { choices } from './choices.ts';
+import { assertMailbox } from './mailbox.ts';
 import { pipelineSeen } from './rights.ts';
 
 /** Core user ids a setting lists. */
@@ -243,6 +244,8 @@ const update = writes(PERMISSIONS.channelView)
         publicFieldIds: true,
         approvePublic: true,
         customerComments: true,
+        mailIntegrationId: true,
+        mailStatusId: true,
       })
       .extend({ id: z.string() }),
   )
@@ -250,15 +253,24 @@ const update = writes(PERMISSIONS.channelView)
   .handler(async ({ input: { id, ...fields }, context: { tx, member } }) => {
     const pipeline = await pipelineFor(tx, member, id, { change: true });
 
-    if (fields.channelId && fields.channelId !== pipeline.channelId)
-      await channelFor(tx, member, fields.channelId, { change: true });
+    const channelId = fields.channelId ?? pipeline.channelId;
+    const moves = channelId !== pipeline.channelId;
+
+    if (moves) await channelFor(tx, member, channelId, { change: true });
+
+    await assertMailbox(tx, { id, channelId }, fields);
 
     // Going private turns its public tickets off for good, so opening it again shows nobody outside.
     const isPrivate = (fields.visibility ?? pipeline.visibility) === 'private';
 
     await tx
       .update(pipelines)
-      .set({ ...fields, ...(isPrivate && { publicTickets: false }) })
+      .set({
+        // Its mailbox is the old channel's, so a move leaves it behind.
+        ...(moves && { mailIntegrationId: null }),
+        ...fields,
+        ...(isPrivate && { publicTickets: false }),
+      })
       .where(eq(pipelines.id, id));
 
     if (fields.slaPolicy !== undefined) await refreshSla(tx, eq(tickets.pipelineId, id));

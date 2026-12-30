@@ -40,6 +40,31 @@ export class ImapFlow {
   }
 }
 
+/** nodemailer's, sending into `mailbox.sent`. */
+export const createTransport = () => ({
+  verify: async () => {
+    if (mailbox.smtpDown) throw new Error('SMTP refused login');
+
+    return true;
+  },
+  sendMail: async (mail: (typeof mailbox.sent)[number]) => {
+    mailbox.sent.push(mail);
+
+    return { messageId: mail.messageId ?? `<reply-${mailbox.sent.length}@shop.mn>` };
+  },
+});
+
+// A public address, which the stand-ins answer without DNS.
+const server = { host: '93.184.215.14', port: 993, secure: true, user: 'support@shop.mn' };
+
+/** What connects the mailbox support@shop.mn. */
+export const mailLogin = {
+  address: 'support@shop.mn',
+  name: 'Shop support',
+  imap: { ...server, password: 'imap-secret' },
+  smtp: { ...server, port: 465, password: 'smtp-secret' },
+};
+
 /**
  * What frontline asked of core in a test: the customers senders become, the notifications
  * members get, the messages given to core's agents and the jobs it queued. `vi.mock` loads this
@@ -123,6 +148,10 @@ export const coreStandIn = (actual: typeof CoreModule) => ({
         // until a test gives one, and has forgotten every other customer.
         get: async ({ id }: { id: string }) => {
           if (id === 'customer-88001122') return { id, firstName: 'Dulam', lastName: 'Dorj' };
+
+          // Saraa, whom `list` finds.
+          if (id === 'customer-saraa')
+            return { id, firstName: 'Saraa', lastName: null, primaryEmail: 'saraa@example.mn' };
 
           const made = /^customer-(\d+)$/.exec(id)?.[1];
 

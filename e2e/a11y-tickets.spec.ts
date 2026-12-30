@@ -105,6 +105,8 @@ test("a pipeline's draft and the pipeline it saves", async ({ page, api, request
   await panel.getByLabel('Name').fill(`Returns ${unique()}`);
   await expectAccessible(page, panel.getByLabel('Name'));
   await panel.getByRole('button', { name: 'Create pipeline' }).click();
+  // Its channel has no mailbox to open tickets from, so it links to where one connects.
+  await expect(panel.getByRole('link', { name: 'Connect one' })).toBeVisible();
   await expectAccessible(page, panel.getByRole('button', { name: /^Ticket number/ }));
 });
 

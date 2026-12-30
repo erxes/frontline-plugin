@@ -1,22 +1,15 @@
-import {
-  IconAlertTriangle,
-  IconArrowBackUp,
-  IconClock,
-  IconLock,
-  IconRefresh,
-  IconRobot,
-} from '@tabler/icons-react';
+import { IconArrowBackUp, IconLock, IconRobot } from '@tabler/icons-react';
 import { Badge, Button, cn, Editor, editorText, toIsoDay, useFormat } from 'erxes-ui';
 import { type ReactNode, type SubmitEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useIsSupport } from '~/shared/support.ts';
 import { SentSurvey } from '~/modules/surveys/SurveyMessage.tsx';
 import { MemberLine, PersonAvatar } from '~/shared/Person.tsx';
 import { isChat } from '~/shared/kinds.tsx';
 import type { Message } from './queries.ts';
 import { AgentBlocks } from './AgentBlocks.tsx';
-import { useEditMessage, useRetryMessage } from './changes.ts';
+import { useEditMessage } from './changes.ts';
 import { BubbleRow, EmailActionRow, EmailCard } from './BubbleRow.tsx';
+import { Delivery } from './Delivery.tsx';
 import type { EmailComposeMode } from './EmailReplyCard.tsx';
 import { Attachments, LinkPreviews } from './MessageContent.tsx';
 import { Reactions } from './Reactions.tsx';
@@ -97,57 +90,6 @@ const Marks = ({ message }: { message: Message }) => {
       {message.editedAt && <span>{t('edited', 'Edited')}</span>}
       {message.internal && <IconLock className="size-3" aria-hidden />}
     </>
-  );
-};
-
-/**
- * Under each of the team's replies that hasn't reached the customer: on its way while its
- * provider is asked, or not delivered, with a button that sends it again.
- */
-const Delivery = ({ message, kind }: { message: Message; kind: string }) => {
-  const { t } = useTranslation('frontline');
-  const retry = useRetryMessage();
-  const support = useIsSupport();
-
-  if (message.deliveryStatus === 'queued' || message.deliveryStatus === 'sending')
-    return (
-      <span className="flex items-center gap-1 text-xs text-muted-foreground">
-        <IconClock className="size-3" aria-hidden />
-        {t('sending', 'Sending')}
-      </span>
-    );
-
-  if (kind === 'whatsapp' && message.deliveryStatus && message.deliveryStatus !== 'failed')
-    return (
-      <span className="text-xs text-muted-foreground">
-        {
-          {
-            sent: t('wa-sent', 'Sent'),
-            delivered: t('wa-delivered', 'Delivered'),
-            read: t('wa-read', 'Read'),
-          }[message.deliveryStatus]
-        }
-      </span>
-    );
-
-  if (message.deliveryStatus !== 'failed') return null;
-
-  return (
-    <span className="flex items-center gap-1 text-xs text-destructive-text">
-      <IconAlertTriangle className="size-3" aria-hidden />
-      {t('not-delivered', 'Not delivered')}
-      {!support && (
-        <Button
-          variant="ghost"
-          size="xs"
-          disabled={retry.isPending}
-          onClick={() => retry.mutate({ id: message.id })}
-        >
-          <IconRefresh />
-          {t('send-again', 'Send again')}
-        </Button>
-      )}
-    </span>
   );
 };
 
@@ -348,7 +290,9 @@ export const Bubble = ({
         ) : null}
         <ReplyDetails message={message} />
         {comment && commentActions}
-        {!fromCustomer && !message.internal && <Delivery message={message} kind={kind} />}
+        {!fromCustomer && !message.internal && (
+          <Delivery messageId={message.id} status={message.deliveryStatus} kind={kind} />
+        )}
         <Carried message={message} />
         {isMail && onEmailAction ? (
           <EmailActionRow message={message} kind={kind} onAction={onEmailAction} />

@@ -65,7 +65,7 @@ const prepareOutboundMail = async (
 };
 
 /** Starts an outbound email conversation from an active channel mailbox. */
-const sendOutboundMail = async (
+export const sendOutboundMail = async (
   tx: Tx,
   member: PluginMember,
   input: {
