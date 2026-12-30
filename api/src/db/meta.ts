@@ -11,7 +11,7 @@ import {
   unique,
 } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
-import { integrations } from './inbox.ts';
+import { conversations, integrations, messages } from './inbox.ts';
 import { integrationAccounts } from './integrations.ts';
 import { id, stamps, table } from './table.ts';
 
@@ -20,7 +20,18 @@ export const META_PROVIDERS = ['facebook', 'instagram'] as const;
 
 export type MetaProvider = (typeof META_PROVIDERS)[number];
 
-/** The last ad click for a page-scoped sender, including its timestamp after use to ignore retries. */
+/** What Meta says about an ad a customer opened; each field is null when it didn't. */
+const adColumns = () => ({
+  adId: text(),
+  title: text(),
+  body: text(),
+  /** The ad or its post on Facebook or Instagram. */
+  url: text(),
+  /** WhatsApp's id for the click (`ctwa_clid`), which a sale reported back to Meta names. */
+  clickId: text(),
+});
+
+/** A sender's last ad click, including its timestamp after use to ignore retries. */
 export const metaReferrals = table(
   'meta_referrals',
   {
@@ -29,9 +40,10 @@ export const metaReferrals = table(
     integrationId: text().notNull(),
     senderId: text().notNull(),
     openedAt: timestamp({ withTimezone: true }).notNull(),
-    adId: text(),
+    ...adColumns(),
     postId: text(),
-    title: text(),
+    /** The ad's picture on Meta's CDN, whose link expires. */
+    sourcePictureUrl: text(),
     consumedAt: timestamp({ withTimezone: true }),
   },
   (t) => [
@@ -46,6 +58,42 @@ export const metaReferrals = table(
       t.senderId,
     ),
     index('frontline_meta_referrals_org_opened_idx').on(t.orgId, t.openedAt),
+  ],
+);
+
+/**
+ * An ad that brought the customer to a conversation, kept with it: the click the message
+ * `messageId` followed. A later click adds a row, so the first one stays.
+ */
+export const conversationAds = table(
+  'conversation_ads',
+  {
+    id: id(),
+    orgId: text().notNull(),
+    conversationId: text().notNull(),
+    messageId: text().notNull(),
+    openedAt: timestamp({ withTimezone: true }).notNull(),
+    ...adColumns(),
+    /** The ad's picture in core's storage, once it is copied there. */
+    pictureUrl: text(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'frontline_conversation_ads_conversation_fkey',
+      columns: [t.orgId, t.conversationId],
+      foreignColumns: [conversations.orgId, conversations.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'frontline_conversation_ads_message_fkey',
+      columns: [t.orgId, t.messageId],
+      foreignColumns: [messages.orgId, messages.id],
+    }).onDelete('cascade'),
+    unique('frontline_conversation_ads_org_message_key').on(t.orgId, t.messageId),
+    unique('frontline_conversation_ads_org_conversation_opened_key').on(
+      t.orgId,
+      t.conversationId,
+      t.openedAt,
+    ),
   ],
 );
 

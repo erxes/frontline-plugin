@@ -15,7 +15,8 @@ import { COMMENT_THREAD } from '../threads.ts';
 import { accountOf, metaKey } from '../store.ts';
 import { knownVerifyToken, metaAppIdsOf, metaSecretsOf } from './metaConnection.ts';
 import { copiesOf } from './metaFiles.ts';
-import { adContext, adOf, recordClicks } from './metaReferrals.ts';
+import { keepAd } from './conversationAds.ts';
+import { adContext, adOf, type Click, recordClicks } from './metaReferrals.ts';
 
 /** The conversation of one person's comments on one post: `comment:<post id>:<their id>`. */
 const commentThread = (postId: string, authorId: string) =>
@@ -317,6 +318,8 @@ export const metaWebhook: WebhookSource = {
     const ownApps = await metaAppIdsOf(row);
     const clicks: Parameters<typeof recordClicks>[1] = [];
     const messages: InboundMessage[] = [];
+    /** Each sender's last click so far, which a later one in the delivery must not replace. */
+    const opened = new Map<string, Click>();
 
     for (const event of parsed) {
       if ('change' in event) {
@@ -331,10 +334,22 @@ export const metaWebhook: WebhookSource = {
           ? adOf(row, message?.referral ?? postback?.referral ?? event.referral)
           : undefined;
 
-      if (ad) clicks.push({ senderId: sender.id, timestamp, ad });
+      if (ad) {
+        clicks.push({ senderId: sender.id, timestamp, ad });
+        opened.set(sender.id, { timestamp, ad });
+      }
+
+      const keep = keepAd(row, sender.id, timestamp, opened.get(sender.id));
 
       for (const item of fromMessaging(event, ownApps)) {
-        messages.push({ ...item, agentContext: adContext(row, sender.id, timestamp, ad) });
+        messages.push({
+          ...item,
+          agentContext: adContext(row, sender.id, timestamp, ad),
+          kept: async (tx, kept) => {
+            if ('kept' in item) await item.kept?.(tx, kept);
+            await keep(tx, kept);
+          },
+        });
       }
     }
 

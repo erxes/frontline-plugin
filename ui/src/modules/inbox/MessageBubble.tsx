@@ -16,7 +16,8 @@ import { isChat } from '~/shared/kinds.tsx';
 import type { Message } from './queries.ts';
 import { AgentBlocks } from './AgentBlocks.tsx';
 import { useEditMessage, useRetryMessage } from './changes.ts';
-import { BubbleRow, EmailActionRow, EmailCard } from './BubbleRow.tsx';
+import { MessageAd } from './ConversationAds.tsx';
+import { BubbleRow, EmailActionRow, EmailCard, ReplyDetails } from './BubbleRow.tsx';
 import type { EmailComposeMode } from './EmailReplyCard.tsx';
 import { Attachments, LinkPreviews } from './MessageContent.tsx';
 import { Reactions } from './Reactions.tsx';
@@ -154,9 +155,10 @@ const Delivery = ({ message, kind }: { message: Message; kind: string }) => {
 /** Two messages from one author this close together read as one run, under one name. */
 const RUN_MS = 5 * 60_000;
 
-/** Whether `message` continues the run of the one before it: the same author, minutes apart. */
+/** Whether `message` continues the run of the one before it: the same author, minutes apart, and no new ad. */
 export const continues = (message: Message, previous: Message | undefined) =>
   previous !== undefined &&
+  !message.adOpenedAt &&
   previous.customerId === message.customerId &&
   previous.userId === message.userId &&
   previous.fromAgent === message.fromAgent &&
@@ -252,28 +254,6 @@ type BubbleProps = {
   commentActions?: ReactNode;
 };
 
-const ReplyDetails = ({ message }: { message: Message }) => (
-  <>
-    {message.replyButtons && (
-      <div className="flex flex-wrap gap-1">
-        {message.replyButtons.map((label) => (
-          <Badge key={label}>{label}</Badge>
-        ))}
-      </div>
-    )}
-    {message.latitude != null && message.longitude != null && (
-      <a
-        className="text-xs underline"
-        target="_blank"
-        rel="noreferrer"
-        href={`https://maps.google.com/?q=${message.latitude},${message.longitude}`}
-      >
-        {message.latitude}, {message.longitude}
-      </a>
-    )}
-  </>
-);
-
 const isFormCard = (message: Message) =>
   Boolean(message.customerId) && !message.internal && message.blocks.some((b) => b.kind === 'form');
 
@@ -333,6 +313,7 @@ export const Bubble = ({
             comment={comment}
           />
         )}
+        <MessageAd message={message} />
         {quote && <QuoteButton quote={quote} />}
         {editing ? (
           <EditBox message={message} onDone={() => setEditing(false)} />

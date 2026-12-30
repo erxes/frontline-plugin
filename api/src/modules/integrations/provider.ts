@@ -1,6 +1,7 @@
 import type { MessageBlock } from '#/db/blocks.ts';
 import type { z } from 'zod';
 import type { Tx } from '#/db/client.ts';
+import type { messages } from '#/db/inbox.ts';
 import type { integrationAccounts, PROVIDERS } from '#/db/integrations.ts';
 import type { StoredFile } from '#/db/table.ts';
 import { openSecret } from './secrets.ts';
@@ -15,6 +16,9 @@ export interface OpenAccount<Config, Secret> {
   config: Config;
   secret: Secret;
 }
+
+/** The row an inbound message got. */
+export type KeptMessage = Pick<typeof messages.$inferSelect, 'id' | 'orgId' | 'conversationId'>;
 
 /** A message that reached a connected account, in the inbox's terms. */
 export interface InboundMessage {
@@ -49,7 +53,7 @@ export interface InboundMessage {
    */
   fromTeam?: boolean;
   /** Runs in the transaction that keeps the message when it is new, with the row it got. */
-  kept?: (tx: Tx, message: { id: string; orgId: string }) => Promise<unknown>;
+  kept?: (tx: Tx, message: KeptMessage) => Promise<unknown>;
   /**
    * When it was sent, for history loaded after the fact (`ProviderSpec.history`): it is kept at
    * that moment, and nothing is announced, answered or started for it.

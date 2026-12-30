@@ -30,6 +30,7 @@ import { responseTemplateProcedures } from '#/modules/responseTemplates/response
 import { integrationAgentProcedures } from '#/modules/inbox/integrationAgent.ts';
 import { agentDraftProcedures } from '#/modules/inbox/agentDrafts.ts';
 import { agentRunProcedures } from '#/modules/inbox/agentRuns.ts';
+import { conversationAdProcedures } from '#/modules/inbox/ads.ts';
 import { conversationProcedures } from '#/modules/inbox/conversations.ts';
 import { countProcedures } from '#/modules/inbox/counts.ts';
 import { integrationProcedures } from '#/modules/inbox/integrations.ts';
@@ -142,6 +143,7 @@ export const router = {
   },
   conversations: {
     ...conversationProcedures,
+    ...conversationAdProcedures,
     ...countProcedures,
     ...handBackProcedures,
     ...importProcedures,

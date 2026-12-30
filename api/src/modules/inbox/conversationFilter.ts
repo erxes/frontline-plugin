@@ -4,7 +4,7 @@ import { eq, sql } from 'drizzle-orm';
 import { conversations, messages } from '#/db/inbox.ts';
 import { conversationKind } from './kinds.ts';
 import { overdueReply, waiting } from './replyClock.ts';
-import { readSql, tagIdsOf } from './shared.ts';
+import { fromAd, readSql, tagIdsOf } from './shared.ts';
 import { visibleIntegrations } from './shownIn.ts';
 
 /**
@@ -45,6 +45,7 @@ export const conversationFilter = (member: PluginMember): FilterFields => ({
     type: 'boolean',
     expr: eq(conversations.operator, 'person'),
   },
+  'subject.fromAd': { type: 'boolean', expr: fromAd },
   'subject.createdAt': { type: 'date', expr: conversations.createdAt },
   'subject.lastMessageAt': { type: 'date', expr: conversations.lastMessageAt },
   'subject.resolvedAt': { type: 'date', expr: conversations.resolvedAt },

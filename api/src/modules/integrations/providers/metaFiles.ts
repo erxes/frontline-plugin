@@ -17,7 +17,7 @@ import { graph, Secret } from './metaGraph.ts';
 /** Meta's CDNs, which hold the files people send for as long as their signed links last. */
 const META_CDN = /(^|\.)(fbcdn\.net|fbsbx\.com|cdninstagram\.com)$/;
 
-const onMetaCdn = ({ url }: StoredFile) => {
+export const onMetaCdn = ({ url }: Pick<StoredFile, 'url'>) => {
   const at = URL.parse(url);
 
   return at?.protocol === 'https:' && META_CDN.test(at.hostname);
@@ -88,13 +88,13 @@ export const queueMetaBackfill = async (
   });
 };
 
-const downloadMeta = async (url: string) => {
-  if (!onMetaCdn({ url, name: '' })) throw new FileRefused(`Refused non-Meta attachment URL`);
+export const downloadMeta = async (url: string) => {
+  if (!onMetaCdn({ url })) throw new FileRefused(`Refused non-Meta attachment URL`);
 
   return downloadFile(url, 'Meta');
 };
 
-const storeMetaBlob = async (orgId: string, url: string, fallbackName: string, blob: Blob) =>
+export const storeMetaBlob = async (orgId: string, url: string, fallbackName: string, blob: Blob) =>
   storeFile(orgId, {
     name: nameOf({ url, name: fallbackName }),
     contentType: blob.type || 'application/octet-stream',
@@ -123,9 +123,7 @@ export const graphFilesOf = ({ attachments }: z.infer<typeof GraphAttachments>) 
   (attachments?.data ?? []).flatMap((item): FreshAttachment[] => {
     const url = item.image_data?.url ?? item.video_data?.url ?? item.file_url;
 
-    return url && onMetaCdn({ url, name: '' })
-      ? [{ url, name: cleanName(item.name ?? 'attachment') }]
-      : [];
+    return url && onMetaCdn({ url }) ? [{ url, name: cleanName(item.name ?? 'attachment') }] : [];
   });
 
 /**

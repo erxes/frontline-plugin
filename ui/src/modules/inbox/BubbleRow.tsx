@@ -6,7 +6,7 @@ import {
   IconPin,
   IconPinnedOff,
 } from '@tabler/icons-react';
-import { Button, cn, useFormat } from 'erxes-ui';
+import { Badge, Button, cn, useFormat } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { useCopy } from '~/shared/hooks.ts';
 import type { Message } from './queries.ts';
@@ -14,6 +14,29 @@ import { usePinMessage } from './changes.ts';
 import type { EmailComposeMode } from './EmailReplyCard.tsx';
 import { MessageBody } from './MessageContent.tsx';
 import { Reactions } from './Reactions.tsx';
+
+/** What a WhatsApp reply carries besides its text: the buttons it offered, or a place on the map. */
+export const ReplyDetails = ({ message }: { message: Message }) => (
+  <>
+    {message.replyButtons && (
+      <div className="flex flex-wrap gap-1">
+        {message.replyButtons.map((label) => (
+          <Badge key={label}>{label}</Badge>
+        ))}
+      </div>
+    )}
+    {message.latitude != null && message.longitude != null && (
+      <a
+        className="text-xs underline"
+        target="_blank"
+        rel="noreferrer"
+        href={`https://maps.google.com/?q=${message.latitude},${message.longitude}`}
+      >
+        {message.latitude}, {message.longitude}
+      </a>
+    )}
+  </>
+);
 
 /**
  * Reply, copy, pin and edit, beside the bubble on hover or focus; a pinned message keeps its unpin

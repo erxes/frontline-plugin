@@ -86,6 +86,8 @@ Use a core-issued bearer token. The typed oRPC client and JSON endpoints share t
 
 GET on the public callback compares `hub.verify_token` in constant time and echoes `hub.challenge` for `hub.mode=subscribe`. Refusal returns 403. POST checks `X-Hub-Signature-256` against HMAC-SHA256 of the raw bytes before parsing. A bad signature returns 401 and invalid JSON returns 400. Each entry must match both the routed phone number ID and its WABA. Frontline handles items in order, ignores unknown routes and unsupported events, and returns 200 after processing. A transient failure leaves the other items running and returns 503 so Meta retries the batch.
 
+A message from a click-to-WhatsApp ad carries a [`referral`](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/text). Frontline keeps the ad's id, title, text, link, picture and click id (`ctwa_clid`) with the conversation, and gives the title and text to the integration's agent with the customer's first question. `conversations/ads` lists a conversation's ads.
+
 The inbox job sends formatted text in parts of up to 4,096 Unicode code points, followed by files in order. Each accepted part has a provider message ID (`wamid`). Receipts may arrive before the send returns. They advance the reply from sent to delivered to read as all parts reach that state. A failed part marks the reply failed and adds one private note. Retries skip accepted parts unless the reply was edited. If a send loses its response, check the thread before choosing **Send again**. Automatic retries stop when delivery is uncertain.
 
 ## V3 to V4

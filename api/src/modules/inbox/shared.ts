@@ -21,6 +21,7 @@ import {
 type ConversationStatus = (typeof CONVERSATION_STATUSES)[number];
 
 import { visitors } from '#/db/messenger.ts';
+import { conversationAds } from '#/db/meta.ts';
 import { channelMembers, channels } from '#/db/schema.ts';
 import { publishEvents } from '../events.ts';
 import { assertTags } from '../tags/tags.ts';
@@ -87,6 +88,11 @@ const missedCalls = sql<
 export const readSql = (member: PluginMember) =>
   sql<boolean>`${member.userId} = any(${conversations.readBy})`;
 
+/** Whether an ad brought its customer. */
+export const fromAd = sql<boolean>`exists (
+  select 1 from ${conversationAds} where ${conversationAds.conversationId} = ${conversations.id}
+)`;
+
 /** The row, its inbox kind, its integration's name, its tags, and whether the caller read it. */
 export const Conversation = createSelectSchema(conversations)
   .omit({ orgId: true, readBy: true, propertiesData: true, agentCustomerId: true })
@@ -103,6 +109,8 @@ export const Conversation = createSelectSchema(conversations)
     channelName: z.string(),
     tagIds: z.array(z.string()),
     isRead: z.boolean(),
+    /** Whether an ad brought its customer (`conversations.ads`). */
+    fromAd: z.boolean(),
     /** The type of the last message's file, such as `image/png`, when that message has no text. */
     attachmentType: z.string().nullable(),
     /** A call has its own conversation. Its fields stay null without call access. */
@@ -132,6 +140,7 @@ export const conversationRows = (tx: Tx, member: PluginMember, scope?: { ownOnly
       channelName: channels.name,
       tagIds: tagIdsOf,
       isRead: readSql(member),
+      fromAd,
       attachmentType: attachmentTypeOf,
       callDirection: calls.direction,
       callStatus: calls.status,

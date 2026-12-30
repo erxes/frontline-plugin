@@ -2,6 +2,8 @@ import { z } from 'zod';
 import { deliverInbound, deliverReactions } from '../../inbound.ts';
 import type { AccountRow } from '../../provider.ts';
 import { openSecret } from '../../secrets.ts';
+import { keepAd } from '../conversationAds.ts';
+import { adContext, recordClicks, whatsappAdOf } from '../metaReferrals.ts';
 import { MetaId, Secret } from './graph.ts';
 import { senderKey } from './identity.ts';
 import { inboundFile } from './media.ts';
@@ -53,6 +55,8 @@ const Message = z.looseObject({
     .optional(),
   contacts: z.array(Shared).optional(),
   reaction: z.object({ message_id: z.string(), emoji: z.string().optional() }).optional(),
+  /** The click-to-WhatsApp ad the customer wrote from. */
+  referral: z.unknown().optional(),
 });
 
 const Media = z.object({
@@ -167,6 +171,11 @@ export const receiveMessage = async (
       ]
     : [];
 
+  const ad = whatsappAdOf(message.referral);
+  const click = ad && { ad, timestamp: time };
+
+  if (click) await recordClicks(row, [{ ...click, senderId: threadId }]);
+
   await deliverInbound(row, [
     {
       threadId,
@@ -180,6 +189,8 @@ export const receiveMessage = async (
       // Keep Meta's fields separate from the inbox's mail headers and agent markers.
       providerData: { whatsapp: raw },
       forAgent: message.type === 'text',
+      agentContext: adContext(row, threadId, time, ad),
+      kept: keepAd(row, threadId, time, click),
     },
   ]);
 };
