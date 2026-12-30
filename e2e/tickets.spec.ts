@@ -63,6 +63,7 @@ test('a member files, changes and filters tickets in the list', async ({ page, a
   // The panel and its draft outlive a reload until the ticket is created.
   await page.reload();
   await expect(panel.getByRole('textbox', { name: 'Name' })).toHaveValue(refund);
+  await expect(panel.getByRole('combobox', { name: 'Pipeline' })).toContainText(pipeline);
   await panel.getByRole('button', { name: 'Create ticket' }).click();
   await expect(recordTitle(panel, refund)).toBeVisible();
   await pick(page, panel.getByRole('combobox', { name: 'Priority' }), 'High');
@@ -267,11 +268,10 @@ test('a member filters tickets by tag, department and property', async ({ page, 
   await pick(page, panel.getByRole('combobox', { name: 'Pipeline' }), `${channel} › ${pipeline}`);
   await panel.getByLabel('Name').fill(name);
   const plan = panel.getByLabel(property, { exact: true });
-  const groupToggle = panel.locator('summary').filter({ hasText: property });
 
-  await expect(groupToggle).toBeVisible();
+  // Its group waits folded, with how many fields it holds.
   await expect(plan).toBeHidden();
-  await groupToggle.click();
+  await panel.getByRole('button', { name: `${property} · 1` }).click();
   await plan.click();
   const search = page.getByPlaceholder(property);
   await search.fill('Silver');

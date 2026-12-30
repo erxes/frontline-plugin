@@ -14,12 +14,17 @@ import {
   visitorOf,
 } from './fixtures.ts';
 
-/** Types `day` into the date field as a person does, closes the calendar its click opened and leaves. */
+/** Opens the date field, types `day` as a person does and closes the calendar. */
 const typeDay = async (field: Locator, day: string) => {
+  const calendar = field.page().getByRole('dialog').getByRole('textbox');
+
   await field.click();
-  await field.pressSequentially(day);
-  await field.press('Escape');
-  await field.press('Tab');
+  await calendar.pressSequentially(day);
+  await calendar.press('Enter');
+
+  if (await calendar.isVisible()) await calendar.press('Escape');
+
+  await expect(calendar).toBeHidden();
 };
 
 test('a member makes a ticket from the open conversation, which shows it and which it links back to', async ({
@@ -61,16 +66,16 @@ test('a member makes a ticket from the open conversation, which shows it and whi
   await expect(panel.getByRole('combobox', { name: 'Pipeline' })).toContainText(pipeline);
 
   // A target date before the start date isn't taken.
-  const start = panel.getByRole('textbox', { name: 'Start date' });
-  const target = panel.getByRole('textbox', { name: 'Target date' });
+  const start = panel.getByRole('button', { name: /^Start date/ });
+  const target = panel.getByRole('button', { name: /^Target date/ });
 
   await panel.getByText('More details').click();
   await typeDay(start, '2026-11-05');
-  await expect(start).not.toHaveValue('');
+  await expect(start).toContainText('5');
   await typeDay(target, '2026-11-03');
-  await expect(target).toHaveValue('');
+  await expect(target).toContainText('Set a date');
   await typeDay(target, '2026-11-09');
-  await expect(target).not.toHaveValue('');
+  await expect(target).toContainText('9');
   await panel.getByRole('button', { name: 'Create ticket' }).click();
   await expect(recordTitle(panel, question)).toBeVisible();
 

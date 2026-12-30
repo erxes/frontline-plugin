@@ -39,7 +39,7 @@ export const recordPanel = (page: Page) => page.locator('aside[data-record-side-
 
 /** The heading of the record open in `panel`: its name, a button in it for who may rename it. */
 export const recordTitle = (panel: Locator, name: string) =>
-  panel.getByRole('heading', { name, exact: true });
+  panel.getByRole('heading', { name, exact: true, level: 2 });
 
 /** Shows the empty fields `section` of the record in `panel` folds away. */
 export const showEmpty = (panel: Locator, section: string) =>
