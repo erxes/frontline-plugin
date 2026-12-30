@@ -255,8 +255,7 @@ export const CONFIG: IUIConfig = {
       name: 'tickets',
       title: 'Tickets',
       icon: IconTicket,
-      // An ecommerce order's panel lists its customer's tickets.
-      hosts: ['core:customer', 'core:company', 'ecommerce:order'],
+      hosts: ['core:customer', 'core:company'],
       component: lazy(async () => ({ default: (await ticket()).TicketRelations })),
     },
     {

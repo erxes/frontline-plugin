@@ -83,7 +83,7 @@ export const written = (draft: TicketDraft) =>
 
 /**
  * What a draft starts from: "+" on a column gives its filing, a conversation its customer and name,
- * a customer's or order's Tickets tab its customer.
+ * a customer's Tickets tab its customer.
  */
 type Opener = Pick<
   TicketDraft,
