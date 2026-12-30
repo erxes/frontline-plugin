@@ -215,8 +215,7 @@ Procedures replace the 337 GraphQL types.
   - note: waits for automations
 - [x] automation trigger `Ticket SLA` → sdk `manifest.events` (published with core_publish_event()) `frontline_api/src/modules/ticket/meta/automations/ticketAutomationsConstants.ts:173`. `frontline.ticket.sla_breached` in `manifest.events`; `frontline.ticket.sla_warning` too
   - note: waits for automations
-- [x] automation action `Create ticket` → sdk `manifest.actions` (POST <api>/automations/actions/<type>, verifyCoreCall()) `frontline_api/src/modules/ticket/meta/automations/ticketAutomationsConstants.ts:189`. `frontline.ticket.create`, its pipeline picked from `GET /api/automations/records/pipeline` (`api/src/modules/tickets/automation.ts`)
-  - note: waits for automations
+- [x] automation action `Create ticket` → sdk `manifest.actions` (POST <api>/automations/actions/<type>, verifyCoreCall()) `frontline_api/src/modules/ticket/meta/automations/ticketAutomationsConstants.ts:189`. `frontline.ticket.create`, its pipeline, status and tags picked from `GET /api/automations/records/<type>` (`api/src/modules/tickets/automation.ts`)
 - [x] segment `tickets` → **drop**: the new core has no segments (the "Client portal procedures (`cp*`), brands and segments" row in DECISIONS.md); the plugin filters its own records `frontline_api/src/modules/ticket/meta/segments/configs.ts:13`
 - [x] automation trigger `<TICKET_STATUS_CHANGED_TRIGGER_TYPE>` → sdk `manifest.events` (published with core_publish_event()) `frontline_ui/src/modules/status/utils/statusAutomationSeed.ts:24`. `frontline.ticket.moved` in `manifest.events` (`api/src/core.ts`); the status page seeds no automation yet (the "A job rechecked SLA due times, a status could start an automation" row in DECISIONS.md)
 - [x] automation action `split` → sdk `manifest.actions` (POST <api>/automations/actions/<type>, verifyCoreCall()) `frontline_ui/src/modules/status/utils/statusAutomationSeed.ts:39`. Core's own branching step, `split` in core's automations; the plugin declares none
@@ -1417,10 +1416,8 @@ Procedures replace the 337 GraphQL types.
   - note: waits for the permissions tab, which names a status's members
 - [x] core `fields.validateFieldValues` → plugin-owned `zod in the procedure input` `frontline_api/src/modules/ticket/graphql/resolvers/mutations/ticket.ts:26`. `parseProperties` in `api/src/modules/tickets/properties.ts`
   - note: waits for custom properties; zod checks every field tickets have now
-- [x] core `users.find` → sdk `users.list` (scope users:read; search, ids, isActive, role) `frontline_api/src/modules/ticket/meta/automations/actions/createTicketAction.ts:212`. (filed https://github.com/erxes/erxes/issues/10584)
-  - note: waits for automations
-- [x] core `fields.validateFieldValues` → plugin-owned `zod in the procedure input` `frontline_api/src/modules/ticket/meta/automations/actions/createTicketAction.ts:311`. (filed https://github.com/erxes/erxes/issues/10584)
-  - note: waits for automations
+- [x] core `users.find` → sdk `users.list` (scope users:read; search, ids, isActive, role) `frontline_api/src/modules/ticket/meta/automations/actions/createTicketAction.ts:212`. the builder's own member picker fills `assigneeIds`
+- [x] core `fields.validateFieldValues` → plugin-owned `zod in the procedure input` `frontline_api/src/modules/ticket/meta/automations/actions/createTicketAction.ts:311`. `createTicket` in `api/src/modules/tickets/automation.ts` parses its fields; the old action's form had no custom fields
 - [x] core `tags.find` → plugin-owned `frontline_tags` (core's tags are for customers and companies (decision 9)) `frontline_api/src/modules/ticket/meta/fields/fieldUtils.ts:253`. `frontline_tags`
   - note: waits for tags; the import map keeps `tag_ids`
 - [x] core `cpUsers.get` → **drop**: the new core has no client portal (the "Client portal procedures (`cp*`), brands and segments" row in DECISIONS.md) `frontline_api/src/modules/ticket/utils/cpNotifications.ts:80`

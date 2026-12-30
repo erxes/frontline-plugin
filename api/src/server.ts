@@ -11,6 +11,7 @@ import { resolve, sep } from 'node:path';
 import compression from 'compression';
 import cors from 'cors';
 import express from 'express';
+import { z } from 'zod';
 
 import { config, PLUGIN, signedByCore } from '#/config.ts';
 import { JOB_RUNS } from '#/jobs.ts';
@@ -24,7 +25,7 @@ import { visitorIpLimit } from '#/modules/limits.ts';
 import { formsPublicRouter } from '#/modules/forms/embed.ts';
 import { formLinkPage } from '#/modules/forms/linkPage.ts';
 import { formChoices } from '#/modules/forms/links.ts';
-import { pipelineChoices } from '#/modules/tickets/automation.ts';
+import { pipelineChoices, statusChoices, ticketTagChoices } from '#/modules/tickets/automation.ts';
 import { publicTicketsRouter } from '#/modules/tickets/public.ts';
 import { publicRouter } from '#/modules/helpcenter/public.ts';
 import { siteByHost, siteByKey } from '#/modules/helpcenter/site/routes.ts';
@@ -110,10 +111,15 @@ const signedIn =
     if (!matched) next();
   };
 
-const recordChoices = (member: PluginMember, type: string) => {
+/** The choices of a `plugin_record` field; `parent` is the value of the field it depends on. */
+const recordChoices = (member: PluginMember, type: string, parent?: string) => {
   if (type === 'form') return formChoices(member);
 
   if (type === 'pipeline') return pipelineChoices(member);
+
+  if (type === 'ticket_status') return statusChoices(member, parent);
+
+  if (type === 'ticket_tag') return ticketTagChoices(member);
 
   return integrationChoices(member, type);
 };
@@ -132,7 +138,11 @@ const automationRoutes = () =>
       if (!member) return;
 
       try {
-        const choices = await recordChoices(member, req.params.type);
+        const choices = await recordChoices(
+          member,
+          req.params.type,
+          z.string().optional().parse(req.query.parent),
+        );
 
         if (choices) res.json(choices);
         else res.status(404).json({ message: `No ${req.params.type} records` });

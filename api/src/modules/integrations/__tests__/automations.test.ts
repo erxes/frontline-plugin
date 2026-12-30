@@ -160,6 +160,58 @@ describe('automations', () => {
     ).toMatchObject({ status: 404 });
   });
 
+  it('files a ticket in the picked status with its assignees, tags and dates', async () => {
+    const owner = clientAs('org-auto-f');
+    const channel = await owner.channels.create({ name: 'Support', memberIds: [] });
+    const pipeline = await owner.pipelines.create({ channelId: channel.id, name: 'Main' });
+    const other = await owner.pipelines.create({ channelId: channel.id, name: 'Other' });
+    const statuses = await owner.pipelines.statuses.list({ pipelineId: pipeline.id });
+    const elsewhere = await owner.pipelines.statuses.list({ pipelineId: other.id });
+    const tag = await owner.tags.create({ type: 'ticket', name: 'Late' });
+    const last = statuses.at(-1);
+
+    const input = {
+      pipelineId: pipeline.id,
+      statusId: last?.id,
+      name: 'Order is late',
+      priority: '',
+      assigneeIds: ['user-a', 'user-b'],
+      tagIds: [tag.id],
+      startDate: '2026-12-01',
+      targetDate: '2026-12-05',
+    };
+
+    expect(
+      await act(
+        'frontline.ticket.create',
+        { input, context: { subject: { type: 'company', id: 'company-1' } } },
+        { orgId: 'org-auto-f', run: 'run-f' },
+      ),
+    ).toMatchObject({ status: 200 });
+
+    expect((await owner.tickets.list({})).tickets).toMatchObject([
+      {
+        statusId: last?.id,
+        customerId: null,
+        companyId: 'company-1',
+        priority: 0,
+        assigneeId: 'user-a',
+        assignedMemberIds: ['user-b'],
+        tagIds: [tag.id],
+        startDate: new Date('2026-12-01'),
+        targetDate: new Date('2026-12-05'),
+      },
+    ]);
+
+    expect(
+      await act(
+        'frontline.ticket.create',
+        { input: { ...input, statusId: elsewhere[0]?.id }, context: {} },
+        { orgId: 'org-auto-f', run: 'run-g' },
+      ),
+    ).toMatchObject({ status: 400 });
+  });
+
   it("replies in the customer's latest conversation of the step's kind, or refuses", async () => {
     const { conversation } = await telegramConversation('org-auto-b');
 
