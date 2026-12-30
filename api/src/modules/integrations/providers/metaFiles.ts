@@ -37,6 +37,11 @@ const nameOf = (file: StoredFile) => {
   }
 };
 
+const SHARED_POST = /^(ig_)?(post|reel|share)$/;
+
+const captionOf = ({ name, type = '' }: StoredFile) =>
+  SHARED_POST.test(type) && name !== type ? { caption: name } : {};
+
 /**
  * Has a job copy the message's files on Meta's CDN to core's storage once it is kept, since
  * Meta's signed links expire. Until the copy lands the links work. None for a message without.
@@ -343,7 +348,9 @@ export const copyMetaFiles = async (job: PluginJobDelivery) => {
 
       if (!copy) return;
 
-      attachments = attachments.map((kept) => (kept === file ? copy : kept));
+      attachments = attachments.map((kept) =>
+        kept === file ? { ...copy, ...captionOf(file) } : kept,
+      );
 
       await withOrg(job.orgId, (tx) =>
         tx.update(messages).set({ attachments }).where(eq(messages.id, messageId)),
