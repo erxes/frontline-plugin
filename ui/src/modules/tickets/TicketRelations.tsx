@@ -76,9 +76,8 @@ const CreateTicket = ({ customerIds }: TRecordContacts) => {
 };
 
 /**
- * The Tickets tab on a customer's, company's or ecommerce order's panel: the member's tickets
- * about its customers and companies, and a button that starts one for its customer. One opens on
- * top in core's side panel.
+ * The Tickets tab on a customer's or company's panel: the member's tickets about them, and a
+ * button that starts one for the customer. One opens on top in core's side panel.
  */
 export const TicketRelations = (contacts: TRecordContacts) => {
   const { t } = useTranslation('frontline');
