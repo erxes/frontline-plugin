@@ -33,6 +33,7 @@ import { agentRunProcedures } from '#/modules/inbox/agentRuns.ts';
 import { conversationProcedures } from '#/modules/inbox/conversations.ts';
 import { countProcedures } from '#/modules/inbox/counts.ts';
 import { integrationProcedures } from '#/modules/inbox/integrations.ts';
+import { mailDraftProcedures } from '#/modules/inbox/mailDrafts.ts';
 import { accountProcedures } from '#/modules/integrations/accounts.ts';
 import { discordProcedures } from '#/modules/integrations/providers/discord.ts';
 import { mailProcedures } from '#/modules/integrations/providers/mailConnect.ts';
@@ -149,6 +150,7 @@ export const router = {
     ...agentDraftProcedures,
     ...presenceProcedures,
     ...conversationPropertyProcedures,
+    mailDrafts: mailDraftProcedures,
     messages: { ...messageProcedures, ...reactionProcedures, ...linkPreviewProcedures },
   },
   imports: originProcedures,

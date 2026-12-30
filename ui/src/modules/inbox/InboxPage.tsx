@@ -33,6 +33,7 @@ import { ConversationHeader, useListShown } from './ConversationHeader.tsx';
 import { ConversationList, RowSkeletons, useListKeys } from './ConversationList.tsx';
 import { InboxEmpty } from './InboxEmpty.tsx';
 import { InboxFilter } from './InboxFilter.tsx';
+import { MailDrafts } from './MailDrafts.tsx';
 import { MessageThread, ThreadSkeleton } from './MessageThread.tsx';
 import {
   type Conversation,
@@ -139,6 +140,7 @@ const OpenConversation = ({ id }: { id: string }) => {
             sending={sendingTo(send, id)}
           />
         </QueryBoundary>
+        {conversation.kind === 'mail' && <MailDrafts key={`drafts-${id}`} conversationId={id} />}
         {!isCommentThread(conversation) && (
           <Composer key={id} conversation={conversation} send={send} />
         )}
