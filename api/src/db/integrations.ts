@@ -1,5 +1,15 @@
 import { and, eq, sql } from 'drizzle-orm';
-import { check, jsonb, text, timestamp, unique } from 'drizzle-orm/pg-core';
+import {
+  check,
+  foreignKey,
+  index,
+  jsonb,
+  primaryKey,
+  text,
+  timestamp,
+  unique,
+} from 'drizzle-orm/pg-core';
+import { integrations } from './inbox.ts';
 import { id, stamps, table } from './table.ts';
 
 /**
@@ -66,6 +76,48 @@ export const integrationAccounts = table(
       'frontline_integration_accounts_status_check',
       sql`${t.status} in ('healthy', 'broken', 'disconnected')`,
     ),
+  ],
+);
+
+/**
+ * A shared place at the provider where people write to a connected account: a Discord server's
+ * channel, or a thread under one (`parentId`). A conversation's `externalId` names its room.
+ * `integrationId` is the integration a member picked to take every message in the room and its
+ * threads; null takes only what is meant for the account. An account with a room picked shows each
+ * conversation only in its own integration's channel (`modules/integrations/routing.ts`).
+ */
+export const accountRooms = table(
+  'account_rooms',
+  {
+    orgId: text().notNull(),
+    accountId: text().notNull(),
+    /** The provider's id for the room. */
+    externalId: text().notNull(),
+    name: text().notNull(),
+    /** The provider's id of the room a thread hangs under. */
+    parentId: text(),
+    serverId: text().notNull(),
+    serverName: text().notNull(),
+    integrationId: text(),
+    /** When the messages from before the pick were loaded; null until they are. */
+    loadedAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [
+    primaryKey({
+      name: 'frontline_account_rooms_pkey',
+      columns: [t.orgId, t.accountId, t.externalId],
+    }),
+    foreignKey({
+      name: 'frontline_account_rooms_account_fkey',
+      columns: [t.orgId, t.accountId],
+      foreignColumns: [integrationAccounts.orgId, integrationAccounts.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'frontline_account_rooms_integration_fkey',
+      columns: [t.integrationId],
+      foreignColumns: [integrations.id],
+    }).onDelete('set null'),
+    index('frontline_account_rooms_org_integration_idx').on(t.orgId, t.integrationId),
   ],
 );
 

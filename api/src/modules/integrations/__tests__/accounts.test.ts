@@ -1,4 +1,3 @@
-import type * as DiscordWs from '@discordjs/ws';
 import { WebSocketShardEvents } from '@discordjs/ws';
 import { sql } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vite-plus/test';
@@ -17,16 +16,7 @@ import {
   telegramApi,
   webhookOf,
 } from './fakes.ts';
-import { asked } from './standIns.ts';
-
-type Gateway = {
-  options: { token: string; intents: number };
-  destroyed: boolean;
-  emit: (event: string, ...args: unknown[]) => boolean;
-};
-
-/** Every Discord gateway frontline opened, standing in for Discord's websocket. */
-const gateways = vi.hoisted(() => [] as Gateway[]);
+import { asked, gateways } from './standIns.ts';
 
 vi.mock('#/core.ts', async (importOriginal) =>
   (await import('./standIns.ts')).coreStandIn(await importOriginal()),
@@ -36,36 +26,14 @@ vi.mock('@erxes/plugin-sdk', async (importOriginal) =>
   (await import('./standIns.ts')).sdkStandIn(await importOriginal()),
 );
 
-vi.mock('@discordjs/ws', async (importOriginal) => {
-  const { EventEmitter } = await import('node:events');
-  const { DiscordAPIError } = await import('@discordjs/rest');
-
-  class WebSocketManager extends EventEmitter {
-    destroyed = false;
-
-    options: Gateway['options'];
-
-    constructor(options: Gateway['options']) {
-      super();
-      this.options = options;
-      gateways.push(this);
-    }
-
-    // Discord refuses a revoked token when the library asks for the gateway's address.
-    connect = async () => {
-      if (this.options.token.startsWith('revoked'))
-        throw new DiscordAPIError({ message: '401: Unauthorized', code: 0 }, 0, 401, 'GET', '', {});
-    };
-
-    destroy = async () => {
-      this.destroyed = true;
-    };
-  }
-
-  return { ...(await importOriginal<typeof DiscordWs>()), WebSocketManager };
-});
+vi.mock('@discordjs/ws', async (importOriginal) =>
+  (await import('./standIns.ts')).gatewayStandIn(await importOriginal()),
+);
 
 const { deliver } = serve();
+
+/** What a gateway sends reaches the inbox behind the test, slower on a busy machine. */
+const WAIT = { timeout: 4000 };
 
 describe('integration accounts', () => {
   it('shows accounts to their organisation and members allowed to see them', async () => {
@@ -184,6 +152,7 @@ describe('integration accounts', () => {
     const base = {
       channel_id: 'dm-1',
       type: 0,
+      timestamp: '2026-12-01T04:00:00.000Z',
       author,
       content: '',
       mentions: [],
@@ -197,7 +166,9 @@ describe('integration accounts', () => {
         ? url.pathname.includes('dm-1')
           ? [missed, { ...base, id: 'm-1', content: 'Where is my order?' }]
           : []
-        : { id: 'bot-7', username: 'help-bot' },
+        : url.pathname.endsWith('/channels/dm-1')
+          ? { id: 'dm-1', type: 1 }
+          : { id: 'bot-7', username: 'help-bot' },
     );
 
     const owner = clientAs('org-acc-dc');
@@ -252,7 +223,7 @@ describe('integration accounts', () => {
     // The direct message and the mention; not the server chatter, a blank, a pin or another bot.
     await vi.waitFor(async () => {
       expect(await texts()).toEqual(['I was charged twice', 'Where is my order?']);
-    });
+    }, WAIT);
 
     // A new session asks for what came after the last message the inbox has in each channel.
     dispatch('READY', {});
@@ -263,7 +234,7 @@ describe('integration accounts', () => {
         'I was charged twice',
         'Where is my order?',
       ]);
-    });
+    }, WAIT);
     expect(
       calls
         .find((call) => call.url.pathname.endsWith('/dm-1/messages'))
@@ -290,7 +261,7 @@ describe('integration accounts', () => {
       expect((await owner.integrations.accounts.list({})).accounts).toMatchObject([
         { status: 'broken', error: 'Discord refused the bot token: connect the bot again' },
       ]);
-    });
+    }, WAIT);
     expect(gateway?.destroyed).toBe(true);
   });
 

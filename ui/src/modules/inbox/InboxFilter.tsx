@@ -6,6 +6,7 @@ import {
   IconCalendarPlus,
   IconCalendarUp,
   IconEye,
+  IconHash,
   IconMessageQuestion,
   IconPlug,
   IconProgressCheck,
@@ -15,6 +16,7 @@ import {
   IconUserShare,
   IconUsers,
 } from '@tabler/icons-react';
+import { useQuery } from '@tanstack/react-query';
 import { ListFilter, type TListFilterField, ViewBar } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { inboxKindsOf, useKindNames } from '~/shared/kinds.tsx';
@@ -24,7 +26,31 @@ import {
   useConversationCount,
   useIntegrations,
 } from './queries.ts';
+import { orpc } from '~/orpc.ts';
 import { useChannelField } from '~/shared/channelField.ts';
+import { FRESH_MS } from '~/shared/reference.ts';
+
+/** The Discord channels the inbox has conversations from, each with its threads. */
+const useRoomField = (): TListFilterField[] => {
+  const { t } = useTranslation('frontline');
+
+  const rooms = useQuery(orpc.conversations.rooms.queryOptions({ staleTime: FRESH_MS })).data ?? [];
+
+  if (rooms.length === 0) return [];
+
+  return [
+    {
+      path: 'subject.roomId',
+      label: t('discord-channel', 'Discord channel'),
+      type: 'select',
+      icon: IconHash,
+      options: rooms.map(({ externalId, name, serverName }) => ({
+        value: externalId,
+        label: `#${name} · ${serverName}`,
+      })),
+    },
+  ];
+};
 
 /** What each status reads as. */
 export const useStatusNames = (): Record<Conversation['status'], string> => {
@@ -91,13 +117,14 @@ const useYesNoFields = (): TListFilterField[] => {
 };
 
 /**
- * Every field the inbox narrows by, as the old inbox's filters had them: channel, integration,
- * status, assignee, participant, tags, unread, awaiting reply and automation state, and its dates. The API applies
+ * Every field the inbox narrows by, as the old inbox's filters had them: channel, Discord channel,
+ * integration, status, assignee, participant, tags, unread, awaiting reply and automation state, and its dates. The API applies
  * them (`api/src/modules/inbox/conversations.ts`).
  */
 export const useInboxFields = (): TListFilterField[] => {
   const { t } = useTranslation('frontline');
   const channelField = useChannelField();
+  const roomField = useRoomField();
   // Archived integrations leave the pickers, as the old inbox's did.
   const integrations = (useIntegrations().data ?? []).filter(({ isActive }) => isActive);
   const statuses = useStatusNames();
@@ -113,6 +140,7 @@ export const useInboxFields = (): TListFilterField[] => {
       options: Object.entries(statuses).map(([value, label]) => ({ value, label })),
     },
     ...channelField,
+    ...roomField,
     {
       path: 'subject.integrationId',
       label: t('integration', 'Integration'),

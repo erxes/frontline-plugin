@@ -1,20 +1,16 @@
-import { MessageType, Routes } from 'discord-api-types/v10';
-import { and, desc, eq, isNotNull, max, sql } from 'drizzle-orm';
+import { MessageType } from 'discord-api-types/v10';
 import { z } from 'zod';
-import { withOrg } from '#/db/client.ts';
-import { conversations, integrations, messages } from '#/db/inbox.ts';
-import { logger } from '#/logger.ts';
 import { downloadFile } from '#/modules/files.ts';
-import { deliverInbound } from '../inbound.ts';
-import { type AccountRow, inOrder, type InboundMessage } from '../provider.ts';
-import { rest } from './discord.ts';
+import type { InboundMessage } from '../provider.ts';
+import type { Place } from './discordRooms.ts';
 
 /** The parts of a Discord message the inbox reads, from the gateway or from REST. */
-const DiscordMessage = z.object({
+export const DiscordMessage = z.object({
   id: z.string(),
   channel_id: z.string(),
   guild_id: z.string().optional(),
   type: z.number(),
+  timestamp: z.string(),
   author: z.object({
     id: z.string(),
     username: z.string(),
@@ -29,36 +25,42 @@ const DiscordMessage = z.object({
   webhook_id: z.string().optional(),
 });
 
+export type DiscordMessage = z.infer<typeof DiscordMessage>;
+
 /** The kinds of message a person writes; pins, joins, boosts and the like are left out. */
 const WRITTEN = new Set<number>([MessageType.Default, MessageType.Reply]);
 
 /**
- * A message for the bot as the inbox reads it: a direct message, or one in a server that
- * mentions the bot, with the mention taken out. Without the Message Content intent Discord sends
- * the text and files of those only, so a message with neither is left out, as is one from a bot
- * or a webhook. A conversation is one channel or thread.
+ * A message as the inbox reads it: a direct message, one in a server that mentions the bot, with
+ * the mention taken out, or any in a channel read in full. Without the Message Content intent
+ * Discord sends the text and files of the first two only, so a message with neither is left out,
+ * as is one from a bot or a webhook. A conversation is one channel or thread. An agent answers
+ * what is meant for the bot, not each message of a channel.
  */
 export const inboundOf = (
   botId: string,
-  message: z.infer<typeof DiscordMessage>,
+  message: DiscordMessage,
+  place: Place,
 ): InboundMessage | null => {
-  const forBot = !message.guild_id || message.mentions.some((user) => user.id === botId);
+  const forBot = !place.server || message.mentions.some((user) => user.id === botId);
   const text = message.content.replaceAll(new RegExp(`<@!?${botId}>`, 'g'), '').trim();
 
-  if (!forBot || !WRITTEN.has(message.type) || message.author.bot || message.webhook_id)
-    return null;
+  if (!forBot && !place.full) return null;
+
+  if (!WRITTEN.has(message.type) || message.author.bot || message.webhook_id) return null;
 
   if (!text && message.attachments.length === 0) return null;
 
   return {
     threadId: message.channel_id,
+    integrationId: place.integrationId,
     messageId: message.id,
     author: {
       externalId: message.author.id,
       name: message.author.global_name ?? message.author.username,
     },
     text,
-    forAgent: Boolean(text),
+    forAgent: forBot && Boolean(text),
     attachments: [],
     files: message.attachments.map((file) => ({
       name: file.filename,
@@ -66,64 +68,4 @@ export const inboundOf = (
       bytes: async () => (await downloadFile(file.url, 'Discord')).bytes(),
     })),
   };
-};
-
-/** How many of the bot's latest conversations a new gateway session catches up on. */
-const CATCH_UP = 50;
-
-/**
- * The channels of the bot's latest conversations, each with the newest Discord message the inbox
- * has there. Snowflakes are numbers in text, so they compare padded.
- */
-const lastKept = (row: AccountRow) =>
-  withOrg(row.orgId, (tx) =>
-    tx
-      .select({
-        channelId: conversations.externalId,
-        after: sql<string>`ltrim(max(lpad(${messages.externalId}, 20, '0')), '0')`,
-      })
-      .from(conversations)
-      .innerJoin(integrations, eq(integrations.id, conversations.integrationId))
-      .innerJoin(messages, eq(messages.conversationId, conversations.id))
-      .where(
-        and(
-          eq(integrations.kind, 'discord'),
-          sql`${integrations.config} ->> 'accountId' = ${row.id}`,
-          isNotNull(conversations.externalId),
-          isNotNull(messages.externalId),
-        ),
-      )
-      .groupBy(conversations.externalId)
-      .orderBy(desc(max(messages.createdAt)))
-      .limit(CATCH_UP),
-  );
-
-/**
- * Brings in what customers wrote in the bot's latest conversations while no gateway was open,
- * one channel at a time, since a new session doesn't replay them. The inbox skips the ones it
- * has. A channel the bot can no longer read is left out.
- */
-export const catchUp = async (row: AccountRow, token: string) => {
-  const channels = await lastKept(row);
-
-  await inOrder(channels, async ({ channelId, after }) => {
-    if (!channelId) return;
-
-    const answer = await rest(
-      token,
-      `${Routes.channelMessages(channelId)}?after=${after}&limit=100`,
-    ).catch((error: unknown) => {
-      logger.warn({ err: error, accountId: row.id, channelId }, 'Discord channel not caught up');
-
-      return [];
-    });
-
-    const missed = z
-      .array(DiscordMessage)
-      .parse(answer)
-      .toReversed()
-      .flatMap((message) => inboundOf(row.externalId, message) ?? []);
-
-    if (missed.length) await deliverInbound(row, missed);
-  });
 };

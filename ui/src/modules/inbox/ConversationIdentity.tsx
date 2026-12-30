@@ -60,7 +60,8 @@ const ConversationState = ({ conversation }: { conversation: Conversation }) => 
  * Who the conversation is with and where it came from, on two lines: the customer's avatar and
  * name, which opens them in core's side panel, and under it the integration's mark, the channel
  * and the integration, then "Typing…" while the visitor writes. A visitor core has no record of
- * reads "Visitor", as in the list. Conversation details are available to both.
+ * reads "Visitor", as in the list. A Discord channel, where many people write, shows its own name
+ * instead. Conversation details are available to all.
  */
 export const ConversationIdentity = ({ conversation }: { conversation: Conversation }) => {
   const { open } = useOpenRecord();
@@ -68,7 +69,11 @@ export const ConversationIdentity = ({ conversation }: { conversation: Conversat
 
   const source = useSource(conversation);
 
-  const name = customer.isPending ? (
+  const name = source.room ? (
+    <span title={source.room} className="min-w-0 truncate text-sm font-semibold">
+      {source.room}
+    </span>
+  ) : customer.isPending ? (
     <Skeleton className="h-4 w-32" />
   ) : customer.found ? (
     <button
@@ -142,10 +147,19 @@ export const useConversationCustomer = (conversation?: Conversation) => {
   return { ...contact, name: useConversationName(conversation, contact.customer) };
 };
 
+/** The Discord channel the conversation is, a thread after the channel it hangs under. */
+const roomOf = ({ roomName, parentRoomName }: Conversation) =>
+  roomName === null
+    ? null
+    : parentRoomName === null
+      ? `#${roomName}`
+      : `#${parentRoomName} › ${roomName}`;
+
 export const useSource = (conversation: Conversation) => {
   const { t } = useTranslation('frontline');
   const { kind, channelName, integrationName } = conversation;
   const name = useSourceName(kind);
+  const room = roomOf(conversation);
 
   const label =
     kind === 'instagram' && isCommentThread(conversation)
@@ -170,8 +184,9 @@ export const useSource = (conversation: Conversation) => {
   return {
     label,
     short,
-    account: accounts[0],
+    room,
+    account: room ?? accounts[0],
     context: accounts.join(' · '),
-    full: [label, ...accounts].join(' · '),
+    full: [label, ...(room ? [room] : []), ...accounts].join(' · '),
   };
 };

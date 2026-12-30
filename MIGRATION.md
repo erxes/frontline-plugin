@@ -884,18 +884,18 @@ Procedures replace the 337 GraphQL types.
 - [x] query `discordBots` → `integrations.accounts.list({ provider: 'discord' })` `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131`
 - [x] query `discordBot` → folded into `integrations.accounts.list` `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131`
 - [x] query `discordBotsTotalCount` → folded into `integrations.accounts.list`, which returns them all `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131`
-- [x] query `discordValidateToken` → folded into `integrations.discord.connect`, which refuses a token Discord refuses `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131`
-- [x] query `discordGuilds` `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131` (filed https://github.com/erxes/erxes/issues/10585)
-- [x] query `discordGuildChannels` `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131` (filed https://github.com/erxes/erxes/issues/10585)
-- [x] query `discordBotChannels` `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131` (filed https://github.com/erxes/erxes/issues/10585)
-- [x] query `discordConversationChannel` `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131` (filed https://github.com/erxes/erxes/issues/10585)
-- [x] query `discordConversationChannels` `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131` (filed https://github.com/erxes/erxes/issues/10585)
+- [x] query `discordValidateToken` → folded into `integrations.discord.connect`, which refuses a token Discord refuses, and `integrations.discord.channels`, which gives the Message Content intent and what each channel doesn't allow the bot `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131`
+- [x] query `discordGuilds` → `integrations.discord.channels`, its `servers` `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131`
+- [x] query `discordGuildChannels` → `integrations.discord.channels` `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131`
+- [x] query `discordBotChannels` → `integrations.discord.channels` `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131`
+- [x] query `discordConversationChannel` → `conversations.get`, its `roomName` and `parentRoomName` `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131`
+- [x] query `discordConversationChannels` → `conversations.rooms`, and the `subject.roomId` filter `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131`
 - [x] query `discordConversationParticipants` `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131` (filed https://github.com/erxes/erxes/issues/10585)
 - [x] query `discordChannelMembers` `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131` (filed https://github.com/erxes/erxes/issues/10585)
-- [x] query `discordServers` `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131` (filed https://github.com/erxes/erxes/issues/10585)
-- [x] query `discordConnectedServers` `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131` (filed https://github.com/erxes/erxes/issues/10585)
-- [x] query `discordTakenChannels` `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131` (filed https://github.com/erxes/erxes/issues/10585)
-- [x] query `discordNamePresets` `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131` (filed https://github.com/erxes/erxes/issues/10585)
+- [x] query `discordServers` → `integrations.discord.channels`, its `servers` `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131`
+- [x] query `discordConnectedServers` → `integrations.discord.settings`, its `picks` `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131`
+- [x] query `discordTakenChannels` → `integrations.discord.settings`, its `picks` `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131`
+- [x] query `discordNamePresets` → folded into `integrations.create`, whose form starts with the bot's name `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:131`
 - [x] mutation `discordAddBot` → `integrations.discord.connect` `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:150`
 - [x] mutation `discordUpdateBot` `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:150`. Folded into `integrations.discord.connect`: connecting the same bot again refreshes its token
 - [x] mutation `discordRemoveBot` → `integrations.accounts.remove` `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:150`

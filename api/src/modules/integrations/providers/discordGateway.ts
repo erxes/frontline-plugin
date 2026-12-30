@@ -16,19 +16,35 @@ import { recordCheck } from '../health.ts';
 import { deliverInbound } from '../inbound.ts';
 import type { AccountRow } from '../provider.ts';
 import { discord } from './discord.ts';
-import { catchUp, inboundOf } from './discordInbound.ts';
+import { catchUp, loadPicked } from './discordCatchUp.ts';
+import { inboundOf } from './discordInbound.ts';
+import {
+  livePlace,
+  mayReadContent,
+  nameRooms,
+  picksOf,
+  renameRoom,
+  type RoomPick,
+} from './discordRooms.ts';
 
 /** Discord's intents are bit flags, so their union is a number the enum type doesn't name. */
 const isIntents = (value: number): value is GatewayIntentBits => Number.isInteger(value);
 
-const INTENT_BITS = GatewayIntentBits.GuildMessages | GatewayIntentBits.DirectMessages;
-
 /**
- * Server messages and direct messages. Without the privileged message content intent Discord
- * still sends the text of a direct message and of a message that mentions the bot, which are the
- * ones the inbox takes.
+ * Channels and threads as they are renamed, server messages and direct messages. Without the
+ * privileged message content intent Discord still sends the text of a direct message and of a
+ * message that mentions the bot. With `content` it sends the text of every message, for the
+ * channels picked for the inbox.
  */
-const INTENTS = isIntents(INTENT_BITS) ? INTENT_BITS : 0;
+const intentsFor = (content: boolean) => {
+  const bits =
+    GatewayIntentBits.Guilds |
+    GatewayIntentBits.GuildMessages |
+    GatewayIntentBits.DirectMessages |
+    (content ? GatewayIntentBits.MessageContent : 0);
+
+  return isIntents(bits) ? bits : 0;
+};
 
 const REFUSED_TOKEN = 'Discord refused the bot token: connect the bot again';
 
@@ -41,6 +57,9 @@ const FATAL: Partial<Record<number, string>> = {
   [GatewayCloseCodes.ShardingRequired]: 'The bot is in too many servers for one gateway',
 };
 
+/** The close for an intent the bot's owner hasn't turned on. */
+const INTENT_REFUSED: number = GatewayCloseCodes.DisallowedIntents;
+
 /** This replica, as the holder its leases name. */
 const REPLICA = randomUUID();
 
@@ -48,8 +67,32 @@ const REPLICA = randomUUID();
 const RENEW_MS = 60_000;
 const LEASE = sql`interval '3 minutes'`;
 
-/** The bots this replica keeps a gateway open for, by account id, with their latest row. */
-const held = new Map<string, { row: AccountRow; manager: WebSocketManager }>();
+/** A bot's open gateway, with the bot's latest row. */
+interface Open {
+  row: AccountRow;
+  manager: WebSocketManager;
+  /** Whether the gateway asked for the message content intent. */
+  content: boolean;
+}
+
+/** The bots this replica keeps a gateway open for, by account id. */
+const held = new Map<string, Open>();
+
+/**
+ * Until when a bot goes without the message content intent, by account id: Discord refused it
+ * although the application's flags allow it, and a bot may only open so many gateways a day.
+ */
+const withheld = new Map<string, number>();
+const WITHHELD_MS = 60 * 60_000;
+
+/**
+ * Whether the bot's gateway should ask for the message content intent: a channel is picked and
+ * the bot's owner turned the intent on, which a gateway open with it has shown already.
+ */
+const wantsContent = async (row: AccountRow, token: string, picks: RoomPick[], open?: Open) =>
+  picks.length > 0 &&
+  (open?.content === true ||
+    ((withheld.get(row.id) ?? 0) < Date.now() && (await mayReadContent(row, token))));
 
 /** The bots this replica is opening a gateway for. */
 const opening = new Set<string>();
@@ -104,11 +147,15 @@ const refused = async (row: AccountRow, why: string) => {
   await recordCheck(row, why);
 };
 
-/** Renews this replica's leases; a bot whose lease it lost, or that was removed, is let go. */
+/**
+ * Renews this replica's leases and follows what members picked since; a bot whose lease it lost,
+ * or that was removed, is let go.
+ */
 const renew = async () => {
   await Promise.all(
     [...held.values()].map(async ({ row }) => {
-      if (!(await lease(row))) await letGo(row);
+      if (await lease(row)) await followPicks(row);
+      else await letGo(row);
     }),
   ).catch((error: unknown) => {
     logger.error({ err: error }, 'Discord leases not renewed');
@@ -117,43 +164,83 @@ const renew = async () => {
 
 let renewing: NodeJS.Timeout | null = null;
 
-/** What a gateway sent, if it is still the bot's: a message for the bot goes to the inbox. */
+const tokenOf = (row: AccountRow) => discord.open(row).account.secret.token;
+
+/**
+ * What a gateway sent, if it is still the bot's: a message for the bot or in a channel picked for
+ * the inbox goes there, and a renamed channel or thread is renamed.
+ */
 const received = async (manager: WebSocketManager, payload: GatewayDispatchPayload) => {
   const open = [...held.values()].find((entry) => entry.manager === manager);
 
   if (!open) return;
 
-  if (payload.t === GatewayDispatchEvents.Ready)
-    await catchUp(open.row, discord.open(open.row).account.secret.token);
+  const { row, content } = open;
+
+  if (payload.t === GatewayDispatchEvents.Ready) {
+    const picks = content ? await picksOf(row) : [];
+
+    await catchUp(row, tokenOf(row), picks);
+    await loadPicked(row, tokenOf(row), picks);
+  }
+
+  if (payload.t === GatewayDispatchEvents.GuildCreate) await nameRooms(row, payload.d);
+
+  if (
+    (payload.t === GatewayDispatchEvents.ChannelUpdate ||
+      payload.t === GatewayDispatchEvents.ThreadUpdate) &&
+    payload.d.name
+  )
+    await renameRoom(row, payload.d.id, payload.d.name);
 
   if (payload.t !== GatewayDispatchEvents.MessageCreate) return;
 
-  const message = inboundOf(open.row.externalId, payload.d);
+  // What no place would take needs no look at where it was written.
+  if (!inboundOf(row.externalId, payload.d, { server: true, full: true })) return;
 
-  if (message) await deliverInbound(open.row, [message]);
+  const place = await livePlace(row, tokenOf(row), payload.d);
+  const message = inboundOf(row.externalId, payload.d, place);
+
+  if (message) await deliverInbound(row, [message]);
 };
 
-/** A close Discord won't come back from, on the bot's current gateway, marks it broken. */
+/**
+ * A close Discord won't come back from, on the bot's current gateway, marks it broken, unless it
+ * refused only the message content intent: the bot then goes on without for a while.
+ */
 const closed = async (manager: WebSocketManager, code: number) => {
   const open = [...held.values()].find((entry) => entry.manager === manager);
   const why = FATAL[code];
 
-  if (open && why) await refused(open.row, why);
+  if (!open || !why) return;
+
+  if (code !== INTENT_REFUSED || !open.content) return refused(open.row, why);
+
+  const { row } = open;
+
+  logger.warn({ accountId: row.id }, 'Discord refused the message content intent');
+  await letGo(row);
+
+  // An owner who turned it off shows in the flags, which the next gateway reads again.
+  if (await mayReadContent(row, tokenOf(row))) withheld.set(row.id, Date.now() + WITHHELD_MS);
+
+  await hold(row);
 };
 
 /** Opens the bot's gateway on this replica once it holds the bot's lease. */
 const openGateway = async (row: AccountRow) => {
   if (!(await lease(row))) return;
 
-  const { token } = discord.open(row).account.secret;
+  const token = tokenOf(row);
+  const content = await wantsContent(row, token, await picksOf(row));
 
   const manager = new WebSocketManager({
     token,
-    intents: INTENTS,
+    intents: intentsFor(content),
     rest: new REST().setToken(token),
   });
 
-  held.set(row.id, { row, manager });
+  held.set(row.id, { row, manager, content });
   renewing ??= setInterval(() => void renew(), RENEW_MS).unref();
 
   manager.on(WebSocketShardEvents.Dispatch, (payload) => {
@@ -198,6 +285,28 @@ const hold = async (row: AccountRow) => {
 };
 
 /**
+ * Brings the bot's gateway here in line with the channels picked: it opens again with or without
+ * the message content intent, or loads the history of a channel picked since.
+ */
+const followPicks = async (row: AccountRow) => {
+  const open = held.get(row.id);
+
+  if (!open) return;
+
+  const token = tokenOf(row);
+  const picks = await picksOf(row);
+  const content = await wantsContent(row, token, picks, open);
+
+  // Another run may have opened it again meanwhile.
+  if (held.get(row.id)?.manager !== open.manager) return;
+
+  if (content !== open.content) {
+    await letGo(row);
+    await hold(row);
+  } else if (content) void loadPicked(row, token, picks);
+};
+
+/**
  * Brings this replica's gateway for the bot up to date with its row: a bot that broke or was
  * connected again with another token is let go, and the rest carry the new row.
  */
@@ -206,9 +315,10 @@ const refresh = async (row: AccountRow) => {
 
   if (!open) return;
 
-  if (row.status === 'healthy' && row.secret === open.row.secret)
-    held.set(row.id, { ...open, row });
-  else await letGo(open.row);
+  if (row.status !== 'healthy' || row.secret !== open.row.secret) return letGo(open.row);
+
+  held.set(row.id, { ...open, row });
+  await followPicks(row);
 };
 
 /**

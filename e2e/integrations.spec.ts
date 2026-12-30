@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import {
   addMessenger,
   createChannel,
@@ -5,8 +6,10 @@ import {
   expectAccessible,
   INBOX,
   recordPanel,
+  recordPath,
   test,
 } from './fixtures.ts';
+import type { Page } from '@playwright/test';
 import { cardOf, channelSections } from './channelSettings.ts';
 
 /** A frontline integration's accounts, on its page in core's Settings › Integrations. */
@@ -46,6 +49,127 @@ test('each provider connects its accounts on its own Integrations page, Facebook
   // Frontline's old accounts page and integration links open its channels.
   await page.goto('/frontline/settings/accounts');
   await expect(page).toHaveURL(/\/frontline\/settings\/channels$/);
+});
+
+const BOT = 'e2e-discord-bot';
+
+/**
+ * Answers the plugin's calls for a Discord bot in `channelId`, which the stack can't connect: one
+ * server whose #staff the bot may not see, and a Message Content intent that is off. Resolves to
+ * the picks each save sent.
+ */
+const fakeDiscordBot = async (page: Page, channelId: string) => {
+  const saved: string[][] = [];
+  const integrationId = 'e2e-discord-integration';
+  const serverName = 'Shop server';
+
+  const channels = ['general', 'orders', 'staff'].map((name) => ({
+    externalId: name,
+    name,
+    serverId: 'server',
+    serverName,
+    categoryName: name === 'staff' ? null : 'Shop',
+    missing: name === 'staff' ? ['ViewChannel'] : [],
+  }));
+
+  const settings = () => ({
+    inChannel: true,
+    picks: (saved.at(-1) ?? []).map((name) => ({
+      externalId: name,
+      name,
+      serverName,
+      integrationId,
+    })),
+  });
+
+  const account = {
+    id: BOT,
+    provider: 'discord',
+    externalId: 'bot',
+    name: 'Shop bot',
+    status: 'healthy',
+    error: null,
+    config: { applicationId: 'app' },
+    checkedAt: null,
+    connectionId: null,
+  };
+
+  const integration = {
+    id: integrationId,
+    channelId,
+    accountId: BOT,
+    kind: 'discord',
+    name: 'Shop bot',
+    config: { accountId: BOT },
+    isActive: true,
+    isConnected: true,
+    canManage: true,
+  };
+
+  const answers: Record<string, () => unknown> = {
+    'accounts/list': () => ({ accounts: [account], canManage: true }),
+    list: () => [integration],
+    'discord/settings': settings,
+    'discord/channels': () => ({
+      messageContent: false,
+      servers: [{ id: 'server', name: serverName }],
+      channels,
+    }),
+    'discord/setChannels': settings,
+  };
+
+  for (const [path, answer] of Object.entries(answers))
+    await page.route(`**/rpc/integrations/${path}`, async (route) => {
+      if (path === 'discord/setChannels') {
+        const body: unknown = route.request().postDataJSON();
+
+        saved.push(Picked.parse(body).json.externalIds);
+      }
+
+      await route.fulfill({ json: { json: answer() } });
+    });
+
+  return saved;
+};
+
+const Picked = z.object({ json: z.object({ externalIds: z.array(z.string()) }) });
+
+test("a Discord bot's panel picks the server channels the inbox reads in full, and says what stops it", async ({
+  page,
+}) => {
+  const channel = await createChannel(page);
+  const channelId = /channels\/([^/]+)\//.exec(page.url())?.[1] ?? '';
+  const saved = await fakeDiscordBot(page, channelId);
+  const panel = recordPanel(page);
+
+  await page.goto(recordPath('/frontline/settings/channels', 'frontline:integration-account', BOT));
+
+  const picker = panel.getByRole('button', { name: 'Only messages that mention the bot' });
+
+  await expect(panel.getByText('Shop server')).toBeVisible();
+  await expect(panel.getByText(channel, { exact: true })).toBeVisible();
+  // Nothing is picked, so the intent that is off stops nothing yet.
+  await expect(panel.getByRole('alert')).toHaveCount(0);
+
+  await picker.click();
+  await page.getByRole('option', { name: '#general' }).click();
+  await page.getByRole('option', { name: '#staff' }).click();
+  await page.keyboard.press('Escape');
+
+  await expect.poll(() => saved.at(-1)).toEqual(['general', 'staff']);
+  await expect(panel.getByRole('alert')).toContainText([
+    'The Message Content intent is off',
+    'In #staff the bot is not allowed: View Channels',
+  ]);
+  await expect(panel.getByRole('link', { name: 'Turn it on in Discord' })).toHaveAttribute(
+    'href',
+    'https://discord.com/developers/applications/app/bot',
+  );
+  await expectAccessible(page, panel.getByText('#general'));
+
+  await panel.getByRole('button', { name: 'Clear' }).click();
+  await expect.poll(() => saved.at(-1)).toEqual([]);
+  await expect(panel.getByRole('alert')).toHaveCount(0);
 });
 
 const META_TILE = '/settings/integrations/facebook?tab=frontline.meta.accounts';
