@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { MemberLine } from '~/shared/Person.tsx';
 import { nameOf, TicketChips } from '@/inbox/ConversationTickets.tsx';
 import { TICKET_TYPE } from '~/plugin.ts';
+import { LoadPage } from '~/shared/List.tsx';
 import { TagsField } from '~/shared/Pickers.tsx';
 import { choicesQuery } from '~/shared/reference.ts';
 import { useSetCallTags } from '@/calls/queries.ts';
@@ -185,18 +186,13 @@ export const SavedNotes = ({
   conversationId: string;
   none?: ReactNode;
 }) => {
-  const { t } = useTranslation('frontline');
   useConversationSignal(conversationId);
   const query = useInfiniteQuery({ ...messagesOptions(conversationId), retry: false });
   const notes = threadOf(query.data).filter((row) => row.internal);
 
   return (
     <>
-      {query.hasNextPage && (
-        <Button type="button" variant="ghost" size="sm" onClick={() => void query.fetchNextPage()}>
-          {t('load-more', 'Load more')}
-        </Button>
-      )}
+      <LoadPage paging={query} />
       {query.isSuccess && !query.hasNextPage && notes.length === 0 && none}
       {notes.map((row) => (
         <div
