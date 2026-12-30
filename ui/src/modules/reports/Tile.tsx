@@ -1,6 +1,7 @@
 import type { UseQueryResult } from '@tanstack/react-query';
 import {
   addPluginStyles,
+  cn,
   Skeleton,
   storedFamily,
   Table,
@@ -85,12 +86,15 @@ export const Tile = <Report,>({
   period,
   pick,
   query,
+  tall,
   children,
 }: {
   /** None for a tile that counts what holds now. */
   period?: PeriodState;
   pick?: PickState;
   query: UseQueryResult<Report>;
+  /** Holds the height of a taller report while it loads. */
+  tall?: boolean;
   children: (report: Report) => ReactNode;
 }) => (
   <div className="flex h-full flex-col gap-3 p-3">
@@ -107,7 +111,7 @@ export const Tile = <Report,>({
         <RetryButton error={query.error} retry={() => query.refetch({ cancelRefetch: false })} />
       </div>
     ) : query.data === undefined ? (
-      <Skeleton className="h-24" />
+      <Skeleton className={tall ? 'h-44' : 'h-24'} />
     ) : (
       children(query.data)
     )}
@@ -250,10 +254,13 @@ export const MiniTable = ({
   heads: [lead, ...numbers],
   rows,
   empty,
+  wideLead,
 }: {
   heads: [string, ...string[]];
   rows: { key: string; lead: ReactNode; numbers: ReactNode[] }[];
   empty: string;
+  /** Gives the first column a quarter of the table, for names that run long. */
+  wideLead?: boolean;
 }) => {
   if (rows.length === 0) return <Nothing>{empty}</Nothing>;
 
@@ -261,7 +268,7 @@ export const MiniTable = ({
     <Table>
       <Table.Header>
         <Table.Row>
-          <Table.Head>{lead}</Table.Head>
+          <Table.Head className={cn(wideLead && 'w-1/4')}>{lead}</Table.Head>
           {numbers.map((head) => (
             <Table.Head key={head} className="text-right">
               {head}

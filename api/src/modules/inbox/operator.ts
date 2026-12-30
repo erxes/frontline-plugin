@@ -4,6 +4,7 @@ import type { Tx } from '#/db/client.ts';
 import { type CONVERSATION_OPERATORS, conversations, integrations, messages } from '#/db/inbox.ts';
 import { metaText } from '../integrations/providers/metaText.ts';
 import { ADAPTERS } from './adapters.ts';
+import { agentAnswered, personSteppedIn } from './agentSessions.ts';
 import { ANSWERED, waitEnded } from './replyClock.ts';
 import { autoAssign } from './replies.ts';
 import { queueSend } from './post.ts';
@@ -16,7 +17,7 @@ type Target = { id: string; customerId: string };
  * it like a reply: queued for the adapter's `send`, or delivered on commit. An `id` or
  * `externalId` the caller derives from what it answers makes a retry add nothing. A message that `answers` the customer stops their wait; an
  * away message doesn't, as they still wait for the person. A core agent's answer carries the `blocks`
- * it showed below it. Returns false when it is already there.
+ * it showed below it, and `byPerson` says a member sent it. Returns false when it is already there.
  */
 export const addBotMessage = async (
   tx: Tx,
@@ -27,10 +28,12 @@ export const addBotMessage = async (
     id,
     externalId,
     agentId,
+    byPerson = false,
     answers = true,
     blocks = [],
   }: {
     agentId?: string;
+    byPerson?: boolean;
     id?: string;
     externalId?: string;
     answers?: boolean;
@@ -74,6 +77,9 @@ export const addBotMessage = async (
     })
     .where(eq(conversations.id, conversation.id));
 
+  if (agentId)
+    await agentAnswered(tx, orgId, { conversationId: conversation.id, agentId, byPerson });
+
   if (queued) await queueSend(tx, orgId, message.id, message.id);
 
   return true;
@@ -101,6 +107,12 @@ export const setOperatorOf = async (
         conversations.id,
         changed.map((row) => row.id),
       ),
+    );
+
+  if (operator === 'person')
+    await personSteppedIn(
+      tx,
+      changed.map((row) => row.id),
     );
 
   await signalConversations(tx, orgId, changed);

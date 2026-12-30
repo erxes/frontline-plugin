@@ -38,7 +38,8 @@ const dayBounds = (from: Date, to: Date, timeZone: string) => {
   return { first: format.format(from), last: format.format(to.getTime() - 1) };
 };
 
-const RangeInput = z
+/** A period in the member's time zone, a year at most. */
+export const RangeInput = z
   .object({
     from: z.date(),
     to: z.date(),

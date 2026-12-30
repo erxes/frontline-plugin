@@ -1,5 +1,10 @@
+import { type Column, inArray, sql } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vite-plus/test';
 import { z } from 'zod';
+import { agentSessions } from '#/db/agentSessions.ts';
+import { withOrg } from '#/db/client.ts';
+import { conversations } from '#/db/inbox.ts';
+import { PERMISSIONS } from '#/permissions.ts';
 import { answeredBy } from '#/test/agents.ts';
 import { clientAs } from '#/test/member.ts';
 import { core } from './standIns.ts';
@@ -166,6 +171,10 @@ describe('an agent in shadow mode', () => {
     expect(await teammate.conversations.get({ id })).toMatchObject({
       customerRespondedLast: false,
     });
+
+    // A person sent it, so the agent did not finish the conversation by itself.
+    await teammate.conversations.setStatus({ ids: [id], status: 'resolved' });
+    expect(await teammate.reports.agents(thisWeek())).toMatchObject({ finished: 0, person: 1 });
   });
 
   it("shows another organisation's member nothing", async () => {
@@ -184,6 +193,120 @@ describe('an agent in shadow mode', () => {
     });
     await expect(stranger.conversations.sendAgentDraft({ id })).rejects.toMatchObject({
       code: 'NOT_FOUND',
+    });
+  });
+});
+
+/** An hour each way of now, which every conversation of a test starts in. */
+const thisWeek = () => ({
+  from: new Date(Date.now() - 3_600_000),
+  to: new Date(Date.now() + 3_600_000),
+  timeZone: 'Asia/Ulaanbaatar',
+});
+
+const dayBefore = (column: Column) => sql`${column} - interval '25 hours'`;
+
+/** As if a day passed in the conversations, but for when each began. */
+const passDay = (orgId: string, ids: string[]) =>
+  withOrg(orgId, async (tx) => {
+    await tx
+      .update(agentSessions)
+      .set({ lastAnsweredAt: dayBefore(agentSessions.lastAnsweredAt) })
+      .where(inArray(agentSessions.conversationId, ids));
+    await tx
+      .update(conversations)
+      .set({ waitingSince: dayBefore(conversations.waitingSince) })
+      .where(inArray(conversations.id, ids));
+  });
+
+describe('the report of what agents did', () => {
+  it('counts a conversation as finished only once it is over with no person in it', async () => {
+    const orgId = 'org-outcomes-a';
+    const { teammate, token } = await withAgent(orgId, 'autopilot');
+    const agentId = agents.get(orgId);
+
+    const answered = async (text: string) => {
+      const id = await write(token, text);
+
+      await finished(orgId, `ev-${text}`, id, 'Yes.');
+
+      return id;
+    };
+
+    const report = () => teammate.reports.agents(thisWeek());
+
+    const outcomes = async (id: string) =>
+      (await teammate.reports.agentSessions({ ...thisWeek(), agentId })).sessions
+        .filter(({ conversationId }) => conversationId === id)
+        .map(({ outcome }) => outcome);
+
+    expect(await report()).toMatchObject({ taken: 0, agents: [], countedSince: null });
+
+    const quiet = await answered('quiet');
+    const resolved = await answered('resolved');
+    const replied = await answered('replied');
+    const handed = await answered('handed');
+    const waiting = await answered('waiting');
+
+    expect(await report()).toMatchObject({ taken: 5, finished: 0, person: 0, ongoing: 5 });
+
+    await teammate.conversations.setStatus({ ids: [resolved], status: 'resolved' });
+    expect(await outcomes(resolved)).toEqual(['finished']);
+
+    // A member who goes on with what they resolved took part in it.
+    await teammate.conversations.setStatus({ ids: [replied], status: 'resolved' });
+    await teammate.conversations.messages.create({ conversationId: replied, content: 'Also…' });
+    expect(await outcomes(replied)).toEqual(['person']);
+
+    // Resolving a handed-off conversation gives it back to the agent, but a person had it.
+    await handedOff(orgId, 'ev-handed-off', handed, 'Wants a discount');
+    await teammate.conversations.setStatus({ ids: [handed], status: 'resolved' });
+    expect(await teammate.conversations.get({ id: handed })).toMatchObject({ operator: 'bot' });
+
+    // A note stays with the team.
+    await teammate.conversations.messages.create({
+      conversationId: quiet,
+      content: 'Nicely done',
+      internal: true,
+    });
+    await send(token, 'Hello?', waiting);
+
+    await passDay(orgId, [quiet, waiting]);
+    expect(await outcomes(quiet)).toEqual(['finished']);
+    // Its customer wrote and nobody answered.
+    expect(await outcomes(waiting)).toEqual(['ongoing']);
+    expect(await report()).toMatchObject({ taken: 5, finished: 2, person: 2, ongoing: 1 });
+
+    // Back after a day, the same customer is a conversation of its own, and a person's reply to
+    // it leaves the first one as it ended.
+    await send(token, 'And returns?', quiet);
+    await finished(orgId, 'ev-quiet-2', quiet, '14 days.');
+    await teammate.conversations.messages.create({ conversationId: quiet, content: 'Hi!' });
+    expect(await outcomes(quiet)).toEqual(['person', 'finished']);
+
+    const { sessions } = await teammate.reports.agentSessions({
+      ...thisWeek(),
+      outcome: 'finished',
+    });
+
+    expect(sessions.map((row) => row.conversationId).toSorted()).toEqual(
+      [quiet, resolved].toSorted(),
+    );
+    expect(sessions[0]).toMatchObject({ agentName: 'Shop assistant', channelName: 'Support' });
+    expect((await report()).agents).toEqual([
+      { agentId, name: 'Shop assistant', taken: 6, finished: 2, person: 3, ongoing: 1 },
+    ]);
+
+    // Only a member of the channel, or one who manages them all, sees them.
+    const outsider = clientAs(orgId, [PERMISSIONS.inboxView], 'outsider');
+
+    await expect(outsider.reports.agents(thisWeek())).resolves.toMatchObject({ taken: 0 });
+    await expect(outsider.reports.agentSessions(thisWeek())).resolves.toMatchObject({
+      sessions: [],
+    });
+    await expect(clientAs('org-outcomes-other').reports.agents(thisWeek())).resolves.toMatchObject({
+      taken: 0,
+      countedSince: null,
     });
   });
 });

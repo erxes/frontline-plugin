@@ -95,10 +95,116 @@ const Pager = ({
   );
 };
 
+/** The rows under their heads. A narrow screen scrolls the columns sideways, wide enough to read. */
+const Rows = ({
+  contentType,
+  heads,
+  lines,
+}: {
+  contentType: string;
+  heads: string[];
+  lines: Page['lines'];
+}) => (
+  <div className="overflow-x-auto contain-inline-size">
+    <div className="max-lg:min-w-4xl">
+      <Table>
+        <Table.Header>
+          <Table.Row>
+            {heads.map((head) => (
+              <Table.Head key={head}>{head}</Table.Head>
+            ))}
+          </Table.Row>
+        </Table.Header>
+        <Table.Body>
+          {lines.map((line) => (
+            <Table.Row key={line.id}>
+              {line.cells.map((cell, index) => (
+                <Table.Cell key={heads[index]}>
+                  <span className="block max-w-48 truncate px-3">
+                    {index === 0 ? (
+                      <OpenButton contentType={contentType} id={line.contentId ?? line.id}>
+                        <CellView cell={cell} />
+                      </OpenButton>
+                    ) : (
+                      <CellView cell={cell} />
+                    )}
+                  </span>
+                </Table.Cell>
+              ))}
+            </Table.Row>
+          ))}
+        </Table.Body>
+      </Table>
+    </div>
+  </div>
+);
+
 /**
- * The records a card counts, `PAGE` at a time, newest first, with how many there are and
- * Previous and Next. A row's first cell opens its record in core's side panel.
+ * A list of records under a report, `PAGE` at a time, newest first, with how many there are and
+ * Previous and Next. A row's first cell opens its record in core's side panel. A fresh period or
+ * filter remounts it by `key`; the next minute alone keeps its page.
  */
+export const RecordPages = ({
+  queryKey,
+  fetch,
+  contentType,
+  heads,
+  empty,
+  total: counted,
+}: {
+  queryKey: unknown[];
+  fetch: (cursor: string | undefined) => Promise<Page>;
+  contentType: string;
+  heads: string[];
+  empty: string;
+  /** How many records there are, when the report has counted them; else the first page does. */
+  total?: number;
+}) => {
+  const [cursors, setCursors] = useState<string[]>([]);
+  const cursor = cursors.at(-1);
+
+  const pageOf = (at: string | undefined) => ({
+    queryKey: [...RECORDS_KEY, ...queryKey, at ?? null],
+    retry: false,
+    queryFn: () => fetch(at),
+  });
+
+  const query = useQuery({ ...pageOf(cursor), placeholderData: (previous?: Page) => previous });
+  const first = useQuery(pageOf(undefined));
+  const total = counted ?? first.data?.totalCount;
+
+  if (query.error)
+    return (
+      <div role="alert" className="flex flex-col items-start gap-2">
+        <p className="text-sm text-destructive">{query.error.message}</p>
+        <RetryButton error={query.error} retry={() => query.refetch({ cancelRefetch: false })} />
+      </div>
+    );
+
+  if (!query.data) return <Skeleton className="h-48" />;
+
+  if (query.data.lines.length === 0 && cursors.length === 0) return <Nothing>{empty}</Nothing>;
+
+  const next = query.data.nextCursor;
+
+  return (
+    <div className="flex flex-col gap-2">
+      <Rows contentType={contentType} heads={heads} lines={query.data.lines} />
+      <Pager
+        total={total}
+        page={cursors.length + 1}
+        onPrevious={
+          cursors.length && !query.isPlaceholderData
+            ? () => setCursors(cursors.slice(0, -1))
+            : undefined
+        }
+        onNext={next && !query.isPlaceholderData ? () => setCursors([...cursors, next]) : undefined}
+      />
+    </div>
+  );
+};
+
+/** The records a card counts, from the list of their kind. */
 export const CardRecords = ({
   records,
   filter,
@@ -113,75 +219,13 @@ export const CardRecords = ({
   const labels = useListLabels();
   const source = SOURCES[records];
 
-  // A fresh period or filter remounts the card. The next minute alone keeps its page.
-  const [cursors, setCursors] = useState<string[]>([]);
-  const cursor = cursors.at(-1);
-
-  const pageOf = (at: string | undefined) => ({
-    queryKey: [...RECORDS_KEY, records, filter, timeZone, at ?? null],
-    retry: false,
-    queryFn: () => source.fetch(filter, at, PAGE, labels),
-  });
-
-  const query = useQuery({ ...pageOf(cursor), placeholderData: (previous?: Page) => previous });
-  // Only the first page counts the rows; a later one reads its count from there.
-  const total = useQuery(pageOf(undefined)).data?.totalCount;
-
-  if (query.error)
-    return (
-      <div role="alert" className="flex flex-col items-start gap-2">
-        <p className="text-sm text-destructive">{query.error.message}</p>
-        <RetryButton error={query.error} retry={() => query.refetch({ cancelRefetch: false })} />
-      </div>
-    );
-
-  if (!query.data) return <Skeleton className="h-48" />;
-
-  if (query.data.lines.length === 0 && cursors.length === 0) return <Nothing>{empty}</Nothing>;
-
-  const heads = source.heads(labels);
-  const next = query.data.nextCursor;
-
   return (
-    <div className="flex flex-col gap-2">
-      <Table>
-        <Table.Header>
-          <Table.Row>
-            {heads.map((head) => (
-              <Table.Head key={head}>{head}</Table.Head>
-            ))}
-          </Table.Row>
-        </Table.Header>
-        <Table.Body>
-          {query.data.lines.map((line) => (
-            <Table.Row key={line.id}>
-              {line.cells.map((cell, index) => (
-                <Table.Cell key={heads[index]}>
-                  <span className="block max-w-48 truncate px-3">
-                    {index === 0 ? (
-                      <OpenButton contentType={source.contentType} id={line.id}>
-                        <CellView cell={cell} />
-                      </OpenButton>
-                    ) : (
-                      <CellView cell={cell} />
-                    )}
-                  </span>
-                </Table.Cell>
-              ))}
-            </Table.Row>
-          ))}
-        </Table.Body>
-      </Table>
-      <Pager
-        total={total}
-        page={cursors.length + 1}
-        onPrevious={
-          cursors.length && !query.isPlaceholderData
-            ? () => setCursors(cursors.slice(0, -1))
-            : undefined
-        }
-        onNext={next && !query.isPlaceholderData ? () => setCursors([...cursors, next]) : undefined}
-      />
-    </div>
+    <RecordPages
+      queryKey={[records, filter, timeZone]}
+      fetch={(cursor) => source.fetch(filter, cursor, PAGE, labels)}
+      contentType={source.contentType}
+      heads={source.heads(labels)}
+      empty={empty}
+    />
   );
 };

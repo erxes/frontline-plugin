@@ -135,6 +135,7 @@ const sendAgentDraft = writes(PERMISSIONS.inboxView)
       id: draft.id,
       blocks: draft.blocks,
       agentId: draft.agentId,
+      byPerson: true,
     });
 
     await signalConversations(tx, member.orgId, [conversation]);
