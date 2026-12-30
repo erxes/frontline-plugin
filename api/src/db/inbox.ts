@@ -254,6 +254,8 @@ export const messages = table(
     pinnedAt: timestamp({ withTimezone: true }),
     pinnedBy: text(),
     editedAt: timestamp({ withTimezone: true }),
+    /** When it was deleted at its provider; its text and files are blanked with it. */
+    deletedAt: timestamp({ withTimezone: true }),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

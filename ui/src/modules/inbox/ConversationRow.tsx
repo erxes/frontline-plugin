@@ -69,8 +69,10 @@ const Pick = ({
 };
 
 /** The last message's text, else what it sent, as the old list said: Photo, Video, Audio or File. */
-const usePreview = ({ content, attachmentType }: Conversation) => {
+const usePreview = ({ content, attachmentType, lastDeleted }: Conversation) => {
   const { t } = useTranslation('frontline');
+
+  if (lastDeleted) return t('message-deleted', 'Message deleted');
 
   if (content || attachmentType === null) return content;
 

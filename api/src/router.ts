@@ -52,6 +52,7 @@ import { agentProcedures, queueProcedures } from '#/modules/calls/queues.ts';
 import { callProcedures } from '#/modules/integrations/providers/call/connect.ts';
 import { callProProcedures } from '#/modules/integrations/providers/call/callproSettings.ts';
 import { linkPreviewProcedures } from '#/modules/inbox/linkPreviews.ts';
+import { deleteProcedures } from '#/modules/inbox/deletes.ts';
 import { messageProcedures } from '#/modules/inbox/messages.ts';
 import { availabilityProcedures } from '#/modules/inbox/availability.ts';
 import { handBackProcedures } from '#/modules/inbox/handBack.ts';
@@ -149,7 +150,12 @@ export const router = {
     ...agentDraftProcedures,
     ...presenceProcedures,
     ...conversationPropertyProcedures,
-    messages: { ...messageProcedures, ...reactionProcedures, ...linkPreviewProcedures },
+    messages: {
+      ...messageProcedures,
+      ...deleteProcedures,
+      ...reactionProcedures,
+      ...linkPreviewProcedures,
+    },
   },
   imports: originProcedures,
   availability: availabilityProcedures,

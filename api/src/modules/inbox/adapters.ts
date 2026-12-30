@@ -64,6 +64,16 @@ export type Adapter = {
     },
   ) => Promise<() => Promise<void>>;
   /**
+   * Deletes a sent reply at the provider. Like `send`, it reads in `tx` and returns the provider's
+   * call. Without it members don't delete replies.
+   */
+  remove?: (
+    tx: Tx,
+    reply: Omit<Outgoing, 'message'> & {
+      message: { externalId: string; providerData: Record<string, unknown> | null };
+    },
+  ) => Promise<() => Promise<void>>;
+  /**
    * Shows the customer that an answer is coming. Like `send`, it reads in `tx` and returns the
    * provider's call; null, or none, for a provider that shows nothing.
    */

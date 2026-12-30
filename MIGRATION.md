@@ -900,7 +900,7 @@ Procedures replace the 337 GraphQL types.
 - [x] mutation `discordUpdateBot` `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:150`. Folded into `integrations.discord.connect`: connecting the same bot again refreshes its token
 - [x] mutation `discordRemoveBot` → `integrations.accounts.remove` `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:150`
 - [x] mutation `discordEditMessage` `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:150` (filed https://github.com/erxes/erxes/issues/10585)
-- [x] mutation `discordDeleteMessage` `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:150` (filed https://github.com/erxes/erxes/issues/10585)
+- [x] mutation `discordDeleteMessage` → `conversations.messages.remove` (`api/src/modules/inbox/deletes.ts`) `frontline_api/src/modules/integrations/discord/graphql/schema/discord.ts:150`
 - [x] query `facebookGetAccounts` → `integrations.accounts.list({ provider: 'facebook' })` `frontline_api/src/modules/integrations/facebook/graphql/schema/facebook.ts:250`
 - [x] query `facebookGetIntegrations` → the inbox's `integrations.list`; a `facebook` integration's `config.accountId` names its page `frontline_api/src/modules/integrations/facebook/graphql/schema/facebook.ts:250`
 - [x] query `facebookGetIntegrationDetail` → the inbox's `integrations.get` `frontline_api/src/modules/integrations/facebook/graphql/schema/facebook.ts:250`

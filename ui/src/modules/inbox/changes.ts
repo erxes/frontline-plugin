@@ -143,6 +143,8 @@ export const useSendMessage = () => {
                         {
                           ...message,
                           canEdit: true,
+                          // Its provider hasn't got it yet.
+                          canDelete: false,
                           reactions: [],
                           privateStatus: null,
                           privateRefusal: null,
@@ -178,6 +180,9 @@ export const useMessageChange = () => {
 
 export const usePinMessage = () =>
   useMutation(orpc.conversations.messages.pin.mutationOptions(useMessageChange()));
+
+export const useDeleteMessage = () =>
+  useMutation(orpc.conversations.messages.remove.mutationOptions(useMessageChange()));
 
 export const useRetryMessage = () =>
   useMutation(orpc.conversations.messages.retry.mutationOptions(useMessageChange()));

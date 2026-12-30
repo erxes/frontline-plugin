@@ -139,6 +139,12 @@ export interface OutboundMessage {
   } | null;
 }
 
+/** A reply as the provider has it: its thread's id there, and the ids of its parts. */
+export interface SentReply {
+  threadId: string;
+  sent: string[];
+}
+
 /** What a provider does for the inbox, given one of its accounts. */
 interface ProviderSpec<Config, Secret> {
   name: ProviderName;
@@ -150,6 +156,8 @@ interface ProviderSpec<Config, Secret> {
   send: (account: OpenAccount<Config, Secret>, message: OutboundMessage) => Promise<string>;
   /** Puts the team's reaction on the customer's message at the provider, for one that takes them. */
   react?: (account: OpenAccount<Config, Secret>, reaction: OutboundReaction) => Promise<void>;
+  /** Deletes a sent reply, for a provider that lets the team; a part already gone is fine. */
+  remove?: (account: OpenAccount<Config, Secret>, reply: SentReply) => Promise<void>;
   /** Shows the customer that an answer is coming, again every `everyMs` as the provider drops it. */
   typing?: {
     everyMs: number;
@@ -190,7 +198,7 @@ export const defineProvider = <Config, Secret>(spec: ProviderSpec<Config, Secret
   name: spec.name,
   disconnect: spec.disconnect,
   open: (row: AccountRow) => {
-    const { react, typing, repair, history, pictureOf } = spec;
+    const { react, remove, typing, repair, history, pictureOf } = spec;
 
     const account: OpenAccount<Config, Secret> = {
       row,
@@ -203,6 +211,7 @@ export const defineProvider = <Config, Secret>(spec: ProviderSpec<Config, Secret
       check: () => spec.check(account),
       send: (message: OutboundMessage) => spec.send(account, message),
       react: react ? (reaction: OutboundReaction) => react(account, reaction) : null,
+      remove: remove ? (reply: SentReply) => remove(account, reply) : null,
       typing: typing && {
         everyMs: typing.everyMs,
         show: (threadId: string) => typing.show(account, threadId),

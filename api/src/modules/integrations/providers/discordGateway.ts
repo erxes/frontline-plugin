@@ -13,7 +13,7 @@ import { withOrg } from '#/db/client.ts';
 import { connectedAccount, currentConnection, integrationAccounts } from '#/db/integrations.ts';
 import { logger } from '#/logger.ts';
 import { recordCheck } from '../health.ts';
-import { deliverInbound } from '../inbound.ts';
+import { deliverDeletions, deliverInbound } from '../inbound.ts';
 import type { AccountRow } from '../provider.ts';
 import { discord } from './discord.ts';
 import { catchUp, inboundOf } from './discordInbound.ts';
@@ -117,7 +117,16 @@ const renew = async () => {
 
 let renewing: NodeJS.Timeout | null = null;
 
-/** What a gateway sent, if it is still the bot's: a message for the bot goes to the inbox. */
+/** The messages on their way to the inbox, by Discord's id, such as while their files are kept. */
+const arriving = new Map<string, Promise<unknown>>();
+
+/** Deletes the messages in the inbox, each once it has arrived there. */
+const removed = async (row: AccountRow, threadId: string, messageIds: string[]) => {
+  await Promise.allSettled(messageIds.flatMap((id) => arriving.get(id) ?? []));
+  await deliverDeletions(row, threadId, messageIds);
+};
+
+/** What a gateway sent, if it is still the bot's: a message for the bot, or a deletion. */
 const received = async (manager: WebSocketManager, payload: GatewayDispatchPayload) => {
   const open = [...held.values()].find((entry) => entry.manager === manager);
 
@@ -126,11 +135,22 @@ const received = async (manager: WebSocketManager, payload: GatewayDispatchPaylo
   if (payload.t === GatewayDispatchEvents.Ready)
     await catchUp(open.row, discord.open(open.row).account.secret.token);
 
+  if (payload.t === GatewayDispatchEvents.MessageDelete)
+    await removed(open.row, payload.d.channel_id, [payload.d.id]);
+
+  if (payload.t === GatewayDispatchEvents.MessageDeleteBulk)
+    await removed(open.row, payload.d.channel_id, payload.d.ids);
+
   if (payload.t !== GatewayDispatchEvents.MessageCreate) return;
 
   const message = inboundOf(open.row.externalId, payload.d);
 
-  if (message) await deliverInbound(open.row, [message]);
+  if (!message) return;
+
+  const kept = deliverInbound(open.row, [message]);
+
+  arriving.set(message.messageId, kept);
+  await kept.finally(() => arriving.delete(message.messageId));
 };
 
 /** A close Discord won't come back from, on the bot's current gateway, marks it broken. */

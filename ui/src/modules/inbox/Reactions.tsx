@@ -41,7 +41,7 @@ export const Reactions = ({
   const support = useIsSupport();
   const emojis = message.customerId && !support ? EMOJIS_OF[kind] : undefined;
 
-  if (!emojis && message.reactions.length === 0) return null;
+  if (message.deletedAt || (!emojis && message.reactions.length === 0)) return null;
 
   const toggle = (emoji: string, remove: boolean) =>
     react.mutate({ id: message.id, emoji, remove });
