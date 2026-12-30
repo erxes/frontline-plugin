@@ -127,6 +127,72 @@ describe('conversation report', () => {
     );
   });
 
+  it('counts one customer’s conversations by status per day, assignee, source and tag, in the member’s own channels', async () => {
+    const orgId = 'org-rp-progress';
+    const { owner, teammate, inOurs, inOther } = await setUp(orgId);
+    const refund = await owner.tags.create({ type: 'conversation', name: 'Refund' });
+    const { timeZone } = PERIOD;
+    const ask = { customerId: 'customer-1', timeZone };
+
+    // Long before the period, so only all time counts it: 02:00 on 6 May 2024 in Ulaanbaatar.
+    await conversation(orgId, inOurs, { createdAt: at('2024-05-05T18:00:00Z'), status: 'open' });
+
+    const done = await conversation(orgId, inOurs, {
+      createdAt: at('2026-03-01T01:00:00Z'),
+      status: 'resolved',
+      assigneeId: 'teammate',
+    });
+
+    await conversation(orgId, inOurs, {
+      createdAt: at('2026-03-01T02:00:00Z'),
+      status: 'new',
+      assigneeId: 'teammate',
+    });
+    await conversation(orgId, inOurs, {
+      createdAt: at('2026-03-01T03:00:00Z'),
+      customerId: 'customer-2',
+    });
+    await conversation(orgId, inOther, { createdAt: at('2026-03-02T01:00:00Z') });
+    await withOrg(orgId, (tx) =>
+      tx.insert(conversationTags).values({ orgId, conversationId: done, tagId: refund.id }),
+    );
+
+    expect(await teammate.conversations.progress(ask)).toEqual({
+      days: [
+        { day: '2024-05-06', new: 0, open: 1, resolved: 0 },
+        { day: '2026-03-01', new: 1, open: 0, resolved: 1 },
+      ],
+      assignees: [
+        { assigneeId: 'teammate', new: 1, open: 0, resolved: 1 },
+        { assigneeId: null, new: 0, open: 1, resolved: 0 },
+      ],
+      sources: [{ kind: 'messenger', new: 1, open: 1, resolved: 1 }],
+      tags: [{ tagId: refund.id, name: 'Refund', colorCode: null, new: 0, open: 0, resolved: 1 }],
+    });
+
+    // Either end of the period may stay open.
+    const { from } = PERIOD;
+    const before = await teammate.conversations.progress({ ...ask, to: from });
+    const since = await teammate.conversations.progress({ ...ask, from });
+
+    expect(before.days.map(({ day }) => day)).toEqual(['2024-05-06']);
+    expect(since.days.map(({ day }) => day)).toEqual(['2026-03-01']);
+    await expect(teammate.conversations.progress({ ...ask, from, to: from })).rejects.toMatchObject(
+      { code: 'BAD_REQUEST' },
+    );
+
+    // The owner is in both channels. As in the inbox's list, one who manages every channel but
+    // belongs to none counts none.
+    const none = { days: [], assignees: [], sources: [], tags: [] };
+
+    expect((await owner.conversations.progress(ask)).days).toHaveLength(3);
+    expect(await clientAs(orgId, undefined, 'manager').conversations.progress(ask)).toEqual(none);
+    expect(await clientAs('org-rp-elsewhere').conversations.progress(ask)).toEqual(none);
+    await expect(clientAs(orgId, []).conversations.progress(ask)).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    });
+  });
+
   it('allows 366 office days across two fall clock changes but refuses a 367th day', async () => {
     const owner = clientAs('org-rp-dst');
 

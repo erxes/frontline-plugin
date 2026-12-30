@@ -1,4 +1,5 @@
 import type { Locator } from '@playwright/test';
+import { z } from 'zod';
 import {
   addMessenger,
   createChannel,
@@ -6,6 +7,7 @@ import {
   Id,
   INBOX,
   messengerIn,
+  pick,
   pluginApi,
   recordPanel,
   test,
@@ -87,6 +89,81 @@ test('a member makes a ticket from the open conversation, which shows it and whi
   await teammate.page.goto(`${INBOX}?conversationId=${conversationId}`);
   await expect(teammate.page.getByRole('list', { name: 'Messages' })).toContainText(question);
   await expect(teammate.page.getByRole('button', { name: 'Create ticket' })).toBeHidden();
+});
+
+test("a customer's Conversations tab counts them by status, assignee, source and tag, in the member's channels", async ({
+  api,
+  page,
+  plugin,
+  request,
+  newMember,
+}) => {
+  // The teammate reads the inbox and customers but is in no channel.
+  const teammate = await newMember([
+    'frontline.inbox.view',
+    'frontline.inbox.view_all',
+    'contacts.view',
+  ]);
+
+  const rpc = await pluginApi(api, request);
+  const suffix = unique();
+  const tag = `Refund ${suffix}`;
+  const { id: tagId } = await rpc('tags/create', { type: 'conversation', name: tag }, Id);
+
+  const visitor = await visitorOf(request, plugin, await messengerIn(rpc, {}), {
+    email: `dulma-${suffix}@e2e.test`,
+    firstName: `Dulma ${suffix}`,
+  });
+
+  const conversationId = await visitor.write(`Where is my refund ${suffix}`);
+
+  await rpc('conversations/setTags', { ids: [conversationId], tagIds: [tagId] }, z.unknown());
+
+  const { customerId } = await rpc(
+    'conversations/get',
+    { id: conversationId },
+    z.object({ customerId: z.string() }),
+  );
+
+  // The customer's own page opens on the tab its address names.
+  const path = `/contacts/customers/${customerId}?tab=frontline_ui:conversations`;
+  const panel = page.getByRole('tabpanel', { name: 'Conversations' });
+
+  await page.goto(path);
+  await expect(panel.getByRole('heading', { name: 'Progress' })).toBeVisible();
+  await expect(panel.getByRole('list', { name: 'Assignee' })).toContainText('Unassigned');
+
+  // Core's page loads none of Frontline's own pages, so the bar's colour comes with the tab.
+  const bar = panel.getByRole('button', { name: 'New: 1, Open: 0, Resolved: 0' });
+
+  await expect(bar).toBeVisible();
+  await expect(bar.locator('span').last()).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+
+  // Resolving it moves every count.
+  await rpc(
+    'conversations/setStatus',
+    { ids: [conversationId], status: 'resolved' },
+    z.array(z.unknown()),
+  );
+  await page.reload();
+  await panel.getByRole('button', { name: 'Tag', exact: true }).click();
+  await expect(panel.getByRole('list', { name: 'Tag' })).toContainText(tag);
+  await expect(panel.getByRole('list', { name: 'Tag' })).toContainText('100% of 1 resolved');
+  await panel.getByRole('button', { name: 'Source', exact: true }).click();
+  await expect(panel.getByRole('list', { name: 'Source' })).toContainText('Messenger');
+
+  // It started today, so yesterday has none.
+  await pick(page, panel.getByRole('combobox', { name: 'Period' }), 'Yesterday');
+  await expect(panel.getByText('No conversations in this period.')).toBeVisible();
+  await pick(page, panel.getByRole('combobox', { name: 'Period' }), 'All time');
+  await expect(panel.getByRole('list', { name: 'Source' })).toBeVisible();
+
+  // One outside the channel learns nothing of it.
+  const theirs = teammate.page.getByRole('tabpanel', { name: 'Conversations' });
+
+  await teammate.page.goto(path);
+  await expect(theirs.getByText('No conversations yet')).toBeVisible();
+  await expect(theirs.getByRole('heading', { name: 'Progress' })).toBeHidden();
 });
 
 test('a conversation opens on its own page with its customer and status, resolves from its menu, and shows its properties', async ({

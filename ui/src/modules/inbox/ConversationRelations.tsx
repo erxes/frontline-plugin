@@ -9,6 +9,7 @@ import {
   useOpenRecord,
 } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
+import { ConversationProgress } from '@/reports/ConversationProgress.tsx';
 import { orpc } from '~/orpc.ts';
 import { CONVERSATION_TYPE } from '~/plugin.ts';
 import { KindIcon } from '~/shared/kinds.tsx';
@@ -32,10 +33,22 @@ const useCustomerConversations = ({ customerIds }: TRecordContacts) => {
 };
 
 /**
- * The Conversations tab on a customer's panel: the conversations of the member's channels with
- * them. One opens on top in core's side panel.
+ * The Conversations tab on a customer's panel: how the member's conversations with them stand,
+ * then the conversations.
  */
 export const ConversationRelations = (contacts: TRecordContacts) => {
+  const [customerId] = contacts.customerIds;
+
+  return (
+    <>
+      {customerId && <ConversationProgress key={customerId} customerId={customerId} />}
+      <CustomerConversations {...contacts} />
+    </>
+  );
+};
+
+/** The conversations of the member's channels with them. One opens on top in core's side panel. */
+const CustomerConversations = (contacts: TRecordContacts) => {
   const { t } = useTranslation('frontline');
   const { open } = useOpenRecord();
   const conversations = useCustomerConversations(contacts);
