@@ -9,6 +9,7 @@ import { orpc } from '~/orpc.ts';
 import { AppHeader } from '~/shared/Header.tsx';
 import { useCan } from '~/shared/permissions.ts';
 import { useLeaveGuard } from '~/shared/Settings.tsx';
+import { ActionsCard } from './ActionsCard.tsx';
 import { ApprovalNotice } from './ApprovalNotice.tsx';
 import { MoreOptions } from './MoreOptions.tsx';
 import {
@@ -102,6 +103,7 @@ export const NewAgentPage = () => {
               onSubmit={(event) => void form.handleSubmit(make)(event)}
             >
               <JobCard starters />
+              <ActionsCard />
               <WordsCard />
               <MoreOptions />
             </form>

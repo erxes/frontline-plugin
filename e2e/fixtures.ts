@@ -256,6 +256,17 @@ export const knowledgeBase = async (rpc: Rpc, title: string) => {
   return topicId;
 };
 
+/** A customer portal whose customers file tickets in a new pipeline, so an agent on it can too. */
+export const ticketPortal = async (api: ReturnType<typeof coreClient>, rpc: Rpc) => {
+  const { id: portalId } = await api.portals.create({ name: `City app ${unique()}` });
+  const { id: channelId } = await rpc('channels/create', { name: `City ${unique()}` }, Id);
+  const { id } = await rpc('pipelines/create', { channelId, name: `Requests ${unique()}` }, Id);
+
+  await rpc('pipelines/setPortal', { id, portalId, takesTickets: true }, z.unknown());
+
+  return portalId;
+};
+
 const Messenger = z.object({ publicKey: z.string() });
 
 /** The messenger settings the specs set when they add one through the API. */

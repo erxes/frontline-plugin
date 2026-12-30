@@ -6,9 +6,11 @@ import {
   Id,
   knowledgeBase,
   messengerIn,
+  pick,
   pluginApi,
   recordPanel,
   test,
+  ticketPortal,
   unique,
 } from './fixtures.ts';
 import { pdf } from './pdf.ts';
@@ -123,6 +125,35 @@ test('review sources before enabling a new agent', async ({ page, api, request }
   await confirmDelete(page);
   await expectPage(page, 'AI agents');
   await expect(page.getByRole('link', { name, exact: true })).toBeHidden();
+});
+
+test('the owner says what an agent may do itself, and a member without the right only reads it', async ({
+  page,
+  api,
+  newMember,
+  request,
+}) => {
+  const rpc = await pluginApi(api, request);
+  const agent = { name: `Clerk ${unique()}`, instructions: 'Answer short.' };
+  const portalId = await ticketPortal(api, rpc);
+  const { id } = await rpc('agents/create', { ...agent, portalId }, Id);
+  const files = { name: 'File a ticket for the customer: the agent' };
+  const rule = page.getByRole('combobox', files);
+
+  // Whatever has no rule asks a person first.
+  await page.goto(`${AGENTS}/${id}`);
+  await expect(rule).toHaveText('asks a person first');
+  await pick(page, rule, 'does it itself');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(rule).toHaveText('does it itself');
+
+  const reader = await newMember(['frontline.integration.view', 'frontline.inbox.view']);
+
+  await reader.page.goto(`${AGENTS}/${id}`);
+  await expect(reader.page.getByRole('combobox', files)).toHaveText('does it itself');
+  await expect(reader.page.getByRole('combobox', files)).toBeDisabled();
 });
 
 test('a member who can’t manage integrations only reads the agents, and one without them sees none', async ({

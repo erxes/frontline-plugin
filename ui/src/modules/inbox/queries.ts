@@ -40,6 +40,9 @@ export type Conversation = Outputs['conversations']['get'];
 /** One run of a conversation's core agent, with its API calls. */
 export type AgentRun = Outputs['conversations']['agentRuns']['runs'][number];
 
+/** What the conversation's agent asked a person before doing. */
+export type AgentApproval = Outputs['conversations']['agentApprovals']['approvals'][number];
+
 export type Message = Outputs['conversations']['messages']['list']['messages'][number];
 
 export type Integration = Outputs['integrations']['get'];
@@ -65,6 +68,7 @@ const LISTED = [orpc.conversations.list.key(), orpc.conversations.counts.key()];
 const conversationKeys = (id: string) => [
   orpc.conversations.get.key({ input: { id } }),
   orpc.conversations.agentDraft.key({ input: { id } }),
+  orpc.conversations.agentApprovals.key({ input: { id } }),
   orpc.conversations.messages.list.key({ input: { conversationId: id } }),
 ];
 
@@ -73,6 +77,7 @@ const CHANGED = [
   ...LISTED,
   orpc.conversations.get.key(),
   orpc.conversations.agentDraft.key(),
+  orpc.conversations.agentApprovals.key(),
   orpc.conversations.messages.list.key(),
 ];
 

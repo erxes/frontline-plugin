@@ -24,11 +24,15 @@ import { signalConversations } from './shared.ts';
 import { showTyping } from './typing.ts';
 
 /** The conversation `key` names, locked, while its integration's agent is `agentId`. */
-const conversationOf = async (tx: Tx, { agentId, key }: { agentId: string; key: string }) => {
+export const conversationOf = async (
+  tx: Tx,
+  { agentId, key }: { agentId: string; key: string },
+) => {
   const [row] = await tx
     .select({
       id: conversations.id,
       customerId: conversations.customerId,
+      channelId: conversations.channelId,
       operator: conversations.operator,
       assignedAt: conversations.assignedAt,
       mode: integrations.agentMode,

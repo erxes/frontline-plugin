@@ -1,5 +1,15 @@
+import type { PluginAgentRule } from '@erxes/core-contract';
 import { sql } from 'drizzle-orm';
-import { boolean, check, foreignKey, index, text, timestamp, unique } from 'drizzle-orm/pg-core';
+import {
+  boolean,
+  check,
+  foreignKey,
+  index,
+  jsonb,
+  text,
+  timestamp,
+  unique,
+} from 'drizzle-orm/pg-core';
 import { kbArticles, kbTopics } from './schema.ts';
 import { id, stamps, table } from './table.ts';
 
@@ -23,6 +33,11 @@ export const agents = table(
     web: boolean().notNull().default(false),
     /** The core portal whose customers it sells to, or null. */
     portalId: text(),
+    /**
+     * What it may change through that portal: one rule per procedure, which core holds it to at the
+     * call itself. A procedure without one asks a person first.
+     */
+    actionRules: jsonb().$type<PluginAgentRule[]>().notNull().default([]),
     /** When it got what core's agent of its id was taught; null: it waits (`modules/agents/copy.ts`). */
     carriedAt: timestamp({ withTimezone: true }).defaultNow(),
     ...stamps(),

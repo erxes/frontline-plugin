@@ -3,6 +3,7 @@ import { JOBS } from '#/core.ts';
 import { moveCoreAgents } from '#/modules/agents/copy.ts';
 import { runEvals } from '#/modules/agents/evalRun.ts';
 import { checkDomains } from '#/modules/helpcenter/domains.ts';
+import { endAgentRequest } from '#/modules/inbox/agentRequests.ts';
 import { takeBackWaiting } from '#/modules/inbox/agentTakeBack.ts';
 import { checkReplies, sendAwayReply } from '#/modules/inbox/replyCheck.ts';
 import { sendReply } from '#/modules/inbox/send.ts';
@@ -28,6 +29,7 @@ export const JOB_RUNS: Record<string, (job: PluginJobDelivery) => Promise<unknow
       typeof job.payload.conversationId === 'string' ? job.payload.conversationId : undefined,
     ),
   [JOBS.awayReply.name]: sendAwayReply,
+  [JOBS.agentApprovalExpired.name]: endAgentRequest,
   [JOBS.agentTakeBack.name]: (job) => takeBackWaiting(job.orgId),
   [JOBS.agentMove.name]: (job) => moveCoreAgents(job.orgId),
   [JOBS.agentEvalRun.name]: runEvals,

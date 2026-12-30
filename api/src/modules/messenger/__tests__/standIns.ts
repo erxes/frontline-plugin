@@ -23,6 +23,13 @@ export const core = {
   skills: {} as Record<string, { name: string; description: string; instructions: string }[]>,
   memories: {} as Record<string, { content: string; customerId: string | null }[]>,
   down: false,
+  // What frontline's agents asked a person, and what frontline told core of each: core answers a
+  // yes with `done` and a no with `declined`, once.
+  approvals: [] as (Chat & { id: string; status: string } & Record<string, unknown>)[],
+  decided: [] as Record<string, unknown>[],
+  notified: [] as Record<string, unknown>[],
+  // The jobs frontline asked core to run later.
+  jobs: [] as unknown[],
 };
 
 /** The runs of an agent that got `messages`, newest first: each answered, its one API call refused. */
@@ -122,7 +129,19 @@ export const coreStandIn = (actual: typeof CoreModule) => ({
           return { id };
         },
       },
-      notifications: { create: async () => ({ ok: true }) },
+      notifications: {
+        create: async (notice: Record<string, unknown>) => {
+          core.notified.push(notice);
+
+          return { ok: true };
+        },
+      },
+      users: {
+        // Everyone asked about holds the permission.
+        list: async ({ ids = '' }: { ids?: string }) => ({
+          data: ids.split(',').map((id) => ({ id })),
+        }),
+      },
       agents: {
         list: async () => {
           if (!core.agents)
@@ -176,6 +195,21 @@ export const coreStandIn = (actual: typeof CoreModule) => ({
             ),
           ),
         }),
+        pluginApprovals: async ({ instance, conversation }: Chat) => ({
+          data: core.approvals.filter(
+            (each) => each.instance === instance && each.conversation === conversation,
+          ),
+        }),
+        pluginDecide: async (input: { id: string; decision: string; resume: boolean }) => {
+          const asked = core.approvals.find((each) => each.id === input.id);
+
+          if (asked?.status !== 'waiting') return { ...asked, decided: false, resumed: false };
+
+          core.decided.push(input);
+          asked.status = input.decision === 'approve' ? 'done' : 'declined';
+
+          return { ...asked, decided: true, resumed: input.resume };
+        },
         pluginRestart: async (input: Chat) => {
           core.restarted.push(input);
 
@@ -189,6 +223,9 @@ export const coreStandIn = (actual: typeof CoreModule) => ({
 // Core signs each event delivery; here the token `core-event` stands for its signature.
 export const sdkStandIn = (actual: typeof Sdk) => ({
   ...actual,
+  enqueueJob: async (_tx: unknown, job: unknown) => {
+    core.jobs.push(job);
+  },
   verifyCoreEvent: async (authorization: string | undefined, raw: string) => {
     if (authorization !== 'Bearer core-event') throw new Error('not signed by core');
 

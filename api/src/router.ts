@@ -1,4 +1,5 @@
 import type { RouterClient } from '@orpc/server';
+import { agentActionProcedures } from '#/modules/agents/actions.ts';
 import { agentProcedures as customerAgentProcedures } from '#/modules/agents/agents.ts';
 import { evalMineProcedures } from '#/modules/agents/evalMine.ts';
 import { evalProcedures } from '#/modules/agents/evals.ts';
@@ -28,6 +29,7 @@ import { chartProcedures } from '#/modules/reports/charts.ts';
 import { ticketPropertyReport, ticketReport } from '#/modules/reports/tickets.ts';
 import { responseTemplateProcedures } from '#/modules/responseTemplates/responseTemplates.ts';
 import { integrationAgentProcedures } from '#/modules/inbox/integrationAgent.ts';
+import { agentApprovalProcedures } from '#/modules/inbox/agentApprovals.ts';
 import { agentDraftProcedures } from '#/modules/inbox/agentDrafts.ts';
 import { agentRunProcedures } from '#/modules/inbox/agentRuns.ts';
 import { conversationProcedures } from '#/modules/inbox/conversations.ts';
@@ -83,6 +85,7 @@ export const router = {
     ...agentKnowledgeProcedures,
     ...agentFileProcedures,
     ...agentTryProcedures,
+    ...agentActionProcedures,
     evals: { ...evalProcedures, ...evalMineProcedures },
   },
   channels: { ...channelProcedures, inboxes, ...memberProcedures },
@@ -147,6 +150,7 @@ export const router = {
     ...importProcedures,
     ...agentRunProcedures,
     ...agentDraftProcedures,
+    ...agentApprovalProcedures,
     ...presenceProcedures,
     ...conversationPropertyProcedures,
     messages: { ...messageProcedures, ...reactionProcedures, ...linkPreviewProcedures },

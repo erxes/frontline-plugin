@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { AssistantModelId, AssistantProvider } from '@erxes/core-contract';
+import { AssistantModelId, AssistantProvider, PluginAgentActions } from '@erxes/core-contract';
 import { ORPCError } from '@orpc/server';
 import { asc, count, eq, getTableColumns, sql } from 'drizzle-orm';
 import { createSelectSchema } from 'drizzle-zod';
@@ -14,19 +14,23 @@ import { Knowledge, knowledgeOf } from './knowledge.ts';
 /** The longest instructions core's engine takes, what the agent can look up included. */
 export const INSTRUCTIONS_MAX = 12_000;
 
+/** The owner's rules, as core takes them: one per procedure. */
+const ActionRules = PluginAgentActions.shape.rules.unwrap();
+
 const {
   orgId: _orgId,
   carriedAt: _carriedAt,
   instructions: _instructions,
+  actionRules: _actionRules,
   ...listColumns
 } = getTableColumns(agents);
 
 /** An agent as pickers and the list show it: without what it is told. */
 const ListedAgent = createSelectSchema(agents)
-  .omit({ orgId: true, carriedAt: true, instructions: true })
+  .omit({ orgId: true, carriedAt: true, instructions: true, actionRules: true })
   .extend({ integrationCount: z.number(), autopilotCount: z.number(), knowledgeCount: z.number() });
 
-const Agent = createSelectSchema(agents)
+const Agent = createSelectSchema(agents, { actionRules: () => ActionRules })
   .omit({ orgId: true, carriedAt: true })
   .extend({ knowledge: z.array(Knowledge) });
 
@@ -37,6 +41,7 @@ const Fields = z.object({
   model: AssistantModelId.nullable(),
   web: z.boolean(),
   portalId: z.string().max(100).nullable(),
+  actionRules: ActionRules,
 });
 
 /** The agent, or NOT_FOUND. */
@@ -130,7 +135,10 @@ const create = writes(PERMISSIONS.integrationManage)
   });
 
 const update = writes(PERMISSIONS.integrationManage)
-  .route({ summary: "Change a customer agent's name, instructions, model, web search or portal" })
+  .route({
+    summary:
+      "Change a customer agent's name, instructions, model, web search, portal or what it may do",
+  })
   .input(Fields.partial().extend({ id: z.string() }))
   .output(Agent)
   .handler(async ({ input: { id, ...change }, context: { tx } }) => {

@@ -1,9 +1,22 @@
+import { createRouterClient } from '@orpc/server';
 import { describe, expect, it, vi } from 'vite-plus/test';
 import { z } from 'zod';
+import { JOB_RUNS } from '#/jobs.ts';
+import { PERMISSIONS } from '#/permissions.ts';
+import { router } from '#/router.ts';
 import { answeredBy } from '#/test/agents.ts';
-import { clientAs } from '#/test/member.ts';
+import { clientAs, memberOf } from '#/test/member.ts';
 import { core } from './standIns.ts';
-import { coreEvent, messenger, send, setUp, write } from './visitors.ts';
+import {
+  agentAsks,
+  agentEvent,
+  agentFinished as finished,
+  agents,
+  messenger,
+  send,
+  setUp,
+  write,
+} from './visitors.ts';
 
 vi.mock('#/core.ts', async (importOriginal) =>
   (await import('./standIns.ts')).coreStandIn(await importOriginal()),
@@ -12,31 +25,6 @@ vi.mock('#/core.ts', async (importOriginal) =>
 vi.mock('@erxes/plugin-sdk', async (importOriginal) =>
   (await import('./standIns.ts')).sdkStandIn(await importOriginal()),
 );
-
-/** The agent of each organisation's messenger. */
-const agents = new Map<string, string>();
-
-/** Core delivers its event `type` about the organisation's agent in conversation `key`. */
-const agentEvent = (
-  orgId: string,
-  id: string,
-  type: string,
-  key: string,
-  rest: Record<string, unknown>,
-) => {
-  const payload = {
-    plugin: 'frontline',
-    key: 'customer',
-    instance: agents.get(orgId),
-    conversation: key,
-    ...rest,
-  };
-
-  return coreEvent(orgId, type, payload, { id });
-};
-
-const finished = (orgId: string, id: string, key: string, answer: string, blocks: unknown[] = []) =>
-  agentEvent(orgId, id, 'core.plugin_agent.finished', key, { answer, blocks });
 
 const handedOff = (orgId: string, id: string, key: string, reason: string) =>
   agentEvent(orgId, id, 'core.plugin_agent.handed_off', key, { reason });
@@ -250,5 +238,136 @@ describe("an agent's schedule", () => {
       agentMode: 'autopilot',
       agentSchedule: null,
     });
+  });
+});
+
+const agentOf = (orgId: string) => agents.get(orgId) ?? '';
+
+const approverIn = (orgId: string) =>
+  clientAs(orgId, [PERMISSIONS.inboxView, PERMISSIONS.agentApprove], 'teammate');
+
+describe('an agent whose owner limits what it may do', () => {
+  it('shows its request to the channel, and takes one yes from a member who may approve', async () => {
+    const orgId = 'org-rules-b';
+    const { owner, teammate, token } = await withAgent(orgId, 'autopilot');
+    const id = await write(token, 'My money back?');
+    const approver = approverIn(orgId);
+
+    expect((await agentAsks(orgId, id, 'ask-b')).status).toBe(204);
+    expect(core.notified.at(-1)).toMatchObject({
+      kind: 'frontline.agent.approval_requested',
+      userIds: ['teammate', `user-${orgId}`],
+    });
+
+    const { approvals, lastMessage } = await teammate.conversations.agentApprovals({ id });
+
+    expect(approvals).toMatchObject([{ id: 'ask-b', amount: 7000, status: 'waiting' }]);
+    expect(lastMessage?.content).toBe('My money back?');
+
+    const yes = {
+      id,
+      approvalId: 'ask-b',
+      decision: 'approve',
+      lastMessageId: lastMessage?.id ?? null,
+    } as const;
+
+    await expect(teammate.conversations.decideAgentApproval(yes)).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    });
+
+    const support = createRouterClient(router, {
+      context: { member: { ...memberOf(orgId, undefined, 'visitor', 'owner'), support: true } },
+    });
+
+    await expect(support.conversations.decideAgentApproval(yes)).rejects.toMatchObject({
+      message: "erxes support can't write to customers",
+    });
+    await expect(
+      clientAs('org-rules-other').conversations.decideAgentApproval(yes),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+
+    const elsewhere = await write(token, 'Another thing');
+
+    await expect(
+      owner.conversations.decideAgentApproval({ ...yes, id: elsewhere, lastMessageId: null }),
+    ).rejects.toThrow('wrote again');
+
+    // A yes that missed the customer's last words is refused.
+    await send(token, 'Never mind', id);
+    await expect(approver.conversations.decideAgentApproval(yes)).rejects.toMatchObject({
+      code: 'CONFLICT',
+    });
+    expect(core.decided.filter((each) => each.id === 'ask-b')).toEqual([]);
+
+    const now = await approver.conversations.agentApprovals({ id });
+    const seen = { ...yes, lastMessageId: now.lastMessage?.id ?? null };
+
+    const both = await Promise.all([
+      approver.conversations.decideAgentApproval(seen),
+      approver.conversations.decideAgentApproval(seen),
+    ]);
+
+    expect(both.map(({ status }) => status)).toEqual(['done', 'done']);
+    expect(both.filter(({ decided }) => decided)).toHaveLength(1);
+    expect(core.decided.filter((each) => each.id === 'ask-b')).toEqual([
+      { id: 'ask-b', decision: 'approve', userId: 'teammate', resume: true },
+    ]);
+    expect((await teammate.conversations.get({ id })).operator).toBe('bot');
+  });
+
+  it('leaves the customer to a person when it is outside its hours or nobody answered in time', async () => {
+    const orgId = 'org-rules-c';
+    const { owner, teammate, token, id: integrationId } = await withAgent(orgId, 'autopilot');
+    const late = await write(token, 'My money back?');
+    const ignored = await write(token, 'And the other one?');
+
+    await agentAsks(orgId, late, 'ask-late');
+    await agentAsks(orgId, ignored, 'ask-ignored');
+
+    const job = {
+      orgId,
+      name: 'inbox.agent-approval-expired',
+      jobId: 'job-1',
+      attempt: 1,
+      payload: {
+        conversationId: ignored,
+        agentId: agentOf(orgId),
+        approvalId: 'ask-ignored',
+        summary: 'Refund an order',
+      },
+    };
+
+    expect(core.jobs.at(-1)).toMatchObject({ name: job.name, payload: job.payload });
+
+    // Answered or still waiting: the job leaves it alone.
+    await JOB_RUNS[job.name]?.(job);
+    expect((await teammate.conversations.get({ id: ignored })).operator).toBe('bot');
+
+    for (const each of core.approvals) if (each.id === 'ask-ignored') each.status = 'expired';
+
+    await JOB_RUNS[job.name]?.(job);
+    await JOB_RUNS[job.name]?.(job);
+    expect((await teammate.conversations.get({ id: ignored })).operator).toBe('person');
+
+    const { messages } = await teammate.conversations.messages.list({ conversationId: ignored });
+
+    expect(messages.filter(({ internal }) => internal)).toMatchObject([
+      { content: 'Nobody answered the agent in time, so it did nothing: Refund an order' },
+    ]);
+
+    await owner.integrations.setAgent({
+      id: integrationId,
+      schedule: { ...allDay, mode: 'after_hours' },
+    });
+
+    const no = { id: late, approvalId: 'ask-late', lastMessageId: null };
+    const approver = approverIn(orgId).conversations;
+
+    expect(await approver.decideAgentApproval({ ...no, decision: 'decline' })).toMatchObject({
+      status: 'declined',
+      decided: true,
+    });
+    expect(core.decided.at(-1)).toMatchObject({ resume: false });
+    expect((await teammate.conversations.get({ id: late })).operator).toBe('person');
   });
 });

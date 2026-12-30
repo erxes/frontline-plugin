@@ -1,5 +1,5 @@
 import { IconArrowDown, IconMessageCircle } from '@tabler/icons-react';
-import { Button, cn, Empty, ScrollArea, Skeleton, toIsoDay, useFormat } from 'erxes-ui';
+import { Button, cn, Empty, ScrollArea, Skeleton, toIsoDay } from 'erxes-ui';
 import { Fragment, lazy, Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type CustomContainerComponentProps, Virtualizer } from 'virtua';
@@ -17,40 +17,14 @@ import { CallCard } from './ConversationCall.tsx';
 import { type EmailComposeMode, EmailReplyCard } from './EmailReplyCard.tsx';
 import { Bubble, continues, type QuoteLink, quoteText } from './MessageBubble.tsx';
 import { SendingMessage } from './MessageContent.tsx';
+import { DayDivider } from './DayDivider.tsx';
 import { PinnedBar } from './PinnedBar.tsx';
+import { SettledApprovals } from './AgentApprovalLine.tsx';
 import { useJump, usePrepended, useReader } from './threadScroll.ts';
 
 const FacebookPostPreview = lazy(() =>
   import('./FacebookPostPreview.tsx').then((module) => ({ default: module.FacebookPostPreview })),
 );
-
-/** The day a run of messages was sent: Today, Yesterday or its date. */
-const DayDivider = ({ date }: { date: Date }) => {
-  const { t } = useTranslation('frontline');
-  const format = useFormat();
-  const day = toIsoDay(date);
-  // The day the thread opened, read once, so the label holds still while it stays open.
-  const [today] = useState(() => new Date());
-  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
-
-  const label =
-    day === toIsoDay(today)
-      ? t('today', 'Today')
-      : day === toIsoDay(yesterday)
-        ? t('yesterday', 'Yesterday')
-        : format.date(date);
-
-  // A label on the rule, not between two lines of text, so a day reads at a glance in a long thread.
-  return (
-    <div className="mt-5 mb-1 flex items-center gap-3">
-      <hr className="flex-1" />
-      <span className="rounded-full border bg-background px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
-        {label}
-      </span>
-      <hr className="flex-1" />
-    </div>
-  );
-};
 
 /** Placeholders shaped like a short exchange while the messages load. */
 export const ThreadSkeleton = () => (
@@ -232,6 +206,10 @@ const MessageRows = ({
               onEmailAction={email.actionOf(message)}
               emailComposer={email.cardOf(message)}
               commentActions={isCommentThread(conversation) && <CommentActions message={message} />}
+            />
+            <SettledApprovals
+              conversation={conversation}
+              between={[message, messages[index + 1]]}
             />
             {index === messages.length - 1 && <div aria-hidden className="h-6" />}
           </Fragment>
