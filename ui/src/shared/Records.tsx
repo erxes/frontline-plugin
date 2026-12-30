@@ -10,6 +10,8 @@ import {
   RecordTableInlineCell,
   Separator,
   useConfirm,
+  RecordLink,
+  type RecordRef,
 } from 'erxes-ui';
 import { type ComponentProps, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -57,6 +59,24 @@ export const RowActions = ({ label, actions }: { label: string; actions: RowActi
     trigger={<RecordTable.MoreButton className="size-full" aria-label={label} />}
     actions={actions}
   />
+);
+
+/**
+ * A record's own name in its list: a link that opens it in core's side panel, and Ctrl, ⌘ or
+ * middle click its own page.
+ */
+export const RecordNameCell = ({
+  record,
+  children,
+}: {
+  record: RecordRef;
+  children: ReactNode;
+}) => (
+  <RecordTableInlineCell>
+    <RecordLink record={record}>
+      <span className="block truncate font-medium">{children}</span>
+    </RecordLink>
+  </RecordTableInlineCell>
 );
 
 /** Secondary text, such as a description, cut to the cell's width. */

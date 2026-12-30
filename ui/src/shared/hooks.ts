@@ -1,5 +1,5 @@
 import { type QueryClient, type QueryKey, useQueryClient } from '@tanstack/react-query';
-import { toast } from 'erxes-ui';
+import { toast, useFieldControl } from 'erxes-ui';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -26,6 +26,9 @@ export const useMinute = (due?: number | null | number[]) => {
 
   return now;
 };
+
+/** Whether a control stands in a form row, where it is a box as the inputs around it are. */
+export const useInForm = () => useFieldControl()['aria-labelledby'] !== undefined;
 
 /** Marks the queries under each key stale, refetching the ones on screen, without waiting. */
 const refetch = (queryClient: QueryClient, keys: QueryKey[]) => {

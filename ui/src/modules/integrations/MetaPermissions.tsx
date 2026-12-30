@@ -22,10 +22,7 @@ export const MetaPermissions = ({ account }: { account: { id: string } }) => {
           {found.canPrivateReply ? t('ready', 'Ready') : t('reconnect-needed', 'Reconnect needed')}
         </Badge>
         {found.needsReconnect && (
-          <Link
-            to={found.reconnectPath}
-            className={buttonVariants({ variant: 'ghost', size: 'sm' })}
-          >
+          <Link to={found.reconnectPath} className={buttonVariants({ variant: 'ghost' })}>
             {t('reconnect', 'Reconnect')}
           </Link>
         )}

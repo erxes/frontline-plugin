@@ -1,4 +1,3 @@
-import { IconLetterCase, IconMessage } from '@tabler/icons-react';
 import { useMutation } from '@tanstack/react-query';
 import { PanelFormLayout, type TRecordDraftProps, textOf } from 'erxes-ui';
 import { type SubmitEvent, useState } from 'react';
@@ -10,6 +9,7 @@ import { ChannelRow, useNewRecordChannel } from '~/shared/ChannelSelect.tsx';
 import { TextRow } from '~/shared/TextRow.tsx';
 import { ChannelChecks, useAccountChannels } from './ChannelChecks.tsx';
 import { type Integration, useIntegrationChange } from './queries.ts';
+import { PanelError } from '~/shared/Panel.tsx';
 
 /** Opens what a draft added: a new messenger on its settings page, else the last account row. */
 const useAdded = (onCreated: (id: string) => void) => {
@@ -93,29 +93,19 @@ export const IntegrationNew = ({ defaults, onCreated, onCancel }: TRecordDraftPr
         )}
         <TextRow
           label={t('name', 'Name')}
-          icon={IconLetterCase}
           name="name"
           required
           placeholder={t('messenger-name-placeholder', 'Website')}
           defaultValue={textOf(defaults.name)}
         />
         {!accountId && (
-          <TextRow
-            label={t('welcome-message', 'Welcome message')}
-            icon={IconMessage}
-            name="welcome"
-            multiline
-          />
+          <TextRow label={t('welcome-message', 'Welcome message')} name="welcome" multiline />
         )}
         {unpicked && (
-          <p role="alert" className="text-xs text-destructive-text">
-            {t('pick-a-channel', 'Check a channel to add it to.')}
-          </p>
+          <PanelError bare>{t('pick-a-channel', 'Check a channel to add it to.')}</PanelError>
         )}
         {(create.error ?? addToChannels.error) && (
-          <p role="alert" className="text-xs text-destructive-text">
-            {(create.error ?? addToChannels.error)?.message}
-          </p>
+          <PanelError bare>{(create.error ?? addToChannels.error)?.message}</PanelError>
         )}
       </PanelFormLayout>
     </form>

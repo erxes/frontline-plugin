@@ -1,5 +1,5 @@
 import { IconCheck } from '@tabler/icons-react';
-import { Badge, type CustomerContact, customerTitle, Skeleton, useOpenRecord } from 'erxes-ui';
+import { Badge, type CustomerContact, customerTitle, Skeleton, RecordLink } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { sourceTint, SourceMark, useSourceName } from '~/shared/kinds.tsx';
 import { PersonAvatar, useCustomer } from '~/shared/Person.tsx';
@@ -63,7 +63,6 @@ const ConversationState = ({ conversation }: { conversation: Conversation }) => 
  * reads "Visitor", as in the list. Conversation details are available to both.
  */
 export const ConversationIdentity = ({ conversation }: { conversation: Conversation }) => {
-  const { open } = useOpenRecord();
   const customer = useConversationCustomer(conversation);
 
   const source = useSource(conversation);
@@ -71,15 +70,12 @@ export const ConversationIdentity = ({ conversation }: { conversation: Conversat
   const name = customer.isPending ? (
     <Skeleton className="h-4 w-32" />
   ) : customer.found ? (
-    <button
-      type="button"
-      data-panel-inline=""
+    <RecordLink
+      record={{ contentType: 'core:customer', contentId: conversation.customerId }}
       title={customer.name}
-      onClick={() => open({ contentType: 'core:customer', contentId: conversation.customerId })}
-      className="min-w-0 truncate rounded-sm text-left text-sm font-semibold hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
-      {customer.name}
-    </button>
+      <span className="block truncate text-sm font-semibold">{customer.name}</span>
+    </RecordLink>
   ) : (
     <span className="min-w-0 truncate text-sm font-semibold">{customer.name}</span>
   );

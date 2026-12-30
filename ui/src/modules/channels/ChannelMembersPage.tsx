@@ -25,7 +25,7 @@ import {
 } from 'erxes-ui';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { MemberLine } from '~/shared/Person.tsx';
+import { MemberChip } from '~/shared/Person.tsx';
 import { useParams } from 'react-router-dom';
 import { orpc } from '~/orpc.ts';
 import { DeleteButton, RowActions, SelectionBar } from '~/shared/Records.tsx';
@@ -153,7 +153,7 @@ const useColumns = (channel: Channel): RecordTableColumnDef<MemberRow>[] => {
       header: () => <RecordTable.InlineHead label={t('member', 'Member')} icon={IconUser} />,
       cell: ({ row }) => (
         <RecordTableInlineCell>
-          <MemberLine id={row.original.userId} />
+          <MemberChip id={row.original.userId} />
         </RecordTableInlineCell>
       ),
       size: 280,

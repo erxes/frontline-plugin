@@ -8,6 +8,7 @@ import {
   pluginApi,
   recordPath,
   recordPanel,
+  recordTitle,
   test,
   unique,
 } from './fixtures.ts';
@@ -50,7 +51,7 @@ const newCategory = async (page: Page, title: string, parent?: string) => {
 
   await panel.getByRole('textbox', { name: 'Title', exact: true }).fill(title);
   await panel.getByRole('button', { name: 'Create category' }).click();
-  await expect(panel.getByRole('button', { name: `Title ${title}`, exact: true })).toBeVisible();
+  await expect(recordTitle(panel, title)).toBeVisible();
   await expect(page.getByRole('row', { name: new RegExp(title) })).toBeVisible();
 };
 

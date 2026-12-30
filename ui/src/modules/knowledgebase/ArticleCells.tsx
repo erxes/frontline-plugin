@@ -58,7 +58,7 @@ export const StatusIcon = ({ status }: { status: ArticleStatus }) => {
 };
 
 /** The status as a badge. */
-export const StatusBadge = ({ status }: { status: ArticleStatus }) => (
+const StatusBadge = ({ status }: { status: ArticleStatus }) => (
   <Badge variant={badges[status]}>{useStatusNames()[status]}</Badge>
 );
 
@@ -204,7 +204,7 @@ export const CategoryPicker = ({ article, topicId }: { article: ArticleRef; topi
       value={article.categoryId}
       onChange={(categoryId) => update.mutate({ id: article.id, categoryId })}
       label={t('kb-category-of', 'Category of {{title}}', { title: article.title })}
-      flush
+      variant="flush"
     />
   );
 };

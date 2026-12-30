@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { channelSections } from './channelSettings.ts';
-import { createChannel, expect, expectPage, recordPanel, unique } from './fixtures.ts';
+import { createChannel, expect, expectPage, recordPanel, recordTitle, unique } from './fixtures.ts';
 
 /** Creates a channel, with `memberName` in it when given, and opens its pipelines list. */
 export const openChannelPipelines = async (page: Page, memberName?: string) => {
@@ -22,7 +22,7 @@ export const createPipeline = async (page: Page, name = `Returns ${unique()}`) =
   await expect(panel.getByRole('button', { name: 'Create pipeline' })).toBeVisible();
   await panel.getByLabel('Name').fill(name);
   await panel.getByRole('button', { name: 'Create pipeline' }).click();
-  await expect(panel.getByRole('button', { name: `Name ${name}` })).toBeVisible();
+  await expect(recordTitle(panel, name)).toBeVisible();
 
   return name;
 };

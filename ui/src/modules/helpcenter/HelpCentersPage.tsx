@@ -32,7 +32,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { HELP_CENTER_TYPE } from '~/plugin.ts';
 import { AppHeader } from '~/shared/Header.tsx';
 import { CreateButton, ListEmpty, ListError } from '~/shared/List.tsx';
-import { MemberLine } from '~/shared/Person.tsx';
+import { MemberChip } from '~/shared/Person.tsx';
 import { PickerField } from '~/shared/Pickers.tsx';
 import { DeleteButton, type RowAction, RowActions, SelectionBar } from '~/shared/Records.tsx';
 import { column as columnOf, DateCell, PagedRows } from '~/shared/Table.tsx';
@@ -207,7 +207,7 @@ const useColumns = (manage: boolean, domains: boolean): RecordTableColumnDef<Hel
     )),
     column('createdBy', t('created-by', 'Created by'), IconUser, 200, (center) => (
       <RecordTableInlineCell>
-        <MemberLine id={center.createdBy} />
+        <MemberChip id={center.createdBy} />
       </RecordTableInlineCell>
     )),
     column('createdAt', t('created-at', 'Created at'), IconCalendarPlus, 140, (center) => (

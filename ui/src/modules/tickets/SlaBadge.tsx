@@ -15,46 +15,51 @@ const badges = {
 
 const running = (state: SlaState | null) => state === 'due' || state === 'overdue';
 
-export const SlaStateBadge = ({
-  state,
-  due,
-  label,
-}: {
-  state: SlaState;
-  due: Date;
-  label?: string;
-}) => {
+/**
+ * One SLA clock in words: how long is left or how late it is while it runs, its outcome once it
+ * stopped, the exact time it is due, and how it reads. Nothing for a clock the pipeline doesn't
+ * keep.
+ */
+export const useSlaClock = (state: SlaState | null, due: Date | null) => {
   const { t } = useTranslation('frontline');
   const format = useFormat();
   const span = useSpanText();
   const names = useSlaNames();
-  const now = useMinute(running(state) ? due.getTime() : null);
+  const now = useMinute(due && running(state) ? due.getTime() : null);
+
+  if (!state || !due) return null;
+
   const delta = due.getTime() - now;
   const late = delta <= 0 || state === 'overdue';
-  const display = running(state) ? (late ? 'overdue' : 'due') : state;
   const time = span(Math.abs(delta) / 1000);
 
-  const text = running(state)
-    ? late
-      ? t('sla-late', '{{time}} overdue', { time })
-      : t('sla-left', '{{time}} left', { time })
-    : names[state];
+  return {
+    variant: badges[running(state) ? (late ? 'overdue' : 'due') : state],
+    text: running(state)
+      ? late
+        ? t('sla-late', '{{time}} overdue', { time })
+        : t('sla-left', '{{time}} left', { time })
+      : names[state],
+    exact: t('sla-due-at', 'Due {{at}}', { at: format.date(due, 'PP HH:mm:ss XXX') }),
+  };
+};
 
-  const exact = t('sla-due-at', 'Due {{at}}', {
-    at: format.date(due, 'PP HH:mm:ss XXX'),
-  });
+const SlaStateBadge = ({ state, due, label }: { state: SlaState; due: Date; label: string }) => {
+  const clock = useSlaClock(state, due);
+
+  if (!clock) return null;
 
   return (
     <Tooltip.Provider>
       <Tooltip>
         <Tooltip.Trigger
           render={
-            <Badge tabIndex={0} variant={badges[display]}>
-              {label} {text}
+            <Badge tabIndex={0} variant={clock.variant}>
+              {label} {clock.text}
             </Badge>
           }
         />
-        <Tooltip.Content>{exact}</Tooltip.Content>
+        <Tooltip.Content>{clock.exact}</Tooltip.Content>
       </Tooltip>
     </Tooltip.Provider>
   );

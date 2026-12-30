@@ -12,6 +12,7 @@ import { MetaFields } from './MetaFields.tsx';
 import { queuesOf } from './PbxLines.tsx';
 import { KindIcon } from '~/shared/kinds.tsx';
 import { useProviderNames } from './useIntegrations.ts';
+import { PanelError } from '~/shared/Panel.tsx';
 
 /**
  * The providers connected with a form here, each an account of its own. Facebook and Instagram
@@ -173,11 +174,7 @@ const ConnectForm = ({
         saveLabel={t('connect', 'Connect')}
       >
         <Fields channelId={into.channelId} />
-        {connect.error && (
-          <p role="alert" className="text-xs text-destructive-text">
-            {connect.error.message}
-          </p>
-        )}
+        {connect.error && <PanelError bare>{connect.error.message}</PanelError>}
       </PanelFormLayout>
     </form>
   );
@@ -202,7 +199,7 @@ const ProviderPicker = ({ onPick }: { onPick: (provider: FormProvider) => void }
   ];
 
   return (
-    <div className="flex flex-col gap-2 p-3">
+    <div className="flex flex-col gap-2 px-4 py-3">
       <p className="text-sm text-muted-foreground">{t('pick-provider', 'Pick what to connect')}</p>
       <ul aria-label={t('pick-provider', 'Pick what to connect')} className="flex flex-col gap-0.5">
         {rows.map(({ provider, icon, name }) => (

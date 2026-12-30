@@ -18,6 +18,7 @@ import { orpc } from '~/orpc.ts';
 import { useChange } from '~/shared/hooks.ts';
 import { ContactChip, MemberChip } from '~/shared/Person.tsx';
 import { useIsSupport } from '~/shared/support.ts';
+import { PanelError, PanelNote } from '~/shared/Panel.tsx';
 
 /**
  * Writes a comment on the ticket, to its customer or, while it shows publicly, to everyone once
@@ -72,7 +73,7 @@ const CommentForm = ({ ticketId }: { ticketId: string }) => {
       />
       <div className="flex items-center justify-end gap-3">
         {canShow && (
-          <span className="flex items-center gap-2 text-xs">
+          <span className="flex items-center gap-2 text-sm">
             <Switch
               aria-label={t('ticket-public', 'Show publicly')}
               checked={toEveryone}
@@ -118,24 +119,19 @@ export const TicketComments = ({ contentId }: TRecordSlotProps) => {
 
   if (query.isPending) return <Spinner area="lg" />;
 
-  if (query.isError)
-    return (
-      <p role="alert" className="p-3 text-xs text-destructive-text">
-        {query.error.message}
-      </p>
-    );
+  if (query.isError) return <PanelError>{query.error.message}</PanelError>;
 
   return (
     <PanelSection title={t('ticket-comments', 'Comments')}>
-      <p className="text-xs text-muted-foreground">
+      <PanelNote>
         {t(
           'ticket-comments-hint',
           "The ticket's customer reads these, and everyone reads the public ones. Notes in Activity stay with the team.",
         )}
-      </p>
-      <ol className="flex flex-col gap-2 pt-2 empty:hidden">
+      </PanelNote>
+      <ol className="flex flex-col gap-3 pt-2 empty:hidden">
         {query.data.map((comment) => (
-          <li key={comment.id} className="flex flex-col gap-1 rounded-lg border p-2 text-xs">
+          <li key={comment.id} className="flex flex-col gap-1 rounded-lg border p-3 text-sm">
             <div className="flex min-h-7 items-center justify-between gap-2">
               <span className="flex min-w-0 items-center gap-2">
                 {comment.customerId ? (
@@ -162,7 +158,9 @@ export const TicketComments = ({ contentId }: TRecordSlotProps) => {
               )}
             </div>
             <p className="whitespace-pre-wrap">{comment.body}</p>
-            <span className="text-muted-foreground">{format.dateTime(comment.createdAt)}</span>
+            <span className="text-xs text-muted-foreground">
+              {format.dateTime(comment.createdAt)}
+            </span>
           </li>
         ))}
       </ol>

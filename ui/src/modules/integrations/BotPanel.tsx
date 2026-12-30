@@ -1,15 +1,4 @@
-import {
-  IconBrandFacebook,
-  IconDots,
-  IconHandClick,
-  IconHeartbeat,
-  IconLetterCase,
-  IconLink,
-  IconMenu2,
-  IconMessageQuestion,
-  IconRefresh,
-  IconTrash,
-} from '@tabler/icons-react';
+import { IconDots, IconHandClick, IconRefresh, IconTrash } from '@tabler/icons-react';
 import { useMutation } from '@tanstack/react-query';
 import {
   Button,
@@ -19,23 +8,83 @@ import {
   Spinner,
   TextField,
   type TRecordSlotProps,
+  RecordLink,
+  RecordNextStep,
 } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { useCan } from '~/shared/permissions.ts';
-import { InfoRow, ReadOnly } from '~/shared/Panel.tsx';
+import { ReadOnly, PanelError, TitleField, PanelNote } from '~/shared/Panel.tsx';
 import { orpc } from '~/orpc.ts';
 import { ActionsMenu } from '~/shared/Records.tsx';
 import { useIntegrationChange } from '@/inbox/queries.ts';
 import { AddRow, ItemRow, StatusBadge } from './parts.tsx';
 import { type Bot, useBot, useRemoveBot, useUpdateBot } from './useIntegrations.ts';
+import { ACCOUNT_TYPE } from '~/plugin.ts';
+import { KindIcon } from '~/shared/kinds.tsx';
 
-/** The panel header's title: the bot's name. */
+/** Saves the bot's profile at Meta once more. */
+const useSyncBot = () =>
+  useMutation(orpc.integrations.meta.bots.sync.mutationOptions(useIntegrationChange()));
+
+/** The bot's name, renamed in place and saved at Meta. */
 export const BotTitle = ({ contentId }: TRecordSlotProps) => {
   const bot = useBot(contentId);
 
-  if (bot.isPending) return <Skeleton className="h-4 w-32" />;
+  if (bot.isPending) return <Skeleton className="h-5 w-40" />;
 
-  return <span className="truncate">{bot.data?.name ?? bot.error?.message}</span>;
+  if (bot.isError) return bot.error.message;
+
+  return <BotName bot={bot.data} />;
+};
+
+const BotName = ({ bot }: { bot: Bot }) => {
+  const { save } = useUpdateBot(bot);
+
+  return (
+    <TitleField
+      scope={`frontline-meta-bot.${bot.id}.name`}
+      value={bot.name}
+      canEdit={useCan()('integrationManage')}
+      onSave={(name) => save({ name })}
+    />
+  );
+};
+
+/** Under the name: whether Meta took its profile, and the page it runs on. */
+export const BotSubtitle = ({ contentId }: TRecordSlotProps) => {
+  const { data: bot } = useBot(contentId);
+
+  if (!bot) return null;
+
+  return (
+    <>
+      <StatusBadge status={bot.status} />
+      <RecordLink look="chip" record={{ contentType: ACCOUNT_TYPE, contentId: bot.accountId }}>
+        <KindIcon kind={bot.provider} />
+        <span className="truncate">{bot.accountName}</span>
+      </RecordLink>
+    </>
+  );
+};
+
+/** Why Meta refused the bot's profile, and sending it again. */
+export const BotSummary = ({ contentId }: TRecordSlotProps) => {
+  const { t } = useTranslation('frontline');
+  const { data: bot } = useBot(contentId);
+  const canManage = useCan()('integrationManage');
+  const sync = useSyncBot();
+
+  if (!bot?.error) return null;
+
+  return (
+    <RecordNextStep tone="warning" text={bot.error}>
+      {canManage && (
+        <Button size="lg" disabled={sync.isPending} onClick={() => sync.mutate({ id: bot.id })}>
+          {t('sync-again', 'Save at Meta again')}
+        </Button>
+      )}
+    </RecordNextStep>
+  );
 };
 
 /** The header's menu: save the profile at Meta again, or remove the bot. */
@@ -43,10 +92,7 @@ export const BotActions = ({ contentId }: TRecordSlotProps) => {
   const { t } = useTranslation('frontline');
   const bot = useBot(contentId);
 
-  const sync = useMutation(
-    orpc.integrations.meta.bots.sync.mutationOptions(useIntegrationChange()),
-  );
-
+  const sync = useSyncBot();
   const remove = useRemoveBot();
 
   if (!useCan()('integrationManage') || !bot.data) return null;
@@ -87,7 +133,10 @@ const MenuSection = ({ bot }: { bot: Bot }) => {
   const { save } = useUpdateBot(bot);
 
   return (
-    <PanelSection title={t('persistent-menu', 'Persistent menu')} icon={IconMenu2}>
+    <PanelSection title={t('persistent-menu', 'Persistent menu')}>
+      <PanelNote>
+        {t('menu-taps-hint', 'A tapped button reaches the inbox as the customer’s message')}
+      </PanelNote>
       <ul aria-label={t('persistent-menu', 'Persistent menu')}>
         {bot.persistentMenu.map((item) => (
           <ItemRow
@@ -131,7 +180,7 @@ const IceBreakersSection = ({ bot }: { bot: Bot }) => {
   const { save } = useUpdateBot(bot);
 
   return (
-    <PanelSection title={t('ice-breakers', 'Ice breakers')} icon={IconMessageQuestion}>
+    <PanelSection title={t('ice-breakers', 'Ice breakers')}>
       <ul aria-label={t('ice-breakers', 'Ice breakers')}>
         {bot.iceBreakers.map((item) => (
           <ItemRow
@@ -157,56 +206,32 @@ const IceBreakersSection = ({ bot }: { bot: Bot }) => {
   );
 };
 
-/** The bot's own fields, edited in place and saved at Meta as they change. */
-const BotFields = ({ bot }: { bot: Bot }) => {
+/** What a customer reads before their first message on Messenger. */
+const GetStarted = ({ bot }: { bot: Bot }) => {
   const { t } = useTranslation('frontline');
   const { save } = useUpdateBot(bot);
-  const scope = `frontline-meta-bot.${bot.id}`;
-  const messenger = bot.provider === 'facebook';
+
+  if (bot.provider !== 'facebook') return null;
 
   return (
-    <PanelSection title={t('bot', 'Bot')}>
-      <PanelField icon={IconLetterCase} label={t('name', 'Name')}>
+    <PanelSection title={t('general', 'General')}>
+      <PanelField
+        icon={IconHandClick}
+        label={t('get-started-label', 'Get Started label')}
+        empty={!bot.getStartedText}
+      >
         <TextField
-          scope={`${scope}.name`}
-          value={bot.name}
-          placeholder={t('name', 'Name')}
-          onSave={(name) => {
-            const next = name.trim();
-
-            if (next && next !== bot.name) save({ name: next });
-          }}
+          scope={`frontline-meta-bot.${bot.id}.getStartedText`}
+          value={bot.getStartedText ?? ''}
+          placeholder={t('get-started', 'Get started')}
+          onSave={(text) => save({ getStartedText: text.trim() || null })}
         />
-      </PanelField>
-      <InfoRow icon={IconBrandFacebook} label={t('page', 'Page')}>
-        {bot.accountName}
-      </InfoRow>
-      <PanelField icon={IconHeartbeat} label={t('status', 'Status')} cell={false}>
-        <span className="flex items-center gap-2 px-2 text-xs">
-          <StatusBadge status={bot.status} />
-          {bot.error}
-        </span>
-      </PanelField>
-      {messenger && (
-        <PanelField icon={IconHandClick} label={t('get-started-label', 'Get Started label')}>
-          <TextField
-            scope={`${scope}.getStartedText`}
-            value={bot.getStartedText ?? ''}
-            placeholder={t('get-started', 'Get started')}
-            onSave={(text) => save({ getStartedText: text.trim() || null })}
-          />
-        </PanelField>
-      )}
-      <PanelField icon={IconLink} label={t('menu-taps', 'Taps')} cell={false}>
-        <span className="px-2 text-xs text-muted-foreground">
-          {t('menu-taps-hint', 'A tapped button reaches the inbox as the customer’s message')}
-        </span>
       </PanelField>
     </PanelSection>
   );
 };
 
-/** The Detail tab: the bot's fields, its persistent menu and its ice breakers. */
+/** The Detail tab: the bot's persistent menu, its ice breakers and its Get Started label. */
 export const BotDetail = ({ contentId }: TRecordSlotProps) => {
   const bot = useBot(contentId);
 
@@ -215,18 +240,14 @@ export const BotDetail = ({ contentId }: TRecordSlotProps) => {
   if (bot.isPending) return <Spinner area="lg" />;
 
   if (bot.isError) {
-    return (
-      <p role="alert" className="p-3 text-xs text-destructive-text">
-        {bot.error.message}
-      </p>
-    );
+    return <PanelError>{bot.error.message}</PanelError>;
   }
 
   return (
     <ReadOnly key={bot.data.id} when={!canManage}>
-      <BotFields bot={bot.data} />
       <MenuSection bot={bot.data} />
       <IceBreakersSection bot={bot.data} />
+      <GetStarted bot={bot.data} />
     </ReadOnly>
   );
 };

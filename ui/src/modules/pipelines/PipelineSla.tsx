@@ -1,5 +1,5 @@
 import { IconAlarm, IconClockCheck, IconMessage2, IconShieldCheck } from '@tabler/icons-react';
-import { NumberField, PanelField, PanelSection, Switch, type TRecordSlotProps } from 'erxes-ui';
+import { NumberField, PanelField, PanelSection, type TRecordSlotProps } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { WithPipeline } from './PipelinePanel.tsx';
 import {
@@ -10,6 +10,7 @@ import {
   useEditPipeline,
   usePriorityNames,
 } from './queries.ts';
+import { SwitchRow, PanelNote, ReadOnly } from '~/shared/Panel.tsx';
 
 type SlaPolicy = NonNullable<PipelineFields['slaPolicy']>;
 
@@ -63,25 +64,18 @@ const SlaFields = ({ pipeline }: { pipeline: Pipeline }) => {
     });
 
   return (
-    <fieldset
-      disabled={!pipeline.canManage}
-      className="contents [&_button:disabled]:cursor-default [&_button:disabled]:opacity-100"
-    >
+    <ReadOnly when={!pipeline.canManage}>
       <PanelSection title={t('pipeline-sla', 'SLA')}>
-        <PanelField icon={IconShieldCheck} label={t('pipeline-sla-enabled', 'Keep an SLA')}>
-          <Switch
-            aria-label={t('pipeline-sla-enabled', 'Keep an SLA')}
-            checked={policy.enabled}
-            disabled={!pipeline.canManage}
-            onCheckedChange={(enabled) => save({ enabled })}
-            className="mx-2"
-          />
-        </PanelField>
+        <SwitchRow
+          icon={IconShieldCheck}
+          label={t('pipeline-sla-enabled', 'Keep an SLA')}
+
+          checked={policy.enabled}
+          onCheckedChange={(enabled) => save({ enabled })}
+        />
         {policy.enabled && (
           <>
-            <p className="px-2 text-xs text-muted-foreground">
-              {t('sla-calendar', '24 hours a day, including weekends.')}
-            </p>
+            <PanelNote>{t('sla-calendar', '24 hours a day, including weekends.')}</PanelNote>
             <PanelField icon={IconAlarm} label={t('pipeline-sla-warn-before', 'Warn before')}>
               <HoursField
                 scope={`${scope}.warnBefore`}
@@ -99,24 +93,14 @@ const SlaFields = ({ pipeline }: { pipeline: Pipeline }) => {
 
           return (
             <PanelSection key={priority} title={name}>
-              <PanelField
-                icon={IconMessage2}
-                label={t('sla-first-response-for', 'First response for {{priority}}', {
-                  priority: name,
-                })}
-              >
+              <PanelField icon={IconMessage2} label={t('first-response', 'First response')}>
                 <HoursField
                   scope={`${scope}.${priority}.firstResponse`}
                   minutes={rule?.firstResponseMinutes}
                   onSave={(firstResponseMinutes) => saveRule(priority, { firstResponseMinutes })}
                 />
               </PanelField>
-              <PanelField
-                icon={IconClockCheck}
-                label={t('sla-resolution-for', 'Resolution for {{priority}}', {
-                  priority: name,
-                })}
-              >
+              <PanelField icon={IconClockCheck} label={t('resolution', 'Resolution')}>
                 <HoursField
                   scope={`${scope}.${priority}.resolution`}
                   minutes={rule?.resolutionMinutes}
@@ -126,7 +110,7 @@ const SlaFields = ({ pipeline }: { pipeline: Pipeline }) => {
             </PanelSection>
           );
         })}
-    </fieldset>
+    </ReadOnly>
   );
 };
 

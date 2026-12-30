@@ -1,4 +1,3 @@
-import { IconAlignLeft, IconCircles, IconLetterCase } from '@tabler/icons-react';
 import { useMutation } from '@tanstack/react-query';
 import { PanelFormLayout, PanelFormRow, type TRecordDraftProps, textOf } from 'erxes-ui';
 import { type SubmitEvent } from 'react';
@@ -7,6 +6,7 @@ import { useChannel } from '@/channels/useChannels.ts';
 import { orpc } from '~/orpc.ts';
 import { TextRow } from '~/shared/TextRow.tsx';
 import { usePipelineChange } from './queries.ts';
+import { PanelError } from '~/shared/Panel.tsx';
 
 /**
  * A new pipeline in core's side panel, under its "New pipeline" header, in the channel its
@@ -47,29 +47,12 @@ export const PipelineNew = ({ defaults, onCreated, onCancel }: TRecordDraftProps
         saving={create.isPending}
         saveLabel={t('create-pipeline', 'Create pipeline')}
       >
-        <PanelFormRow label={t('channel', 'Channel')} icon={IconCircles}>
-          <span className="flex h-8 items-center text-sm">
-            {channel.data?.name ?? channel.error?.message}
-          </span>
+        <PanelFormRow label={t('channel', 'Channel')}>
+          <span>{channel.data?.name ?? channel.error?.message}</span>
         </PanelFormRow>
-        <TextRow
-          label={t('name', 'Name')}
-          icon={IconLetterCase}
-          name="name"
-          required
-          placeholder={t('name', 'Name')}
-        />
-        <TextRow
-          label={t('description', 'Description')}
-          icon={IconAlignLeft}
-          name="description"
-          multiline
-        />
-        {create.error && (
-          <p role="alert" className="text-xs text-destructive-text">
-            {create.error.message}
-          </p>
-        )}
+        <TextRow label={t('name', 'Name')} name="name" required />
+        <TextRow label={t('description', 'Description')} name="description" multiline />
+        {create.error && <PanelError bare>{create.error.message}</PanelError>}
       </PanelFormLayout>
     </form>
   );

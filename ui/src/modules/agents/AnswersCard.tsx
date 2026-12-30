@@ -1,5 +1,5 @@
 import { IconPlus } from '@tabler/icons-react';
-import { Badge, Button, Combobox, EntityPicker, Form, Popover, useOpenRecord } from 'erxes-ui';
+import { Badge, Button, Combobox, EntityPicker, Form, Popover, RecordLink } from 'erxes-ui';
 import { useQuery } from '@tanstack/react-query';
 import { channelsQuery } from '~/shared/reference.ts';
 import { useState } from 'react';
@@ -103,7 +103,6 @@ export const AnswersCard = ({ agent, editable }: { agent: Agent; editable: boole
   const { t } = useTranslation('frontline');
   const label = useIntegrationLabel();
   const rollout = useRollout();
-  const { open } = useOpenRecord();
   const { set } = useSetAgent();
   const answered = (useAnswerable().data ?? []).filter((row) => row.agentId === agent.id);
 
@@ -118,15 +117,13 @@ export const AnswersCard = ({ agent, editable }: { agent: Agent; editable: boole
             className="max-w-full"
             onClose={row.canManage ? () => set({ id: row.id, agentId: null }) : undefined}
           >
-            <button
-              type="button"
-              className="flex min-w-0 items-center gap-1.5"
-              onClick={() => open({ contentType: INTEGRATION_TYPE, contentId: row.id, tab: 'bot' })}
-            >
-              <KindIcon kind={row.kind} className="size-3.5 shrink-0" />
-              <span className="truncate">{label(row)}</span>
-              <span className="shrink-0 text-xs text-muted-foreground">{rollout(row)}</span>
-            </button>
+            <RecordLink record={{ contentType: INTEGRATION_TYPE, contentId: row.id, tab: 'bot' }}>
+              <span className="flex min-w-0 items-center gap-1.5">
+                <KindIcon kind={row.kind} className="size-3.5 shrink-0" />
+                <span className="truncate">{label(row)}</span>
+                <span className="shrink-0 text-xs text-muted-foreground">{rollout(row)}</span>
+              </span>
+            </RecordLink>
           </Badge>
         ))}
         {!answered.length && (

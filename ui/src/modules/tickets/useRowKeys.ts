@@ -15,12 +15,14 @@ const useTicketsScope = () => {
   }, [setHotkeyScopeAndMemorizePreviousScope, goBackToPreviousHotkeyScope]);
 };
 
+/** The link in a row's name. */
+const NAME = '[data-ticket-row] :is(a, button)';
+
 /** Each row's name, in the order shown. */
-const rowNames = () => [...document.querySelectorAll<HTMLElement>('[data-ticket-row]')];
+const rowNames = () => [...document.querySelectorAll<HTMLElement>(NAME)];
 
 /** The row that holds focus, by its name, from any of its controls. */
-const focusedRow = () =>
-  document.activeElement?.closest('[data-record-row]')?.querySelector('[data-ticket-row]');
+const focusedRow = () => document.activeElement?.closest('[data-record-row]')?.querySelector(NAME);
 
 /** Focus moves `step` rows from the focused one, or to the first. */
 const moveFocus = (step: number) => {
@@ -45,8 +47,7 @@ export const useRowKeys = ({ toggle, clear }: ReturnType<typeof RecordList.useSe
   useScopedHotkeys(
     'x',
     () => {
-      const name = focusedRow();
-      const id = name instanceof HTMLElement ? name.dataset.ticketRow : undefined;
+      const id = focusedRow()?.closest('[data-ticket-row]')?.getAttribute('data-ticket-row');
 
       if (id) toggle(id);
     },

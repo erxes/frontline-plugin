@@ -6,10 +6,8 @@ import {
   IconExternalLink,
   IconKey,
   IconLanguage,
-  IconLetterCase,
   IconTag,
   IconTrash,
-  IconWorld,
 } from '@tabler/icons-react';
 import {
   Button,
@@ -24,7 +22,14 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LANGUAGE_CODES, useLanguageName } from '@/knowledgebase/useKnowledgeBase.ts';
 import { InstallCode, scriptTag } from '~/shared/InstallCode.tsx';
-import { InfoRow, PageLink, PanelSkeleton, ReadOnly } from '~/shared/Panel.tsx';
+import {
+  InfoRow,
+  PageLink,
+  PanelSkeleton,
+  ReadOnly,
+  PanelError,
+  TitleField,
+} from '~/shared/Panel.tsx';
 import { PickerField } from '~/shared/Pickers.tsx';
 import { ActionsMenu } from '~/shared/Records.tsx';
 import {
@@ -37,7 +42,8 @@ import {
   useTopicOptions,
   useSiteLanguage,
 } from './queries.ts';
-import { Forms, Tickets } from './SiteOffers.tsx';
+import { FormsRow, MessengerRow } from './SiteOffers.tsx';
+import { TopicLink } from '@/knowledgebase/CategoryTree.tsx';
 
 /** A slot's help center: a spinner while it loads, the refusal when the API gives one. */
 const WithHelpCenter = ({
@@ -52,22 +58,53 @@ const WithHelpCenter = ({
   if (center.isPending) return <PanelSkeleton />;
 
   if (center.isError) {
-    return (
-      <p role="alert" className="p-3 text-xs text-destructive-text">
-        {center.error.message}
-      </p>
-    );
+    return <PanelError>{center.error.message}</PanelError>;
   }
 
   return children(center.data);
 };
 
+/** The help center's title, renamed in place by its managers. */
 export const HelpCenterTitle = ({ contentId }: TRecordSlotProps) => {
   const center = useHelpCenter(contentId);
+  const edit = useEditHelpCenter(contentId);
+  const canManage = useCanManageHelpCenters();
 
-  if (center.isPending) return <Skeleton className="h-4 w-32" />;
+  if (center.isPending) return <Skeleton className="h-5 w-40" />;
 
-  return <span className="truncate">{center.data?.title ?? center.error?.message}</span>;
+  if (center.isError) return center.error.message;
+
+  return (
+    <TitleField
+      scope={`frontline-help-center.${contentId}.title`}
+      value={center.data.title}
+      canEdit={canManage}
+      onSave={(title) => edit({ title })}
+    />
+  );
+};
+
+/** Under the title: the topic it shows, and the site itself. */
+export const HelpCenterSubtitle = ({ contentId }: TRecordSlotProps) => {
+  const { t } = useTranslation('frontline');
+  const { data: center } = useHelpCenter(contentId);
+
+  if (!center) return null;
+
+  return (
+    <>
+      {center.kbTopicId && <TopicLink id={center.kbTopicId} />}
+      <a
+        href={center.siteUrl}
+        target="_blank"
+        rel="noreferrer"
+        className="inline-flex min-w-0 items-center gap-1 underline underline-offset-2"
+      >
+        <span className="truncate">{t('hc-open-site', 'Open the site')}</span>
+        <IconExternalLink className="size-4 shrink-0" />
+      </a>
+    </>
+  );
 };
 
 /** The header's menu, for help center managers: delete it. */
@@ -100,23 +137,21 @@ export const HelpCenterActions = ({ contentId }: TRecordSlotProps) => {
   );
 };
 
-/** A text field saved as it changes; an empty one clears it unless `required`. */
+/** A text field saved as it changes; an empty one clears it. */
 const Text = ({
   scope,
   label,
   icon,
   value,
-  required,
   onSave,
 }: {
   scope: string;
   label: string;
-  icon: typeof IconLetterCase;
+  icon: typeof IconTag;
   value: string | null | undefined;
-  required?: boolean;
   onSave: (value: string | null) => void;
 }) => (
-  <PanelField icon={icon} label={label}>
+  <PanelField icon={icon} label={label} empty={!value}>
     <TextField
       scope={scope}
       value={value ?? ''}
@@ -124,9 +159,7 @@ const Text = ({
       onSave={(text) => {
         const next = text.trim();
 
-        if (next === (value ?? '') || (required && !next)) return;
-
-        onSave(next || null);
+        if (next !== (value ?? '')) onSave(next || null);
       }}
     />
   </PanelField>
@@ -162,15 +195,7 @@ const Content = ({ center }: { center: HelpCenter }) => {
   const scope = `frontline-help-center.${center.id}`;
 
   return (
-    <PanelSection title={t('help-center', 'Help center')}>
-      <Text
-        scope={`${scope}.title`}
-        label={t('title', 'Title')}
-        icon={IconLetterCase}
-        value={center.title}
-        required
-        onSave={(title) => title && edit({ title })}
-      />
+    <PanelSection title={t('general', 'General')}>
       <Text
         scope={`${scope}.description`}
         label={t('description', 'Description')}
@@ -178,7 +203,6 @@ const Content = ({ center }: { center: HelpCenter }) => {
         value={center.description}
         onSave={(description) => edit({ description })}
       />
-      <Language center={center} />
       <PanelField icon={IconBook} label={t('kb-topic', 'Knowledge base topic')} cell={false}>
         <PickerField
           label={t('kb-topic', 'Knowledge base topic')}
@@ -201,48 +225,37 @@ const Content = ({ center }: { center: HelpCenter }) => {
         value={center.kbLabel}
         onSave={(kbLabel) => edit({ kbLabel })}
       />
-      <InfoRow icon={IconWorld} label={t('hc-site', 'Site')}>
-        <a
-          href={center.siteUrl}
-          target="_blank"
-          rel="noreferrer"
-          className="inline-flex min-w-0 items-center gap-1 underline underline-offset-2"
-        >
-          <span className="truncate">{t('hc-open-site', 'Open the site')}</span>
-          <IconExternalLink className="size-3.5 shrink-0" />
-        </a>
-      </InfoRow>
-      <InfoRow icon={IconKey} label={t('public-key', 'Public key')}>
-        <CopyText value={center.publicKey}>{center.publicKey}</CopyText>
-      </InfoRow>
-      <div className="px-2 py-1">
-        <InstallCode
-          code={scriptTag(center.scriptUrl)}
-          label={t('kb-install-code', 'Knowledge base install code')}
-        />
-      </div>
+      <Language center={center} />
     </PanelSection>
   );
 };
 
-/** Its logo, colours, fonts, header and footer, on a page of their own. */
-const Look = ({ center }: { center: HelpCenter }) => {
+/** What its site looks like and offers, and what a page of yours embeds it with. */
+const Site = ({ center }: { center: HelpCenter }) => {
   const { t } = useTranslation('frontline');
 
   return (
-    <PanelSection title={t('look', 'Look')}>
+    <PanelSection title={t('hc-site', 'Site')}>
       <PanelField icon={IconBrush} label={t('appearance', 'Appearance')} cell={false}>
         <PageLink
           to={helpCenterPath(center.id, 'appearance')}
           label={t('edit-appearance', 'Edit appearance')}
-          count=""
         />
       </PanelField>
+      <FormsRow center={center} />
+      <MessengerRow center={center} />
+      <InfoRow icon={IconKey} label={t('public-key', 'Public key')}>
+        <CopyText value={center.publicKey}>{center.publicKey}</CopyText>
+      </InfoRow>
+      <InstallCode
+        code={scriptTag(center.scriptUrl)}
+        label={t('kb-install-code', 'Knowledge base install code')}
+      />
     </PanelSection>
   );
 };
 
-/** The Detail tab: what the help center shows, saved as it changes, and a link to its look. */
+/** The Detail tab: what the help center shows and its site, saved as they change. */
 export const HelpCenterDetail = ({ contentId }: TRecordSlotProps) => {
   const canManage = useCanManageHelpCenters();
 
@@ -251,9 +264,7 @@ export const HelpCenterDetail = ({ contentId }: TRecordSlotProps) => {
       {(center) => (
         <ReadOnly when={!canManage}>
           <Content center={center} />
-          <Forms center={center} />
-          <Tickets center={center} />
-          <Look center={center} />
+          <Site center={center} />
         </ReadOnly>
       )}
     </WithHelpCenter>

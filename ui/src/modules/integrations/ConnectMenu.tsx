@@ -100,7 +100,7 @@ export const ConnectMenu = ({
     <DropdownMenu>
       <DropdownMenu.Trigger
         render={
-          <Button variant={channelId ? 'ghost' : 'default'} size={channelId ? 'sm' : 'default'}>
+          <Button variant={channelId ? 'secondary' : 'default'}>
             <IconPlugConnected />
             {withMessenger ? t('add-integration', 'Add integration') : t('connect', 'Connect')}
             <IconChevronDown />

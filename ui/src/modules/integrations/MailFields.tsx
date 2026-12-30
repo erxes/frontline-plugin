@@ -1,12 +1,5 @@
-import {
-  IconAt,
-  IconLetterCase,
-  IconLock,
-  IconPlug,
-  IconServer,
-  IconUser,
-} from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
+import { PanelFormColumns, PanelFormMore } from 'erxes-ui';
 import { Fragment, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
@@ -66,66 +59,68 @@ export const MailFields = () => {
     <>
       <TextRow
         label={t('address', 'Address')}
-        icon={IconAt}
         name="address"
         type="email"
         required
         onBlur={setAddress}
       />
-      <TextRow label={t('sender-name', 'Sender name')} icon={IconLetterCase} name="name" required />
+      <TextRow label={t('sender-name', 'Sender name')} name="name" required />
       <TextRow
         label={t('password', 'Password')}
-        icon={IconLock}
         name="password"
         type="password"
         required
         hint={servers?.service && hints[servers.service]}
       />
-      <TextRow
-        label={t('user-name', 'User name')}
-        icon={IconUser}
-        name="user"
-        placeholder={address}
-        hint={t('mail-user-hint', 'Leave it empty to sign in with the address.')}
-      />
       {/* A new domain's servers replace what the rows held. */}
       <Fragment key={servers?.imap.host}>
-        <TextRow
-          label={t('imap-host', 'IMAP host')}
-          icon={IconServer}
-          name="imapHost"
-          defaultValue={servers?.imap.host}
-          required
-          hint={
-            servers &&
-            !servers.service &&
-            t('mail-servers-guessed', 'Guessed from the address: check it with your mail provider.')
-          }
-        />
-        <TextRow
-          label={t('imap-port', 'IMAP port')}
-          icon={IconPlug}
-          name="imapPort"
-          type="number"
-          defaultValue={String(servers?.imap.port ?? 993)}
-          required
-        />
-        <TextRow
-          label={t('smtp-host', 'SMTP host')}
-          icon={IconServer}
-          name="smtpHost"
-          defaultValue={servers?.smtp.host}
-          required
-        />
-        <TextRow
-          label={t('smtp-port', 'SMTP port')}
-          icon={IconPlug}
-          name="smtpPort"
-          type="number"
-          defaultValue={String(servers?.smtp.port ?? 465)}
-          required
-        />
+        <PanelFormColumns>
+          <TextRow
+            label={t('imap-host', 'IMAP host')}
+            name="imapHost"
+            defaultValue={servers?.imap.host}
+            required
+            hint={
+              servers &&
+              !servers.service &&
+              t(
+                'mail-servers-guessed',
+                'Guessed from the address: check it with your mail provider.',
+              )
+            }
+          />
+          <TextRow
+            label={t('imap-port', 'IMAP port')}
+            name="imapPort"
+            type="number"
+            defaultValue={String(servers?.imap.port ?? 993)}
+            required
+          />
+        </PanelFormColumns>
+        <PanelFormColumns>
+          <TextRow
+            label={t('smtp-host', 'SMTP host')}
+            name="smtpHost"
+            defaultValue={servers?.smtp.host}
+            required
+          />
+          <TextRow
+            label={t('smtp-port', 'SMTP port')}
+            name="smtpPort"
+            type="number"
+            defaultValue={String(servers?.smtp.port ?? 465)}
+            required
+          />
+        </PanelFormColumns>
       </Fragment>
+      <PanelFormMore>
+        <TextRow
+          label={t('user-name', 'User name')}
+          name="user"
+          placeholder={address}
+          hint={t('mail-user-hint', 'Leave it empty to sign in with the address.')}
+        />
+      </PanelFormMore>
     </>
   );
 };

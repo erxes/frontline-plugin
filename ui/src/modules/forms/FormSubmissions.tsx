@@ -1,6 +1,5 @@
 import { IconCalendarPlus, IconMessage, IconSend, IconTrash, IconUser } from '@tabler/icons-react';
 import {
-  Button,
   Export,
   ListFilter,
   RecordTable,
@@ -11,6 +10,7 @@ import {
   useListFilterParams,
   useOpenRecord,
   ViewBar,
+  RecordLink,
 } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { FORM_SUBMISSION_TYPE } from '~/plugin.ts';
@@ -27,20 +27,17 @@ const LIST = 'frontline-form-submissions';
 
 const column = columnOf<Submission>;
 
-/** When it was sent, which opens it in core's side panel. */
+/** When it was sent, a link to it. */
 const SentAt = ({ submission }: { submission: Submission }) => {
   const format = useFormat();
-  const { open } = useOpenRecord();
 
   return (
-    <Button
-      variant="ghost"
-      className="min-w-0 justify-start"
+    <RecordLink
+      record={{ contentType: FORM_SUBMISSION_TYPE, contentId: submission.id }}
       title={format.dateTime(submission.createdAt)}
-      onClick={() => open({ contentType: FORM_SUBMISSION_TYPE, contentId: submission.id })}
     >
-      <span className="truncate">{format.relative(submission.createdAt)}</span>
-    </Button>
+      <span className="block truncate font-medium">{format.relative(submission.createdAt)}</span>
+    </RecordLink>
   );
 };
 

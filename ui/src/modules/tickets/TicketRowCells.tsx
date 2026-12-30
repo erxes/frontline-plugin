@@ -1,14 +1,13 @@
 import { IconCalendar } from '@tabler/icons-react';
-import { cn, DateField, toIsoDay, useOpenRecord } from 'erxes-ui';
+import { cn, DateField, toIsoDay } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { PRIORITIES, usePriorityNames } from '@/pipelines/queries.ts';
 import { StageIcon } from '@/pipelines/StageIcon.tsx';
-import { TICKET_TYPE } from '~/plugin.ts';
 import { MemberAvatarPicker } from '~/shared/MemberPicker.tsx';
+import { fromIsoDay, isoDayOf } from '~/shared/days.ts';
 import { RowPicker } from '~/shared/Pickers.tsx';
-import { usePrefetch } from '~/shared/prefetch.ts';
-import { PriorityIcon } from './TicketCells.tsx';
-import { prefetchTicket, type TicketRow, type TicketRowActions, useChoices } from './queries.ts';
+import { PriorityIcon, TicketLink } from './TicketCells.tsx';
+import { type TicketRow, type TicketRowActions, useChoices } from './queries.ts';
 
 // A row of the list display, drawn as Operation draws a task row: each property a quiet button
 // that changes it in place.
@@ -17,23 +16,15 @@ import { prefetchTicket, type TicketRow, type TicketRowActions, useChoices } fro
  * A list row's name, which opens the ticket in core's side panel; pointing at it loads the panel
  * first. Its number is part of its name, as the row's number column is only drawn.
  */
-export const TicketRowName = ({ ticket }: { ticket: TicketRow }) => {
-  const { open } = useOpenRecord();
-  const prefetch = usePrefetch(prefetchTicket);
-
-  return (
-    <button
-      type="button"
-      data-ticket-row={ticket.id}
-      className="min-w-0 max-w-full truncate rounded-sm px-1 text-left text-sm font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-      onClick={() => open({ contentType: TICKET_TYPE, contentId: ticket.id })}
-      {...prefetch(ticket.id)}
-    >
+export const TicketRowName = ({ ticket }: { ticket: TicketRow }) => (
+  // The list's keys (`useRowKeys.ts`) find the row by this.
+  <span data-ticket-row={ticket.id} className="flex max-w-full min-w-0 px-1">
+    <TicketLink ticket={ticket}>
       {ticket.number && <span className="sr-only">{ticket.number} </span>}
       {ticket.name}
-    </button>
-  );
-};
+    </TicketLink>
+  </span>
+);
 
 /** A list row's status as its stage's icon; picking another moves the ticket to that group. */
 export const StatusRowPicker = ({ ticket, act }: { ticket: TicketRow; act: TicketRowActions }) => {
@@ -125,9 +116,6 @@ const overdue = (ticket: TicketRow, stage: number | undefined) =>
   (stage ?? 0) < FIRST_DONE_STAGE &&
   toIsoDay(ticket.targetDate) < toIsoDay(new Date());
 
-/** A day the picker saved, as that local day's midnight. */
-const fromIsoDay = (day: string | null) => (day ? new Date(`${day}T00:00:00`) : null);
-
 /** A list row's target date, picked in place; an empty one shows on hover, a late one in red. */
 export const TargetDateRowPicker = ({
   ticket,
@@ -151,8 +139,8 @@ export const TargetDateRowPicker = ({
         aria-label={t('target-date-of', 'Target date of {{name}}', { name: ticket.name })}
         variant="field"
         disabled={!ticket.canEdit}
-        value={ticket.targetDate ? toIsoDay(ticket.targetDate) : null}
-        min={ticket.startDate ? toIsoDay(ticket.startDate) : undefined}
+        value={isoDayOf(ticket.targetDate)}
+        min={isoDayOf(ticket.startDate) ?? undefined}
         placeholder={t('target-date', 'Target date')}
         onSave={(day) => act.edit(ticket.id, { targetDate: fromIsoDay(day) })}
       >

@@ -3,15 +3,14 @@ import { IconPhone, IconUserCircle } from '@tabler/icons-react';
 import { usePageCustomers } from '~/shared/customers.ts';
 import { use } from 'react';
 import {
-  Button,
   customerTitle,
   ListFilter,
   PageContainer,
   RecordTable,
   type RecordTableColumnDef,
   RecordTableInlineCell,
-  useOpenRecord,
   ViewBar,
+  RecordLink,
 } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { MemberChip, PersonAvatar, PageCustomers } from '~/shared/Person.tsx';
@@ -41,23 +40,20 @@ const column = columnOf<Call>;
  * their phone after it, or the phone alone while core knows them by nothing more.
  */
 export const CallName = ({ call }: { call: Call }) => {
-  const { open } = useOpenRecord();
   const customer = use(PageCustomers)?.get(call.customerId);
   const title = customer ? customerTitle(customer) : '';
   const named = /\p{L}/u.test(title);
   const name = named ? title : call.customerPhone;
 
   return (
-    <Button
-      variant="ghost"
-      className="min-w-0 justify-start"
-      onClick={() => open({ contentType: CALL_TYPE, contentId: call.id })}
-    >
-      <DirectionIcon call={call} />
-      {named && <PersonAvatar name={name} src={customer?.avatarUrl} size="lg" />}
-      <span className="truncate">{name}</span>
-      {named && <span className="text-muted-foreground">{call.customerPhone}</span>}
-    </Button>
+    <RecordLink record={{ contentType: CALL_TYPE, contentId: call.id }}>
+      <span className="flex min-w-0 items-center gap-2">
+        <DirectionIcon call={call} />
+        {named && <PersonAvatar name={name} src={customer?.avatarUrl} size="lg" />}
+        <span className="truncate font-medium">{name}</span>
+        {named && <span className="text-muted-foreground">{call.customerPhone}</span>}
+      </span>
+    </RecordLink>
   );
 };
 

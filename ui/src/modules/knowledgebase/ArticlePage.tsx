@@ -1,4 +1,4 @@
-import { IconFolder } from '@tabler/icons-react';
+import { IconFolder, IconProgressCheck } from '@tabler/icons-react';
 import {
   Input,
   PageContainer,
@@ -19,6 +19,7 @@ import { ArticleMenu, History, useEditArticle } from './ArticlePanel.tsx';
 import { CategorySelect } from './CategoryTree.tsx';
 import { KbHeader } from './KbHeader.tsx';
 import { type ArticleDetail, useArticle, useKbAccess } from './useKnowledgeBase.ts';
+import { StatusPicker } from './ArticleCells.tsx';
 
 /**
  * A line of the article's head typed in place, saved when it loses focus: the title can't be
@@ -96,7 +97,7 @@ const Body = ({ article, editable }: { article: ArticleDetail; editable: boolean
   );
 };
 
-/** The article's category, publishing, files and history, beside its body. */
+/** The article's status, category, publishing, files and history, beside its body. */
 const Properties = ({ article, editable }: { article: ArticleDetail; editable: boolean }) => {
   const { t } = useTranslation('frontline');
   const edit = useEditArticle(article);
@@ -109,13 +110,16 @@ const Properties = ({ article, editable }: { article: ArticleDetail; editable: b
       <ScrollArea className="min-h-0 flex-1">
         <ReadOnly when={!editable}>
           <PanelSection title={t('kb-article', 'Article')}>
-            <PanelField icon={IconFolder} label={t('kb-category', 'Category')}>
+            <PanelField icon={IconProgressCheck} label={t('status', 'Status')} cell={false}>
+              <StatusPicker article={article} />
+            </PanelField>
+            <PanelField icon={IconFolder} label={t('kb-category', 'Category')} cell={false}>
               <CategorySelect
                 topicId={article.topicId}
                 value={article.categoryId}
                 onChange={(categoryId) => edit({ categoryId })}
                 label={t('kb-category', 'Category')}
-                flush
+                variant="field"
               />
             </PanelField>
           </PanelSection>

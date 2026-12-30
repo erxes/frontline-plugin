@@ -48,7 +48,7 @@ export const CategoryPicker = ({
 
   if (pick.error)
     return (
-      <p role="alert" className="text-xs text-destructive-text">
+      <p role="alert" className="text-sm text-destructive-text">
         {pick.error.message}
       </p>
     );
@@ -65,7 +65,7 @@ export const CategoryPicker = ({
           </Button>
         )}
         {(missing || !can.categories) && (
-          <span role="alert" className="text-xs text-destructive-text">
+          <span role="alert" className="text-sm text-destructive-text">
             {t('kb-category-first', 'Add a category to this topic before its first article.')}
           </span>
         )}

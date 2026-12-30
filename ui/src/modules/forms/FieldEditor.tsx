@@ -187,7 +187,7 @@ export const FieldEditor = ({
           </div>
         </div>
         {duplicate && (
-          <p role="alert" className="px-3 pb-2 text-xs text-destructive-text">
+          <p role="alert" className="px-3 pb-2 text-sm text-destructive-text">
             {t(
               'field-duplicate-customer',
               'Only the first field of this type updates the customer. Change the type or remove the duplicate.',

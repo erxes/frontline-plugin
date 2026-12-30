@@ -1,8 +1,8 @@
-import { IconBuilding, IconKey } from '@tabler/icons-react';
 import { Input, PanelFormLayout, PanelFormRow, textOf } from 'erxes-ui';
 import type { SubmitEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { useSignup } from './useSignup.ts';
+import { PanelError } from '~/shared/Panel.tsx';
 
 /** For the numbers of the business that owns the Meta app, which signup cannot onboard. */
 export const TokenForm = ({
@@ -35,7 +35,6 @@ export const TokenForm = ({
         <PanelFormRow
           required
           label={waba}
-          icon={IconBuilding}
           hint={t('wa-waba-hint', 'The WhatsApp Business Account ID shown in WhatsApp Manager.')}
         >
           <Input
@@ -50,7 +49,6 @@ export const TokenForm = ({
         <PanelFormRow
           required
           label={label}
-          icon={IconKey}
           hint={t(
             'wa-token-hint',
             'A token of a system user in your Meta business, generated for this server’s app with WhatsApp management and messaging access.',
@@ -58,11 +56,7 @@ export const TokenForm = ({
         >
           <Input aria-label={label} name="token" type="password" autoComplete="off" required />
         </PanelFormRow>
-        {finish.error && (
-          <p role="alert" className="text-xs text-destructive-text">
-            {finish.error.message}
-          </p>
-        )}
+        {finish.error && <PanelError bare>{finish.error.message}</PanelError>}
       </PanelFormLayout>
     </form>
   );

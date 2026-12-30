@@ -4,10 +4,17 @@ import {
   ArticleActions,
   ArticleContent,
   ArticleDetailSlot,
+  ArticleSubtitle,
+  ArticleSummary,
   ArticleTitleSlot,
 } from './ArticlePanel.tsx';
 import { CategoryNew } from './CategoryNew.tsx';
-import { CategoryActions, CategoryDetail, CategoryTitle } from './CategoryPanel.tsx';
+import {
+  CategoryActions,
+  CategoryDetail,
+  CategorySubtitle,
+  CategoryTitle,
+} from './CategoryPanel.tsx';
 import { TopicNew } from './TopicNew.tsx';
 import { TopicActions, TopicDetail, TopicTitle } from './TopicPanel.tsx';
 
@@ -20,6 +27,7 @@ export const Topic = {
 
 export const Category = {
   Title: CategoryTitle,
+  Subtitle: CategorySubtitle,
   Actions: CategoryActions,
   Detail: CategoryDetail,
   New: CategoryNew,
@@ -27,6 +35,8 @@ export const Category = {
 
 export const Article = {
   Title: ArticleTitleSlot,
+  Subtitle: ArticleSubtitle,
+  Summary: ArticleSummary,
   Actions: ArticleActions,
   Detail: ArticleDetailSlot,
 };

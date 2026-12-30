@@ -1,38 +1,46 @@
 import {
   IconArrowBackUp,
-  IconCalendarPlus,
   IconCalendarUp,
   IconCalendarCheck,
   IconCheck,
-  IconCircleDot,
-  IconCircles,
   IconDots,
   IconMail,
-  IconMessage,
   IconPhone,
   IconUser,
   IconUsers,
 } from '@tabler/icons-react';
 import { contactQueries } from '@erxes/core-contract/client';
 import { useQuery } from '@tanstack/react-query';
-import { Button, PanelSection, Skeleton, type TRecordSlotProps, useFormat } from 'erxes-ui';
+import {
+  Button,
+  PanelSection,
+  Skeleton,
+  type TRecordSlotProps,
+  useFormat,
+  Badge,
+  RecordLink,
+  RecordNextStep,
+} from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
-import { conversationPath } from '~/plugin.ts';
-import { ContactChip, MemberChip, MemberAvatar, PersonLine } from '~/shared/Person.tsx';
+import { conversationPath, INTEGRATION_TYPE } from '~/plugin.ts';
+import { ContactChip, MemberChip, MemberAvatar } from '~/shared/Person.tsx';
+import { ChannelLink } from '~/shared/ChannelSelect.tsx';
 import { channelsQuery } from '~/shared/reference.ts';
 import { useCan } from '~/shared/permissions.ts';
-import { InfoRow, PageLink, PanelSkeleton } from '~/shared/Panel.tsx';
+import { InfoRow, PageLink, PanelSkeleton, PanelError, RecordMeta } from '~/shared/Panel.tsx';
 import { ActionsMenu } from '~/shared/Records.tsx';
 import { SourceMark, kindIconOf, useSourceName } from '~/shared/kinds.tsx';
 import { ConversationCallSection } from './ConversationCall.tsx';
 import { useConversationCustomer } from './ConversationIdentity.tsx';
 import { VisitorPresence } from './ConversationPresence.tsx';
-import { LinkedTickets } from './ConversationTickets.tsx';
+import { LinkedTickets } from './LinkedTickets.tsx';
+import { useReplyWait } from './ReplyDue.tsx';
 import { useStatusNames } from './InboxFilter.tsx';
 import { TakenContact } from './TakenContact.tsx';
 import { TrackedValuesSection } from './TrackedValues.tsx';
 import { type Conversation, useConversation, useConversationSignal } from './queries.ts';
 import { useSetStatus } from './changes.ts';
+import { Link } from 'react-router-dom';
 
 /**
  * Who the customer is: their chip, which opens them in core's side panel, how to reach them and,
@@ -50,15 +58,15 @@ const Customer = ({ conversation }: { conversation: Conversation }) => {
   const visitor = t('visitor', 'Visitor');
 
   return (
-    <PanelSection title={t('customer', 'Customer')} icon={IconUser}>
+    <PanelSection title={t('customer', 'Customer')}>
       {isPending ? (
-        <Skeleton className="h-6 w-24" />
-      ) : customer ? (
-        <ContactChip contentId={customerId} placeholder={visitor} />
+        <Skeleton className="h-7 w-28" />
       ) : (
-        <PersonLine name={visitor} />
+        <div className="flex min-h-9 items-center">
+          <ContactChip contentId={customerId} placeholder={visitor} />
+        </div>
       )}
-      <VisitorPresence conversation={conversation} className="flex-wrap px-2" />
+      <VisitorPresence conversation={conversation} className="flex-wrap" />
       {customer?.primaryEmail && (
         <InfoRow icon={IconMail} label={t('email', 'Email')}>
           <span className="truncate">{customer.primaryEmail}</span>
@@ -74,19 +82,58 @@ const Customer = ({ conversation }: { conversation: Conversation }) => {
   );
 };
 
-/** The panel header's title: the customer the conversation is with, and its provider. */
+/** The panel header's title: the customer the conversation is with. */
 export const ConversationTitle = ({ contentId }: TRecordSlotProps) => {
   const conversation = useConversation(contentId);
   const { name } = useConversationCustomer(conversation.data);
 
-  if (conversation.isPending) return <Skeleton className="h-4 w-32" />;
+  if (conversation.isPending) return <Skeleton className="h-5 w-32" />;
+
+  return conversation.error?.message ?? name;
+};
+
+const STATUS_BADGES = { new: 'info', open: 'secondary', resolved: 'success' } as const;
+
+/** Under the title: where they wrote from, whether it is resolved, and the channel. */
+export const ConversationSubtitle = ({ contentId }: TRecordSlotProps) => {
+  const { data: conversation } = useConversation(contentId);
+  const statuses = useStatusNames();
+
+  if (!conversation) return null;
 
   return (
-    <span className="flex min-w-0 items-center gap-2">
-      {conversation.data && <SourceMark kind={conversation.data.kind} />}
-      <span className="truncate">{conversation.error?.message ?? name}</span>
-    </span>
+    <>
+      <ConversationSource conversation={conversation} />
+      <Badge variant={STATUS_BADGES[conversation.status]}>{statuses[conversation.status]}</Badge>
+      <ChannelLink id={conversation.channelId} name={conversation.channelName} />
+    </>
   );
+};
+
+const ConversationSource = ({ conversation }: { conversation: Conversation }) => (
+  <SourceMark kind={conversation.kind} label={useSourceName(conversation.kind)} />
+);
+
+const Waiting = ({ conversation }: { conversation: Conversation }) => {
+  const { t } = useTranslation('frontline');
+  const wait = useReplyWait(conversation);
+
+  if (!wait) return null;
+
+  return (
+    <RecordNextStep text={wait.text} tone={wait.tone}>
+      <Button size="lg" render={<Link to={conversationPath(conversation.id)} />}>
+        {t('open-in-inbox', 'Open in inbox')}
+      </Button>
+    </RecordNextStep>
+  );
+};
+
+/** How long the customer waits for a reply, and the way to it; nothing while nobody waits. */
+export const ConversationSummary = ({ contentId }: TRecordSlotProps) => {
+  const { data: conversation } = useConversation(contentId);
+
+  return conversation ? <Waiting conversation={conversation} /> : null;
 };
 
 /** The header's menu: resolve the conversation, or open it again. */
@@ -123,7 +170,7 @@ export const ConversationActions = ({ contentId }: TRecordSlotProps) => {
   );
 };
 
-/** The channel roster and the people who actually wrote in the conversation are separate. */
+/** Where it came in and who has it. The channel's members and its assignee are separate. */
 const Team = ({ conversation }: { conversation: Conversation }) => {
   const { t } = useTranslation('frontline');
   const channels = useQuery({ ...channelsQuery, enabled: useCan()('channelView') });
@@ -132,20 +179,22 @@ const Team = ({ conversation }: { conversation: Conversation }) => {
     channels.data?.channels.find((channel) => channel.id === conversation.channelId)?.memberIds ??
     [];
 
-  const source = useSourceName(conversation.kind);
-
   return (
     <>
-      <InfoRow icon={kindIconOf(conversation.kind)} label={t('source', 'Source')}>
-        <span className="break-words">
-          {source} · {conversation.integrationName}
-        </span>
+      <InfoRow icon={kindIconOf(conversation.kind)} label={t('integration', 'Integration')}>
+        <RecordLink
+          record={{ contentType: INTEGRATION_TYPE, contentId: conversation.integrationId }}
+        >
+          <span className="block truncate">{conversation.integrationName}</span>
+        </RecordLink>
       </InfoRow>
-      {conversation.channelName && (
-        <InfoRow icon={IconCircles} label={t('channel', 'Channel')}>
-          <span className="break-words">{conversation.channelName}</span>
-        </InfoRow>
-      )}
+      <InfoRow icon={IconUser} label={t('assignee', 'Assignee')}>
+        {conversation.assigneeId ? (
+          <MemberChip id={conversation.assigneeId} />
+        ) : (
+          t('unassigned', 'Unassigned')
+        )}
+      </InfoRow>
       {ids.length > 0 && (
         <InfoRow icon={IconUsers} label={t('members', 'Members')}>
           <span className="flex -space-x-1">
@@ -156,13 +205,6 @@ const Team = ({ conversation }: { conversation: Conversation }) => {
           {ids.length > 4 && <span>+{ids.length - 4}</span>}
         </InfoRow>
       )}
-      <InfoRow icon={IconUser} label={t('assignee', 'Assignee')}>
-        {conversation.assigneeId ? (
-          <MemberChip id={conversation.assigneeId} />
-        ) : (
-          t('unassigned', 'Unassigned')
-        )}
-      </InfoRow>
     </>
   );
 };
@@ -174,24 +216,26 @@ export const ConversationDetail = ({ contentId }: TRecordSlotProps) => {
   const { data: conversation, error } = useConversation(contentId);
 
   useConversationSignal(contentId);
-  const statuses = useStatusNames();
 
-  if (error) return <p className="p-4 text-sm text-destructive-text">{error.message}</p>;
+  if (error) return <PanelError>{error.message}</PanelError>;
 
   if (!conversation) return <PanelSkeleton rows={5} />;
 
   return (
     <>
       <Customer conversation={conversation} />
-      <TrackedValuesSection conversation={conversation} />
-      <PanelSection title={t('conversation', 'Conversation')} icon={IconMessage}>
+      <LinkedTickets conversationId={conversation.id} />
+      <ConversationCallSection conversation={conversation} />
+      <PanelSection title={t('conversation', 'Conversation')}>
         <Team conversation={conversation} />
-        <InfoRow icon={IconCircleDot} label={t('status', 'Status')}>
-          {statuses[conversation.status]}
-        </InfoRow>
-        <InfoRow icon={IconCalendarPlus} label={t('created-at', 'Created at')}>
-          {format.dateTime(conversation.createdAt)}
-        </InfoRow>
+        <PageLink
+          to={conversationPath(conversation.id)}
+          label={t('open-in-inbox', 'Open in inbox')}
+          count={conversation.messageCount}
+        />
+      </PanelSection>
+      <TrackedValuesSection conversation={conversation} />
+      <RecordMeta createdAt={conversation.createdAt}>
         <InfoRow icon={IconCalendarUp} label={t('last-message-at', 'Last message')}>
           {format.dateTime(conversation.lastMessageAt)}
         </InfoRow>
@@ -200,14 +244,7 @@ export const ConversationDetail = ({ contentId }: TRecordSlotProps) => {
             {format.dateTime(conversation.resolvedAt)}
           </InfoRow>
         )}
-        <PageLink
-          to={conversationPath(conversation.id)}
-          label={t('open-in-inbox', 'Open in the inbox')}
-          count={conversation.messageCount}
-        />
-      </PanelSection>
-      <ConversationCallSection conversation={conversation} />
-      <LinkedTickets conversationId={conversation.id} />
+      </RecordMeta>
     </>
   );
 };

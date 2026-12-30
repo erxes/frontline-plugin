@@ -1,15 +1,13 @@
-import { IconMessageCirclePlus, IconPlus, IconSettings } from '@tabler/icons-react';
+import { IconMessageCirclePlus, IconSettings } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import {
   Badge,
   Button,
   buttonVariants,
-  PanelField,
-  PanelSection,
   Popover,
-  Spinner,
   RecordTableInlineCell,
   useOpenRecord,
+  RecordLink,
 } from 'erxes-ui';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -22,9 +20,10 @@ import { useChannelConnections } from '@/integrations/kindText.ts';
 import { StatusBadge } from '@/integrations/parts.tsx';
 import { useAccounts } from '@/integrations/useIntegrations.ts';
 import { ACCOUNT_TYPE, INTEGRATION_TYPE } from '~/plugin.ts';
-import { KindIcon, kindIconOf, useKindNames } from '~/shared/kinds.tsx';
+import { KindIcon, useKindNames } from '~/shared/kinds.tsx';
 import { integrationsQuery } from '~/shared/reference.ts';
 import type { Channel } from './useChannels.ts';
+import { RecordRow, RecordRows, TabBody } from '~/shared/RecordRows.tsx';
 
 /** The channel's integrations, grouped by kind in the order they were first added. */
 const useKinds = (channelId: string) =>
@@ -68,14 +67,11 @@ export const IntegrationBadges = ({ channelId }: { channelId: string }) => {
           ))}
         </span>
       </RecordTableInlineCell.Trigger>
-      <RecordTableInlineCell.Content>
-        <span className="flex flex-col">
+      {/* Its links open the side panel, which the list would otherwise stay over. */}
+      <RecordTableInlineCell.Content onClickCapture={() => setShown(false)}>
+        <span className="flex flex-col p-1">
           {[...kinds.values()].flat().map((integration) => (
-            <IntegrationButton
-              key={integration.id}
-              integration={integration}
-              onOpen={() => setShown(false)}
-            />
+            <IntegrationLink key={integration.id} integration={integration} />
           ))}
         </span>
       </RecordTableInlineCell.Content>
@@ -83,122 +79,91 @@ export const IntegrationBadges = ({ channelId }: { channelId: string }) => {
   );
 };
 
-/**
- * One integration of a kind: its tinted icon and name, opening it in the side panel, and for a
- * messenger, a link to its settings page. `onOpen` runs once it opened.
- */
-const IntegrationButton = ({
-  integration,
-  onOpen,
-}: {
-  integration: Integration;
-  onOpen?: () => void;
-}) => {
+/** A messenger's settings page, for the admins of its channel. */
+const MessengerSettings = ({ integration }: { integration: Integration }) => {
   const { t } = useTranslation('frontline');
-  const { open } = useOpenRecord();
+
+  if (!integration.canManage || integration.kind !== 'messenger') return null;
 
   return (
-    <span className="flex min-w-0 flex-1 items-center">
-      <Button
-        variant="ghost"
-        size="sm"
-        className="min-w-0 flex-1 justify-start"
-        onClick={() => {
-          open({ contentType: INTEGRATION_TYPE, contentId: integration.id });
-          onOpen?.();
-        }}
-      >
-        <KindIcon kind={integration.kind} />
-        <span className="min-w-0 flex-1 truncate text-left">{integration.name}</span>
-      </Button>
-      {integration.canManage && integration.kind === 'messenger' && (
-        <Link
-          to={messengerPath(integration.id)}
-          aria-label={t('messenger-settings-of', 'Settings of {{name}}', {
-            name: integration.name,
-          })}
-          title={t('messenger-settings', 'Messenger settings')}
-          className={buttonVariants({ variant: 'ghost', size: 'icon' })}
-        >
-          <IconSettings />
-        </Link>
-      )}
-    </span>
+    <Link
+      to={messengerPath(integration.id)}
+      aria-label={t('messenger-settings-of', 'Settings of {{name}}', { name: integration.name })}
+      title={t('messenger-settings', 'Messenger settings')}
+      className={buttonVariants({ variant: 'ghost', size: 'icon' })}
+    >
+      <IconSettings />
+    </Link>
   );
 };
 
+/** One integration of a kind: its tinted icon and name, a link to it. */
+const IntegrationLink = ({ integration }: { integration: Integration }) => (
+  <span className="flex min-w-0 items-center">
+    <RecordLink
+      look="row"
+      record={{ contentType: INTEGRATION_TYPE, contentId: integration.id }}
+      title={integration.name}
+    >
+      <KindIcon kind={integration.kind} />
+      <span className="min-w-0 flex-1 truncate">{integration.name}</span>
+    </RecordLink>
+    <MessengerSettings integration={integration} />
+  </span>
+);
+
+/** Whether the account behind an integration still works, a link to the account. */
 const AccountHealth = ({ id }: { id: string }) => {
   const { t } = useTranslation('frontline');
-  const { open } = useOpenRecord();
   const accounts = useAccounts();
   const account = accounts.data?.accounts.find((row) => row.id === id);
 
   if (!accounts.isEnabled || !account) return null;
 
   return (
-    <Button
-      variant="ghost"
-      size="sm"
-      onClick={() => open({ contentType: ACCOUNT_TYPE, contentId: id })}
-    >
+    <RecordLink record={{ contentType: ACCOUNT_TYPE, contentId: id }} title={account.name}>
       <StatusBadge status={account.status} checkedAt={account.checkedAt} />
       <span className="sr-only">
         {t('account-health', 'Account health for {{name}}', { name: account.name })}
       </span>
-    </Button>
+    </RecordLink>
   );
 };
 
-/**
- * One integration of the channel's list: its kind's mark on a tile, its name over its kind,
- * opening it in the side panel, whether it is active, and for a messenger its settings page.
- */
+/** One integration of the channel's list: its kind, who answers it, and whether it works. */
 const IntegrationRow = ({ integration }: { integration: Integration }) => {
   const { t } = useTranslation('frontline');
   const names = useKindNames();
-  const { open } = useOpenRecord();
+  const closed = !integration.isConnected || !integration.isActive;
 
   return (
-    <li className="flex items-center gap-3 px-3 py-2">
-      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted">
-        <KindIcon kind={integration.kind} className="size-5" />
-      </span>
-      <button
-        type="button"
-        onClick={() => open({ contentType: INTEGRATION_TYPE, contentId: integration.id })}
-        className="flex min-w-0 flex-1 flex-col rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <span className="truncate text-sm font-medium hover:underline">{integration.name}</span>
-        <span className="truncate text-xs text-muted-foreground">
-          {integration.kind === 'facebook'
-            ? t('facebook-sources', 'Facebook Messenger and post comments')
-            : (names[integration.kind] ?? integration.kind)}
-        </span>
-      </button>
-      {integration.isActive && <AgentChip integration={integration} />}
-      {integration.accountId && integration.isConnected && (
-        <AccountHealth id={integration.accountId} />
-      )}
-      {!integration.isConnected ? (
-        <StatusBadge status="disconnected" />
-      ) : integration.isActive ? (
-        !integration.accountId && <Badge variant="success">{t('active', 'Active')}</Badge>
-      ) : (
-        <Badge variant="secondary">{t('archived', 'Archived')}</Badge>
-      )}
-      {integration.canManage && integration.kind === 'messenger' && (
-        <Link
-          to={messengerPath(integration.id)}
-          aria-label={t('messenger-settings-of', 'Settings of {{name}}', {
-            name: integration.name,
-          })}
-          title={t('messenger-settings', 'Messenger settings')}
-          className={buttonVariants({ variant: 'ghost', size: 'icon' })}
-        >
-          <IconSettings />
-        </Link>
-      )}
-    </li>
+    <RecordRow
+      record={{ contentType: INTEGRATION_TYPE, contentId: integration.id }}
+      icon={<KindIcon kind={integration.kind} />}
+      name={integration.name}
+      closed={closed}
+      details={
+        integration.kind === 'facebook'
+          ? t('facebook-sources', 'Facebook Messenger and post comments')
+          : (names[integration.kind] ?? integration.kind)
+      }
+      action={
+        <>
+          {integration.isActive && <AgentChip integration={integration} />}
+          {integration.accountId && integration.isConnected && (
+            <AccountHealth id={integration.accountId} />
+          )}
+          {!integration.isConnected ? (
+            <StatusBadge status="disconnected" />
+          ) : integration.isActive ? (
+            !integration.accountId && <Badge variant="success">{t('active', 'Active')}</Badge>
+          ) : (
+            <Badge variant="secondary">{t('archived', 'Archived')}</Badge>
+          )}
+          <MessengerSettings integration={integration} />
+        </>
+      }
+    />
   );
 };
 
@@ -228,42 +193,32 @@ export const ChannelIntegrationList = ({
       (!row.isActive || !row.isConnected),
   );
 
-  if (error)
-    return (
-      <p role="alert" className="p-3 text-xs text-destructive-text">
-        {error.message}
-      </p>
-    );
-
-  if (isPending) return <Spinner area="lg" />;
-
-  if (integrations.length === 0 && inactive.length === 0) {
-    return (
-      <p className="px-4 py-8 text-center text-sm text-muted-foreground">
-        {kind
-          ? t('no-kind-in-channel', 'None in this channel yet.')
-          : t('no-channel-integrations', 'No conversations come into this channel yet.')}
-      </p>
-    );
-  }
-
   return (
     <>
-      <ul className="flex flex-col divide-y">
+      <RecordRows
+        loading={isPending}
+        error={error}
+        empty={integrations.length === 0 && inactive.length === 0}
+        none={
+          kind
+            ? t('no-kind-in-channel', 'None in this channel yet.')
+            : t('no-channel-integrations', 'No conversations come into this channel yet.')
+        }
+      >
         {integrations.map((integration) => (
           <IntegrationRow key={integration.id} integration={integration} />
         ))}
-      </ul>
+      </RecordRows>
       {inactive.length > 0 && (
-        <details className="p-3 text-xs">
-          <summary>
+        <details className="text-sm">
+          <summary className="cursor-pointer py-1">
             {t('inactive-connections', 'Archived and disconnected')} · {inactive.length}
           </summary>
-          <ul>
+          <RecordRows empty={false}>
             {inactive.map((integration) => (
               <IntegrationRow key={integration.id} integration={integration} />
             ))}
-          </ul>
+          </RecordRows>
         </details>
       )}
     </>
@@ -271,53 +226,30 @@ export const ChannelIntegrationList = ({
 };
 
 /**
- * The Detail tab's Integrations section: each kind the channel takes conversations through, with
- * its pages, bots and mailboxes, as the old channel page's cards showed them. Its admins add a
- * website messenger here, connect an account straight into it, or add one connected before.
+ * The Integrations tab's body: every page, bot and mailbox the channel takes conversations
+ * through. Its admins add a website messenger here, connect an account straight into it, or add
+ * one connected before.
  */
 export const ChannelIntegrations = ({ channel }: { channel: Channel }) => {
   const { t } = useTranslation('frontline');
-  const names = useKindNames();
   const { openNew } = useOpenRecord();
-  const kinds = useKinds(channel.id);
   const canConnect = useCanConnect();
 
   return (
-    <PanelSection title={t('integrations', 'Integrations')}>
-      {[...kinds].map(([kind, integrations]) => (
-        <PanelField
-          key={kind}
-          icon={kindIconOf(kind)}
-          label={`${names[kind] ?? kind} · ${integrations.length}`}
-          cell={false}
-        >
-          <span className="flex min-w-0 flex-col">
-            {integrations.map((integration) => (
-              <IntegrationButton key={integration.id} integration={integration} />
-            ))}
-          </span>
-        </PanelField>
-      ))}
-      {kinds.size === 0 && (
-        <p className="px-2 py-1 text-xs text-muted-foreground">
-          {t('no-channel-integrations', 'No conversations come into this channel yet.')}
-        </p>
-      )}
+    <TabBody>
       {channel.canManage && (
-        <PanelField icon={IconPlus} label={t('add', 'Add')} cell={false}>
-          <span className="flex min-w-0 flex-wrap gap-1">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => openNew(INTEGRATION_TYPE, { channelId: channel.id })}
-            >
-              <IconMessageCirclePlus />
-              {t('add-messenger', 'Add messenger')}
-            </Button>
-            {canConnect && <ConnectMenu channelId={channel.id} />}
-          </span>
-        </PanelField>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="secondary"
+            onClick={() => openNew(INTEGRATION_TYPE, { channelId: channel.id })}
+          >
+            <IconMessageCirclePlus />
+            {t('add-messenger', 'Add messenger')}
+          </Button>
+          {canConnect && <ConnectMenu channelId={channel.id} />}
+        </div>
       )}
-    </PanelSection>
+      <ChannelIntegrationList channelId={channel.id} />
+    </TabBody>
   );
 };

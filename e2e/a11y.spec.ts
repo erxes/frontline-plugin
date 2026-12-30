@@ -305,7 +305,7 @@ test('the call history, a call in the panel, the queues and the phone', async ({
   await page.goto(HISTORY);
   await expectAccessible(page, row);
   await row
-    .getByRole('button', { name: new RegExp(caller) })
+    .getByRole('link', { name: new RegExp(caller) })
     .first()
     .click();
   await expectAccessible(page, recordPanel(page).getByRole('link', { name: 'Open in inbox' }));

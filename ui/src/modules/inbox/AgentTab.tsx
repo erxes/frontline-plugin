@@ -27,7 +27,7 @@ import {
   useSetAgent,
 } from '@/agents/queries.ts';
 import { takesNotesOnly } from '~/shared/kinds.tsx';
-import { PanelSkeleton, ReadOnly } from '~/shared/Panel.tsx';
+import { PanelSkeleton, ReadOnly, PanelError, PanelNote } from '~/shared/Panel.tsx';
 import { useCan } from '~/shared/permissions.ts';
 import { useSpanText } from '~/shared/spanText.ts';
 import { AgentScheduleRows } from './AgentSchedule.tsx';
@@ -38,12 +38,6 @@ const NEVER = 'never';
 
 /** The waits a member picks from before the agent answers again. */
 const TAKE_BACK_MINUTES = [15, 60, 240, 1440, 4320];
-
-const Refusal = ({ error }: { error: Error }) => (
-  <p role="alert" className="p-3 text-sm text-destructive-text">
-    {error.message}
-  </p>
-);
 
 /** When the agent steps back, and what each kind of integration leaves to people. */
 const useAnswersTip = (kind: string) => {
@@ -100,7 +94,7 @@ const WhoAnswers = ({
   };
 
   return (
-    <div className="flex flex-col gap-2 px-3">
+    <div className="flex flex-col gap-2">
       <span className="flex items-center gap-1 text-sm font-medium">
         {label}
         <InfoTip label={tips[answerer]} />
@@ -266,7 +260,7 @@ const Answering = ({
 
   return (
     <>
-      {on && <ApprovalNotice className="mx-3 w-auto" />}
+      {on && <ApprovalNotice />}
       <ReadOnly when={!canManage}>
         <WhoAnswers answerer={answerer} kind={kind} onChange={turn} />
         {on && (
@@ -292,9 +286,8 @@ const Answering = ({
               <Link
                 to={newAgentPath(id)}
                 className={buttonVariants({
-                  variant: agents.length > 0 ? 'ghost' : 'default',
-                  size: 'sm',
-                  className: 'mx-3 mt-2 self-start',
+                  variant: agents.length > 0 ? 'secondary' : 'default',
+                  className: 'mt-2 self-start',
                 })}
               >
                 <IconPlus />
@@ -315,26 +308,28 @@ export const AgentTab = ({ contentId }: TRecordSlotProps) => {
   const agents = useAgents();
   const error = integration.error ?? agents.error;
 
-  if (error) return <Refusal error={error} />;
+  if (error) return <PanelError>{error.message}</PanelError>;
 
   if (!integration.data || !agents.data) return <PanelSkeleton rows={2} />;
 
   if (!integration.data.isConnected)
     return (
-      <p className="p-3 text-sm text-muted-foreground">
-        {t('reconnect-needed', 'Reconnect needed')}
-      </p>
+      <div className="px-4 py-3">
+        <PanelNote>{t('reconnect-needed', 'Reconnect needed')}</PanelNote>
+      </div>
     );
 
   if (takesNotesOnly(integration.data.kind))
     return (
-      <p className="p-3 text-sm text-muted-foreground">
-        {t('bot-agent-kinds', 'An agent answers chats and email, not calls or forms.')}
-      </p>
+      <div className="px-4 py-3">
+        <PanelNote>
+          {t('bot-agent-kinds', 'An agent answers chats and email, not calls or forms.')}
+        </PanelNote>
+      </div>
     );
 
   return (
-    <PanelSection title={t('ai-agent', 'AI agent')} icon={IconRobot}>
+    <PanelSection title={t('ai-agent', 'AI agent')}>
       <Answering key={contentId} integration={integration.data} agents={agents.data} />
     </PanelSection>
   );

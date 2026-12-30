@@ -36,6 +36,7 @@ import {
   useChannelChange,
   useDeleteChannels,
 } from './useChannels.ts';
+import { TabBody } from '~/shared/RecordRows.tsx';
 
 /** The channel settings' sections, one address each. */
 const SECTIONS = [
@@ -219,7 +220,9 @@ const IntegrationsSection = ({ channel }: { channel: Channel }) => {
         )}
       >
         <Frame>
-          <ChannelIntegrationList channelId={channel.id} />
+          <TabBody>
+            <ChannelIntegrationList channelId={channel.id} />
+          </TabBody>
         </Frame>
       </Form.Section>
       <Form.Section

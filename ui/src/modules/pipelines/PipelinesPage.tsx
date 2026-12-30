@@ -19,35 +19,25 @@ import {
   ViewBar,
 } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
-import { MemberLine } from '~/shared/Person.tsx';
+import { MemberChip } from '~/shared/Person.tsx';
 import { useParams } from 'react-router-dom';
 import { ChannelsHeader } from '@/channels/ChannelsHeader.tsx';
 import { useChannel } from '@/channels/useChannels.ts';
 import { PIPELINE_TYPE } from '~/plugin.ts';
 import { CreateButton, ListEmpty } from '~/shared/List.tsx';
-import { DeleteButton, SelectionBar, TextCell } from '~/shared/Records.tsx';
+import { DeleteButton, SelectionBar, TextCell, RecordNameCell } from '~/shared/Records.tsx';
 import { column as columnOf, DateCell, PagedRows } from '~/shared/Table.tsx';
 import { PipelineMenu } from './PipelinePanel.tsx';
 import { type Pipeline, useDeletePipelines, usePipelines } from './queries.ts';
 
 const column = columnOf<Pipeline>;
 
-/** The name opens the pipeline in core's side panel, as a customer's name does. */
-const NameCell = ({ pipeline }: { pipeline: Pipeline }) => {
-  const { open } = useOpenRecord();
-
-  return (
-    <RecordTableInlineCell>
-      <Button
-        variant="ghost"
-        className="w-full justify-start"
-        onClick={() => open({ contentType: PIPELINE_TYPE, contentId: pipeline.id })}
-      >
-        {pipeline.name}
-      </Button>
-    </RecordTableInlineCell>
-  );
-};
+/** The name is a link to the pipeline, as a customer's is. */
+const NameCell = ({ pipeline }: { pipeline: Pipeline }) => (
+  <RecordNameCell record={{ contentType: PIPELINE_TYPE, contentId: pipeline.id }}>
+    {pipeline.name}
+  </RecordNameCell>
+);
 
 const MoreCell = ({ pipeline }: { pipeline: Pipeline }) => {
   const { t } = useTranslation('frontline');
@@ -89,7 +79,7 @@ const useColumns = (canManage: boolean): RecordTableColumnDef<Pipeline>[] => {
     )),
     column('createdBy', t('created-by', 'Created by'), IconUser, 180, (pipeline) => (
       <RecordTableInlineCell>
-        <MemberLine id={pipeline.createdBy} />
+        <MemberChip id={pipeline.createdBy} />
       </RecordTableInlineCell>
     )),
     column('createdAt', t('created-at', 'Created at'), IconCalendarPlus, 130, (pipeline) => (

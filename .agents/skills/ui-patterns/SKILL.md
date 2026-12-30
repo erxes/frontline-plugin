@@ -70,15 +70,27 @@ gives it its fields, and `api/src/modules/filter.ts` applies them.
 ## Records in core's side panel
 
 - The plugin's records open in core's own side panel, exactly as a customer
-  does. Core draws the panel (header, Back, expand, close, tabs, resizing,
-  drafts, the address `?panel=/detail/<type>/<id>`); the plugin fills slots.
+  does. Core draws the panel (Back and the records it was opened from, expand,
+  close, heading, tabs, two columns on a page, resizing, drafts, the
+  address `?panel=/detail/<type>/<id>`); the plugin fills slots.
   Register each type in `CONFIG.recordTypes` (`ui/src/config.tsx`):
   `contentType: '<plugin>:<thing>'`, `title`, `icon`, `detailPath(id)`, and the
-  slots `Title` (the header's title), `Actions` (its menu), `Detail` (the
-  Detail tab), `tabs` (more tabs, after Detail or after Activity) and `New`
-  (the draft). `contacts`, given an id, gives the record's customers and companies as
-  query options, so other plugins' relation tabs show on it; `activity` names
-  a manifest `timelines` type for core's Activity tab.
+  slots, top to bottom:
+  - `Title`: the record's name, only its text (core sizes it), or its editor.
+  - `Subtitle`: one line under it: the status, changed in place, and whom the
+    record is for, as a `ContactLink`.
+  - `Actions`: the header bar's buttons and "more" menu.
+  - `Summary`: what matters now, above the fields. `RecordFacts` has two to four
+    key figures (total, paid, left to pay); `RecordNextStep` says what to do and
+    has the one or two buttons for it. Render nothing when there is nothing to say.
+  - `Detail`: the Detail tab. What the record is made of (its description, an
+    order's lines) first, then `PanelSection`s of fields.
+  - `tabs`: only for what needs the room of its own (a long table, an editor).
+    Anything shorter is a section of `Detail`.
+  - `New`: the draft.
+- `contacts`, given an id, gives the record's customers and companies as query
+  options, so other plugins' lists show on it; `activity` names a
+  manifest `timelines` type for core's Activity tab.
 - Every record type has an Activity tab, as customers do: declare the type in
   the manifest's `timelines`, set `activity`, and publish what happens to the
   record (created, changed fields, moved, assigned) as events with
@@ -86,32 +98,52 @@ gives it its fields, and `api/src/modules/filter.ts` applies them.
   payload, `entityType` (that `timelines` type) and `entityId` (the record's
   id). Core puts each on the record's Activity tab, styled by the manifest's
   `activityTypes`; `activities.create` is only for entries that are not
-  events. Notes come from core's tab itself. The panel opens on Detail; the record's own page opens on Activity, with
-  Detail beside it.
+  events. Notes come from core's tab itself. The panel opens on Detail; the record's own page
+  shows Detail beside the other tabs, Activity open unless `pageTab` names another.
 - Each slot gets `contentType` and `contentId` and reads the record itself; the
-  slots share one query (`ui/src/modules/channels/ChannelPanel.tsx`). The Detail
-  tab is `PanelSection`s of `PanelField` rows. Never an erxes-ui `Sheet`, a
-  header or tabs of the plugin's own, or a `?item=` param.
+  slots share one query (`ui/src/modules/channels/ChannelPanel.tsx`). Never an erxes-ui
+  `Sheet`, a header or tabs of the plugin's own, or a `?item=` param.
 - Open a record with `useOpenRecord().open({ contentType, contentId })` and a
-  draft with `openNew(contentType, defaults)`. `detailPath(id)` is a route of
+  draft with `openNew(contentType, defaults)`. `tab` opens the record on one of
+  its tabs, a `tabs` entry's `value`, `detail` or `activity`:
+  `open({ contentType: 'hr:employee', contentId, tab: 'leave' })` from a leave
+  list or a dashboard tile. A tab the record lacks opens its default, and
+  expanding the panel keeps the tab. `detailPath(id)` is a route of
   the plugin's that renders `<RecordPage contentType contentId />`
   (`ui/src/Frontline.tsx`): the expanded record.
-- A plugin whose records belong to customers or companies lists them on other
-  records with `CONFIG.relationTabs`: `{ name, title, icon, hosts?, component }`.
-  The component gets the host record and its `customerIds` and `companyIds`;
-  a record clicked there opens with `useOpenRecord().open` on top in the same
-  panel, and Back returns. It shows on core's customers and companies and on
-  plugin records that give `contacts`, never on the plugin's own records
-  unless `hosts` names them.
+- A plugin whose records belong to customers or companies lists them on those
+  customers' and companies' records with `CONFIG.relationTabs`:
+  `{ name, title, icon, hosts?, component }`. Core shows it as a tab after the
+  record's own; one list is one tab with a one-word title. The component
+  gets the host record and its `customerIds` and `companyIds`, and starts with
+  its "Add" button; a record clicked
+  there opens on top in the same panel, and Back returns. Another
+  plugin's record (an order, a task) shows the list only when `hosts` names its
+  type and the type gives `contacts`: name it only when a member working on that
+  record needs the list, never by default.
 
 ## Forms
 
 - A new record, and any form of a few fields, is the type's `New` in core's
   side panel, under core's "New item" header: `PanelFormLayout` with one
-  `PanelFormRow` per field (icon and label left, control right), then Cancel
-  and Save at the bottom. Nothing saves until Save; a field's error shows
-  under that field. Call `onCreated(id)` after Save, and the record takes the
-  draft's place.
+  `PanelFormRow` per field, then Cancel and Save at the bottom. Nothing saves
+  until Save; a field's error shows under that field. Call `onCreated(id)` after
+  Save, and the record takes the draft's place.
+- `PanelFormRow` has its label above the control, with no icon. Controls keep
+  erxes-ui's own size: no `size`, `text` or height classes. A placeholder shows an
+  example (`name@company.mn`) or nothing, never the label again. `htmlFor` (the
+  control's id) makes the label focus it and toggle a switch, and `hint` is a line
+  under the control. A switch stands at the end of its label's line by itself.
+- Rows of a long form group under `PanelSection nested`, whose `end` takes an "Add" button.
+- A saved record edited as a whole form passes `focusFirst={false}`, so it opens to be read, and
+  `readOnly` for a member who may only look.
+- What must be filled in comes first. Two short fields that belong together (a
+  start and an end, a price and its currency) share a row in `PanelFormColumns`.
+  More than about eight fields: the optional ones go in `PanelFormMore`, folded
+  behind "More details".
+- An action that asks something first (take a payment, reschedule, cancel with a
+  reason) asks in the record: a `RecordActionForm` takes the `RecordNextStep`'s place
+  in `Summary`, with its button saying what it does ("Take ₮240,000").
 - A form gets its own page only when it has several sections or a live
   preview (a product editor, a page builder). That page is laid out like a
   settings page (below), not with the side panel's rows: cards with a title
@@ -150,34 +182,50 @@ page looks like core's Settings › Profile (`apps/web/src/modules/settings/prof
 
 ## Record detail
 
-- Clicking a row's name opens the record in core's side panel. Its title is
-  the record's name; the panel shows its fields as the same rows (icon and
-  label left, value right), grouped under `PanelSection` headings.
-- Values edit in place where core's do: `PanelField` with erxes-ui's
+- A row's name is erxes-ui's `RecordLink`: a click opens the record in core's side
+  panel, and Ctrl, ⌘ or middle click its own page in a new tab.
+- Fields are `PanelField` rows (icon and label left, value right), grouped under
+  `PanelSection` headings; a section's count or "add" button goes in its `end`.
+- A field with nothing in it gets `empty`: it waits behind the section's "Show 3
+  empty fields", so the record leads with what it holds. Leave it off a field
+  that must be seen, such as a customer still to be picked.
+- Values edit in place where core's do: `TextField variant="field"` for text,
   `RecordTableInlineCell` (click, Enter saves, Escape cancels) or
-  `SelectMember.InlineCell`. Related lists (lines, activity, history) go below
-  the fields or in the panel's tabs.
+  `SelectMember.InlineCell`. No Save button in a record's Detail.
+- A rich-text description is `PanelDescriptionField`, first in `Detail`: it
+  folds itself to about four lines. An order's lines come before the fields too.
 - The expand button opens the record's own page, `detailPath(id)`: the same
-  panel at full size, Detail beside the other tabs.
+  record in two columns, Detail beside the other tabs.
+  Draw a slot once for both; `usePanelExpanded` is for the rare difference.
 
 ## Related records
 
 - A customer or company on a record (a deal's customer, an order's buyer) is
   always erxes-ui's `ContactLink`, given `contacts={contactQueries}` from
   `@erxes/core-contract/client`: its name, and a click opens it in core's side
-  panel beside the page. Never its id, a name copied into the plugin's table,
-  or a link to a URL. `useOpenRecord()` opens one from your own control.
-- A plugin's records of a customer or company are a relation tab on its panel
-  (`relationTabs`, above). `recordSections` still draws a section in the
-  customer's Detail tab, for a summary that belongs beside its fields.
+  panel beside the page. Never its id, a name copied into the plugin's table as
+  plain text, or a link to a URL. Any other record's name is a `RecordChip`, or a
+  `RecordLink` around your own text. `useOpenRecord()` opens one from your own control.
+- A team member on a record is `MemberLink`, given `members={memberQueries}`: a
+  click shows who they are, with Message and Open profile.
+- Every name on a page or panel is one click from its record: no plain-text
+  customer, company, member, order or booking.
+- In the record's panel the field is erxes-ui's `ContactRelationInput` in a
+  `PanelField cell={false}`, given `contacts={contactQueries}` and
+  `contactSearch={contactSearchQueries}`: the chip, then a small "Add customer"
+  button, sized like core's. `multiple={false}` when the record keeps one.
+- A plugin's records of a customer or company are a tab on that record
+  (`relationTabs`, above). `recordSections` draws a section in the customer's
+  Detail, for a summary that belongs beside its fields, never for a list.
 
 ## Look
 
 - erxes-ui components and tokens only: no raw colours, inline styles or
-  hand-made buttons, badges or inputs. Text in rows is `text-xs`, labels
-  `font-medium text-accent-foreground`, as core's panel has them.
+  hand-made buttons, badges or inputs. Text in a record is `text-sm`; `text-xs`
+  is for a second line under a name. The panel and its sections bring their own
+  padding (`px-4`), so a slot adds none.
 - Icons are `@tabler/icons-react`, one per field, the same icon for a field
-  everywhere it shows (column header, filter menu, form row).
+  everywhere it shows (column header, filter menu, `PanelField`). Form rows have none.
 - Text through `t(key, 'English default')`.
 
 ## Before calling it done

@@ -44,7 +44,7 @@ export const FormSheet = ({
           </Sheet.Content>
           <Sheet.Footer className="flex items-center justify-end">
             {error && (
-              <p role="alert" className="mr-auto text-xs text-destructive-text">
+              <p role="alert" className="mr-auto text-sm text-destructive-text">
                 {error.message}
               </p>
             )}

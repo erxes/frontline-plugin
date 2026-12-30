@@ -71,7 +71,7 @@ test('calls from a phone line show in the call history as they happen, and open 
   )('tags/create', { type: 'conversation', name: tag }, Id);
   await page.goto(HISTORY);
   await rowOf(answered)
-    .getByRole('button', { name: new RegExp(answered) })
+    .getByRole('link', { name: new RegExp(answered) })
     .first()
     .click();
 
@@ -92,7 +92,7 @@ test('calls from a phone line show in the call history as they happen, and open 
   await expect(rowOf(answered)).toBeVisible();
   await expect(rowOf(missed)).toHaveCount(0);
   await rowOf(answered)
-    .getByRole('button', { name: new RegExp(answered) })
+    .getByRole('link', { name: new RegExp(answered) })
     .first()
     .click();
 
@@ -109,7 +109,7 @@ test('calls from a phone line show in the call history as they happen, and open 
   await expect(callCard).toContainText('Answered');
   await expect(callCard).toContainText('No recording');
   await expect(callCard.getByRole('button', { name: /Call back/ })).toBeVisible();
-  await callCard.getByRole('button', { name: 'Open the call' }).click();
+  await callCard.getByRole('link', { name: 'Open the call' }).click();
   await expect(recordPanel(page)).toContainText('Answered');
   await expect(recordPanel(page)).toContainText('No recording');
 
@@ -123,7 +123,7 @@ test('calls from a phone line show in the call history as they happen, and open 
   await expect(conversationPanel.getByRole('heading', { name: 'Call', exact: true })).toBeVisible();
   await expect(conversationPanel).toContainText('Answered');
   await expect(conversationPanel).toContainText('No recording');
-  await conversationPanel.getByRole('button', { name: 'Open the call' }).click();
+  await conversationPanel.getByRole('link', { name: 'Open the call' }).click();
   await expect(recordPanel(page)).toContainText('Incoming');
 });
 

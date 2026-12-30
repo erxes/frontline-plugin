@@ -13,7 +13,6 @@ import {
   IconUser,
 } from '@tabler/icons-react';
 import {
-  Button,
   IconComponent,
   ListFilter,
   RecordTable,
@@ -23,9 +22,10 @@ import {
   useListFilterParams,
   useOpenRecord,
   ViewBar,
+  RecordLink,
 } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
-import { MemberLine } from '~/shared/Person.tsx';
+import { MemberChip } from '~/shared/Person.tsx';
 import { Link, useNavigate } from 'react-router-dom';
 import { KB_CATEGORY_TYPE } from '~/plugin.ts';
 import { ListEmpty, ListError } from '~/shared/List.tsx';
@@ -83,24 +83,16 @@ const MoreCell = ({ category }: { category: CategoryRow }) => {
   );
 };
 
-/** The title under its parent, indented by depth, opening the category in core's side panel. */
-const TitleCell = ({ category }: { category: CategoryRow }) => {
-  const { open } = useOpenRecord();
-
-  return (
-    <RecordTableInlineCell>
-      <Indent depth={category.depth} />
-      <Button
-        variant="ghost"
-        className="min-w-0 flex-1 justify-start"
-        onClick={() => open({ contentType: KB_CATEGORY_TYPE, contentId: category.id })}
-      >
-        <IconComponent name={categoryIcon(category.icon)} className="size-4 shrink-0" />
-        <span className="truncate">{category.title}</span>
-      </Button>
-    </RecordTableInlineCell>
-  );
-};
+/** The title under its parent, indented by depth, a link to the category. */
+const TitleCell = ({ category }: { category: CategoryRow }) => (
+  <RecordTableInlineCell>
+    <Indent depth={category.depth} />
+    <IconComponent name={categoryIcon(category.icon)} className="size-4 shrink-0" />
+    <RecordLink record={{ contentType: KB_CATEGORY_TYPE, contentId: category.id }}>
+      <span className="block truncate font-medium">{category.title}</span>
+    </RecordLink>
+  </RecordTableInlineCell>
+);
 
 const useColumns = (): RecordTableColumnDef<CategoryRow>[] => {
   const { t } = useTranslation('frontline');
@@ -159,7 +151,7 @@ const useColumns = (): RecordTableColumnDef<CategoryRow>[] => {
       ),
       cell: ({ row }) => (
         <RecordTableInlineCell>
-          <MemberLine id={row.original.createdBy} />
+          <MemberChip id={row.original.createdBy} />
         </RecordTableInlineCell>
       ),
       size: 180,

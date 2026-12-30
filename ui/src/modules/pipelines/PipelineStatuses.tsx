@@ -11,6 +11,7 @@ import { WithPipeline } from './PipelinePanel.tsx';
 import { type Pipeline, type Status, useStages, useStatuses } from './queries.ts';
 import { StageIcon } from './StageIcon.tsx';
 import { AddStatus, StatusRow, useDeleteStatuses } from './StatusRow.tsx';
+import { PanelError } from '~/shared/Panel.tsx';
 
 /**
  * Puts a stage's statuses in their new order at once, then saves it in one
@@ -114,7 +115,7 @@ const Statuses = ({ pipeline, statuses }: { pipeline: Pipeline; statuses: Status
 const StatusesOf = ({ pipeline }: { pipeline: Pipeline }) => {
   const { data, error } = useStatuses(pipeline.id);
 
-  if (error) return <p className="p-3 text-xs text-destructive-text">{error.message}</p>;
+  if (error) return <PanelError>{error.message}</PanelError>;
 
   if (!data) return <Spinner area="lg" />;
 

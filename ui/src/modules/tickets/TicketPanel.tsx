@@ -1,41 +1,41 @@
+import { contactQueries } from '@erxes/core-contract/client';
 import {
-  IconAlertSquareRounded,
   IconCalendarCheck,
   IconCalendarClock,
-  IconCalendarPlus,
-  IconCalendarUp,
   IconCircles,
   IconForms,
   IconGitBranch,
-  IconHash,
-  IconLetterCase,
   IconMessage,
-  IconProgressCheck,
-  IconUserCircle,
-  IconWorld,
+  IconRestore,
 } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import {
-  PanelField,
+  Badge,
+  Button,
+  ContactLink,
   PanelSection,
+  RecordFacts,
+  RecordLink,
+  RecordNextStep,
   Skeleton,
   Spinner,
-  Switch,
-  TextField,
+  type TRecordFact,
   type TRecordSlotProps,
   useFormat,
-  useOpenRecord,
 } from 'erxes-ui';
 import type { ReactNode } from 'react';
-import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { useChannel } from '@/channels/useChannels.ts';
+import { Link } from 'react-router-dom';
 import { orpc } from '~/orpc.ts';
-import { conversationPath, FORM_SUBMISSION_TYPE } from '~/plugin.ts';
-import { PrioritySelect, StatusSelect, TicketMenu } from './TicketCells.tsx';
-import { TicketContent, TicketPlan, TicketSla } from './TicketFields.tsx';
+import { conversationPath, FORM_SUBMISSION_TYPE, PIPELINE_TYPE } from '~/plugin.ts';
+import { ChannelLink } from '~/shared/ChannelSelect.tsx';
+import { InfoRow, PanelError, RecordMeta, TitleField } from '~/shared/Panel.tsx';
+import { RecordRow, RecordRows } from '~/shared/RecordRows.tsx';
+import { useSlaClock } from './SlaBadge.tsx';
+import { StatusSelect, TicketMenu } from './TicketCells.tsx';
+import { TicketDescription, TicketFiles, TicketSla, TicketWork } from './TicketFields.tsx';
+import { TicketContacts, TicketLabels } from './TicketLinks.tsx';
 import { TicketPropertyBadges } from './TicketProperties.tsx';
-import { TicketContacts, TicketLabels, TicketPeople } from './TicketLinks.tsx';
 import {
   type Ticket,
   useChoices,
@@ -43,8 +43,6 @@ import {
   useTicket,
   useTicketRowActions,
 } from './queries.ts';
-import { InfoRow } from '~/shared/Panel.tsx';
-import { MemberChip } from '~/shared/Person.tsx';
 
 /** A slot's ticket: a spinner while it loads, the refusal when the API gives one. */
 const WithTicket = ({ id, children }: { id: string; children: (ticket: Ticket) => ReactNode }) => {
@@ -52,24 +50,115 @@ const WithTicket = ({ id, children }: { id: string; children: (ticket: Ticket) =
 
   if (ticket.isPending) return <Spinner area="lg" />;
 
-  if (ticket.isError) {
-    return (
-      <p role="alert" className="p-3 text-xs text-destructive-text">
-        {ticket.error.message}
-      </p>
-    );
-  }
+  if (ticket.isError) return <PanelError>{ticket.error.message}</PanelError>;
 
   return children(ticket.data);
 };
 
-/** The panel header's title: the ticket's number and name. */
+/** The ticket's name, renamed in place. */
 export const TicketTitle = ({ contentId }: TRecordSlotProps) => {
   const ticket = useTicket(contentId);
+  const edit = useEditTicket(contentId);
 
-  if (ticket.isPending) return <Skeleton className="h-4 w-32" />;
+  if (ticket.isPending) return <Skeleton className="h-5 w-40" />;
 
-  return <span className="truncate">{ticket.data ? ticket.data.name : ticket.error?.message}</span>;
+  if (ticket.isError) return ticket.error.message;
+
+  return (
+    <TitleField
+      scope={`frontline-ticket.${contentId}.name`}
+      value={ticket.data.name}
+      canEdit={ticket.data.canEdit}
+      onSave={(name) => edit({ name })}
+    />
+  );
+};
+
+/** Under the name: its number, its status to change, and whom it is for, one click away. */
+export const TicketSubtitle = ({ contentId }: TRecordSlotProps) => {
+  const { t } = useTranslation('frontline');
+  const { data: ticket } = useTicket(contentId);
+  const edit = useEditTicket(contentId);
+
+  if (!ticket) return null;
+
+  return (
+    <>
+      {ticket.number && <span className="text-muted-foreground tabular-nums">{ticket.number}</span>}
+      <StatusSelect
+        fit
+        pipelineId={ticket.pipelineId}
+        value={ticket.statusId}
+        onChange={(statusId) => edit({ statusId })}
+        label={t('status', 'Status')}
+        disabled={!ticket.canMove}
+      />
+      {ticket.state === 'archived' && (
+        <Badge variant="secondary">{t('archived', 'Archived')}</Badge>
+      )}
+      {ticket.customerId && (
+        <ContactLink
+          contentType="core:customer"
+          contentId={ticket.customerId}
+          contacts={contactQueries}
+        />
+      )}
+      {ticket.companyId && (
+        <ContactLink
+          contentType="core:company"
+          contentId={ticket.companyId}
+          contacts={contactQueries}
+        />
+      )}
+    </>
+  );
+};
+
+/** How an SLA clock's badge colours read as a fact's. */
+const TONES = {
+  muted: 'default',
+  destructive: 'destructive',
+  success: 'success',
+  warning: 'warning',
+} as const;
+
+/** The pipeline's SLA clocks on the ticket: how long is left, or how each ended. */
+const SlaFacts = ({ ticket }: { ticket: Ticket }) => {
+  const { t } = useTranslation('frontline');
+  const response = useSlaClock(ticket.firstResponseSla, ticket.firstResponseDueAt);
+  const resolution = useSlaClock(ticket.resolutionSla, ticket.resolutionDueAt);
+
+  const facts = [
+    { label: t('first-response', 'First response'), clock: response },
+    { label: t('resolution', 'Resolution'), clock: resolution },
+  ].flatMap(({ label, clock }): TRecordFact[] =>
+    clock ? [{ label, value: clock.text, tone: TONES[clock.variant] }] : [],
+  );
+
+  return facts.length > 0 ? <RecordFacts facts={facts} /> : null;
+};
+
+/** What leads the ticket: its SLA clocks and, while it is archived, the way back. */
+export const TicketSummary = ({ contentId }: TRecordSlotProps) => {
+  const { t } = useTranslation('frontline');
+  const { data: ticket } = useTicket(contentId);
+  const edit = useEditTicket(contentId);
+
+  if (!ticket) return null;
+
+  return (
+    <>
+      <SlaFacts ticket={ticket} />
+      {ticket.state === 'archived' && ticket.canEdit && (
+        <RecordNextStep text={t('ticket-archived-note', 'It is out of the list and the board')}>
+          <Button size="lg" variant="outline" onClick={() => edit({ state: 'active' })}>
+            <IconRestore />
+            {t('unarchive', 'Unarchive')}
+          </Button>
+        </RecordNextStep>
+      )}
+    </>
+  );
 };
 
 /** The header's menu, a row's (`useTicketActions`). */
@@ -87,33 +176,38 @@ export const TicketActions = ({ contentId }: TRecordSlotProps) => {
 const TicketRecord = ({ ticket }: { ticket: Ticket }) => {
   const { t } = useTranslation('frontline');
   const format = useFormat();
-  const channel = useChannel(ticket.channelId);
   const pipeline = useChoices().pipelines.find((row) => row.id === ticket.pipelineId);
 
   return (
-    <PanelSection title={t('record', 'Record')}>
+    <RecordMeta
+      createdBy={ticket.createdBy}
+      createdAt={ticket.createdAt}
+      updatedAt={ticket.updatedAt}
+    >
       <InfoRow icon={IconCircles} label={t('channel', 'Channel')}>
-        {channel.data?.name}
+        <ChannelLink id={ticket.channelId} />
       </InfoRow>
-      <InfoRow icon={IconGitBranch} label={t('pipeline', 'Pipeline')}>
-        {pipeline?.name}
-      </InfoRow>
+      {pipeline && (
+        <InfoRow icon={IconGitBranch} label={t('pipeline', 'Pipeline')}>
+          <RecordLink
+            look="chip"
+            record={{ contentType: PIPELINE_TYPE, contentId: pipeline.id }}
+            title={pipeline.name}
+          >
+            <span className="truncate">{pipeline.name}</span>
+          </RecordLink>
+        </InfoRow>
+      )}
       {ticket.conversationId && (
         <InfoRow icon={IconMessage} label={t('conversation', 'Conversation')}>
-          <Link to={conversationPath(ticket.conversationId)} className="truncate hover:underline">
-            {t('open-in-inbox', 'Open in the inbox')}
+          <Link
+            to={conversationPath(ticket.conversationId)}
+            className="truncate underline underline-offset-2"
+          >
+            {t('open-in-inbox', 'Open in inbox')}
           </Link>
         </InfoRow>
       )}
-      <InfoRow icon={IconUserCircle} label={t('created-by', 'Created by')}>
-        <MemberChip id={ticket.createdBy} />
-      </InfoRow>
-      <InfoRow icon={IconCalendarPlus} label={t('created-at', 'Created at')}>
-        {format.dateTime(ticket.createdAt)}
-      </InfoRow>
-      <InfoRow icon={IconCalendarUp} label={t('updated-at', 'Updated at')}>
-        {format.dateTime(ticket.updatedAt)}
-      </InfoRow>
       <InfoRow icon={IconCalendarClock} label={t('status-changed-at', 'Status changed')}>
         {format.dateTime(ticket.statusChangedAt)}
       </InfoRow>
@@ -122,81 +216,17 @@ const TicketRecord = ({ ticket }: { ticket: Ticket }) => {
           {format.dateTime(ticket.resolvedAt)}
         </InfoRow>
       )}
-    </PanelSection>
+    </RecordMeta>
   );
 };
 
 /**
- * The ticket's own fields, edited in place by its channel's members. In a pipeline that shows its
- * tickets publicly, a switch shows this one, as a customer's waits for.
- */
-const TicketFields = ({ ticket }: { ticket: Ticket }) => {
-  const { t } = useTranslation('frontline');
-  const edit = useEditTicket(ticket.id);
-  const scope = `frontline-ticket.${ticket.id}`;
-  const pipeline = useChoices().pipelines.find((row) => row.id === ticket.pipelineId);
-
-  return (
-    <PanelSection title={t('ticket', 'Ticket')}>
-      <PanelField icon={IconLetterCase} label={t('name', 'Name')}>
-        <TextField
-          scope={`${scope}.name`}
-          value={ticket.name}
-          placeholder={t('name', 'Name')}
-          onSave={(name) => {
-            const next = name.trim();
-
-            if (next && next !== ticket.name) edit({ name: next });
-          }}
-        />
-      </PanelField>
-      {ticket.number && (
-        <InfoRow icon={IconHash} label={t('number', 'Number')}>
-          {ticket.number}
-        </InfoRow>
-      )}
-      <PanelField icon={IconProgressCheck} label={t('status', 'Status')}>
-        <StatusSelect
-          pipelineId={ticket.pipelineId}
-          value={ticket.statusId}
-          onChange={(statusId) => edit({ statusId })}
-          label={t('status', 'Status')}
-          variant="field"
-          disabled={!ticket.canMove}
-        />
-      </PanelField>
-      <PanelField icon={IconAlertSquareRounded} label={t('priority', 'Priority')}>
-        <PrioritySelect
-          disabled={!ticket.canEdit}
-          value={ticket.priority}
-          onChange={(priority) => edit({ priority })}
-          label={t('priority', 'Priority')}
-          variant="field"
-        />
-      </PanelField>
-      {pipeline?.publicTickets && (
-        <PanelField icon={IconWorld} label={t('ticket-public', 'Show publicly')}>
-          <Switch
-            aria-label={t('ticket-public', 'Show publicly')}
-            checked={ticket.isPublic}
-            disabled={!ticket.canEdit}
-            onCheckedChange={(isPublic) => edit({ isPublic })}
-            className="mx-2"
-          />
-        </PanelField>
-      )}
-    </PanelSection>
-  );
-};
-
-/**
- * The answers customers sent about the ticket through a form link, newest first, each opening its
- * submission on top of the ticket; nothing when there are none.
+ * The answers customers sent about the ticket through a form link, newest first, each a link to
+ * its submission; nothing when there are none.
  */
 const TicketResponses = ({ ticketId }: { ticketId: string }) => {
   const { t } = useTranslation('frontline');
   const format = useFormat();
-  const { open } = useOpenRecord();
 
   const { data: responses = [] } = useQuery(
     orpc.tickets.responses.queryOptions({ input: { id: ticketId } }),
@@ -206,45 +236,40 @@ const TicketResponses = ({ ticketId }: { ticketId: string }) => {
 
   return (
     <PanelSection title={t('ticket-form-responses', 'Responses')}>
-      {responses.map((response) => (
-        <button
-          key={response.id}
-          type="button"
-          className="flex h-8 w-full items-center justify-between gap-2 rounded px-2 text-xs hover:bg-accent"
-          onClick={() => open({ contentType: FORM_SUBMISSION_TYPE, contentId: response.id })}
-        >
-          <span className="flex min-w-0 items-center gap-2">
-            <IconForms className="size-4 shrink-0 text-muted-foreground" />
-            <span className="truncate">{response.formName}</span>
-          </span>
-          <span className="shrink-0 text-muted-foreground">
-            {format.dateTime(response.createdAt)}
-          </span>
-        </button>
-      ))}
+      <RecordRows empty={false}>
+        {responses.map((response) => (
+          <RecordRow
+            key={response.id}
+            record={{ contentType: FORM_SUBMISSION_TYPE, contentId: response.id }}
+            icon={<IconForms />}
+            name={response.formName}
+            details={format.dateTime(response.createdAt)}
+          />
+        ))}
+      </RecordRows>
     </PanelSection>
   );
 };
 
 /**
- * The Detail tab: the ticket's fields, people, contacts, labels and properties, its plan, its SLA,
- * its description and files, each saved as it changes, the answers sent about it, then where it's
- * filed. Core's Activity tab beside it shows what changed (`activity` in config).
+ * The Detail tab: the description and files, then who works on it and when, its contacts, SLA and
+ * labels, each saved as it changes, the answers sent about it, then where it's filed. Members the
+ * ticket's status keeps from editing it read them. Core's Activity tab shows what changed
+ * (`activity` in config).
  */
 export const TicketDetail = ({ contentId }: TRecordSlotProps) => (
   <WithTicket id={contentId}>
     {(ticket) => (
       <>
-        <TicketFields ticket={ticket} />
-        <TicketContent ticket={ticket} />
-        <div className="px-3 empty:hidden">
+        <TicketDescription ticket={ticket} />
+        <div className="border-b px-4 py-3 empty:hidden">
           <TicketPropertyBadges ticket={ticket} />
         </div>
-        <TicketSla ticket={ticket} />
-        <TicketPeople ticket={ticket} />
+        <TicketWork ticket={ticket} />
         <TicketContacts ticket={ticket} />
+        <TicketFiles ticket={ticket} />
+        <TicketSla ticket={ticket} />
         <TicketLabels ticket={ticket} />
-        <TicketPlan ticket={ticket} />
         <TicketResponses ticketId={ticket.id} />
         <TicketRecord ticket={ticket} />
       </>

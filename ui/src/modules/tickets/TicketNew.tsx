@@ -1,20 +1,9 @@
-import {
-  IconAlertSquareRounded,
-  IconBuildingStore,
-  IconSitemap,
-  IconEye,
-  IconCalendarBolt,
-  IconCalendarX,
-  IconGitBranch,
-  IconProgressCheck,
-  IconTag,
-  IconUser,
-  IconUserCircle,
-} from '@tabler/icons-react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
-  DatePicker,
+  DateField,
+  PanelFormColumns,
   PanelFormLayout,
+  PanelFormMore,
   PanelFormRow,
   Select,
   type TRecordDraftProps,
@@ -24,11 +13,15 @@ import { type SubmitEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { channelsQuery } from '~/shared/reference.ts';
 import { orpc } from '~/orpc.ts';
+import { fromIsoDay, isoDayOf } from '~/shared/days.ts';
 import { useDiscard } from '~/shared/drafts.ts';
-import { MemberSelect, MembersField } from '~/shared/MemberPicker.tsx';
+import { MemberSelect } from '~/shared/MemberPicker.tsx';
+import { MembersField } from '~/shared/MembersField.tsx';
+import { PanelError } from '~/shared/Panel.tsx';
 import { TagsField } from '~/shared/Pickers.tsx';
+import { TextRow } from '~/shared/TextRow.tsx';
 import { PrioritySelect, StatusSelect } from './TicketCells.tsx';
-import { DraftContent, dayOf } from './TicketFields.tsx';
+import { DraftDescription, DraftFiles } from './TicketFields.tsx';
 import { ContactField, TeamField, ticketTags } from './TicketLinks.tsx';
 import { PropertyRows } from './TicketProperties.tsx';
 import { useChoices, useTicketChange } from './queries.ts';
@@ -103,11 +96,11 @@ const FilingRows = ({
         : undefined;
 
   return (
-    <>
-      <PanelFormRow label={t('pipeline', 'Pipeline')} icon={IconGitBranch} required error={error}>
+    <PanelFormColumns>
+      <PanelFormRow label={t('pipeline', 'Pipeline')} required error={error}>
         <PipelineSelect value={pipelineId} onChange={onPipeline} />
       </PanelFormRow>
-      <PanelFormRow label={t('status', 'Status')} icon={IconProgressCheck}>
+      <PanelFormRow label={t('status', 'Status')}>
         <StatusSelect
           pipelineId={pipelineId}
           value={statusId}
@@ -115,124 +108,123 @@ const FilingRows = ({
           label={t('status-first-when-empty', 'The first status')}
         />
       </PanelFormRow>
-    </>
+    </PanelFormColumns>
   );
 };
 
-/** What a new ticket is planned with, beside its filing and name. */
-type Plan = Pick<TicketDraft, 'priority' | 'assigneeId' | 'startDate' | 'targetDate'>;
+type DraftRows = {
+  fields: ReturnType<typeof useTicketForm>['fields'];
+  save: (patch: Partial<TicketDraft>) => void;
+};
 
-/** The draft's priority, assignee and dates; each change patches `plan`. */
-const PlanRows = ({ plan, onChange }: { plan: Plan; onChange: (patch: Partial<Plan>) => void }) => {
+/** The draft's priority and assignee. */
+const WorkRows = ({ fields, save }: DraftRows) => {
   const { t } = useTranslation('frontline');
 
   return (
-    <>
-      <PanelFormRow label={t('priority', 'Priority')} icon={IconAlertSquareRounded}>
+    <PanelFormColumns>
+      <PanelFormRow label={t('priority', 'Priority')}>
         <PrioritySelect
-          value={plan.priority}
-          onChange={(priority) => onChange({ priority })}
+          value={fields.priority}
+          onChange={(priority) => save({ priority })}
           label={t('priority', 'Priority')}
         />
       </PanelFormRow>
-      <PanelFormRow label={t('assignee', 'Assignee')} icon={IconUser}>
+      <PanelFormRow label={t('assignee', 'Assignee')}>
         <MemberSelect
-          value={plan.assigneeId}
-          onValueChange={(assigneeId) => onChange({ assigneeId })}
+          value={fields.assigneeId}
+          onValueChange={(assigneeId) => save({ assigneeId })}
           noneLabel={t('no-assignee', 'No assignee')}
           placeholder={t('no-assignee', 'No assignee')}
         />
       </PanelFormRow>
-      <PanelFormRow label={t('start-date', 'Start date')} icon={IconCalendarBolt}>
-        <DatePicker
-          value={plan.startDate ?? undefined}
-          onChange={(day) => onChange({ startDate: dayOf(day) })}
-          maxDate={plan.targetDate ?? undefined}
-          placeholder={t('start-date', 'Start date')}
-          clearable
-        />
-      </PanelFormRow>
-      <PanelFormRow label={t('target-date', 'Target date')} icon={IconCalendarX}>
-        <DatePicker
-          value={plan.targetDate ?? undefined}
-          onChange={(day) => onChange({ targetDate: dayOf(day) })}
-          minDate={plan.startDate ?? undefined}
-          placeholder={t('target-date', 'Target date')}
-          clearable
-        />
-      </PanelFormRow>
-    </>
+    </PanelFormColumns>
   );
 };
 
-/** A new ticket's tags and the properties its pipeline shows. */
-type Labels = Pick<
-  TicketDraft,
-  'tagIds' | 'propertiesData' | 'branchId' | 'departmentId' | 'subscribedUserIds'
->;
+/** The draft's start and target days. */
+const PlanRows = ({ fields, save }: DraftRows) => {
+  const { t } = useTranslation('frontline');
+  const start = isoDayOf(fields.startDate);
+  const target = isoDayOf(fields.targetDate);
 
-const LabelRows = ({
-  pipelineId,
-  labels,
-  onChange,
-}: {
-  pipelineId: string;
-  labels: Labels;
-  onChange: (patch: Partial<Labels>) => void;
-}) => {
+  return (
+    <PanelFormColumns>
+      <PanelFormRow label={t('start-date', 'Start date')}>
+        <DateField
+          value={start}
+          max={target ?? undefined}
+          onSave={(day) => save({ startDate: fromIsoDay(day) })}
+          placeholder={t('set-date', 'Set a date')}
+        />
+      </PanelFormRow>
+      <PanelFormRow label={t('target-date', 'Target date')}>
+        <DateField
+          value={target}
+          min={start ?? undefined}
+          onSave={(day) => save({ targetDate: fromIsoDay(day) })}
+          placeholder={t('set-date', 'Set a date')}
+        />
+      </PanelFormRow>
+    </PanelFormColumns>
+  );
+};
+
+/** The draft's tags, branch, department and followers. */
+const LabelRows = ({ fields, save }: DraftRows) => {
   const { t } = useTranslation('frontline');
 
   return (
     <>
-      <PanelFormRow label={t('tags', 'Tags')} icon={IconTag}>
+      <PanelFormRow label={t('tags', 'Tags')}>
         <TagsField
           tags={ticketTags}
-          value={labels.tagIds}
-          onChange={(tagIds) => onChange({ tagIds })}
+          value={fields.tagIds}
+          onChange={(tagIds) => save({ tagIds })}
         />
       </PanelFormRow>
-      <PanelFormRow label={t('branch', 'Branch')} icon={IconBuildingStore}>
-        <TeamField
-          kind="branch"
-          label={t('branch', 'Branch')}
-          value={labels.branchId}
-          onChange={(branchId) => onChange({ branchId })}
-        />
-      </PanelFormRow>
-      <PanelFormRow label={t('department', 'Department')} icon={IconSitemap}>
-        <TeamField
-          kind="department"
-          label={t('department', 'Department')}
-          value={labels.departmentId}
-          onChange={(departmentId) => onChange({ departmentId })}
-        />
-      </PanelFormRow>
-      <PanelFormRow label={t('followers', 'Followers')} icon={IconEye}>
+      <PanelFormColumns>
+        <PanelFormRow label={t('branch', 'Branch')}>
+          <TeamField
+            kind="branch"
+            label={t('branch', 'Branch')}
+            value={fields.branchId}
+            onChange={(branchId) => save({ branchId })}
+          />
+        </PanelFormRow>
+        <PanelFormRow label={t('department', 'Department')}>
+          <TeamField
+            kind="department"
+            label={t('department', 'Department')}
+            value={fields.departmentId}
+            onChange={(departmentId) => save({ departmentId })}
+          />
+        </PanelFormRow>
+      </PanelFormColumns>
+      <PanelFormRow label={t('followers', 'Followers')}>
         <MembersField
           label={t('followers', 'Followers')}
-          value={labels.subscribedUserIds}
-          onValueChange={(subscribedUserIds) => onChange({ subscribedUserIds })}
+          value={fields.subscribedUserIds}
+          onValueChange={(subscribedUserIds) => save({ subscribedUserIds })}
         />
       </PanelFormRow>
-      <PropertyRows
-        pipelineId={pipelineId}
-        values={labels.propertiesData}
-        onChange={(propertiesData) => onChange({ propertiesData })}
-      />
     </>
   );
 };
 
-/** Keep the draft until creation succeeds or the member discards it. */
+/**
+ * A new ticket in core's side panel: its name, pipeline, description, customer and who takes it,
+ * the fields its pipeline asks for, then the rest folded. The draft stays until creation succeeds
+ * or the member discards it.
+ */
 export const TicketNew = ({ defaults, onCreated, onCancel }: TRecordDraftProps) => {
   const { t } = useTranslation('frontline');
 
   const { draft, remember, starts, pipelineId, statusId, fields, save, pickPipeline } =
     useTicketForm(defaults);
 
-  const rest = fields;
   const discard = useDiscard(written(draft.value), draft.clear, onCancel);
-  const [missing, setMissing] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
   const { onSuccess } = useTicketChange();
 
   const create = useMutation(
@@ -249,14 +241,13 @@ export const TicketNew = ({ defaults, onCreated, onCancel }: TRecordDraftProps) 
   // onSubmit rather than a form action, which would clear the fields when the API refuses them.
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
-    setMissing(!pipelineId);
-    const missingField = event.currentTarget.querySelector('[data-required-empty]');
+    setSubmitted(true);
 
-    if (missingField && pipelineId) {
-      const group = missingField.closest('details');
+    // A field the pipeline requires, left empty: it says so, and takes focus.
+    const emptyField = event.currentTarget.querySelector('[data-required-empty]');
 
-      if (group) group.open = true;
-      missingField.querySelector<HTMLElement>('button, input, [tabindex]')?.focus();
+    if (emptyField && pipelineId) {
+      emptyField.querySelector<HTMLElement>('button, input, textarea, [tabindex]')?.focus();
 
       return;
     }
@@ -276,30 +267,35 @@ export const TicketNew = ({ defaults, onCreated, onCancel }: TRecordDraftProps) 
         saving={create.isPending}
         saveLabel={t('create-ticket', 'Create ticket')}
       >
-        <DraftContent fields={fields} save={save} />
+        <TextRow label={t('name', 'Name')} name="name" defaultValue={fields.name} required />
         <FilingRows
           pipelineId={pipelineId}
           statusId={statusId}
-          missing={missing}
+          missing={submitted}
           onPipeline={pickPipeline}
           onStatus={(next) => save({ statusId: next })}
         />
-        <PanelFormRow label={t('customer', 'Customer')} icon={IconUserCircle}>
+        <DraftDescription fields={fields} save={save} />
+        <PanelFormRow label={t('customer', 'Customer')}>
           <ContactField
-            contentType="core:customer"
-            label={t('customer', 'Customer')}
-            value={rest.customerId}
+            kind="customer"
+            value={fields.customerId}
             onChange={(customerId) => save({ customerId })}
           />
         </PanelFormRow>
-        <PlanRows plan={rest} onChange={save} />
-        <LabelRows pipelineId={pipelineId} labels={rest} onChange={save} />
-
-        {create.error && (
-          <p role="alert" className="text-xs text-destructive-text">
-            {create.error.message}
-          </p>
-        )}
+        <WorkRows fields={fields} save={save} />
+        <PropertyRows
+          pipelineId={pipelineId}
+          values={fields.propertiesData}
+          submitted={submitted}
+          onChange={(propertiesData) => save({ propertiesData })}
+        />
+        <PanelFormMore>
+          <PlanRows fields={fields} save={save} />
+          <DraftFiles fields={fields} save={save} />
+          <LabelRows fields={fields} save={save} />
+        </PanelFormMore>
+        {create.error && <PanelError bare>{create.error.message}</PanelError>}
       </PanelFormLayout>
     </form>
   );

@@ -1,4 +1,3 @@
-import { IconBrandFacebook, IconHandClick, IconLetterCase } from '@tabler/icons-react';
 import { useMutation } from '@tanstack/react-query';
 import { PanelFormLayout, PanelFormRow, Select, type TRecordDraftProps, textOf } from 'erxes-ui';
 import { type SubmitEvent, useState } from 'react';
@@ -7,6 +6,7 @@ import { orpc } from '~/orpc.ts';
 import { TextRow } from '~/shared/TextRow.tsx';
 import { useIntegrationChange } from '@/inbox/queries.ts';
 import { useBots, useMetaAccounts } from './useIntegrations.ts';
+import { PanelError } from '~/shared/Panel.tsx';
 
 /** The pages and accounts without a bot: a page has one. */
 const AccountSelect = ({ value, onChange }: { value: string; onChange: (id: string) => void }) => {
@@ -22,7 +22,7 @@ const AccountSelect = ({ value, onChange }: { value: string; onChange: (id: stri
 
   return (
     <Select value={value} onValueChange={(next) => next && onChange(next)}>
-      <Select.Trigger variant="bordered" aria-label={t('page', 'Page')}>
+      <Select.Trigger aria-label={t('page', 'Page')}>
         <Select.Value placeholder={t('pick-page', 'Pick a page')}>
           {(id: string) => nameOf(id)}
         </Select.Value>
@@ -76,22 +76,17 @@ export const BotNew = ({ defaults, onCreated, onCancel }: TRecordDraftProps) => 
         saving={create.isPending}
         saveLabel={t('create-bot', 'Create bot')}
       >
-        <PanelFormRow label={t('page', 'Page')} icon={IconBrandFacebook} required>
+        <PanelFormRow label={t('page', 'Page')} required>
           <AccountSelect value={accountId} onChange={setAccountId} />
         </PanelFormRow>
-        <TextRow label={t('name', 'Name')} icon={IconLetterCase} name="name" required />
+        <TextRow label={t('name', 'Name')} name="name" required />
         <TextRow
           label={t('get-started-label', 'Get Started label')}
-          icon={IconHandClick}
           name="getStartedText"
           maxLength={30}
           placeholder={t('get-started', 'Get started')}
         />
-        {create.error && (
-          <p role="alert" className="text-xs text-destructive-text">
-            {create.error.message}
-          </p>
-        )}
+        {create.error && <PanelError bare>{create.error.message}</PanelError>}
       </PanelFormLayout>
     </form>
   );

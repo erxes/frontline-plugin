@@ -1,12 +1,13 @@
 import { IconArchive, IconArrowsExchange, IconRestore, IconTrash } from '@tabler/icons-react';
 import { useMutation } from '@tanstack/react-query';
 import { useConfirm } from 'erxes-ui';
-import { type ComponentProps, useState } from 'react';
+import type { ComponentProps } from 'react';
 import { useTranslation } from 'react-i18next';
 import { orpc } from '~/orpc.ts';
-import { MoveToChannelDialog } from '~/shared/MoveToChannel.tsx';
+import { useStartMove } from '~/shared/MoveToChannel.tsx';
 import { ActionsMenu } from '~/shared/Records.tsx';
 import { type Integration, useIntegrationChange } from './queries.ts';
+import { INTEGRATION_TYPE } from '~/plugin.ts';
 
 /**
  * An integration's menu, for its channel's admins: archiving it, moving it to another channel, or
@@ -24,7 +25,7 @@ export const IntegrationMenu = ({
 }) => {
   const { t } = useTranslation('frontline');
   const { confirm } = useConfirm();
-  const [moving, setMoving] = useState(false);
+  const startMove = useStartMove({ contentType: INTEGRATION_TYPE, contentId: integration.id });
   const change = useIntegrationChange();
   const update = useMutation(orpc.integrations.update.mutationOptions(change));
 
@@ -49,7 +50,7 @@ export const IntegrationMenu = ({
       value: 'move',
       icon: <IconArrowsExchange />,
       label: t('move-to-channel', 'Move to channel'),
-      onSelect: () => setMoving(true),
+      onSelect: startMove,
     },
     {
       value: 'delete',
@@ -65,17 +66,5 @@ export const IntegrationMenu = ({
     },
   ];
 
-  return (
-    <>
-      <ActionsMenu trigger={trigger} actions={actions} />
-      {moving && (
-        <MoveToChannelDialog
-          name={integration.name}
-          channelId={integration.channelId}
-          onMove={(channelId) => update.mutateAsync({ id: integration.id, channelId })}
-          onClose={() => setMoving(false)}
-        />
-      )}
-    </>
-  );
+  return <ActionsMenu trigger={trigger} actions={actions} />;
 };

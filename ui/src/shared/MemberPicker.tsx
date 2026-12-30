@@ -1,5 +1,5 @@
 import { orpc as core, memberQueries } from '@erxes/core-contract/client';
-import { IconPlus, IconUserCircle, IconUserPlus } from '@tabler/icons-react';
+import { IconUserCircle, IconUserPlus } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import {
   Button,
@@ -16,7 +16,7 @@ import {
 } from 'erxes-ui';
 import { type ComponentProps, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { MemberChip, MemberLine, PersonAvatar, PersonLine } from './Person.tsx';
+import { MemberLine, PersonAvatar, PersonLine } from './Person.tsx';
 
 // erxes-ui's `SelectMember` draws its members with grey one-letter avatars; these pickers draw
 // them as the rest of frontline does (`Person.tsx`).
@@ -25,7 +25,7 @@ import { MemberChip, MemberLine, PersonAvatar, PersonLine } from './Person.tsx';
  * The active team to pick from, each with their avatar, and the picked members outside it
  * (disabled ones) so they can be taken off. One pick replaces the value unless `multiple`.
  */
-const MemberOptions = ({
+export const MemberOptions = ({
   value,
   onValueChange,
   multiple,
@@ -256,72 +256,5 @@ export const MemberSelect = ({
         />
       </Combobox.Content>
     </Popover>
-  );
-};
-
-/**
- * Team members in a panel row, drawn as core's owner field is: each a chip that opens them in
- * core's side panel, then a muted button that shows on hover to change them; with none, "+ Add".
- * `single` keeps one member and closes on the pick.
- */
-export const MembersField = ({
-  label,
-  value,
-  onValueChange,
-  single,
-  noneLabel,
-}: {
-  label: string;
-  value: string[];
-  onValueChange: (ids: string[]) => void;
-  single?: boolean;
-  noneLabel?: string;
-}) => {
-  const { t } = useTranslation('frontline');
-  const [open, setOpen] = useState(false);
-  const add = t('add', 'Add');
-
-  return (
-    <div className="group/relations flex min-h-7 min-w-0 flex-wrap items-center gap-1 px-1">
-      {value.map((id) => (
-        <div key={id} className="flex min-w-0 overflow-hidden">
-          <MemberChip id={id} />
-        </div>
-      ))}
-      <Popover open={open} onOpenChange={setOpen}>
-        <Popover.Trigger
-          render={
-            <Button
-              variant="ghost"
-              size="xs"
-              tone="muted"
-              data-panel-inline=""
-              aria-label={value.length ? t('change-label', 'Change {{label}}', { label }) : add}
-              className={cn(
-                'shrink-0 [&>svg]:size-3.5',
-                value.length > 0 &&
-                  'opacity-0 group-hover/relations:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100',
-              )}
-            />
-          }
-        >
-          <IconPlus aria-hidden="true" />
-          {!value.length && <span className="font-normal">{add}</span>}
-        </Popover.Trigger>
-        <RecordTableInlineCell.Content>
-          <MemberOptions
-            value={value}
-            multiple={!single}
-            noneLabel={noneLabel}
-            searchPlaceholder={label}
-            onValueChange={(ids) => {
-              onValueChange(ids);
-
-              if (single) setOpen(false);
-            }}
-          />
-        </RecordTableInlineCell.Content>
-      </Popover>
-    </div>
   );
 };

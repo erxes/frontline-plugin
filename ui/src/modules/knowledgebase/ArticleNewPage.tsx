@@ -102,7 +102,7 @@ const FormFoot = ({ form }: { form: ArticleFormState }) => {
   return (
     <div className="flex shrink-0 items-center justify-end gap-2 border-t bg-background px-6 py-3">
       {form.error && (
-        <p role="alert" className="mr-auto text-xs text-destructive-text">
+        <p role="alert" className="mr-auto text-sm text-destructive-text">
           {form.error.message}
         </p>
       )}

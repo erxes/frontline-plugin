@@ -43,9 +43,8 @@ const DaysRow = ({ schedule, onChange }: RowProps) => {
       value={schedule.days.map(String)}
       onValueChange={(picked) => onChange({ ...schedule, days: picked.map(Number) })}
       variant="outline"
-      size="sm"
       aria-label={t('agent-schedule-days', 'Business days')}
-      className="mx-3 w-auto"
+      className="w-full"
     >
       {WEEK.map((day) => (
         <ToggleGroup.Item key={day} value={String(day)} className="flex-1">

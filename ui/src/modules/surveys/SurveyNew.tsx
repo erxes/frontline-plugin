@@ -1,4 +1,3 @@
-import { IconHelp, IconLetterCase, IconListCheck, IconSelect } from '@tabler/icons-react';
 import { useMutation } from '@tanstack/react-query';
 import {
   PanelFormLayout,
@@ -17,6 +16,7 @@ import { ChannelRow, useNewRecordChannel } from '~/shared/ChannelSelect.tsx';
 import { draftsOf, useDiscard, useDraft } from '~/shared/drafts.ts';
 import { TextRow } from '~/shared/TextRow.tsx';
 import { surveyPath, useSurveyChange } from './useSurveys.ts';
+import { PanelError } from '~/shared/Panel.tsx';
 
 /** The new survey being written, kept until it is created or thrown away. */
 const surveyDrafts = draftsOf(
@@ -43,24 +43,19 @@ const QuestionRows = ({ draft, save }: { draft: Draft; save: Save }) => {
     <>
       <TextRow
         label={t('survey-question', 'Question')}
-        icon={IconHelp}
         name="question"
         required
         defaultValue={draft.question}
         placeholder={t('survey-question-placeholder', 'What do you ask?')}
       />
-      <PanelFormRow label={t('survey-options', 'Options')} icon={IconListCheck} required>
+      <PanelFormRow label={t('survey-options', 'Options')} required>
         <StringArrayInput
           value={draft.options}
           onValueChange={(options) => save((current) => ({ ...current, options }))}
           placeholder={t('survey-add-option', 'Type an option and press Enter')}
         />
       </PanelFormRow>
-      <PanelFormRow
-        label={t('survey-multiselect', 'Several picks')}
-        icon={IconSelect}
-        htmlFor={multiselectId}
-      >
+      <PanelFormRow label={t('survey-multiselect', 'Several picks')} htmlFor={multiselectId}>
         <Switch
           id={multiselectId}
           aria-label={t('survey-multiselect', 'Several picks')}
@@ -147,18 +142,13 @@ export const SurveyNew = ({ defaults, onCancel }: TRecordDraftProps) => {
         />
         <TextRow
           label={t('title', 'Title')}
-          icon={IconLetterCase}
           name="title"
           required
           defaultValue={title}
           placeholder={t('survey-title-placeholder', 'Name the survey for your team')}
         />
         <QuestionRows draft={draft.value} save={edit} />
-        {create.error && (
-          <p role="alert" className="text-xs text-destructive-text">
-            {create.error.message}
-          </p>
-        )}
+        {create.error && <PanelError bare>{create.error.message}</PanelError>}
       </PanelFormLayout>
     </form>
   );

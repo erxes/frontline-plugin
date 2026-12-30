@@ -8,6 +8,7 @@ import {
   messengerIn,
   pluginApi,
   recordPanel,
+  recordTitle,
   test,
   unique,
   visitorOf,
@@ -63,6 +64,7 @@ test('a member makes a ticket from the open conversation, which shows it and whi
   const start = panel.getByRole('textbox', { name: 'Start date' });
   const target = panel.getByRole('textbox', { name: 'Target date' });
 
+  await panel.getByText('More details').click();
   await typeDay(start, '2026-11-05');
   await expect(start).not.toHaveValue('');
   await typeDay(target, '2026-11-03');
@@ -70,16 +72,16 @@ test('a member makes a ticket from the open conversation, which shows it and whi
   await typeDay(target, '2026-11-09');
   await expect(target).not.toHaveValue('');
   await panel.getByRole('button', { name: 'Create ticket' }).click();
-  await expect(panel.getByRole('button', { name: `Name ${question}` })).toBeVisible();
+  await expect(recordTitle(panel, question)).toBeVisible();
 
   // The header counts the conversation's tickets and lists them; one opens in core's panel and
   // links back.
   await panel.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(panel).toBeHidden();
   await header.getByRole('button', { name: 'Tickets: 1' }).click();
-  await page.getByRole('button', { name: `Open ticket ${question}` }).click();
-  await expect(panel.getByRole('button', { name: `Name ${question}` })).toBeVisible();
-  await panel.getByRole('link', { name: 'Open in the inbox', exact: true }).click();
+  await page.getByRole('link', { name: question, exact: true }).click();
+  await expect(recordTitle(panel, question)).toBeVisible();
+  await panel.getByRole('link', { name: 'Open in inbox', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`conversationId=${conversationId}`));
   await expect(page.getByRole('list', { name: 'Messages' })).toContainText(question);
 
@@ -126,7 +128,7 @@ test('a conversation opens on its own page with its customer and status, resolve
   await page.getByRole('tab', { name: 'Fields' }).click();
   await expect(page.getByRole('tabpanel', { name: 'Fields' })).toBeVisible();
 
-  await page.getByRole('link', { name: /Open in the inbox/ }).click();
+  await page.getByRole('link', { name: /Open in inbox/ }).click();
   await expect(page).toHaveURL(new RegExp(`conversationId=${conversationId}`));
 
   // A member without the inbox permission reads none of it.

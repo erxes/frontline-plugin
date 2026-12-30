@@ -4,5 +4,6 @@ export { HelpCenterNew as New } from './HelpCenterNew.tsx';
 export {
   HelpCenterActions as Actions,
   HelpCenterDetail as Detail,
+  HelpCenterSubtitle as Subtitle,
   HelpCenterTitle as Title,
 } from './HelpCenterPanel.tsx';

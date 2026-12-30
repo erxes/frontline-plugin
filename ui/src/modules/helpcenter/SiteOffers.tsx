@@ -1,5 +1,5 @@
 import { IconForms, IconMessage } from '@tabler/icons-react';
-import { PanelField, PanelSection } from 'erxes-ui';
+import { PanelField } from 'erxes-ui';
 import { useState } from 'react';
 import { useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
@@ -13,6 +13,7 @@ import {
   useFormOptions,
   useMessengerOptions,
 } from './queries.ts';
+import { PanelNote } from '~/shared/Panel.tsx';
 
 /** The picked forms' names, and how many sit in channels the member can't see. */
 const useFormLabels = (formIds: string[]) => {
@@ -61,36 +62,44 @@ const useMessengerPicks = (messengerId: string | null) => {
 };
 
 /** The forms its site offers, in order, in core's side panel. */
-export const Forms = ({ center }: { center: HelpCenter }) => {
+export const FormsRow = ({ center }: { center: HelpCenter }) => {
   const { t } = useTranslation('frontline');
   const edit = useEditHelpCenter(center.id);
 
   return (
-    <PanelSection title={t('forms', 'Forms')}>
-      <PanelField icon={IconForms} label={t('forms', 'Forms')} cell={false}>
-        <PickerField
-          label={t('forms', 'Forms')}
-          placeholder={t('no-forms', 'No forms')}
-          display={<Badges labels={useFormLabels(center.formIds)} max={3} />}
-          {...useFormPicks()}
-          value={center.formIds}
-          onValueChange={(formIds) => edit({ formIds })}
-          multiple
-        />
-      </PanelField>
-    </PanelSection>
+    <PanelField
+      icon={IconForms}
+      label={t('forms', 'Forms')}
+      cell={false}
+      empty={center.formIds.length === 0}
+    >
+      <PickerField
+        label={t('forms', 'Forms')}
+        placeholder={t('no-forms', 'No forms')}
+        display={<Badges labels={useFormLabels(center.formIds)} max={3} />}
+        {...useFormPicks()}
+        value={center.formIds}
+        onValueChange={(formIds) => edit({ formIds })}
+        multiple
+      />
+    </PanelField>
   );
 };
 
 /** The messenger its site loads, in core's side panel. */
-export const Tickets = ({ center }: { center: HelpCenter }) => {
+export const MessengerRow = ({ center }: { center: HelpCenter }) => {
   const { t } = useTranslation('frontline');
   const edit = useEditHelpCenter(center.id);
   const { picked, ...picks } = useMessengerPicks(center.messengerId);
 
   return (
-    <PanelSection title={t('tickets', 'Tickets')}>
-      <PanelField icon={IconMessage} label={t('messenger', 'Messenger')} cell={false}>
+    <>
+      <PanelField
+        icon={IconMessage}
+        label={t('messenger', 'Messenger')}
+        cell={false}
+        empty={!center.messengerId}
+      >
         <PickerField
           label={t('messenger', 'Messenger')}
           placeholder={t('none', 'None')}
@@ -101,13 +110,15 @@ export const Tickets = ({ center }: { center: HelpCenter }) => {
           noneLabel={t('none', 'None')}
         />
       </PanelField>
-      <p className="px-2 py-1 text-xs text-muted-foreground">
-        {t(
-          'hc-messenger-hint',
-          'Every page of the site shows this messenger. Its own settings turn on its Tickets tab and pick the pipelines.',
-        )}
-      </p>
-    </PanelSection>
+      {center.messengerId && (
+        <PanelNote>
+          {t(
+            'hc-messenger-hint',
+            'Every page of the site shows this messenger. Its own settings turn on its Tickets tab and pick the pipelines.',
+          )}
+        </PanelNote>
+      )}
+    </>
   );
 };
 

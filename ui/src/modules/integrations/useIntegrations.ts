@@ -48,6 +48,12 @@ export const useAccounts = () =>
     enabled: useCan()('integrationView'),
   });
 
+/** The integrations that bring the account's conversations into the member's channels. */
+export const useAccountIntegrations = (accountId: string) =>
+  useQuery({ ...integrationsQuery, enabled: useCan()('channelView') }).data?.filter(
+    (integration) => integration.accountId === accountId,
+  );
+
 /** Only offer the draft when the member manages a channel that can take this account. */
 export const useCanAddToChannel = (id: string) => {
   const enabled = useCan()('channelView');

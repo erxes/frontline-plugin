@@ -1,4 +1,3 @@
-import { IconAlignLeft, IconCircles, IconLetterCase } from '@tabler/icons-react';
 import { useMutation } from '@tanstack/react-query';
 import { PanelFormLayout, PanelFormRow, Select, type TRecordDraftProps, textOf } from 'erxes-ui';
 import { type SubmitEvent, useState } from 'react';
@@ -7,6 +6,7 @@ import { orpc } from '~/orpc.ts';
 import { TextRow } from '~/shared/TextRow.tsx';
 import { TemplateEditor } from './TemplateEditor.tsx';
 import { useManagedChannels, useTemplateChange } from './useResponseTemplates.ts';
+import { PanelError } from '~/shared/Panel.tsx';
 
 /** The channel the list page passes the draft, or none for a draft opened without one. */
 const channelOf = ({ channelId }: Record<string, unknown>) =>
@@ -50,9 +50,9 @@ export const ResponseTemplateNew = ({ defaults, onCreated, onCancel }: TRecordDr
         saving={create.isPending}
         saveLabel={t('create-response-template', 'Create response template')}
       >
-        <PanelFormRow label={t('channel', 'Channel')} icon={IconCircles} required>
+        <PanelFormRow label={t('channel', 'Channel')} required>
           <Select value={channelId} onValueChange={setChannelId}>
-            <Select.Trigger variant="bordered" aria-label={t('channel', 'Channel')}>
+            <Select.Trigger aria-label={t('channel', 'Channel')}>
               <Select.Value placeholder={t('pick-channel', 'Pick a channel')}>
                 {(id: string) => nameOf(id)}
               </Select.Value>
@@ -66,21 +66,11 @@ export const ResponseTemplateNew = ({ defaults, onCreated, onCancel }: TRecordDr
             </Select.Content>
           </Select>
         </PanelFormRow>
-        <TextRow
-          label={t('name', 'Name')}
-          icon={IconLetterCase}
-          name="name"
-          required
-          placeholder={t('name', 'Name')}
-        />
-        <PanelFormRow label={t('content', 'Content')} icon={IconAlignLeft}>
+        <TextRow label={t('name', 'Name')} name="name" required />
+        <PanelFormRow label={t('content', 'Content')}>
           <TemplateEditor id="new" onChange={setContent} />
         </PanelFormRow>
-        {create.error && (
-          <p role="alert" className="text-xs text-destructive-text">
-            {create.error.message}
-          </p>
-        )}
+        {create.error && <PanelError bare>{create.error.message}</PanelError>}
       </PanelFormLayout>
     </form>
   );

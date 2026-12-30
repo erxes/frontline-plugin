@@ -9,7 +9,6 @@ import {
   IconTrash,
 } from '@tabler/icons-react';
 import {
-  Button,
   RecordTable,
   type RecordTableColumnDef,
   RecordTableInlineCell,
@@ -21,7 +20,7 @@ import { ACCOUNT_TYPE, INTEGRATION_TYPE, META_BOT_TYPE } from '~/plugin.ts';
 import { KindIcon } from '~/shared/kinds.tsx';
 import { AccountChannels } from './AccountChannels.tsx';
 import { ListEmpty } from '~/shared/List.tsx';
-import { RowActions, TextCell } from '~/shared/Records.tsx';
+import { RowActions, TextCell, RecordNameCell } from '~/shared/Records.tsx';
 import { DateCell, Rows } from '~/shared/Table.tsx';
 import { StatusBadge } from './parts.tsx';
 import {
@@ -103,11 +102,8 @@ const MoreCell = ({ row }: { row: Row }) => {
   );
 };
 
-/**
- * A cell that opens the record `contentType` with its `icon` and `label`, or reads empty without
- * one.
- */
-const OpenCell = ({
+/** A cell that links the record `contentType` by its `icon` and `label`, empty without one. */
+const LinkCell = ({
   label,
   icon,
   contentType,
@@ -117,24 +113,17 @@ const OpenCell = ({
   icon?: ReactNode;
   contentType: string;
   contentId: string;
-}) => {
-  const { open } = useOpenRecord();
-
-  if (!label) return <TextCell value={null} />;
-
-  return (
-    <RecordTableInlineCell>
-      <Button
-        variant="ghost"
-        className="w-full justify-start"
-        onClick={() => open({ contentType, contentId })}
-      >
+}) =>
+  label ? (
+    <RecordNameCell record={{ contentType, contentId }}>
+      <span className="flex min-w-0 items-center gap-2">
         {icon}
         <span className="truncate">{label}</span>
-      </Button>
-    </RecordTableInlineCell>
+      </span>
+    </RecordNameCell>
+  ) : (
+    <TextCell value={null} />
   );
-};
 
 const useColumns = (canManage: boolean): RecordTableColumnDef<Row>[] => {
   const { t } = useTranslation('frontline');
@@ -155,7 +144,7 @@ const useColumns = (canManage: boolean): RecordTableColumnDef<Row>[] => {
       id: 'name',
       header: () => <RecordTable.InlineHead label={t('name', 'Name')} icon={IconLetterCase} />,
       cell: ({ row }) => (
-        <OpenCell
+        <LinkCell
           label={row.original.name}
           icon={<KindIcon kind={row.original.provider} />}
           contentType={ACCOUNT_TYPE}
@@ -190,7 +179,7 @@ const useColumns = (canManage: boolean): RecordTableColumnDef<Row>[] => {
       id: 'bot',
       header: () => <RecordTable.InlineHead label={t('bot', 'Bot')} icon={IconRobot} />,
       cell: ({ row }) => (
-        <OpenCell
+        <LinkCell
           label={row.original.bot?.name}
           contentType={META_BOT_TYPE}
           contentId={row.original.bot?.id ?? ''}

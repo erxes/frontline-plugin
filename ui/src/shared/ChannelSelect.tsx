@@ -1,8 +1,10 @@
 import { IconCircles } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
-import { IconComponent, PanelFormRow, Select } from 'erxes-ui';
+import { IconComponent, PanelFormRow, Select, RecordLink } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { useChannels } from '@/channels/useChannels.ts';
+import { CHANNEL_TYPE } from '~/plugin.ts';
+import { useCan } from './permissions.ts';
 import { channelsQuery } from './reference.ts';
 
 /** A channel by its icon and name, as the inbox's sidebar shows it, or nothing for one not seen. */
@@ -16,6 +18,24 @@ export const ChannelLabel = ({ id }: { id: string }) => {
       {channel.icon ? <IconComponent name={channel.icon} /> : <IconCircles />}
       <span className="truncate">{channel.name}</span>
     </span>
+  );
+};
+
+/** A channel's icon and name as a link to it; `name` as text, or nothing, for one not seen. */
+export const ChannelLink = ({ id, name }: { id: string; name?: string }) => {
+  const channels = useQuery({ ...channelsQuery, enabled: useCan()('channelView') }).data?.channels;
+  const channel = channels?.find((one) => one.id === id);
+
+  if (!channel) return name ? <span className="truncate">{name}</span> : null;
+
+  return (
+    <RecordLink
+      look="chip"
+      record={{ contentType: CHANNEL_TYPE, contentId: id }}
+      title={channel.name}
+    >
+      <ChannelLabel id={id} />
+    </RecordLink>
   );
 };
 
@@ -83,12 +103,7 @@ export const ChannelRow = ({
   const first = useManagedChannels()[0]?.id ?? '';
 
   return (
-    <PanelFormRow
-      label={t('channel', 'Channel')}
-      icon={IconCircles}
-      required
-      error={first ? undefined : missing}
-    >
+    <PanelFormRow label={t('channel', 'Channel')} required error={first ? undefined : missing}>
       <ChannelSelect value={value || first} onChange={onChange} />
     </PanelFormRow>
   );

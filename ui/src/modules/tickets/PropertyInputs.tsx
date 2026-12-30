@@ -1,9 +1,9 @@
 import {
-  DatePicker,
+  DateField,
+  Input,
   LookupPicker,
-  NumberField,
   Switch,
-  TextField,
+  Textarea,
   type TDataValue,
   textOf,
 } from 'erxes-ui';
@@ -18,12 +18,6 @@ import {
   useRecordOptions,
 } from '~/shared/recordOptions.ts';
 import { type Field, kindOf, useOptionLabel, textsOf } from './fieldKinds.ts';
-
-/** A day as core stores a date value, `YYYY-MM-DD`. */
-const dayText = (day: Date) =>
-  [day.getFullYear(), day.getMonth() + 1, day.getDate()]
-    .map((part) => String(part).padStart(2, '0'))
-    .join('-');
 
 /** The records a member or relation field links, picked by name; ids only show with no lookup. */
 const RecordFieldInput = ({
@@ -76,27 +70,24 @@ export const FieldInput = ({
   const optionLabel = useOptionLabel();
   const options = field.options.map(({ value: option, label }) => ({ value: option, label }));
   const empty = t('empty', 'Empty');
-  const scope = `frontline-ticket-new.fields.${field.id}`;
 
   switch (kindOf(field)) {
     case 'records':
       return <RecordFieldInput field={field} value={value} onChange={onChange} />;
     case 'number':
       return (
-        <NumberField
-          scope={scope}
-          value={typeof value === 'number' ? value : 0}
-          placeholder={field.label}
-          onSave={onChange}
+        <Input.Number
+          aria-label={field.label}
+          value={typeof value === 'number' ? value : undefined}
+          onChange={(next) => onChange(typeof next === 'number' ? next : null)}
         />
       );
     case 'date':
       return (
-        <DatePicker
-          value={typeof value === 'string' ? new Date(`${value}T00:00`) : undefined}
-          onChange={(day) => onChange(day instanceof Date ? dayText(day) : null)}
-          placeholder={field.label}
-          clearable
+        <DateField
+          value={textOf(value) || null}
+          onSave={onChange}
+          placeholder={t('set-date', 'Set a date')}
         />
       );
     case 'select':
@@ -125,20 +116,22 @@ export const FieldInput = ({
       );
     case 'boolean':
       return (
-        <Switch
+        <Switch aria-label={field.label} checked={value === true} onCheckedChange={onChange} />
+      );
+    case 'textarea':
+      return (
+        <Textarea
           aria-label={field.label}
-          checked={value === true}
-          onCheckedChange={onChange}
-          className="mx-2"
+          value={textOf(value)}
+          onChange={({ target }) => onChange(target.value || null)}
         />
       );
     default:
       return (
-        <TextField
-          scope={scope}
+        <Input
+          aria-label={field.label}
           value={textOf(value)}
-          placeholder={field.label}
-          onSave={(next) => onChange(next.trim() || null)}
+          onChange={({ target }) => onChange(target.value || null)}
         />
       );
   }

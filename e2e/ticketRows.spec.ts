@@ -51,7 +51,7 @@ test('a list row changes its ticket in place, as a task row of Operation', async
 
   // j focuses the first row's name and x picks it, as in Operation's list; Escape clears it.
   await page.keyboard.press('j');
-  await expect(page.getByRole('button', { name: new RegExp(`^\\S*\\s?${name}$`) })).toBeFocused();
+  await expect(page.getByRole('link', { name: new RegExp(`^\\S*\\s?${name}$`) })).toBeFocused();
   await page.keyboard.press('x');
   await expect(page.getByRole('checkbox', { name: `Select ${name}` })).toBeChecked();
   await page.keyboard.press('Escape');

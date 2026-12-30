@@ -1,4 +1,3 @@
-import { IconLayoutBottombar, IconLetterCase } from '@tabler/icons-react';
 import { useMutation } from '@tanstack/react-query';
 import { PanelFormLayout, PanelFormRow, type TRecordDraftProps, textOf } from 'erxes-ui';
 import type { SubmitEvent } from 'react';
@@ -11,6 +10,7 @@ import { draftsOf, useDiscard, useDraft } from '~/shared/drafts.ts';
 import { TextRow } from '~/shared/TextRow.tsx';
 import { LoadTypeSelect } from './FormSettings.tsx';
 import { formPath, LOAD_TYPES, useFormChange } from './useForms.ts';
+import { PanelError } from '~/shared/Panel.tsx';
 
 /** The new form being set up, kept until it is created or thrown away. */
 const formDrafts = draftsOf(
@@ -86,7 +86,6 @@ export const FormNew = ({ defaults, onCancel }: TRecordDraftProps) => {
         />
         <TextRow
           label={t('name', 'Name')}
-          icon={IconLetterCase}
           name="name"
           required
           defaultValue={draft.value.name}
@@ -94,22 +93,17 @@ export const FormNew = ({ defaults, onCancel }: TRecordDraftProps) => {
         />
         <TextRow
           label={t('form-title', 'Form title')}
-          icon={IconLetterCase}
           name="title"
           defaultValue={draft.value.title}
           placeholder={t('form-title-placeholder', 'What visitors read above it')}
         />
-        <PanelFormRow label={t('form-load-type', 'Shows as')} icon={IconLayoutBottombar}>
+        <PanelFormRow label={t('form-load-type', 'Shows as')}>
           <LoadTypeSelect
             value={draft.value.loadType}
             onChange={(loadType) => draft.save((current) => ({ ...current, loadType }))}
           />
         </PanelFormRow>
-        {create.error && (
-          <p role="alert" className="text-xs text-destructive-text">
-            {create.error.message}
-          </p>
-        )}
+        {create.error && <PanelError bare>{create.error.message}</PanelError>}
       </PanelFormLayout>
     </form>
   );

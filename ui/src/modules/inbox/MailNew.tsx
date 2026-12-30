@@ -218,7 +218,7 @@ export const MailNew = ({ onCreated, onCancel }: TRecordDraftProps) => {
         />
       </div>
       {state.compose.error && (
-        <p role="alert" className="px-3 pb-2 text-xs text-destructive-text">
+        <p role="alert" className="px-4 pb-2 text-sm text-destructive-text">
           {state.compose.error.message}
         </p>
       )}

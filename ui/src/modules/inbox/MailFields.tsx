@@ -31,8 +31,8 @@ const MailHeaderRow = ({
   children: ReactNode;
   end?: ReactNode;
 }) => (
-  <div className="flex items-center gap-2 border-b px-3 py-1 text-sm">
-    <label htmlFor={htmlFor} className="w-16 shrink-0 text-xs text-muted-foreground">
+  <div className="flex items-center gap-2 border-b px-4 py-1.5 text-sm">
+    <label htmlFor={htmlFor} className="w-16 shrink-0 text-muted-foreground">
       {label}
     </label>
     <div className="flex min-w-0 flex-1 items-center gap-1">{children}</div>
@@ -74,12 +74,12 @@ export const MailHeaderFields = (props: MailHeaderFieldsProps) => {
           (!props.showCc || !props.showBcc) && (
             <span className="flex shrink-0 items-center gap-1">
               {!props.showCc && (
-                <Button type="button" variant="ghost" size="xs" onClick={props.onShowCc}>
+                <Button type="button" variant="ghost" onClick={props.onShowCc}>
                   {t('cc', 'Cc')}
                 </Button>
               )}
               {!props.showBcc && (
-                <Button type="button" variant="ghost" size="xs" onClick={props.onShowBcc}>
+                <Button type="button" variant="ghost" onClick={props.onShowBcc}>
                   {t('bcc', 'Bcc')}
                 </Button>
               )}
@@ -166,16 +166,16 @@ export const MailComposeFooter = ({
           onAttachments((current) => current.filter((other) => other.url !== file.url))
         }
       />
-      <div ref={footerRef} className="flex min-w-0 shrink-0 items-center gap-1 border-t px-3 py-2">
+      <div ref={footerRef} className="flex min-w-0 shrink-0 items-center gap-1 border-t px-4 py-2">
         {channelId && <TemplatePicker channelId={channelId} onPick={onTemplate} />}
         <AttachButton files={files} />
         <Separator orientation="vertical" className="mx-1 h-4" />
         <ShortcutHint action={t('shortcut-send', 'to send')} />
         <span className="flex-1" />
-        <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onDiscard}>
+        <Button type="button" variant="ghost" disabled={busy} onClick={onDiscard}>
           {t('discard', 'Discard')}
         </Button>
-        <Button type="submit" size="sm" disabled={disabled}>
+        <Button type="submit" disabled={disabled}>
           {busy ? (
             <IconLoader2 aria-hidden className="animate-spin motion-reduce:animate-none" />
           ) : (

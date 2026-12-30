@@ -174,11 +174,21 @@ const NoteText = ({
   );
 };
 
-/** Each call owns one inbox conversation. Read its notes from the same cache as the thread. */
-export const SavedNotes = ({ conversationId }: { conversationId: string }) => {
+/**
+ * Each call owns one inbox conversation. Read its notes from the same cache as the thread; `none`
+ * is what shows while it has none.
+ */
+export const SavedNotes = ({
+  conversationId,
+  none,
+}: {
+  conversationId: string;
+  none?: ReactNode;
+}) => {
   const { t } = useTranslation('frontline');
   useConversationSignal(conversationId);
   const query = useInfiniteQuery({ ...messagesOptions(conversationId), retry: false });
+  const notes = threadOf(query.data).filter((row) => row.internal);
 
   return (
     <>
@@ -187,17 +197,16 @@ export const SavedNotes = ({ conversationId }: { conversationId: string }) => {
           {t('load-more', 'Load more')}
         </Button>
       )}
-      {threadOf(query.data)
-        .filter((row) => row.internal)
-        .map((row) => (
-          <div
-            key={row.id}
-            className="rounded border border-warning/40 bg-warning/10 p-2 text-xs whitespace-pre-wrap wrap-anywhere"
-          >
-            {row.userId && <MemberLine id={row.userId} size="sm" />}
-            {row.content || row.attachments.map((file) => file.name).join(', ')}
-          </div>
-        ))}
+      {query.isSuccess && !query.hasNextPage && notes.length === 0 && none}
+      {notes.map((row) => (
+        <div
+          key={row.id}
+          className="rounded border border-warning/40 bg-warning/10 p-3 text-sm whitespace-pre-wrap wrap-anywhere"
+        >
+          {row.userId && <MemberLine id={row.userId} size="sm" />}
+          {row.content || row.attachments.map((file) => file.name).join(', ')}
+        </div>
+      ))}
     </>
   );
 };

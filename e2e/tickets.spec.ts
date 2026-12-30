@@ -11,6 +11,8 @@ import {
   pick,
   pluginApi,
   recordPanel,
+  recordTitle,
+  showEmpty,
   test,
   unique,
 } from './fixtures.ts';
@@ -25,9 +27,9 @@ const PNG =
 // One after the other: every test files tickets in the owner's organisation.
 test.describe.configure({ mode: 'default' });
 
-/** A ticket's name in the list, which opens it; its number comes first. */
+/** A ticket's name in the list, a link to it; its number comes first. */
 const ticket = (page: Page, name: string) =>
-  page.getByRole('button', { name: new RegExp(`^\\S*\\s?${name}$`) });
+  page.getByRole('link', { name: new RegExp(`^\\S*\\s?${name}$`) });
 
 /** Picks the list's display in its Display menu. */
 const display = async (page: Page, name: 'List' | 'Board' | 'Table') => {
@@ -62,7 +64,7 @@ test('a member files, changes and filters tickets in the list', async ({ page, a
   await page.reload();
   await expect(panel.getByRole('textbox', { name: 'Name' })).toHaveValue(refund);
   await panel.getByRole('button', { name: 'Create ticket' }).click();
-  await expect(panel.getByRole('button', { name: `Name ${refund}` })).toBeVisible();
+  await expect(recordTitle(panel, refund)).toBeVisible();
   await pick(page, panel.getByRole('combobox', { name: 'Priority' }), 'High');
   await expect(page.getByRole('button', { name: `Priority of ${refund}: High` })).toBeVisible();
   await expect(panel.getByText('Status changed')).toBeVisible();
@@ -90,7 +92,7 @@ test('a member files, changes and filters tickets in the list', async ({ page, a
   await expect(page.getByRole('region', { name: 'New' })).toContainText(login);
   // Core's panel shows the sent draft until the new ticket opens; a draft started before that is
   // swapped out under the pointer.
-  await expect(panel.getByRole('button', { name: `Name ${login}` })).toBeVisible();
+  await expect(recordTitle(panel, login)).toBeVisible();
 
   // Cancel asks before it throws a draft away.
   const draftName = panel.getByRole('textbox', { name: 'Name' });
@@ -174,7 +176,7 @@ test('a member changes tickets in one go, sees them on the board and deletes the
     await pick(page, panel.getByRole('combobox', { name: 'Pipeline' }), `${channel} › ${pipeline}`);
     await panel.getByLabel('Name').fill(name);
     await panel.getByRole('button', { name: 'Create ticket' }).click();
-    await expect(panel.getByRole('button', { name: `Name ${name}` })).toBeVisible();
+    await expect(recordTitle(panel, name)).toBeVisible();
   }
 
   // A member of the channel changes tickets but can't delete them. Its one pipeline shows first.
@@ -279,7 +281,7 @@ test('a member filters tickets by tag, department and property', async ({ page, 
   await expect(plan).toContainText('Silver');
   await pick(page, plan, 'Gold');
   await panel.getByRole('button', { name: 'Create ticket' }).click();
-  await expect(panel.getByRole('button', { name: `Name ${name}` })).toBeVisible();
+  await expect(recordTitle(panel, name)).toBeVisible();
 
   await expect(panel.getByText(`${property}: Gold`)).toBeVisible();
   await panel.getByRole('button', { name: 'Tags' }).click();
@@ -287,6 +289,7 @@ test('a member filters tickets by tag, department and property', async ({ page, 
   await expect(page.getByRole('option', { name: tag })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(panel.getByRole('button', { name: 'Tags' })).toContainText(tag);
+  await showEmpty(panel, 'Labels');
   await panel.getByRole('button', { name: 'Department' }).click();
   await page.getByRole('option', { name: department }).click();
   await page.keyboard.press('Escape');

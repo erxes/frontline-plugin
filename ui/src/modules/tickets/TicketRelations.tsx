@@ -1,10 +1,14 @@
-import { IconPlus, IconTicket } from '@tabler/icons-react';
-import { type QueryClient, useQuery } from '@tanstack/react-query';
-import { Button, Empty, Spinner, type TRecordContacts, useOpenRecord } from 'erxes-ui';
+import { IconPlus } from '@tabler/icons-react';
+import { type QueryClient, useInfiniteQuery } from '@tanstack/react-query';
+import { Button, type TRecordContacts, useOpenRecord } from 'erxes-ui';
 import { useTranslation } from 'react-i18next';
 import { orpc } from '~/orpc.ts';
 import { TICKET_TYPE } from '~/plugin.ts';
+import { RecordRows, TabBody } from '~/shared/RecordRows.tsx';
+import { TicketRecordRow } from './TicketRecordRow.tsx';
 import { ticketOptions, useChoices } from './queries.ts';
+import { usePaged, pageOptions, type PageParam } from '~/shared/paging.ts';
+import { LoadPage } from '~/shared/List.tsx';
 
 /**
  * A ticket's customer and company, as core's relation tabs take them (`contacts` in config),
@@ -50,83 +54,55 @@ const useContactTickets = ({ customerIds, companyIds }: TRecordContacts) => {
     ],
   };
 
-  return useQuery({
-    ...orpc.tickets.list.queryOptions({
-      input: { filter: JSON.stringify(filter), sort: 'createdAt', limit: 50 },
+  return usePaged(
+    useInfiniteQuery({
+      ...orpc.tickets.list.infiniteOptions({
+        input: ({ cursor }: PageParam) => ({
+          filter: JSON.stringify(filter),
+          sort: 'createdAt',
+          cursor,
+        }),
+        ...pageOptions,
+      }),
+      enabled: customerIds.length + companyIds.length > 0,
     }),
-    enabled: customerIds.length + companyIds.length > 0,
-  });
-};
-
-/** Opens a new ticket in core's side panel, for the record's first customer. */
-const CreateTicket = ({ customerIds }: TRecordContacts) => {
-  const { t } = useTranslation('frontline');
-  const { openNew } = useOpenRecord();
-
-  return (
-    <Button
-      variant="secondary"
-      size="sm"
-      onClick={() => openNew(TICKET_TYPE, { customerId: customerIds[0] ?? '' })}
-    >
-      <IconPlus />
-      {t('create-ticket', 'Create ticket')}
-    </Button>
+    (page) => page.tickets,
   );
 };
 
 /**
- * The Tickets tab on a customer's, company's or ecommerce order's panel: the member's tickets
- * about its customers and companies, and a button that starts one for its customer. One opens on
- * top in core's side panel.
+ * The Tickets tab on a customer's, company's or ecommerce order's panel: a button that starts a
+ * ticket for its customer, then the member's tickets about its customers and companies, each a
+ * link to it.
  */
 export const TicketRelations = (contacts: TRecordContacts) => {
   const { t } = useTranslation('frontline');
-  const { open } = useOpenRecord();
-  const statusName = new Map(useChoices().statuses.map((status) => [status.id, status.name]));
+  const { openNew } = useOpenRecord();
+  const statuses = new Map(useChoices().statuses.map((status) => [status.id, status]));
   const tickets = useContactTickets(contacts);
 
-  if (tickets.isLoading) return <Spinner area="lg" />;
-
-  if (tickets.error)
-    return <p className="m-3 text-xs text-destructive-text">{tickets.error.message}</p>;
-
-  const rows = tickets.data?.tickets ?? [];
-
-  if (rows.length === 0) {
-    return (
-      <Empty variant="outline" className="m-3">
-        <Empty.Header>
-          <Empty.Media>
-            <IconTicket />
-          </Empty.Media>
-          <Empty.Title>{t('no-tickets-yet', 'No tickets yet')}</Empty.Title>
-        </Empty.Header>
-        <Empty.Content>
-          <CreateTicket {...contacts} />
-        </Empty.Content>
-      </Empty>
-    );
-  }
-
   return (
-    <ul className="flex flex-col gap-1 p-2">
-      <li className="flex justify-end">
-        <CreateTicket {...contacts} />
-      </li>
-      {rows.map((ticket) => (
-        <li key={ticket.id}>
-          <button
-            type="button"
-            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
-            onClick={() => open({ contentType: TICKET_TYPE, contentId: ticket.id })}
-          >
-            <span className="text-xs text-muted-foreground">{ticket.number}</span>
-            <span className="min-w-0 flex-1 truncate">{ticket.name}</span>
-            <span className="text-xs text-muted-foreground">{statusName.get(ticket.statusId)}</span>
-          </button>
-        </li>
-      ))}
-    </ul>
+    <TabBody>
+      <Button
+        variant="outline"
+        className="self-start"
+        onClick={() => openNew(TICKET_TYPE, { customerId: contacts.customerIds[0] ?? '' })}
+      >
+        <IconPlus />
+        {t('create-ticket', 'Create ticket')}
+      </Button>
+      <LoadPage paging={tickets} newer />
+      <RecordRows
+        loading={tickets.isLoading}
+        error={tickets.error}
+        empty={tickets.rows.length === 0}
+        none={t('no-tickets-yet', 'No tickets yet')}
+      >
+        {tickets.rows.map((ticket) => (
+          <TicketRecordRow key={ticket.id} ticket={ticket} status={statuses.get(ticket.statusId)} />
+        ))}
+      </RecordRows>
+      <LoadPage paging={tickets} />
+    </TabBody>
   );
 };

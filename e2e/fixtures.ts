@@ -37,6 +37,18 @@ export const unique = () => randomBytes(3).toString('hex');
 /** Core's side panel, where records open and new ones are drafted. */
 export const recordPanel = (page: Page) => page.locator('aside[data-record-side-panel]');
 
+/** The heading of the record open in `panel`: its name, a button in it for who may rename it. */
+export const recordTitle = (panel: Locator, name: string) =>
+  panel.getByRole('heading', { name, exact: true });
+
+/** Shows the empty fields `section` of the record in `panel` folds away. */
+export const showEmpty = (panel: Locator, section: string) =>
+  panel
+    .locator('section')
+    .filter({ has: panel.page().getByRole('heading', { name: section, exact: true }) })
+    .getByRole('button', { name: /^Show \d+ empty field/ })
+    .click();
+
 /**
  * Waits for the page called `name`: the last crumb of its header, the breadcrumb's link marked
  * as the current page. A link keeps the page it leaves on screen until the next one renders, so

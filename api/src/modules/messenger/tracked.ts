@@ -157,7 +157,7 @@ const list = reads(PERMISSIONS.inboxView)
   );
 
 /**
- * What the messenger knows of a customer, which the customer's Tracked data tab shows above the
+ * What the messenger knows of a customer, which the customer's Tracking tab shows above the
  * values: online now, last seen and visits. Null for a customer who never opened a messenger.
  */
 const visitor = reads(PERMISSIONS.inboxView)

@@ -186,7 +186,7 @@ test('a ticket tile number opens the tickets it counts', async ({ page, api, req
 
   // A ticket by its name, which opens it; its row's pickers name it too.
   const ticket = (name: string) =>
-    page.getByRole('button', { name: new RegExp(`^\\S*\\s?${name}$`) });
+    page.getByRole('link', { name: new RegExp(`^\\S*\\s?${name}$`) });
 
   await expect(ticket(open)).toBeVisible();
   await expect(ticket(resolved)).toHaveCount(0);
@@ -329,7 +329,7 @@ test('a ticket report card changes its chart, downloads, lists its tickets and s
   await expect(listPeriod).toHaveText('Last 90 days');
 
   // The list card names the period's tickets, and its first cell opens one in the side panel.
-  await list.getByRole('button', { name, exact: true }).click();
+  await list.getByRole('link', { name, exact: true }).click();
   await expect(page).toHaveURL(new RegExp(ticket.id));
   await page.keyboard.press('Escape');
 

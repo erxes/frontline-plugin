@@ -1,15 +1,4 @@
-import {
-  IconMicrophone,
-  IconArrowDownLeft,
-  IconArrowUpRight,
-  IconClock,
-  IconKey,
-  IconListNumbers,
-  IconPhone,
-  IconServer,
-  IconTag,
-} from '@tabler/icons-react';
-import { PanelFormRow, localTimeZone, zoneOffset } from 'erxes-ui';
+import { PanelFormRow, localTimeZone, zoneOffset, PanelFormMore, PanelFormColumns } from 'erxes-ui';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PickerField } from '~/shared/Pickers.tsx';
@@ -24,7 +13,6 @@ export const TelegramFields = () => {
   return (
     <TextRow
       label={t('bot-token', 'Bot token')}
-      icon={IconKey}
       name="token"
       type="password"
       required
@@ -45,7 +33,6 @@ export const DiscordFields = () => {
   return (
     <TextRow
       label={t('bot-token', 'Bot token')}
-      icon={IconKey}
       name="token"
       type="password"
       required
@@ -98,7 +85,7 @@ const ZoneRow = () => {
   const [zone, setZone] = useState(() => localTimeZone() ?? 'UTC');
 
   return (
-    <PanelFormRow label={t('time-zone', 'Time zone')} icon={IconClock} required>
+    <PanelFormRow label={t('time-zone', 'Time zone')} required>
       <ZonePicker value={zone} onValueChange={setZone} />
       <input type="hidden" name="timeZone" value={zone} />
     </PanelFormRow>
@@ -106,10 +93,11 @@ const ZoneRow = () => {
 };
 
 /**
- * A Grandstream PBX, in the old form's order: its name, phone number, WebSocket server (the UCM's
- * HTTPS address, which the softphones' `wss://<host>/ws` and the API share), channel, the queues
- * frontline follows in one field, its trunks and time zone, then the members who answer it. The API login and the softphones' TURN key are the install's
- * (`CALL_API_USER` and `CF_TURN_KEY_ID` with theirs). The operators go with the form as JSON; the channel is the one it was opened from,
+ * A Grandstream PBX: its phone number, WebSocket server (the UCM's HTTPS address, which the
+ * softphones' `wss://<host>/ws` and the API share), channel, the queues frontline follows in one
+ * field and the members who answer it; its name, trunks and time zone wait behind More details. The
+ * API login and the softphones' TURN key are the install's (`CALL_API_USER` and `CF_TURN_KEY_ID`
+ * with theirs). The operators go with the form as JSON; the channel is the one it was opened from,
  * else the member's first, as a new messenger's is.
  */
 export const PbxFields = ({ channelId = '' }: { channelId?: string }) => {
@@ -120,11 +108,9 @@ export const PbxFields = ({ channelId = '' }: { channelId?: string }) => {
 
   return (
     <>
-      <TextRow label={t('name', 'Name')} icon={IconTag} name="name" />
-      <TextRow label={t('phone-number', 'Phone number')} icon={IconPhone} name="phone" required />
+      <TextRow label={t('phone-number', 'Phone number')} name="phone" required />
       <TextRow
         label={t('websocket-server', 'WebSocket server')}
-        icon={IconServer}
         name="host"
         placeholder="pbx.example.com:8089"
         required
@@ -136,20 +122,16 @@ export const PbxFields = ({ channelId = '' }: { channelId?: string }) => {
         missing={t('pbx-channel-none', 'You are no channel’s admin, so the PBX joins none yet.')}
       />
       <input type="hidden" name="channelId" value={picked} />
-      <TextRow
-        label={t('queues', 'Queues')}
-        icon={IconListNumbers}
-        name="queues"
-        placeholder="6500, 6501"
-      />
-      <TextRow label={t('source-trunk', 'Source trunk')} icon={IconArrowDownLeft} name="srcTrunk" />
-      <TextRow
-        label={t('destination-trunk', 'Destination trunk')}
-        icon={IconArrowUpRight}
-        name="dstTrunk"
-      />
-      <ZoneRow />
+      <TextRow label={t('queues', 'Queues')} name="queues" placeholder="6500, 6501" />
       <OperatorList operators={operators} onChange={setOperators} />
+      <PanelFormMore>
+        <TextRow label={t('name', 'Name')} name="name" />
+        <PanelFormColumns>
+          <TextRow label={t('source-trunk', 'Source trunk')} name="srcTrunk" />
+          <TextRow label={t('destination-trunk', 'Destination trunk')} name="dstTrunk" />
+        </PanelFormColumns>
+        <ZoneRow />
+      </PanelFormMore>
       <input type="hidden" name="operators" value={JSON.stringify(operators)} />
     </>
   );
@@ -163,7 +145,6 @@ export const CallProFields = () => {
     <>
       <TextRow
         label={t('phone', 'Phone')}
-        icon={IconPhone}
         name="phone"
         required
         hint={t(
@@ -173,7 +154,6 @@ export const CallProFields = () => {
       />
       <TextRow
         label={t('record-url', 'Recordings address')}
-        icon={IconMicrophone}
         name="recordUrl"
         hint={t(
           'record-url-hint',

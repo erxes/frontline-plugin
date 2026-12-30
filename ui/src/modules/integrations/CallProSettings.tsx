@@ -42,8 +42,12 @@ export const CallProSettings = ({
 
   return (
     <>
-      <PanelSection title={t('recordings', 'Recordings')} icon={IconMicrophone}>
-        <PanelField icon={IconMicrophone} label={t('record-url', 'Recordings address')}>
+      <PanelSection title={t('recordings', 'Recordings')}>
+        <PanelField
+          icon={IconMicrophone}
+          label={t('record-url', 'Recordings address')}
+          empty={!recordUrl}
+        >
           <TextField
             scope="frontline-callpro.recordUrl"
             value={recordUrl}

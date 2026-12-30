@@ -1,11 +1,9 @@
 import {
   type Icon,
-  IconAlertTriangle,
   IconArrowDownLeft,
   IconArrowUpRight,
   IconTag,
   IconClock,
-  IconHeartbeat,
   IconListNumbers,
   IconPhone,
   IconServer,
@@ -22,6 +20,7 @@ import { ZonePicker } from './ConnectFields.tsx';
 import { OperatorList, queuesOf, queueText } from './PbxLines.tsx';
 import { QueueChannels } from './QueueChannels.tsx';
 import type { Account } from './useIntegrations.ts';
+import { InfoRow, PanelError } from '~/shared/Panel.tsx';
 
 /**
  * A PBX's own settings, which `saveSettings` takes again with each change; its address shows
@@ -91,19 +90,17 @@ const SettingRow = ({
   name,
   label,
   icon,
-  placeholder,
 }: {
   pbx: Pbx & { config: PbxConfig };
   name: Exclude<keyof PbxConfig, 'host' | 'timeZone'>;
   label: string;
   icon: Icon;
-  placeholder?: string;
 }) => (
-  <PanelField icon={icon} label={label}>
+  <PanelField icon={icon} label={label} empty={!pbx.config[name]}>
     <TextField
       scope={`frontline-pbx.${name}`}
       value={pbx.config[name]}
-      placeholder={placeholder ?? label}
+      placeholder={label}
       onSave={(value) => {
         const next = value.trim();
 
@@ -138,9 +135,9 @@ const SystemSection = ({ pbx }: { pbx: Pbx & { config: PbxConfig } }) => {
         icon={IconPhone}
       />
       {/* Connecting the PBX again moves it to another address, so its address shows only. */}
-      <PanelField icon={IconServer} label={t('websocket-server', 'WebSocket server')} cell={false}>
-        <span className="truncate px-2 text-xs">{config.host}</span>
-      </PanelField>
+      <InfoRow icon={IconServer} label={t('websocket-server', 'WebSocket server')}>
+        <span className="truncate">{config.host}</span>
+      </InfoRow>
       <PanelField icon={IconClock} label={t('time-zone', 'Time zone')} cell={false}>
         <ZonePicker value={config.timeZone} onValueChange={(timeZone) => change({ timeZone })} />
       </PanelField>
@@ -194,16 +191,15 @@ const QueueFeed = ({ queues }: { queues: Settings['queues'] }) => {
   const when = (at: Date | null) => (at ? format.relative(at, now) : t('queue-never', 'never'));
 
   return (
-    <PanelSection title={t('queue-feed', 'Queue feed')} icon={IconHeartbeat}>
+    <PanelSection title={t('queue-feed', 'Queue feed')}>
       {now - lastHeard > FEED_QUIET_MS && (
-        <p role="alert" className="flex items-center gap-2 px-2 py-1 text-xs text-destructive-text">
-          <IconAlertTriangle className="size-4 shrink-0" />
+        <PanelError bare>
           {t('queue-feed-quiet', 'No queue stats or live board from this PBX for 10 minutes')}
-        </p>
+        </PanelError>
       )}
       <ul aria-label={t('queue-feed', 'Queue feed')}>
         {queues.map((queue) => (
-          <li key={queue.id} className="flex items-center gap-2 px-2 py-1 text-xs">
+          <li key={queue.id} className="flex min-h-9 items-center gap-2 text-sm">
             <span className="flex-1 truncate">
               {queue.queue}
               {queue.name && <span className="ml-2 text-muted-foreground">{queue.name}</span>}

@@ -195,7 +195,7 @@ test('a visitor who types a customer’s email reads as it, and a member merges 
 
     const header = member.getByRole('region', { name: 'Conversation' }).locator('header');
 
-    await expect(header.getByRole('button', { name: email })).toBeVisible();
+    await expect(header.getByRole('link', { name: email })).toBeVisible();
     await header.getByRole('button', { name: 'Conversation details' }).click();
     await expect(recordPanel(member).getByText(match)).toBeVisible();
     await expect(recordPanel(member).getByText(name)).toBeVisible();
@@ -209,7 +209,7 @@ test('a visitor who types a customer’s email reads as it, and a member merges 
 
   const header = page.getByRole('region', { name: 'Conversation' }).locator('header');
 
-  await expect(header.getByRole('button', { name })).toBeVisible();
+  await expect(header.getByRole('link', { name })).toBeVisible();
   await expect(recordPanel(page).getByText(match)).toBeHidden();
   await expect(recordPanel(page).getByText('Typed email')).toBeHidden();
   expect(await visitor.write(`Thanks ${suffix}`, conversationId)).toBe(conversationId);
@@ -246,10 +246,10 @@ test('a website’s values that are no field show as tracked data beside the con
   await expect(panel.getByText(`Gold ${suffix}`)).toBeVisible();
   await expect(panel.getByText('Dec 1, 2026')).toBeVisible();
 
-  // The customer's own panel has them in its Tracked data tab.
-  await panel.getByRole('button', { name: 'Visitor' }).click();
+  // The customer's own panel has them in its Tracking tab.
+  await panel.getByRole('link', { name: 'Visitor' }).click();
   await panel.getByRole('button', { name: /More/ }).click();
-  await page.getByRole('menuitem', { name: 'Tracked data' }).click();
+  await page.getByRole('menuitem', { name: 'Tracking' }).click();
   await expect(panel.getByRole('tabpanel').getByText(`Gold ${suffix}`)).toBeVisible();
 });
 

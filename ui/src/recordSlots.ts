@@ -7,9 +7,12 @@ import { PLUGIN } from '~/plugin.ts';
 // that loads when the first of them shows.
 type Slot = ComponentType<TRecordSlotProps>;
 
-type ReadSlots = { Title: Slot; Actions: Slot; Detail: Slot };
+type ReadSlots = { Title: Slot; Subtitle?: Slot; Summary?: Slot; Actions: Slot; Detail: Slot };
 
 type Slots = ReadSlots & { New: ComponentType<TRecordDraftProps> };
+
+/** A slot the type leaves out: core draws no space for it. */
+const Nothing: Slot = () => null;
 
 /** The slots of a record members read and change but never draft. */
 export const readSlots = (loadSlots: () => Promise<ReadSlots>) => {
@@ -17,6 +20,8 @@ export const readSlots = (loadSlots: () => Promise<ReadSlots>) => {
 
   return {
     Title: lazy(async () => ({ default: (await load()).Title })),
+    Subtitle: lazy(async () => ({ default: (await load()).Subtitle ?? Nothing })),
+    Summary: lazy(async () => ({ default: (await load()).Summary ?? Nothing })),
     Actions: lazy(async () => ({ default: (await load()).Actions })),
     Detail: lazy(async () => ({ default: (await load()).Detail })),
   };

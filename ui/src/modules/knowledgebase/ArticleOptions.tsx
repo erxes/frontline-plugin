@@ -6,31 +6,23 @@ import {
   IconLock,
   IconMoodSmile,
   IconPhoto,
-  IconProgressCheck,
 } from '@tabler/icons-react';
 import {
   DatePicker,
   MultipleSelector,
   PanelField,
   PanelSection,
-  Select,
-  Switch,
   TimeField,
   useLiveSignal,
 } from 'erxes-ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { StatusBadge } from './ArticleCells.tsx';
 import { orpc } from '~/orpc.ts';
 import { PLUGIN } from '~/plugin.ts';
 import { FileList, FilePicker, ImageField } from '~/shared/Files.tsx';
-import {
-  ARTICLE_STATUSES,
-  type ArticleDetail,
-  REACTIONS,
-  useStatusNames,
-} from './useKnowledgeBase.ts';
+import { type ArticleDetail, REACTIONS } from './useKnowledgeBase.ts';
+import { InfoRow, SwitchRow } from '~/shared/Panel.tsx';
 
 /** A change to the article, saved as soon as it's made. */
 export type ArticleEdit = Partial<
@@ -74,12 +66,11 @@ const atTime = (at: Date | null, time: string) => {
 };
 
 /**
- * When the article goes live and who reads it: its status, the time a scheduled one publishes
- * (picking one schedules it), privacy and the reactions readers leave.
+ * When the article goes live and who reads it: the time a scheduled one publishes (picking one
+ * schedules it), privacy and the reactions readers leave.
  */
 export const Publishing = ({ article, edit }: Props) => {
   const { t } = useTranslation('frontline');
-  const statuses = useStatusNames();
   const at = article.scheduledAt;
   // Read once per mount, so render stays pure; the API refuses a past time either way.
   const [today] = useState(() => new Date());
@@ -95,22 +86,13 @@ export const Publishing = ({ article, edit }: Props) => {
 
   return (
     <PanelSection title={t('kb-publishing', 'Publishing')}>
-      <PanelField icon={IconProgressCheck} label={t('status', 'Status')}>
-        <Select value={article.status} onValueChange={(status) => edit({ status })}>
-          <Select.Trigger variant="flush">
-            <StatusBadge status={article.status} />
-          </Select.Trigger>
-          <Select.Content>
-            {ARTICLE_STATUSES.map((status) => (
-              <Select.Item key={status} value={status} disabled={status === 'scheduled'}>
-                {statuses[status]}
-              </Select.Item>
-            ))}
-          </Select.Content>
-        </Select>
-      </PanelField>
-      <PanelField icon={IconCalendarTime} label={t('kb-publish-on', 'Publish on')} cell={false}>
-        <div className="flex gap-2">
+      <PanelField
+        icon={IconCalendarTime}
+        label={t('kb-publish-on', 'Publish on')}
+        cell={false}
+        empty={!at}
+      >
+        <div className="flex gap-2 px-2">
           <DatePicker
             value={at ?? undefined}
             minDate={today}
@@ -124,14 +106,18 @@ export const Publishing = ({ article, edit }: Props) => {
           />
         </div>
       </PanelField>
-      <PanelField icon={IconLock} label={t('kb-is-private', 'Private')} cell={false}>
-        <Switch
-          aria-label={t('kb-is-private', 'Private')}
-          checked={article.isPrivate}
-          onCheckedChange={(isPrivate) => edit({ isPrivate })}
-        />
-      </PanelField>
-      <PanelField icon={IconMoodSmile} label={t('kb-reaction-choices', 'Reactions')} cell={false}>
+      <SwitchRow
+        icon={IconLock}
+        label={t('kb-is-private', 'Private')}
+        checked={article.isPrivate}
+        onCheckedChange={(isPrivate) => edit({ isPrivate })}
+      />
+      <PanelField
+        icon={IconMoodSmile}
+        label={t('kb-reaction-choices', 'Reactions')}
+        cell={false}
+        empty={article.reactionChoices.length === 0}
+      >
         <MultipleSelector
           options={reactions}
           value={article.reactionChoices.map((choice) => ({
@@ -170,13 +156,15 @@ const ReactionCounts = ({
   const picked = data?.filter((reaction) => reaction.count > 0) ?? [];
 
   return (
-    <PanelField icon={IconChartBar} label={t('kb-reaction-counts', 'Readers reacted')} cell={false}>
-      <span className="px-2 text-xs text-muted-foreground">
-        {picked.length === 0
-          ? t('kb-reaction-none', 'No reactions yet')
-          : picked.map(({ choice, count }) => `${labelOf(choice)} ${count}`).join(' · ')}
-      </span>
-    </PanelField>
+    <InfoRow
+      icon={IconChartBar}
+      label={t('kb-reaction-counts', 'Readers reacted')}
+      empty={picked.length === 0}
+    >
+      {picked.length === 0
+        ? t('kb-reaction-none', 'No reactions yet')
+        : picked.map(({ choice, count }) => `${labelOf(choice)} ${count}`).join(' · ')}
+    </InfoRow>
   );
 };
 
@@ -187,10 +175,15 @@ export const Media = ({ article, edit }: Props) => {
 
   return (
     <PanelSection title={t('kb-files', 'Files')}>
-      <PanelField icon={IconPhoto} label={t('image', 'Image')} cell={false}>
+      <PanelField icon={IconPhoto} label={t('image', 'Image')} cell={false} empty={!article.image}>
         <ImageField value={article.image?.url ?? ''} onChange={(image) => edit({ image })} />
       </PanelField>
-      <PanelField icon={IconFile} label={t('kb-attachments', 'Attachments')} cell={false}>
+      <PanelField
+        icon={IconFile}
+        label={t('kb-attachments', 'Attachments')}
+        cell={false}
+        empty={article.attachments.length === 0}
+      >
         <div className="flex flex-col gap-1">
           <FileList
             files={article.attachments}
@@ -204,7 +197,12 @@ export const Media = ({ article, edit }: Props) => {
           />
         </div>
       </PanelField>
-      <PanelField icon={IconFileTypePdf} label={t('kb-pdf-attachment', 'PDF')} cell={false}>
+      <PanelField
+        icon={IconFileTypePdf}
+        label={t('kb-pdf-attachment', 'PDF')}
+        cell={false}
+        empty={!pdf}
+      >
         {pdf ? (
           <FileList files={[pdf]} onRemove={() => edit({ pdfAttachment: null })} />
         ) : (
