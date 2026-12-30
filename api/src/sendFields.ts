@@ -2,7 +2,7 @@ import type { PluginManifest } from '@erxes/core-contract';
 
 type ActionField = NonNullable<PluginManifest['actions']>[number]['fields'][number];
 
-export const MESSAGE: ActionField[] = [
+const MESSAGE: ActionField[] = [
   { key: 'message', label: 'Message', type: 'longtext', required: true },
 ];
 
@@ -49,13 +49,72 @@ export const GET_POST: ActionField[] = [
   },
 ];
 
+/** What a Discord message can show besides its text: embeds and link buttons. */
+const DISCORD_REPLY: ActionField[] = [
+  {
+    key: 'message',
+    label: 'Message',
+    type: 'longtext',
+    required: false,
+    description: 'Can be left empty when the message is a picture or cards',
+  },
+  {
+    key: 'imageUrl',
+    label: 'Picture link',
+    type: 'text',
+    required: false,
+    description: 'A public link to a picture',
+  },
+  {
+    key: 'buttons',
+    label: 'Link buttons',
+    type: 'key_values',
+    required: false,
+    description: 'Up to 3 under the message. Button text → the web address it opens',
+  },
+  {
+    key: 'cards',
+    label: 'Embeds',
+    type: 'json',
+    required: false,
+    description:
+      'Up to 10: [{ "title", "text", "imageUrl", "url", "buttons": { "Text": "link" } }]',
+  },
+];
+
+/** Where the step posts, then what. */
+export const POST_FIELDS: ActionField[] = [
+  {
+    key: 'integrationId',
+    label: 'Bot',
+    type: 'plugin_record',
+    recordType: 'discord_bot',
+    required: true,
+  },
+  {
+    key: 'channelId',
+    label: 'Channel ID',
+    type: 'text',
+    required: false,
+    description: 'In Discord, right-click the channel or thread and pick Copy Channel ID',
+  },
+  {
+    key: 'userId',
+    label: 'User ID',
+    type: 'text',
+    required: false,
+    description: 'Instead of a channel, the person the bot messages directly',
+  },
+  ...DISCORD_REPLY,
+];
+
 /**
  * What a Messenger or Instagram reply can show besides its text (`actions.ts` reads them): a
  * picture, buttons under the text, a carousel of cards and quick replies. A button's value is
  * what tapping it does: a web address opens it, `tel:` and a number calls it, anything else
  * comes back as the trigger's button payload.
  */
-export const META_REPLY: ActionField[] = [
+const META_REPLY: ActionField[] = [
   {
     key: 'message',
     label: 'Message',
@@ -94,3 +153,12 @@ export const META_REPLY: ActionField[] = [
     description: 'Up to 13 choices above the keyboard. Text → payload the next automation answers',
   },
 ];
+
+const BY_KIND = new Map([
+  ['facebook', META_REPLY],
+  ['instagram', META_REPLY],
+  ['discord', DISCORD_REPLY],
+]);
+
+/** The fields of the step that replies through a provider's `kind`. */
+export const sendFields = (kind: string) => BY_KIND.get(kind) ?? MESSAGE;

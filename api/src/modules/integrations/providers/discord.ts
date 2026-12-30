@@ -9,7 +9,7 @@ import { writesWithCore } from '#/orpc.ts';
 import { attachedFile } from '#/modules/files.ts';
 import { AccountRefused, defineProvider } from '../provider.ts';
 import { providerApi } from '../providerApi.ts';
-import { botText } from './botText.ts';
+import { discordMessage } from './discordBlocks.ts';
 import { Account, Into, intoChannel, saveAccount } from '../store.ts';
 
 const Secret = z.object({ token: z.string() });
@@ -18,7 +18,7 @@ const User = z.object({ id: z.string(), username: z.string() });
 
 const Application = z.object({ id: z.string() });
 
-const Sent = z.object({ id: z.string(), channel_id: z.string() });
+export const Sent = z.object({ id: z.string(), channel_id: z.string() });
 
 const Failure = z.object({ message: z.string() });
 
@@ -70,7 +70,7 @@ export const discord = defineProvider({
       'payload_json',
       JSON.stringify({
         // Discord shows markdown, so a bot's answer goes as written.
-        content: botText(message, { markdown: true }),
+        ...discordMessage(message),
         attachments: files.map((file, id) => ({ id, filename: file.name })),
         ...(message.quotedId && {
           message_reference: { message_id: message.quotedId, fail_if_not_exists: false },

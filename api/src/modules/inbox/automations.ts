@@ -4,12 +4,19 @@ import { eq } from 'drizzle-orm';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { signedByCore } from '#/config.ts';
-import { FORM_ACTIONS, INBOX_ACTIONS, INBOX_NOTIFICATIONS, TICKET_ACTIONS } from '#/core.ts';
+import {
+  DISCORD_POST,
+  FORM_ACTIONS,
+  INBOX_ACTIONS,
+  INBOX_NOTIFICATIONS,
+  TICKET_ACTIONS,
+} from '#/core.ts';
 import { type Tx, withOrg } from '#/db/client.ts';
 import { conversations } from '#/db/inbox.ts';
 import { fail, verifiedBy } from '../fail.ts';
 import { createFormLink } from '../forms/links.ts';
 import { sendKindOf, sendMessage } from '../integrations/actions.ts';
+import { postOnDiscord } from '../integrations/discordPost.ts';
 import { metaStepOf } from '../integrations/metaSteps.ts';
 import { createTicket } from '../tickets/automation.ts';
 import { assignConversations } from './assign.ts';
@@ -152,6 +159,12 @@ export const runAction = async (req: Request, res: Response) => {
 
     if (req.params.type === FORM_ACTIONS.createLink) {
       res.json(await createFormLink(call, req.body, key));
+
+      return;
+    }
+
+    if (req.params.type === DISCORD_POST.type) {
+      res.json(await postOnDiscord(call, req.body, key));
 
       return;
     }

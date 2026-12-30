@@ -73,7 +73,7 @@ const metaButton = (provider: ProviderName, button: ReplyButton): Record<string,
 };
 
 /** A button as a line of text, for a provider or a fallback with no buttons. */
-const buttonLine = (button: ReplyButton) => {
+export const buttonLine = (button: ReplyButton) => {
   switch (button.type) {
     case 'reply':
       return `• ${button.title}`;

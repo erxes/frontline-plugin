@@ -146,6 +146,13 @@ export const SEND_ACTIONS = {
   },
 } as const;
 
+/** The step that posts as a bot in a Discord channel or a person's direct messages. */
+export const DISCORD_POST = {
+  type: 'frontline.discord.post_message',
+  label: 'Post on Discord',
+  description: 'Post in a Discord channel you choose, or message a person, as the bot',
+} as const;
+
 export const META_ACTIONS = {
   facebook: {
     commentToDm: {

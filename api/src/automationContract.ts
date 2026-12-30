@@ -2,6 +2,7 @@ import type { PluginManifest } from '@erxes/core-contract';
 import {
   COMMENT_RECEIVED,
   CONVERSATION_EVENTS,
+  DISCORD_POST,
   FORM_ACTIONS,
   FORM_EVENTS,
   FORM_LINK_DAYS,
@@ -14,7 +15,7 @@ import {
   TICKET_EVENTS,
 } from '#/core.ts';
 import { TICKET_PRIORITIES } from '#/db/tickets.ts';
-import { COMMENT_TO_DM, GET_POST, MESSAGE, META_REPLY, PRIVATE_REPLY } from '#/sendFields.ts';
+import { COMMENT_TO_DM, GET_POST, POST_FIELDS, PRIVATE_REPLY, sendFields } from '#/sendFields.ts';
 import {
   INTEGRATION_RECORDS,
   type IntegrationRecord,
@@ -291,9 +292,10 @@ export const AUTOMATION_ACTIONS: Actions = [
   ...Object.entries(SEND_ACTIONS).map(([kind, action]) => ({
     ...action,
     subject: 'customer' as const,
-    fields: kind === 'facebook' || kind === 'instagram' ? META_REPLY : MESSAGE,
+    fields: sendFields(kind),
     outputs: SENT,
   })),
+  { ...DISCORD_POST, fields: POST_FIELDS, outputs: SENT },
   ...Object.values(META_ACTIONS).flatMap(({ privateReply, getPost, commentToDm }) => [
     {
       ...commentToDm,
