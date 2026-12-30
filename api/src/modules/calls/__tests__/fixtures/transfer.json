@@ -1,0 +1,29 @@
+[
+  {
+    "AcctId": "2",
+    "uniqueid": "transfer",
+    "linkedid": "main",
+    "src": "99112233",
+    "dstanswer": "1002",
+    "lastapp": "Queue",
+    "action_type": "QUEUE[6500]",
+    "disposition": "ANSWERED",
+    "start": "2026-12-16 10:05:49",
+    "answer": "2026-12-16 10:05:54",
+    "end": "2026-12-16 10:07:24",
+    "billsec": "89"
+  },
+  {
+    "AcctId": "1",
+    "uniqueid": "main",
+    "src": "99112233",
+    "dstanswer": "1001",
+    "lastapp": "Dial",
+    "action_type": "DIAL",
+    "disposition": "ANSWERED",
+    "start": "2026-12-16 10:05:18",
+    "answer": "2026-12-16 10:05:31",
+    "end": "2026-12-16 10:05:49",
+    "billsec": "18"
+  }
+]

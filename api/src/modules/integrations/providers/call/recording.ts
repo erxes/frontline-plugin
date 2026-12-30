@@ -7,7 +7,7 @@ import { connectedAccount, integrationAccounts } from '#/db/integrations.ts';
 import { storeFile } from '#/modules/files.ts';
 import { call, callpro, pbxOf } from './call.ts';
 import { downloadCallProRecording } from './callpro.ts';
-import { Cdr, isAnsweredLeg, recordingOf } from './cdr.ts';
+import { Cdr, answeredLegOf, recordingOf } from './cdr.ts';
 import { downloadRecording, type Pbx, pbxAction } from './pbx.ts';
 import { updateCall } from './record.ts';
 
@@ -22,9 +22,9 @@ const RecordInfo = z.object({ recordfiles: z.string().default('') });
 const recordingPath = async (pbx: Pbx, recordingFile: string | null, legs: unknown[]) => {
   if (recordingFile) return recordingFile;
 
-  const answered = legs
-    .map((leg) => Cdr.safeParse(leg).data)
-    .find((leg) => leg && isAnsweredLeg(leg));
+  const answered = answeredLegOf(
+    legs.map((leg) => Cdr.safeParse(leg).data).filter((leg) => leg !== undefined),
+  );
 
   if (!answered) return null;
 
@@ -32,7 +32,7 @@ const recordingPath = async (pbx: Pbx, recordingFile: string | null, legs: unkno
     id: answered.AcctId,
   });
 
-  return recordingOf([{ ...answered, recordfiles }]);
+  return recordingOf({ ...answered, recordfiles });
 };
 
 /** The call's recording from its PBX or CallPro line, or null for one that keeps none. */

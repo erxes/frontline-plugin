@@ -3,7 +3,7 @@ import { and, count, eq, ilike, inArray, sql } from 'drizzle-orm';
 import { alias, type PgColumn } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import { PERMISSIONS } from '#/permissions.ts';
-import { callQueues, calls } from '#/db/calls.ts';
+import { callQueues, calls, UNREACHED } from '#/db/calls.ts';
 import { integrationAccounts } from '#/db/integrations.ts';
 import { conversations } from '#/db/inbox.ts';
 import { reads } from '#/orpc.ts';
@@ -11,9 +11,6 @@ import { conversationSeenBy } from '../inbox/shownIn.ts';
 import { FilterInput, likeText } from '../filter.ts';
 import { firstPageCount, PageInput, PageOutput } from '../paging.ts';
 import { Call, CALL_FILTER, callFields, callOrder } from './calls.ts';
-
-/** How an incoming call ends when nobody talked to the caller. */
-const UNREACHED = ['missed', 'busy', 'voicemail'] as const;
 
 const later = alias(calls, 'later');
 const answered = alias(calls, 'answered');

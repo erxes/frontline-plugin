@@ -1,5 +1,6 @@
+import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vite-plus/test';
-import { calls } from '#/db/calls.ts';
+import { callLegs, calls } from '#/db/calls.ts';
 import { withOrg } from '#/db/client.ts';
 import { integrationAccounts } from '#/db/integrations.ts';
 import { answeredBy, at, conversation, PERIOD, setUp } from '#/test/reports.ts';
@@ -77,6 +78,12 @@ describe('call report', () => {
         call('k5', at('2026-02-10T02:00:00Z')),
         call('k6', sunday, { conversationId: otherLine }),
       ]);
+
+      // The caller who hung up after 2 s was still in the PBX's phone menu.
+      const [menu] = await tx.select({ id: calls.id }).from(calls).where(eq(calls.callKey, 'k8'));
+      await tx
+        .insert(callLegs)
+        .values({ orgId, callId: menu?.id ?? '', legId: 'k8', cdr: { lastapp: 'BackGround' } });
     });
 
     const filter = JSON.stringify({
@@ -112,10 +119,10 @@ describe('call report', () => {
         { day: '2026-03-03', incoming: 0, outgoing: 0, answered: 0, missed: 0 },
       ],
       hours: [
-        { weekday: 1, hour: 10, total: 2, answered: 0 },
-        { weekday: 1, hour: 11, total: 1, answered: 1 },
-        { weekday: 7, hour: 10, total: 2, answered: 1 },
-        { weekday: 7, hour: 11, total: 1, answered: 1 },
+        { weekday: 1, hour: 10, menu: 0, lostInQueue: 2, total: 2, answered: 0 },
+        { weekday: 1, hour: 11, menu: 0, lostInQueue: 0, total: 1, answered: 1 },
+        { weekday: 7, hour: 10, menu: 1, lostInQueue: 0, total: 2, answered: 1 },
+        { weekday: 7, hour: 11, menu: 0, lostInQueue: 0, total: 1, answered: 1 },
       ],
       agents: [
         {
@@ -137,7 +144,6 @@ describe('call report', () => {
         { queue: '6502', total: 2, answered: 0, missed: 2, waitSeconds: null, talkSeconds: null },
       ],
       calledBack: 1,
-      reached: 1,
       callbackSeconds: 3585,
       callbackHours: 24,
       // The hang-up after 2 s was never offered; the called-back call counts as served.
@@ -169,6 +175,25 @@ describe('call report', () => {
     });
 
     await expect(owner.reports.calls(PERIOD)).resolves.toMatchObject({ total: 7 });
+
+    await withOrg(orgId, async (tx) => {
+      await tx
+        .update(calls)
+        .set({ queuedAt: at('2026-03-02T02:00:20Z') })
+        .where(eq(calls.callKey, 'k7'));
+      await tx
+        .update(calls)
+        .set({ queuedAt: at('2026-03-01T03:00:20Z') })
+        .where(eq(calls.callKey, 'k2'));
+      await tx.update(calls).set({ status: 'missed' }).where(eq(calls.callKey, 'k4'));
+    });
+    const after = await teammate.reports.calls(PERIOD);
+    expect(after).toMatchObject({
+      calledBack: 0,
+      waitSeconds: 10,
+      service: { breached: 2 },
+    });
+    expect(after.breaches.find((row) => row.customerPhone === '77000000')?.waitSeconds).toBe(10);
 
     // A call older than the period still counts once it falls in a longer one.
     await expect(

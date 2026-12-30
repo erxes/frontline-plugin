@@ -1,6 +1,7 @@
+import pLimit from 'p-limit';
 import { describe, expect, it, vi } from 'vite-plus/test';
 import { Cdr } from '../../integrations/providers/call/cdr.ts';
-import { runQueued } from '../../integrations/__tests__/fakes.ts';
+import { runJob, runQueued } from '../../integrations/__tests__/fakes.ts';
 import { fakePbx, fixture, PBX, pbxServer } from './pbx.ts';
 
 vi.mock('#/core.ts', async (importOriginal) =>
@@ -14,6 +15,81 @@ vi.mock('@erxes/plugin-sdk', async (importOriginal) =>
 const { connectPbx } = pbxServer();
 
 describe('an answered call', () => {
+  it.each([
+    ['mobile', 74],
+    ['carrier', null],
+    ['simultaneous', null],
+    ['transfer', 89],
+    ['callback', null],
+  ] as const)('records %s once', async (name, durationSec) => {
+    fakePbx();
+    const { owner, post } = await connectPbx('org-legs-' + name);
+    const legs = Cdr.array().parse(JSON.parse(fixture(name + '.json')));
+    const serial = pLimit(1);
+    await Promise.all(
+      legs.map((leg) =>
+        serial(async () => {
+          expect(await post('cdr', JSON.stringify(leg))).toBe(200);
+        }),
+      ),
+    );
+    const { calls } = await owner.calls.list({});
+    expect(calls).toMatchObject([
+      {
+        ...(name === 'transfer'
+          ? {
+              startedAt: new Date('2026-12-16T02:05:18Z'),
+              answeredAt: new Date('2026-12-16T02:05:31Z'),
+            }
+          : {}),
+        customerPhone: '99112233',
+        status: durationSec ? 'answered' : 'missed',
+        answeredBy: durationSec ? 'user-saraa' : null,
+        durationSec,
+        direction: name === 'callback' ? 'outgoing' : 'incoming',
+      },
+    ]);
+    expect((await owner.conversations.list({})).conversations).toHaveLength(1);
+    await runQueued();
+  });
+  it('closes a stale ring only until its CDR arrives', async () => {
+    fakePbx();
+    const orgId = 'org-stale-ring';
+    const { owner, post } = await connectPbx(orgId);
+    expect(
+      await post(
+        'event',
+        JSON.stringify({
+          uniqueid: '1763170000.10',
+          callerIdNum: '99112233',
+          startedAt: '2020-01-01 10:00:00',
+          type: 'ringing',
+        }),
+      ),
+    ).toBe(200);
+    await runJob({ orgId, name: 'calls.stale', payload: {} });
+    expect((await owner.calls.list({})).calls).toMatchObject([{ status: 'missed' }]);
+    expect(await post('cdr', fixture('cdr-answered.json'))).toBe(200);
+    expect((await owner.calls.list({})).calls).toMatchObject([
+      { status: 'answered', durationSec: 180 },
+    ]);
+    await runQueued();
+  });
+
+  it('keeps an early forward off the hospital number until its Dial arrives', async () => {
+    fakePbx();
+    const { owner, post } = await connectPbx('org-early-forward');
+    const [queue, dial, mobile] = Cdr.array().parse(JSON.parse(fixture('mobile.json')));
+    expect(await post('cdr', JSON.stringify(mobile))).toBe(200);
+    expect((await owner.calls.list({})).calls).toHaveLength(0);
+    expect(await post('cdr', JSON.stringify(queue))).toBe(200);
+    expect(await post('cdr', JSON.stringify(dial))).toBe(200);
+    await runQueued();
+    expect((await owner.calls.list({})).calls).toMatchObject([
+      { customerPhone: '99112233', durationSec: 74 },
+    ]);
+    await runQueued();
+  });
   it('asks the PBX for a recording its CDR did not name yet', async () => {
     const actions = fakePbx({ answers: { getRecordInfosByCall: { recordfiles: 'later.wav@' } } });
     const { owner, post } = await connectPbx('org-call-late-recording');
@@ -33,14 +109,25 @@ describe('an answered call', () => {
     fakePbx();
     const { owner, post } = await connectPbx('org-call-peer');
 
-    await owner.integrations.call.connect({
+    const peer = await owner.integrations.call.connect({
       ...PBX,
       srcTrunk: 'other',
       operators: [{ userId: 'user-tuya', extension: '1003' }],
     });
 
+    const channel = await owner.channels.create({ name: 'Other line' });
+
+    const integration = await owner.integrations.create({
+      channelId: channel.id,
+      kind: 'call',
+      name: 'Other line',
+      config: { accountId: peer.id },
+    });
+
     const cdr = {
       ...Cdr.parse(JSON.parse(fixture('cdr-answered.json'))),
+      action_type: 'DIAL',
+      lastapp: 'Dial',
       dstanswer: '1003',
       dstchannel_ext: '1003',
     };
@@ -50,5 +137,8 @@ describe('an answered call', () => {
       extension: '1003',
       answeredBy: 'user-tuya',
     });
+    expect((await owner.conversations.list({})).conversations).toMatchObject([
+      { channelId: integration.channelId },
+    ]);
   });
 });

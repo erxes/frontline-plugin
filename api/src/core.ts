@@ -304,6 +304,8 @@ export const JOBS = {
    * the next run.
    */
   discordGateway: { name: 'integrations.discord-gateway', cron: '* * * * *' },
+  forward: { name: 'calls.forward', retry: { attempts: 6, delay: 15, maxDelay: 300 } },
+  staleCalls: { name: 'calls.stale', cron: '*/5 * * * *' },
   /** Copies a call's recording from the PBX to core's storage. */
   recording: { name: 'calls.recording', retry: { attempts: 5, delay: 60, maxDelay: 1800 } },
   /** Loads what a repaired account's webhook missed, as the provider keeps it. */

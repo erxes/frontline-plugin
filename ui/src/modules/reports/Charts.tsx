@@ -8,6 +8,7 @@ import {
 import { lazy, Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 import type * as Recharts from 'recharts';
+import type { useCallReport } from './queries.ts';
 import { Nothing } from './Tile.tsx';
 
 /** A report's `YYYY-MM-DD` day as a local date, so it shows as that day in any time zone. */
@@ -225,7 +226,7 @@ export const Heatmap = ({
   cells,
   empty,
 }: {
-  cells: { weekday: number; hour: number; total: number; answered: number }[];
+  cells: NonNullable<ReturnType<typeof useCallReport>['query']['data']>['hours'];
   empty: string;
 }) => {
   const { t } = useTranslation('frontline');
@@ -244,6 +245,16 @@ export const Heatmap = ({
         aria-label={t('calls-by-hour-label', 'Calls by weekday and hour')}
         className="flex min-w-xl flex-col gap-1 text-xs"
       >
+        <figcaption className="mb-1 text-muted-foreground">
+          {t(
+            'calls-lost-by-stage',
+            '{{menu}} hung up in the menu, {{lostInQueue}} lost in a queue',
+            {
+              menu: format.number(cells.reduce((sum, cell) => sum + cell.menu, 0)),
+              lostInQueue: format.number(cells.reduce((sum, cell) => sum + cell.lostInQueue, 0)),
+            },
+          )}
+        </figcaption>
         {WEEKDAYS.map((weekday) => (
           <div key={weekday} className="flex items-center gap-2">
             <span className="w-8 shrink-0 text-muted-foreground">{weekdayName(weekday)}</span>
@@ -258,12 +269,14 @@ export const Heatmap = ({
                     style={cssVariables}
                     title={t(
                       'calls-in-hour',
-                      '{{day}} {{hour}}:00, {{total}} calls, {{answered}} answered',
+                      '{{day}} {{hour}}:00, {{total}} calls, {{answered}} answered, {{menu}} hung up in the menu, {{lostInQueue}} lost in a queue',
                       {
                         day: weekdayName(weekday),
                         hour,
                         total: cell?.total ?? 0,
                         answered: cell?.answered ?? 0,
+                        menu: cell?.menu ?? 0,
+                        lostInQueue: cell?.lostInQueue ?? 0,
                       },
                     )}
                     className="h-4 rounded-xs bg-muted"

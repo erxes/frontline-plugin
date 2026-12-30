@@ -1,0 +1,47 @@
+[
+  {
+    "AcctId": "1",
+    "uniqueid": "main",
+    "linkedid": "",
+    "session": "",
+    "userfield": "Inbound",
+    "src": "+976 9911-2233",
+    "action_type": "QUEUE[6500]",
+    "lastapp": "ForkCDR",
+    "dst": "6500",
+    "disposition": "ANSWERED",
+    "start": "2026-11-27 10:33:03",
+    "end": "2026-11-27 10:33:03"
+  },
+  {
+    "AcctId": "2",
+    "uniqueid": "main",
+    "linkedid": "",
+    "session": "",
+    "userfield": "Inbound",
+    "src": "+976 9911-2233",
+    "action_type": "DIAL",
+    "lastapp": "Dial",
+    "dst": "1002",
+    "dstchannel_ext": "1002",
+    "disposition": "NO ANSWER",
+    "start": "2026-11-27 10:33:03",
+    "end": "2026-11-27 10:33:03"
+  },
+  {
+    "AcctId": "3",
+    "uniqueid": "forward-1002",
+    "linkedid": "",
+    "session": "",
+    "userfield": "Outbound",
+    "src": "77001100",
+    "action_type": "FOLLOWME[1002]",
+    "lastapp": "Dial",
+    "dst": "88000002",
+    "disposition": "ANSWERED",
+    "billsec": "74",
+    "start": "2026-11-27 10:33:03",
+    "answer": "2026-11-27 10:33:14",
+    "end": "2026-11-27 10:34:28"
+  }
+]

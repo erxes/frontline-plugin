@@ -12,6 +12,7 @@ const count = z.coerce.number().default(0);
 export const Cdr = z.object({
   AcctId: z.coerce.string().min(1),
   uniqueid: z.string().min(1),
+  session: z.string().optional(),
   linkedid: z.string().optional(),
   src: z.string().default(''),
   dst: z.string().default(''),
@@ -34,12 +35,26 @@ export const Cdr = z.object({
 
 export type Cdr = z.infer<typeof Cdr>;
 
-const isForwarded = (leg: Cdr) => leg.action_type.includes('FOLLOWME');
+/**
+ * The extension a follow-me leg forwards, from `FOLLOWME[3019]`: the PBX rang that extension's
+ * mobile when it went unanswered. Null for any other leg.
+ */
+export const forwardedExtensionOf = (leg: Cdr) =>
+  /FOLLOWME\[(\d+)\]/.exec(leg.action_type)?.[1] ?? null;
 
-export const isOutgoing = (leg: Cdr) => leg.userfield === 'Outbound' && !isForwarded(leg);
+export const isForward = (leg: Cdr) => leg.action_type.includes('FOLLOWME');
 
-/** The id that ties a call's legs together. */
-export const callKeyOf = (leg: Cdr) => leg.linkedid || leg.uniqueid;
+export const isOutgoing = (leg: Cdr) => leg.userfield === 'Outbound' && !isForward(leg);
+
+/**
+ * The id that ties a call's legs together. A follow-me leg has its own `uniqueid` and the UCM
+ * sends no `linkedid`, so it joins its call by `forwardParent` instead.
+ */
+export const callKeyOf = (leg: {
+  linkedid?: string | undefined;
+  session?: string | undefined;
+  uniqueid: string;
+}) => leg.linkedid || leg.session || leg.uniqueid;
 
 /** The customer's number: who called in, or who an operator called. */
 export const customerPhoneOf = (leg: Cdr) => (isOutgoing(leg) ? leg.dst : leg.src);
@@ -47,44 +62,67 @@ export const customerPhoneOf = (leg: Cdr) => (isOutgoing(leg) ? leg.dst : leg.sr
 /** The queue a leg went through, from `QUEUE[6500]` in its action type. */
 export const queueOf = (leg: Cdr) => /QUEUE\[([^\]]+)\]/.exec(leg.action_type)?.[1] ?? null;
 
+/** Whether the leg held the caller for a queue or an operator, past the phone menu. */
+const reachesPeople = (leg: Cdr) =>
+  ['Queue', 'Dial'].includes(leg.lastapp) || queueOf(leg) !== null;
+
 /** The extensions a leg may name its operator by, the likeliest first. */
 export const extensionsOf = (leg: Cdr) => {
-  const forwardedTo = /FOLLOWME\[(\d+)\]/.exec(leg.action_type)?.[1];
   const dialled = ['Queue', 'Dial'].includes(leg.lastapp);
 
   return [
+    forwardedExtensionOf(leg),
     ...(isOutgoing(leg)
       ? [leg.channel_ext, leg.new_src, leg.src]
       : dialled
         ? [leg.dstanswer, leg.dstchannel_ext, leg.dst]
         : []),
-    forwardedTo,
     leg.dstchannel_ext,
     leg.channel_ext,
     leg.dstanswer,
   ].filter((extension): extension is string => Boolean(extension));
 };
 
-/** A person picked up: answered with talk time on a queue or dialled leg, not voicemail. */
-export const isAnsweredLeg = (leg: Cdr) =>
+/**
+ * A mobile's carrier answers a forward it can't put through with its own voicemail, and the PBX
+ * books that as ANSWERED. On EMJJ's PBX, callers whose forward was answered for this long or less
+ * called again within 30 minutes as often as missed callers did (DECISIONS.md).
+ */
+const CARRIER_VOICEMAIL_SECONDS = 31;
+
+/**
+ * A person picked up: answered with talk time on a queue or dialled leg, not voicemail. A forward
+ * to a mobile counts once its talk outlasts the carrier's voicemail.
+ */
+const isAnsweredLeg = (leg: Cdr) =>
   leg.disposition.toUpperCase() === 'ANSWERED' &&
-  leg.billsec > 0 &&
+  leg.billsec > (isForward(leg) ? CARRIER_VOICEMAIL_SECONDS : 0) &&
   ['Queue', 'Dial'].includes(leg.lastapp) &&
   !leg.action_type.includes('VM');
+
+/** The leg whose operator the call is: the longest talk, so a transfer goes to whoever kept it. */
+export const answeredLegOf = (legs: Cdr[]) =>
+  legs
+    .filter(isAnsweredLeg)
+    .toSorted(
+      (one, other) => other.billsec - one.billsec || one.AcctId.localeCompare(other.AcctId),
+    )[0];
 
 type Status = (typeof CALL_STATUSES)[number];
 
 /**
- * How a call ended, read from all its legs: answered when any operator leg was, then voicemail,
- * busy and failed; anything else is missed. A forward's answer counts as the call's.
+ * How a call ended, read from all its legs: answered when an operator leg was, then voicemail,
+ * busy and failed; anything else is missed. A forwarded call ends as its forwards did: the queue
+ * the PBX gave up on before forwarding doesn't make it busy or failed.
  */
-export const statusOf = (legs: Cdr[]): Status => {
+const statusOf = (legs: Cdr[]): Status => {
   if (legs.some(isAnsweredLeg)) return 'answered';
-
-  const dispositions = new Set(legs.map((leg) => leg.disposition.toUpperCase()));
 
   if (legs.some((leg) => leg.action_type.includes('VM') && leg.disposition === 'ANSWERED'))
     return 'voicemail';
+
+  const last = legs.some(isForward) ? legs.filter(isForward) : legs;
+  const dispositions = new Set(last.map((leg) => leg.disposition.toUpperCase()));
 
   if (dispositions.has('BUSY')) return 'busy';
 
@@ -118,9 +156,7 @@ export const pbxTime = (value: string, timeZone: string) => {
  * Where an answered call's recording sits on the PBX, `<dir>/<file>`: the leg's `recordfiles`
  * names it (`2026-11/auto-1731650000-1001-99112233.wav@`), and queue calls are under `queue`.
  */
-export const recordingOf = (legs: Cdr[]) => {
-  const leg = legs.find((candidate) => isAnsweredLeg(candidate) && candidate.recordfiles);
-
+export const recordingOf = (leg: Cdr | undefined) => {
   // `@` separates the files, and recapi takes the first one's bare name.
   const first = leg?.recordfiles
     .split('@')
@@ -136,4 +172,32 @@ export const recordingOf = (legs: Cdr[]) => {
     : 'monitor';
 
   return `${dir}/${file}`;
+};
+
+const at = (time: number) => (Number.isFinite(time) ? new Date(time) : null);
+
+/**
+ * What a call's legs say of it, in any order they came. It started with its first leg and
+ * ended with its last; it reached a queue or an operator with the first leg that held the
+ * caller past the phone menu; its first answer is when a person picked up, and the longest
+ * talk is its operator, duration and recording.
+ */
+export const callOfLegs = (legs: Cdr[], timeZone: string) => {
+  const times = (pick: (leg: Cdr) => string, of = legs) =>
+    of.map((leg) => pbxTime(pick(leg), timeZone)?.getTime()).filter((time) => time !== undefined);
+
+  const answered = answeredLegOf(legs);
+  const inOrder = legs.toSorted((one, other) => one.start.localeCompare(other.start));
+
+  return {
+    status: statusOf(legs),
+    answered,
+    queue: inOrder.map(queueOf).find((queue) => queue !== null) ?? null,
+    startedAt: at(Math.min(...times((leg) => leg.start))),
+    queuedAt: at(Math.min(...times((leg) => leg.start, legs.filter(reachesPeople)))),
+    answeredAt: at(Math.min(...times((leg) => leg.answer, legs.filter(isAnsweredLeg)))),
+    endedAt: at(Math.max(...times((leg) => leg.end))),
+    durationSec: answered?.billsec ?? null,
+    recordingFile: recordingOf(answered),
+  };
 };

@@ -136,7 +136,6 @@ export const CALL_CARDS = cardsOf(
                   }),
                   report.calledBack,
                 ],
-                ['reached', t('callbacks-reached-count', 'Reached on callback'), report.reached],
               ].map(([key, name, value]) => ({
                 key: String(key),
                 cells: [String(name), value ?? ''],

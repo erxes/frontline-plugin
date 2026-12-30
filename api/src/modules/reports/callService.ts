@@ -1,11 +1,9 @@
 import { and, desc, eq, exists, gte, inArray, lte, type SQL, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
-import { calls } from '#/db/calls.ts';
+import { calls, callLegs, UNREACHED as UNANSWERED } from '#/db/calls.ts';
 import type { Tx } from '#/db/client.ts';
 import { averageSeconds, Count, countWhere, dayOf, everyDay, type Range } from './shared.ts';
-
-const UNANSWERED = ['missed', 'busy', 'failed', 'voicemail'] as const;
 
 /** A missed call counts as called back by an outgoing call to its number within this many hours. */
 const CALLBACK_HOURS = 24;
@@ -33,10 +31,8 @@ const Served = z.object({
 });
 
 export const CallService = z.object({
-  /** Missed calls the organisation called back within `callbackHours`, and how soon. */
+  /** Missed calls whose caller answered a callback within `callbackHours`, and how soon. */
   calledBack: Count,
-  /** Called back and answered. */
-  reached: Count,
   callbackSeconds: z.number().nullable(),
   callbackHours: Count,
   shortHangupSeconds: Count,
@@ -73,20 +69,19 @@ const windowEnd = sql`${missedAt} + make_interval(hours => ${CALLBACK_HOURS})`;
 const isCallback = and(
   eq(callback.accountId, calls.accountId),
   eq(callback.customerPhone, calls.customerPhone),
+  eq(callback.status, 'answered'),
   eq(callback.direction, 'outgoing'),
   gte(callback.startedAt, missedAt),
   lte(callback.startedAt, windowEnd),
 );
 
 /**
- * Of the missed calls `theirs` picks, those an outgoing call reached back within `CALLBACK_HOURS`
- * of their end, those it got an answer from, and the average time to the first.
+ * Count missed calls with an answered callback and average the time to the first answer.
  */
 const callbacks = async (tx: Tx, theirs: SQL) => {
   const attempts = tx
     .select({
       first: sql<Date | null>`min(${callback.startedAt})`.as('first'),
-      reached: sql<boolean | null>`bool_or(${callback.status} = 'answered')`.as('reached'),
     })
     .from(callback)
     .where(isCallback)
@@ -95,7 +90,6 @@ const callbacks = async (tx: Tx, theirs: SQL) => {
   const [row] = await tx
     .select({
       calledBack: sql<number>`count(${attempts.first})`.mapWith(Number),
-      reached: countWhere(sql`${attempts.reached}`),
       callbackSeconds: averageSeconds(sql`extract(epoch from ${attempts.first} - ${missedAt})`),
     })
     .from(calls)
@@ -104,13 +98,24 @@ const callbacks = async (tx: Tx, theirs: SQL) => {
 
   return {
     calledBack: row?.calledBack ?? 0,
-    reached: row?.reached ?? 0,
     callbackSeconds: row?.callbackSeconds ?? null,
     callbackHours: CALLBACK_HOURS,
   };
 };
 
-const waitSeconds = sql<number>`extract(epoch from ${missedAt} - ${calls.startedAt})::int`;
+/**
+ * A call whose legs never reached a queue or an operator, so it ended in the phone menu. Lines
+ * without legs have no menu and start ringing at once.
+ */
+export const inMenu = sql`(${calls.queuedAt} is null and exists (
+  select 1 from ${callLegs} where ${callLegs.callId} = ${calls.id}
+))`;
+
+const waitSeconds = sql<number>`case
+  when ${inMenu} then 0
+  else greatest(0, extract(epoch from ${missedAt} - coalesce(${calls.queuedAt}, ${calls.startedAt}))::int)
+end`;
+
 const short = sql`${waitSeconds} < ${SHORT_HANGUP_SECONDS}`;
 
 type Tally = z.infer<typeof Served>;

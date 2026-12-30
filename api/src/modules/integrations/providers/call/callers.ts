@@ -7,8 +7,12 @@ import { customerLinks } from '#/db/inbox.ts';
 /** Callers by number: the same number on any line is the same customer. */
 const PHONE_SOURCE = 'phone';
 
-/** A number as core keeps it: without spaces, brackets or dashes. */
-const phoneKey = (phone: string) => phone.replaceAll(/[\s()-]/g, '');
+/** Compare local numbers without punctuation, leading zeros or Mongolia's country code. */
+export const phoneKey = (phone: string) =>
+  phone
+    .replaceAll(/\D/g, '')
+    .replace(/^0+/, '')
+    .replace(/^976(?=\d{8}$)/, '') || phone;
 
 const linkedCustomer = (orgId: string, phone: string) =>
   withOrg(orgId, async (tx) => {

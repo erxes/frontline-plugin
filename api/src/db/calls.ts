@@ -138,6 +138,8 @@ export const CALL_STATUSES = [
   'voicemail',
 ] as const;
 
+export const UNREACHED = ['missed', 'busy', 'failed', 'voicemail'] as const;
+
 /**
  * One phone call, whatever legs the PBX split it into. It lives in its own inbox conversation
  * with its customer, found or made in core by phone number.
@@ -172,6 +174,7 @@ export const calls = table(
     /** A core user id: the operator behind `extension`. */
     answeredBy: text(),
     startedAt: timestamp({ withTimezone: true }).notNull(),
+    queuedAt: timestamp({ withTimezone: true }),
     answeredAt: timestamp({ withTimezone: true }),
     endedAt: timestamp({ withTimezone: true }),
     durationSec: integer(),
