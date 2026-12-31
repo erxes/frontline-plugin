@@ -28,7 +28,7 @@ const Choices = z.preprocess(
 );
 
 /** A `json` field, which core sends as the value or, typed by hand, as its text. */
-const json = <T extends z.ZodType>(schema: T) =>
+export const json = <T extends z.ZodType>(schema: T) =>
   z.preprocess((value) => {
     if (blank(value)) return [];
 

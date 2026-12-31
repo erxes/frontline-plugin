@@ -6,6 +6,7 @@ import type { MetaProvider } from '#/db/meta.ts';
 import { JOB_RUNS } from '#/jobs.ts';
 import { createApp } from '#/server.ts';
 import { clientAs } from '#/test/member.ts';
+import { postsApi } from './metaPagePosts.ts';
 import { asked } from './standIns.ts';
 
 /** One call frontline made to a provider's API. */
@@ -330,14 +331,6 @@ export const telegramApi = (call: ProviderCall) => {
   return { ok: true, result: true };
 };
 
-const POST = {
-  id: 'page-1_post-9',
-  message: 'New blue jackets are in',
-  permalink_url: 'https://www.facebook.com/page-1/posts/9',
-  full_picture: 'https://cdn.example.com/jacket.jpg',
-  created_time: '2025-11-15T04:00:00+0000',
-};
-
 /**
  * The Graph API's answers for the page `page-1` and its Instagram account `ig-1`. A call whose
  * body says `refused` fails as Meta fails one.
@@ -358,10 +351,9 @@ export const graphApi = (call: ProviderCall) => {
   if (JSON.stringify(call.body ?? null).includes('refused'))
     return Response.json({ error: { message: 'Invalid parameter' } }, { status: 400 });
 
-  if (path === POST.id) return POST;
+  const post = postsApi(path, call.body);
 
-  if (path === 'page-1/published_posts')
-    return { data: [POST], paging: { cursors: { after: 'cursor-2' }, next: 'https://next' } };
+  if (post) return post;
 
   // The organisation's own app's tokens, and the install's.
   const own = call.authorization?.startsWith('Bearer own-') === true;
@@ -406,9 +398,6 @@ export const graphApi = (call: ProviderCall) => {
 
   if (path.endsWith('/comments') || path.endsWith('/replies'))
     return call.method === 'POST' ? { id: `reply-to-${path.split('/')[0]}` } : { data: [] };
-
-  if (path === 'page-1/feed' || path === 'page-1/photos')
-    return { id: 'page-1_post-new', post_id: 'page-1_post-new' };
 
   return { success: true };
 };

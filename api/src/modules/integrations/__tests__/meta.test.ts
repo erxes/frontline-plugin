@@ -75,6 +75,7 @@ describe('facebook comments and postbacks', () => {
       content: 'New blue jackets are in',
       permalink: 'https://www.facebook.com/page-1/posts/9',
       imageUrl: 'https://cdn.example.com/jacket.jpg',
+      imageUrls: ['https://cdn.example.com/jacket.jpg'],
       createdAt: '2025-11-15T04:00:00+0000',
     });
 
@@ -125,32 +126,6 @@ describe('facebook comments and postbacks', () => {
       { type: 'frontline.facebook.message_received', detail: '{"botId":"bot-1","menuId":"hours"}' },
       { type: 'frontline.facebook.message_received', detail: 'CONFIRM' },
     ]);
-  });
-
-  it('lists the page’s posts and publishes one', async () => {
-    const calls = fakeProviders(graphApi);
-    const { owner, account } = await connected('org-fb-c', 'facebook');
-
-    expect(await owner.integrations.meta.posts.list({ accountId: account.id })).toMatchObject({
-      posts: [{ id: 'page-1_post-9', content: 'New blue jackets are in' }],
-      next: 'cursor-2',
-    });
-
-    expect(
-      await owner.integrations.meta.posts.create({
-        accountId: account.id,
-        message: 'Open on Sunday',
-        link: 'https://shop.example.com/hours',
-      }),
-    ).toEqual({ id: 'page-1_post-new' });
-    expect(lastPost(calls)).toMatchObject({
-      url: new URL('https://graph.facebook.com/v23.0/page-1/feed'),
-      body: { message: 'Open on Sunday', link: 'https://shop.example.com/hours' },
-    });
-
-    await expect(
-      owner.integrations.meta.posts.create({ accountId: account.id, message: 'refused' }),
-    ).rejects.toMatchObject({ code: 'BAD_REQUEST', message: 'Meta refused: Invalid parameter' });
   });
 
   it('comments under a post on the page and under media on Instagram', async () => {

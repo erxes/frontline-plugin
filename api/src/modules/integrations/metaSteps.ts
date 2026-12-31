@@ -6,13 +6,16 @@ import { z } from 'zod';
 import { META_ACTIONS } from '#/core.ts';
 import { type Tx, withOrg } from '#/db/client.ts';
 import { conversations, integrations, messages } from '#/db/inbox.ts';
+import { connectedAccount, integrationAccounts } from '#/db/integrations.ts';
 import { META_PROVIDERS, type MetaProvider } from '#/db/meta.ts';
 import { DEFAULT_COMMENT } from '#/sendFields.ts';
 import { postMessage, queueSend } from '../inbox/post.ts';
 import { signalMembers } from '../inbox/shared.ts';
-import { metaAccountIn } from './providers/metaGraph.ts';
+import { json } from './actions.ts';
+import { askMeta, metaAccountIn } from './providers/metaGraph.ts';
 import { postOf } from './providers/metaPosts.ts';
 import { sendPrivateReply } from './providers/metaPrivateReply.ts';
+import { facebookPage, FacebookPost, publishOnce } from './providers/metaPublish.ts';
 import { postOfThread } from './providers/metaWebhook.ts';
 
 const Given = z
@@ -42,6 +45,24 @@ const ReplyCall = z.object({
 });
 
 const PostCall = z.object({ input: z.object({ postId: Given }), context: Context });
+
+const lines = (value: unknown) =>
+  typeof value === 'string'
+    ? value
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean)
+    : value;
+
+const PublishCall = z.object({
+  input: z.object({
+    accountId: Given,
+    message: FacebookPost.shape.message,
+    link: Given.pipe(FacebookPost.shape.link),
+    imageUrl: Given.pipe(FacebookPost.shape.imageUrl),
+    imageUrls: json(z.preprocess(lines, FacebookPost.shape.imageUrls)),
+  }),
+});
 
 const CommentCall = z.object({
   input: z.object({
@@ -264,13 +285,40 @@ const getPost: Step = async (call, provider, body) => {
   return postOf(account, PostId.parse(postId));
 };
 
-const STEPS = new Map<string, { provider: MetaProvider; run: Step }>(
-  META_PROVIDERS.flatMap((provider) => [
+/** The organisation's one connected Facebook page, for a step that names none. */
+const onlyPage = async (tx: Tx) => {
+  const [page, another] = await tx
+    .select({ id: integrationAccounts.id })
+    .from(integrationAccounts)
+    .where(and(connectedAccount, eq(integrationAccounts.provider, 'facebook')))
+    .limit(2);
+
+  if (!page) throw unprocessable('No Facebook page is connected');
+
+  if (another)
+    throw unprocessable('Several Facebook pages are connected: give the step an account ID');
+
+  return page.id;
+};
+
+const publishPost: Step = async (call, _provider, body, key) => {
+  const { accountId, ...post } = PublishCall.parse(body).input;
+
+  const page = await withOrg(call.orgId, async (tx) =>
+    facebookPage(tx, accountId ?? (await onlyPage(tx))),
+  );
+
+  return askMeta(publishOnce(page, post, key));
+};
+
+const STEPS = new Map<string, { provider: MetaProvider; run: Step }>([
+  [META_ACTIONS.facebook.publishPost.type, { provider: 'facebook', run: publishPost }],
+  ...META_PROVIDERS.flatMap((provider) => [
     [META_ACTIONS[provider].commentToDm.type, { provider, run: commentToDm }] as const,
     [META_ACTIONS[provider].privateReply.type, { provider, run: privateReply }] as const,
     [META_ACTIONS[provider].getPost.type, { provider, run: getPost }] as const,
   ]),
-);
+]);
 
 export const metaStepOf = (type: string) => {
   const step = STEPS.get(type);

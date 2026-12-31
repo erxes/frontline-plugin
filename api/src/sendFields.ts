@@ -2,6 +2,10 @@ import type { PluginManifest } from '@erxes/core-contract';
 
 type ActionField = NonNullable<PluginManifest['actions']>[number]['fields'][number];
 
+type OutputField = NonNullable<NonNullable<PluginManifest['actions']>[number]['outputs']>[number];
+
+export const text = (key: string, label: string) => ({ key, label, type: 'text' as const });
+
 export const MESSAGE: ActionField[] = [
   { key: 'message', label: 'Message', type: 'longtext', required: true },
 ];
@@ -15,6 +19,19 @@ export const PRIVATE_REPLY: ActionField[] = [
     required: false,
     placeholder: "The trigger's comment",
   },
+];
+
+/** What a private reply gives the steps after it. */
+export const PRIVATELY_SENT: OutputField[] = [
+  { key: 'sent', label: 'Sent', type: 'boolean' },
+  { key: 'alreadySent', label: 'Already sent', type: 'boolean' },
+  text('code', 'Why it was not sent'),
+  { key: 'metaCode', label: 'Meta error code', type: 'number' },
+  text('error', 'Error'),
+  text('metaMessageId', 'Meta message ID'),
+  text('recipientId', 'Recipient ID'),
+  text('conversationId', 'Conversation ID'),
+  text('messageId', 'Sent message ID'),
 ];
 
 export const DEFAULT_COMMENT = 'мэдээлэл авъя';
@@ -46,6 +63,41 @@ export const GET_POST: ActionField[] = [
     type: 'text',
     required: false,
     placeholder: "The trigger's post",
+  },
+];
+
+/** The post a step read, for the steps after it. */
+export const POST: OutputField[] = [
+  text('id', 'Post ID'),
+  text('content', 'Post text'),
+  text('permalink', 'Post link'),
+  text('imageUrl', 'Picture link'),
+  { key: 'imageUrls', label: 'Picture links', type: 'list' },
+  { key: 'createdAt', label: 'Posted at', type: 'date' },
+];
+
+export const PUBLISH_POST: ActionField[] = [
+  {
+    key: 'accountId',
+    label: 'Facebook page account ID',
+    type: 'text',
+    required: false,
+    description: 'Leave blank when one Facebook page is connected',
+  },
+  ...MESSAGE,
+  {
+    key: 'link',
+    label: 'Link',
+    type: 'text',
+    required: false,
+    description: 'Previewed under the text. Leave blank when the post has photos.',
+  },
+  {
+    key: 'imageUrls',
+    label: 'Photo links',
+    type: 'longtext',
+    required: false,
+    description: 'Up to 10 public links, shown in this order: one per line, or a JSON array',
   },
 ];
 

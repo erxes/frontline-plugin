@@ -233,6 +233,7 @@ describe('automation steps on a comment', () => {
         content: 'New blue jackets are in',
         permalink: 'https://www.facebook.com/page-1/posts/9',
         imageUrl: 'https://cdn.example.com/jacket.jpg',
+        imageUrls: ['https://cdn.example.com/jacket.jpg'],
         createdAt: '2025-11-15T04:00:00+0000',
       },
     };

@@ -14,7 +14,17 @@ import {
   TICKET_EVENTS,
 } from '#/core.ts';
 import { TICKET_PRIORITIES } from '#/db/tickets.ts';
-import { COMMENT_TO_DM, GET_POST, MESSAGE, META_REPLY, PRIVATE_REPLY } from '#/sendFields.ts';
+import {
+  COMMENT_TO_DM,
+  GET_POST,
+  MESSAGE,
+  META_REPLY,
+  POST,
+  PRIVATE_REPLY,
+  PRIVATELY_SENT,
+  PUBLISH_POST,
+  text,
+} from '#/sendFields.ts';
 import {
   INTEGRATION_RECORDS,
   type IntegrationRecord,
@@ -26,7 +36,6 @@ type Actions = NonNullable<PluginManifest['actions']>;
 
 type Field = NonNullable<Events[number]['fields']>[number];
 
-const text = (key: string, label: string): Field => ({ key, label, type: 'text' });
 const member = (key: string, label: string): Field => ({ key, label, type: 'member' });
 
 const pipeline = (key: string, label: string): Field => ({
@@ -199,26 +208,6 @@ const SENT: Field[] = [
   text('content', 'Sent message'),
 ];
 
-const PRIVATELY_SENT: Field[] = [
-  { key: 'sent', label: 'Sent', type: 'boolean' },
-  { key: 'alreadySent', label: 'Already sent', type: 'boolean' },
-  text('code', 'Why it was not sent'),
-  { key: 'metaCode', label: 'Meta error code', type: 'number' },
-  text('error', 'Error'),
-  text('metaMessageId', 'Meta message ID'),
-  text('recipientId', 'Recipient ID'),
-  text('conversationId', 'Conversation ID'),
-  text('messageId', 'Sent message ID'),
-];
-
-const POST: Field[] = [
-  text('id', 'Post ID'),
-  text('content', 'Post text'),
-  text('permalink', 'Post link'),
-  text('imageUrl', 'Picture link'),
-  { key: 'createdAt', label: 'Posted at', type: 'date' },
-];
-
 const PRIORITY_OPTIONS = Object.entries(TICKET_PRIORITIES).map(([label, value]) => ({
   value: String(value),
   label: label.charAt(0).toUpperCase() + label.slice(1),
@@ -312,4 +301,10 @@ export const AUTOMATION_ACTIONS: Actions = [
     },
     { ...getPost, subject: 'customer' as const, fields: GET_POST, outputs: POST },
   ]),
+  // No subject: a schedule or another trigger without a customer runs it too.
+  {
+    ...META_ACTIONS.facebook.publishPost,
+    fields: PUBLISH_POST,
+    outputs: [text('id', 'Post ID')],
+  },
 ];
