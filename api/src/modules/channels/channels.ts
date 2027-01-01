@@ -7,6 +7,7 @@ import { CHANNEL_EVENTS, CHANNEL_REMOVED } from '#/core.ts';
 import { PERMISSIONS } from '#/permissions.ts';
 import { type Tx, uniqueViolation } from '#/db/client.ts';
 import { forms } from '#/db/forms.ts';
+import { conversations } from '#/db/inbox.ts';
 import {
   CHANNEL_NAME_INDEX,
   CHANNEL_ROLES,
@@ -20,6 +21,7 @@ import { reads, writes } from '#/orpc.ts';
 import { compileFilter, type FilterFields } from '@erxes/plugin-sdk/filter';
 import { auditRemoved, changedEvent } from '../events.ts';
 import { FilterInput, likeText } from '../filter.ts';
+import { forgetConversations } from '../inbox/forget.ts';
 import { pipelineSeen } from '../pipelines/rights.ts';
 import {
   canChangeSql,
@@ -293,6 +295,7 @@ const remove = writes(PERMISSIONS.channelView)
   .output(z.object({ ids: z.array(z.string()) }))
   .handler(async ({ input, context: { tx, member } }) => {
     await channelsFor(tx, member, input.ids, { change: true });
+    await forgetConversations(tx, member.orgId, inArray(conversations.channelId, input.ids));
 
     const removed = await tx
       .delete(channels)

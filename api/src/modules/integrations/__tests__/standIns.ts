@@ -59,6 +59,39 @@ export const asked = {
   reports: [] as [string, string, string, number | null | undefined][],
   /** The connections whose token frontline read, in order. */
   credentials: [] as string[],
+  /** Frontline's entries on core's timelines. */
+  timeline: [] as TimelineEntry[],
+};
+
+type TimelineEntry = {
+  id: string;
+  targetType: string;
+  targetId: string;
+  entityType: string;
+  entityId: string;
+};
+
+/** Core's timeline of one record, two entries a page, the cursor being the last entry's id. */
+const timelinePage = ({
+  targetType,
+  targetId,
+  cursor,
+}: {
+  targetType: string;
+  targetId: string;
+  cursor?: string;
+}) => {
+  const entries = asked.timeline.filter(
+    (entry) => entry.targetType === targetType && entry.targetId === targetId,
+  );
+
+  const from = cursor ? entries.findIndex((entry) => entry.id === cursor) + 1 : 0;
+  const data = entries.slice(from, from + 2);
+
+  return {
+    data,
+    pageInfo: { hasNextPage: from + 2 < entries.length, endCursor: data.at(-1)?.id ?? null },
+  };
 };
 
 /**
@@ -185,6 +218,18 @@ export const coreStandIn = (actual: typeof CoreModule) => ({
           ...fileOf(id),
           downloadUrl: `https://files.core.test/${id}`,
         }),
+      },
+      activities: {
+        list: async (input: { targetType: string; targetId: string; cursor?: string }) =>
+          timelinePage(input),
+        remove: async ({ id }: { id: string }) => {
+          const at = asked.timeline.findIndex((entry) => entry.id === id);
+
+          if (at < 0) throw new ORPCError('NOT_FOUND', { message: 'No such entry' });
+          asked.timeline.splice(at, 1);
+
+          return { ok: true };
+        },
       },
       // Members whose id starts with `admin-` hold core's Admin role.
       users: {

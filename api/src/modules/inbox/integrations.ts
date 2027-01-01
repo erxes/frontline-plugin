@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { PERMISSIONS } from '#/permissions.ts';
 import type { Tx } from '#/db/client.ts';
 import { AgentSchedule } from '#/db/agentRollout.ts';
-import { integrations } from '#/db/inbox.ts';
+import { conversations, integrations } from '#/db/inbox.ts';
 import { integrationConnected } from './shownIn.ts';
 import { publicKeys } from '#/db/public.ts';
 import { channelMembers } from '#/db/schema.ts';
@@ -24,6 +24,7 @@ import {
   NewIntegration,
 } from './insertIntegration.ts';
 import { ADAPTERS } from './adapters.ts';
+import { forgetConversations } from './forget.ts';
 import { inOrder } from '../integrations/provider.ts';
 
 /** The row without `org_id`, which the caller already knows. */
@@ -259,6 +260,7 @@ const remove = writes(PERMISSIONS.channelView)
   .output(z.object({ id: z.string() }))
   .handler(async ({ input, context: { tx, member, afterCommit } }) => {
     await integrationFor(tx, member, input.id);
+    await forgetConversations(tx, member.orgId, eq(conversations.integrationId, input.id));
     await tx.delete(integrations).where(eq(integrations.id, input.id));
     afterCommit(async () => {
       integrationChanges.emit('changed', input.id);
