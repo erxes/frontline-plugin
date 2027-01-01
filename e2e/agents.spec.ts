@@ -128,12 +128,23 @@ test('review sources before enabling a new agent', async ({ page, api, request }
 test('a member who can’t manage integrations only reads the agents, and one without them sees none', async ({
   api,
   newMember,
+  page,
   request,
 }) => {
   const rpc = await pluginApi(api, request);
   const name = `Reader ${unique()}`;
 
-  await rpc('agents/create', { name, instructions: 'Answer short.' }, Id);
+  const { id } = await rpc(
+    'agents/create',
+    { name, instructions: 'Answer short.', portalId: 'deleted' },
+    Id,
+  );
+
+  // Its portal is gone, so the agent isn't connected to anything, nor ready.
+  await page.goto(`${AGENTS}/${id}`);
+  await expect(page.getByText('This business app was deleted')).toBeVisible();
+  await expect(page.getByText('Business app not working')).toBeVisible();
+  await expect(page.getByText('Not live', { exact: true })).toBeVisible();
 
   const reader = await newMember(['frontline.integration.view', 'frontline.inbox.view']);
 
@@ -141,6 +152,8 @@ test('a member who can’t manage integrations only reads the agents, and one wi
   await expect(reader.page.getByRole('button', { name: 'Create agent' })).toBeHidden();
   await reader.page.getByRole('link', { name, exact: true }).click();
   await expect(reader.page.getByRole('textbox', { name: 'Instructions' })).toBeDisabled();
+  // Core shows portals to members who may see contacts, so the page claims nothing.
+  await expect(reader.page.getByText('Its connection could not be checked.')).toBeVisible();
   await expect(reader.page.getByRole('button', { name: 'Save', exact: true })).toBeHidden();
 
   const stranger = await newMember(['frontline.inbox.view']);
