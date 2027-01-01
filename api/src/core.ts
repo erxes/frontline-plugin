@@ -164,6 +164,12 @@ export const META_ACTIONS = {
       label: 'Get a Facebook post',
       description: 'Reads the post a comment is under',
     },
+    publishPost: {
+      type: 'frontline.facebook.publish_post',
+      label: 'Publish a Facebook post',
+      description:
+        'Publishes a text, link, single-photo, or multi-photo post on a connected Facebook page',
+    },
   },
   instagram: {
     commentToDm: {

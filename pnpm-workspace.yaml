@@ -20,6 +20,8 @@ overrides:
   # CVE-2026-145164 and CVE-2026-145165, fixed in 4.1.0: htmlparser2 re-exports getFeed and
   # DomUtils unchanged, so the 4.x override is safe on its 10.x copy too (mailparser pins it).
   domutils: 4.1.2
+  # CVE-2026-162250..162253, fixed in 8.23.4: lift ws 8.21.3/8.23.0 so Trivy passes in the merge queue.
+  ws: 8.23.4
 # Install scripts nothing here needs: esbuild ships its binary as an optional
 # dependency, and the other two only print or check. Electron's downloads its binary, which
 # only `pnpm --filter @frontline/desktop start` needs, so CI's installs skip the 100 MB.

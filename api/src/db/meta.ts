@@ -155,3 +155,30 @@ export const metaPrivateReplies = table(
     ),
   ],
 );
+
+/**
+ * The page posts automation steps published, by the step's idempotency key, so a retried step
+ * posts nothing twice. `postId` is null until Meta answers with the post.
+ */
+export const metaPagePosts = table(
+  'meta_page_posts',
+  {
+    orgId: text().notNull(),
+    idempotencyKey: text().notNull(),
+    accountId: text().notNull(),
+    postId: text(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({
+      name: 'frontline_meta_page_posts_pkey',
+      columns: [t.orgId, t.idempotencyKey],
+    }),
+    foreignKey({
+      name: 'frontline_meta_page_posts_account_fkey',
+      columns: [t.orgId, t.accountId],
+      foreignColumns: [integrationAccounts.orgId, integrationAccounts.id],
+    }).onDelete('cascade'),
+    index('frontline_meta_page_posts_org_account_idx').on(t.orgId, t.accountId),
+  ],
+);

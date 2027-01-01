@@ -1,5 +1,4 @@
 import type { PluginMember } from '@erxes/plugin-sdk';
-import { ORPCError } from '@orpc/server';
 import { z } from 'zod';
 import { PERMISSIONS } from '#/permissions.ts';
 import { withOrg } from '#/db/client.ts';
@@ -8,6 +7,7 @@ import { conversationById } from '../../inbox/shared.ts';
 import { refuseSupport } from '../../support.ts';
 import type { ProviderName } from '../provider.ts';
 import { askMeta, graph, metaAccount, metaAccountIn } from './metaGraph.ts';
+import { Created, facebookPage, FacebookPost, publishFacebookPost } from './metaPublish.ts';
 import { postOfThread } from './metaWebhook.ts';
 
 /** A page's post or an Instagram account's media, as Meta keeps it. */
@@ -15,14 +15,34 @@ const Post = z.object({
   id: z.string(),
   content: z.string(),
   permalink: z.string().nullable(),
+  /** The first of `imageUrls`. */
   imageUrl: z.string().nullable(),
+  imageUrls: z.array(z.string()),
   createdAt: z.string().nullable(),
 });
 
 const FIELDS = {
-  facebook: 'id,message,permalink_url,full_picture,created_time',
+  facebook:
+    'id,message,permalink_url,full_picture,created_time,attachments{media{image{src}},subattachments{data{media{image{src}}}}}',
   instagram: 'id,caption,permalink,media_url,thumbnail_url,timestamp',
 };
+
+const Media = z.object({ image: z.object({ src: z.string() }).optional() }).optional();
+
+/** What a Facebook post shows; one with several photos keeps them as `subattachments`. */
+const Attachments = z.object({
+  data: z.array(
+    z.object({
+      media: Media,
+      subattachments: z.object({ data: z.array(z.object({ media: Media })) }).optional(),
+    }),
+  ),
+});
+
+const imagesOf = ({ data }: z.infer<typeof Attachments>) =>
+  data
+    .flatMap(({ media, subattachments }) => subattachments?.data ?? [{ media }])
+    .flatMap(({ media }) => media?.image?.src ?? []);
 
 /** One post in either shape Meta answers with, read as `Post`. */
 const GraphPost = z
@@ -37,16 +57,24 @@ const GraphPost = z
     thumbnail_url: z.string(),
     created_time: z.string(),
     timestamp: z.string(),
+    attachments: Attachments,
   })
   .partial()
   .required({ id: true })
-  .transform((post) => ({
-    id: post.id,
-    content: post.message ?? post.caption ?? '',
-    permalink: post.permalink_url ?? post.permalink ?? null,
-    imageUrl: post.full_picture ?? post.thumbnail_url ?? post.media_url ?? null,
-    createdAt: post.created_time ?? post.timestamp ?? null,
-  }));
+  .transform((post) => {
+    const attached = post.attachments ? imagesOf(post.attachments) : [];
+    const picture = post.full_picture ?? post.thumbnail_url ?? post.media_url;
+    const imageUrls = attached.length ? attached : picture ? [picture] : [];
+
+    return {
+      id: post.id,
+      content: post.message ?? post.caption ?? '',
+      permalink: post.permalink_url ?? post.permalink ?? null,
+      imageUrl: imageUrls[0] ?? null,
+      imageUrls,
+      createdAt: post.created_time ?? post.timestamp ?? null,
+    };
+  });
 
 const Page = z.object({
   data: z.array(GraphPost),
@@ -123,44 +151,21 @@ const get = readsWithCore(
   .output(Post.nullable())
   .handler(({ context: { fromCore } }) => fromCore);
 
-const Created = z.object({ id: z.string(), post_id: z.string().optional() });
-
-/** Publishes a post on a Facebook page: text with a link, or a photo with a caption. */
+/** Publishes a post on a Facebook page: text, text with a link, or photos with a caption. */
 const create = writesWithCore(
   PERMISSIONS.integrationManage,
-  z.object({
-    accountId: z.string(),
-    message: z.string().trim().min(1).max(5000),
-    link: z.url().optional(),
-    imageUrl: z.url().optional(),
-  }),
+  FacebookPost.extend({ accountId: z.string() }),
   async (member, input) => {
     refuseSupport(member);
 
-    const { row, provider, token } = await accountFor(member, input.accountId);
+    const page = await withOrg(member.orgId, (tx) => facebookPage(tx, input.accountId));
 
-    if (provider !== 'facebook')
-      throw new ORPCError('BAD_REQUEST', { message: 'Posts are published on Facebook pages' });
-
-    const created = Created.parse(
-      await askMeta(
-        input.imageUrl
-          ? graph(`${row.externalId}/photos`, token, {
-              method: 'POST',
-              body: { url: input.imageUrl, caption: input.message },
-            })
-          : graph(`${row.externalId}/feed`, token, {
-              method: 'POST',
-              body: { message: input.message, link: input.link },
-            }),
-      ),
-    );
-
-    return { id: created.post_id ?? created.id };
+    return askMeta(publishFacebookPost(page, input));
   },
 )
   .route({
-    summary: 'Publish a post on a Facebook page: text with a link, or a photo with a caption',
+    summary:
+      'Publish a post on a Facebook page: text, text with a link, or up to 10 photos (`imageUrls`) with a caption',
   })
   .output(z.object({ id: z.string() }))
   .handler(({ context: { fromCore } }) => fromCore);
