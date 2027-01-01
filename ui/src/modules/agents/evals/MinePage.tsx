@@ -5,6 +5,7 @@ import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router-dom';
 import { orpc } from '~/orpc.ts';
+import { useInboxes } from '~/shared/inboxes.ts';
 import { ListEmpty, ListError } from '~/shared/List.tsx';
 import { useCan } from '~/shared/permissions.ts';
 import { channelsQuery, integrationsQuery } from '~/shared/reference.ts';
@@ -99,7 +100,10 @@ const CandidateRow = ({
 
 type Filters = { channelId: string; integrationId: string; days: number; includeOpen: boolean };
 
-/** Which channel's or integration's conversations, resolved how recently, and whether open ones too. */
+/**
+ * Which channel's or integration's conversations, resolved how recently, and whether open ones too.
+ * The member's personal inbox is read only when they pick it.
+ */
 const MineFilters = ({
   filters,
   onChange,
@@ -111,8 +115,12 @@ const MineFilters = ({
   const openId = useId();
   const channels = useQuery(channelsQuery).data?.channels ?? [];
 
-  const integrations = (useQuery(integrationsQuery).data ?? []).filter(
-    (integration) => filters.channelId === ALL || integration.channelId === filters.channelId,
+  const personal = useInboxes().data?.find((inbox) => inbox.personal);
+
+  const integrations = (useQuery(integrationsQuery).data ?? []).filter(({ channelId }) =>
+    filters.channelId === ALL
+      ? channels.some((channel) => channel.id === channelId)
+      : channelId === filters.channelId,
   );
 
   return (
@@ -120,8 +128,11 @@ const MineFilters = ({
       <Pick
         label={t('channel', 'Channel')}
         value={filters.channelId}
-        allLabel={t('all-channels', 'All channels')}
-        options={channels.map((channel) => ({ value: channel.id, label: channel.name }))}
+        allLabel={t('eval-all-team-channels', 'All team channels')}
+        options={[
+          ...(personal ? [{ value: personal.id, label: t('my-inbox', 'My inbox') }] : []),
+          ...channels.map((channel) => ({ value: channel.id, label: channel.name })),
+        ]}
         onChange={(channelId) => onChange({ ...filters, channelId, integrationId: ALL })}
       />
       <Pick
@@ -148,6 +159,14 @@ const MineFilters = ({
         />
         <Label htmlFor={openId}>{t('eval-include-open', 'Include open chats')}</Label>
       </div>
+      {personal?.id === filters.channelId && (
+        <output className="w-full text-sm">
+          {t(
+            'eval-personal-shared',
+            'Colleagues who manage integrations will see the cases you add.',
+          )}
+        </output>
+      )}
     </div>
   );
 };
