@@ -36,7 +36,8 @@ export const MAX_QUICK_REPLIES = 13;
  * has a picture, a title and its own buttons, and cards in a row go as one carousel; `buttons` go
  * under the message's text; `quick_replies` are choices the customer taps instead of typing, gone
  * once one is tapped; `form` is the form's title and each question's label with its answer, as
- * the visitor sent them.
+ * the visitor sent them; `forwarded` marks a message the customer passed on, first written at
+ * `sentAt`.
  */
 export const MessageBlock = z.discriminatedUnion('kind', [
   ...AgentBlock.options,
@@ -61,6 +62,7 @@ export const MessageBlock = z.discriminatedUnion('kind', [
     title: z.string(),
     answers: z.array(z.object({ label: z.string(), value: z.unknown() })),
   }),
+  z.object({ kind: z.literal('forwarded'), sentAt: z.iso.datetime({ offset: true }) }),
 ]);
 
 export type MessageBlock = z.infer<typeof MessageBlock>;

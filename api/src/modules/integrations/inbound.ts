@@ -199,6 +199,7 @@ export const deliverInbound = async <T extends InboundMessage>(
           content,
           quotedExternalId: message.quotedId,
           attachments,
+          blocks: message.blocks,
           providerData: message.providerData,
           event: message.event ?? RECEIVED[row.provider]?.type,
           fromTeam: message.fromTeam,
