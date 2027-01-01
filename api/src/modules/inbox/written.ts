@@ -1,13 +1,28 @@
 import { ORPCError } from '@orpc/server';
 import { eq, sql } from 'drizzle-orm';
 import type { Tx } from '#/db/client.ts';
-import { conversations } from '#/db/inbox.ts';
+import { conversations, messages } from '#/db/inbox.ts';
 import { channels, ReplyPolicy } from '#/db/schema.ts';
 import { ANSWERED, startWaiting } from './replyClock.ts';
 import { statusFrom } from './shared.ts';
 
 /** A message just kept in a conversation, as the conversation shows it. */
 type Written = { content: string; createdAt: Date };
+
+/**
+ * The text the list shows for conversation `id` once the messages `changed` were rewritten: the
+ * newest shown message's when it is one of them, else as it was. The newest is read in the same
+ * statement that writes the preview, so a message written meanwhile is never replaced by an older
+ * one.
+ */
+export const previewAfter = (id: string, changed: string[]) => {
+  const newest = sql`(select ${messages.id} as id, ${messages.content} as content from ${messages}
+    where ${messages.conversationId} = ${id} and ${messages.internal} = false
+    order by ${messages.createdAt} desc, ${messages.id} desc limit 1)`;
+
+  return sql`coalesce((select newest.content from ${newest} newest
+    where newest.id = any(${sql.param(changed)}::text[])), ${conversations.content})`;
+};
 
 /** Whether the conversation's customer already waits on a reply, and its channel's rules. */
 const waitingOf = async (tx: Tx, conversationId: string) => {

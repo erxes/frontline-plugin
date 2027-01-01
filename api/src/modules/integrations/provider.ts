@@ -30,6 +30,8 @@ export interface InboundMessage {
   attachments: StoredFile[];
   /** Files the provider holds, kept in core's storage as attachments when the message is new. */
   files?: InboundFile[];
+  /** What it shows besides its text and files, such as a poll. */
+  blocks?: MessageBlock[];
   /** The provider's id for the message this one answers, when the customer replied to one. */
   quotedId?: string;
   /** The manifest event automations start from, published with the message when it is new. */
@@ -63,7 +65,17 @@ export interface InboundMessage {
 export interface InboundFile {
   name: string;
   contentType: string;
+  /** Its size in bytes, by which an edited message keeps the files it still has. */
+  size?: number;
   bytes: () => Promise<Uint8Array>;
+}
+
+/** How a customer's message changed at the provider after the inbox got it. */
+export interface InboundChange {
+  /** The text and files the customer edited it to, and when. */
+  edited?: { text: string; files: InboundFile[]; at: Date };
+  /** What it shows now besides them, such as a poll with a new vote. */
+  blocks?: MessageBlock[];
 }
 
 /** A customer's reactions on one message, as they stand now after a change at the provider. */
@@ -71,9 +83,15 @@ export interface InboundReaction {
   threadId: string;
   /** The provider's id for the message reacted to. */
   messageId: string;
-  author: { externalId: string };
+  /** Who reacted, or null when everyone's reactions were taken off at once, the team's too. */
+  author: { externalId: string } | null;
   /** Every emoji the customer has on the message now; none once they took theirs back. */
   emojis: string[];
+  /**
+   * The one emoji that changed, for a provider that doesn't say what else is there: the others
+   * stay, and this one is on the message only if `emojis` has it.
+   */
+  only?: string;
 }
 
 /** What one account's webhook events carry. */

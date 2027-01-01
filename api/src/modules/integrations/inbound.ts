@@ -8,8 +8,7 @@ import { submitToAgent } from '../inbox/agent.ts';
 import { customerFor } from '../inbox/customers.ts';
 import { receiveIn } from '../inbox/receive.ts';
 import { signalConversations, signalMembers } from '../inbox/shared.ts';
-import { FileRefused, storeFile } from '../files.ts';
-import { markRefused } from './health.ts';
+import { keepFiles, textWith } from './inboundFiles.ts';
 import { askProfiles } from './pictures.ts';
 import {
   type AccountRow,
@@ -25,7 +24,9 @@ import { offeredHere } from './taps.ts';
 /** The event a provider's new message publishes, for the providers that have one. */
 const RECEIVED: Partial<Record<ProviderName, { type: string }>> = MESSAGE_RECEIVED;
 
-const integrationOf = (row: AccountRow) => withOrg(row.orgId, (tx) => activeIntegrationOf(tx, row));
+/** The integration that takes the account's messages, or null when no channel uses it. */
+export const integrationOf = (row: AccountRow) =>
+  withOrg(row.orgId, (tx) => activeIntegrationOf(tx, row));
 
 /** How many of a delivery's authors are found or made in core at once. */
 const AUTHORS_AT_ONCE = 4;
@@ -79,11 +80,20 @@ const customersOf = async (row: AccountRow, inbound: InboundMessage[]) => {
   return customers;
 };
 
-/** Whether the inbox already has `message`, so a repeated delivery doesn't fetch its files again. */
-const alreadyKept = (orgId: string, integrationId: string, message: InboundMessage) =>
+/** The inbox's own copy of the provider's `message`, if it has one. */
+export const keptMessage = (
+  orgId: string,
+  integrationId: string,
+  message: Pick<InboundMessage, 'threadId' | 'messageId'>,
+) =>
   withOrg(orgId, async (tx) => {
     const [kept] = await tx
-      .select({ id: messages.id })
+      .select({
+        id: messages.id,
+        conversationId: messages.conversationId,
+        customerId: messages.customerId,
+        attachments: messages.attachments,
+      })
       .from(messages)
       .innerJoin(conversations, eq(conversations.id, messages.conversationId))
       .where(
@@ -95,51 +105,25 @@ const alreadyKept = (orgId: string, integrationId: string, message: InboundMessa
       )
       .limit(1);
 
-    return kept !== undefined;
+    return kept;
   });
 
 /**
  * The text and attachments of `message` with the files the provider holds kept in core's storage.
  * A file the provider or core refuses is logged and named in the text, so the message still
  * reaches the inbox and the member knows something is missing. Any other failure throws, so the
- * provider or the job delivers the message again.
+ * provider or the job delivers the message again. A repeated delivery doesn't fetch them again.
  */
 const withFiles = async (row: AccountRow, integrationId: string, message: InboundMessage) => {
   const files = message.files ?? [];
 
-  if (files.length === 0 || (await alreadyKept(row.orgId, integrationId, message)))
+  if (files.length === 0 || (await keptMessage(row.orgId, integrationId, message)))
     return { content: message.text, attachments: message.attachments };
 
-  const kept = await Promise.all(
-    files.map(async (file) =>
-      file
-        .bytes()
-        .then((bytes) =>
-          storeFile(row.orgId, { name: file.name, contentType: file.contentType, bytes }),
-        )
-        .catch(async (error: unknown) => {
-          if (!(error instanceof FileRefused)) throw error;
-
-          await markRefused(row, error);
-
-          logger.warn(
-            { err: error, accountId: row.id, messageId: message.messageId, file: file.name },
-            'inbound file not kept',
-          );
-
-          return file.name;
-        }),
-    ),
+  return textWith(
+    message.text,
+    await keepFiles(row, message.messageId, [...message.attachments, ...files]),
   );
-
-  const lost = kept.filter((file) => typeof file === 'string');
-
-  return {
-    content: [message.text, ...lost.map((name) => `[${name} could not be saved]`)]
-      .filter(Boolean)
-      .join('\n\n'),
-    attachments: [...message.attachments, ...kept.filter((file) => typeof file !== 'string')],
-  };
 };
 
 /**
@@ -199,6 +183,7 @@ export const deliverInbound = async <T extends InboundMessage>(
           content,
           quotedExternalId: message.quotedId,
           attachments,
+          blocks: message.blocks,
           providerData: message.providerData,
           event: message.event ?? RECEIVED[row.provider]?.type,
           fromTeam: message.fromTeam,
@@ -246,7 +231,8 @@ export const deliverInbound = async <T extends InboundMessage>(
 
 /**
  * Keeps each customer's reactions as the provider reports them: their set replaces what they had
- * on the message. One on a message or from a customer frontline doesn't have is skipped.
+ * on the message, or only the emoji that changed does. One on a message or from a customer
+ * frontline doesn't have is skipped.
  */
 export const deliverReactions = async (row: AccountRow, reactions: InboundReaction[]) => {
   if (!reactions.length) return;
@@ -268,11 +254,11 @@ export const deliverReactions = async (row: AccountRow, reactions: InboundReacti
         })
         .from(messages)
         .innerJoin(conversations, eq(conversations.id, messages.conversationId))
-        .innerJoin(
+        .leftJoin(
           customerLinks,
           and(
             eq(customerLinks.source, row.provider),
-            eq(customerLinks.externalId, reaction.author.externalId),
+            eq(customerLinks.externalId, reaction.author?.externalId ?? ''),
           ),
         )
         .where(
@@ -283,18 +269,19 @@ export const deliverReactions = async (row: AccountRow, reactions: InboundReacti
           ),
         );
 
-      if (!found) return [];
+      if (!found || (reaction.author && !found.customerId)) return [];
 
       await tx
         .delete(messageReactions)
         .where(
           and(
             eq(messageReactions.messageId, found.messageId),
-            eq(messageReactions.customerId, found.customerId),
+            found.customerId ? eq(messageReactions.customerId, found.customerId) : undefined,
+            reaction.only ? eq(messageReactions.emoji, reaction.only) : undefined,
           ),
         );
 
-      if (reaction.emojis.length)
+      if (found.customerId && reaction.emojis.length)
         await tx.insert(messageReactions).values(
           [...new Set(reaction.emojis)].map((emoji) => ({
             orgId: row.orgId,

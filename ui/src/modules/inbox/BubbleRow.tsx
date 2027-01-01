@@ -83,7 +83,8 @@ const MessageTools = ({
 
 /**
  * The bubble and, beside it by its first line however tall it is, its tools; a message after the
- * first of its run shows its time there on hover, since it has no line of its own.
+ * first of its run shows there that it was edited, and its time on hover, since it has no line of
+ * its own.
  */
 export const BubbleRow = ({
   message,
@@ -98,6 +99,7 @@ export const BubbleRow = ({
   onEdit: () => void;
   onReply?: () => void;
 }) => {
+  const { t } = useTranslation('frontline');
   const format = useFormat();
   const fromCustomer = Boolean(message.customerId);
 
@@ -117,6 +119,9 @@ export const BubbleRow = ({
           !fromCustomer && !mail && 'flex-row-reverse',
         )}
       >
+        {!first && message.editedAt && (
+          <span className="px-1 text-xs text-muted-foreground">{t('edited', 'Edited')}</span>
+        )}
         <MessageTools message={message} onEdit={onEdit} onReply={onReply} />
         {!first && (
           <time

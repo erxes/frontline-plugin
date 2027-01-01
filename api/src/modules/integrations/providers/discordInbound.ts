@@ -1,6 +1,7 @@
 import { MessageType, Routes } from 'discord-api-types/v10';
 import { and, desc, eq, isNotNull, max, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import type { MessageBlock } from '#/db/blocks.ts';
 import { withOrg } from '#/db/client.ts';
 import { conversations, integrations, messages } from '#/db/inbox.ts';
 import { logger } from '#/logger.ts';
@@ -9,8 +10,50 @@ import { deliverInbound } from '../inbound.ts';
 import { type AccountRow, inOrder, type InboundMessage } from '../provider.ts';
 import { rest } from './discord.ts';
 
+/** A poll with its votes so far. Discord leaves `results` out until it has counted any. */
+const Poll = z.object({
+  question: z.object({ text: z.string().optional() }),
+  answers: z.array(
+    z.object({
+      answer_id: z.number(),
+      poll_media: z.object({
+        text: z.string().optional(),
+        emoji: z.object({ id: z.string().nullish(), name: z.string().nullish() }).optional(),
+      }),
+    }),
+  ),
+  allow_multiselect: z.boolean(),
+  expiry: z.string().nullable(),
+  results: z
+    .object({
+      is_finalized: z.boolean(),
+      answer_counts: z.array(z.object({ id: z.number(), count: z.number() })),
+    })
+    .optional(),
+});
+
+/** The poll as the inbox shows it under its question, or nothing for a message without one. */
+export const pollBlocks = (poll: z.infer<typeof Poll> | undefined): MessageBlock[] =>
+  poll
+    ? [
+        {
+          kind: 'poll',
+          answers: poll.answers.map(({ answer_id: id, poll_media: { text, emoji } }) => ({
+            id,
+            text: text ?? '',
+            // A server's own emoji has an id, and only Discord can draw it.
+            emoji: (!emoji?.id && emoji?.name) || null,
+            votes: poll.results?.answer_counts.find((count) => count.id === id)?.count ?? 0,
+          })),
+          multiple: poll.allow_multiselect,
+          endsAt: poll.expiry,
+          closed: poll.results?.is_finalized ?? false,
+        },
+      ]
+    : [];
+
 /** The parts of a Discord message the inbox reads, from the gateway or from REST. */
-const DiscordMessage = z.object({
+export const DiscordMessage = z.object({
   id: z.string(),
   channel_id: z.string(),
   guild_id: z.string().optional(),
@@ -24,8 +67,14 @@ const DiscordMessage = z.object({
   content: z.string(),
   mentions: z.array(z.object({ id: z.string() })),
   attachments: z.array(
-    z.object({ filename: z.string(), content_type: z.string().optional(), url: z.string() }),
+    z.object({
+      filename: z.string(),
+      content_type: z.string().optional(),
+      size: z.number(),
+      url: z.string(),
+    }),
   ),
+  poll: Poll.optional(),
   webhook_id: z.string().optional(),
 });
 
@@ -48,7 +97,7 @@ export const inboundOf = (
   if (!forBot || !WRITTEN.has(message.type) || message.author.bot || message.webhook_id)
     return null;
 
-  if (!text && message.attachments.length === 0) return null;
+  if (!text && message.attachments.length === 0 && !message.poll) return null;
 
   return {
     threadId: message.channel_id,
@@ -57,12 +106,15 @@ export const inboundOf = (
       externalId: message.author.id,
       name: message.author.global_name ?? message.author.username,
     },
-    text,
+    // Discord sends a poll without text of its own, so its question is what the message says.
+    text: text || (message.poll?.question.text ?? ''),
     forAgent: Boolean(text),
     attachments: [],
+    blocks: pollBlocks(message.poll),
     files: message.attachments.map((file) => ({
       name: file.filename,
       contentType: file.content_type ?? 'application/octet-stream',
+      size: file.size,
       bytes: async () => (await downloadFile(file.url, 'Discord')).bytes(),
     })),
   };

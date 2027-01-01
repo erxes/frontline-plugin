@@ -3,6 +3,7 @@ import type { Tx } from '#/db/client.ts';
 import { conversations, messages } from '#/db/inbox.ts';
 import type { StoredFile } from '#/db/table.ts';
 import { signalMembers } from './shared.ts';
+import { previewAfter } from './written.ts';
 
 /** An imported message as it is written: its text already made from its markup. */
 type Written = {
@@ -52,18 +53,11 @@ export const refreshImported = async (tx: Tx, orgId: string, id: string, list: W
     .filter((message) => ids.includes(message.id))
     .flatMap((message) => message.mentionedUserIds);
 
-  // The newest shown message is read in the same statement that writes the preview, so a message
-  // written meanwhile is never replaced by an older one.
-  const newest = sql`(select ${messages.id} as id, ${messages.content} as content from ${messages}
-    where ${messages.conversationId} = ${id} and ${messages.internal} = false
-    order by ${messages.createdAt} desc, ${messages.id} desc limit 1)`;
-
   await tx
     .update(conversations)
     .set({
       mentionedUserIds: sql`array(select distinct unnest(${conversations.mentionedUserIds} || ${sql.param(mentioned)}::text[]))`,
-      content: sql`coalesce((select newest.content from ${newest} newest
-        where newest.id = any(${sql.param(ids)}::text[])), ${conversations.content})`,
+      content: previewAfter(id, ids),
     })
     .where(eq(conversations.id, id));
 

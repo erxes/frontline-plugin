@@ -13,18 +13,24 @@ import { withOrg } from '#/db/client.ts';
 import { connectedAccount, currentConnection, integrationAccounts } from '#/db/integrations.ts';
 import { logger } from '#/logger.ts';
 import { recordCheck } from '../health.ts';
-import { deliverInbound } from '../inbound.ts';
 import type { AccountRow } from '../provider.ts';
 import { discord } from './discord.ts';
-import { catchUp, inboundOf } from './discordInbound.ts';
+import { keepEvent } from './discordChanges.ts';
+import { catchUp } from './discordInbound.ts';
 
 /** Discord's intents are bit flags, so their union is a number the enum type doesn't name. */
 const isIntents = (value: number): value is GatewayIntentBits => Number.isInteger(value);
 
-const INTENT_BITS = GatewayIntentBits.GuildMessages | GatewayIntentBits.DirectMessages;
+const INTENT_BITS =
+  GatewayIntentBits.GuildMessages |
+  GatewayIntentBits.GuildMessageReactions |
+  GatewayIntentBits.GuildMessagePolls |
+  GatewayIntentBits.DirectMessages |
+  GatewayIntentBits.DirectMessageReactions |
+  GatewayIntentBits.DirectMessagePolls;
 
 /**
- * Server messages and direct messages. Without the privileged message content intent Discord
+ * Server messages and direct messages, with their reactions and poll votes. Without the privileged message content intent Discord
  * still sends the text of a direct message and of a message that mentions the bot, which are the
  * ones the inbox takes.
  */
@@ -117,7 +123,7 @@ const renew = async () => {
 
 let renewing: NodeJS.Timeout | null = null;
 
-/** What a gateway sent, if it is still the bot's: a message for the bot goes to the inbox. */
+/** What a gateway sent, if it is still the bot's: a message for the bot, or a change to one. */
 const received = async (manager: WebSocketManager, payload: GatewayDispatchPayload) => {
   const open = [...held.values()].find((entry) => entry.manager === manager);
 
@@ -125,12 +131,7 @@ const received = async (manager: WebSocketManager, payload: GatewayDispatchPaylo
 
   if (payload.t === GatewayDispatchEvents.Ready)
     await catchUp(open.row, discord.open(open.row).account.secret.token);
-
-  if (payload.t !== GatewayDispatchEvents.MessageCreate) return;
-
-  const message = inboundOf(open.row.externalId, payload.d);
-
-  if (message) await deliverInbound(open.row, [message]);
+  else await keepEvent(open.row, payload);
 };
 
 /** A close Discord won't come back from, on the bot's current gateway, marks it broken. */
