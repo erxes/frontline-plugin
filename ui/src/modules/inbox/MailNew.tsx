@@ -129,10 +129,10 @@ const useNewMailState = (onCreated: (id: string) => void, onCancel: () => void) 
     });
   };
 
-  const insertTemplate = (content: string) => {
+  const insertHtml = (html: string) => {
     draft.save((current) => ({
       ...current,
-      html: (editorText(current.html) ? current.html : '') + templateParagraphs(content),
+      html: (editorText(current.html) ? current.html : '') + html,
     }));
     setVersion((count) => count + 1);
   };
@@ -158,7 +158,7 @@ const useNewMailState = (onCreated: (id: string) => void, onCancel: () => void) 
     busy,
     disabled,
     submit,
-    insertTemplate,
+    insertHtml,
     discard,
   };
 };
@@ -232,7 +232,8 @@ export const MailNew = ({ onCreated, onCancel }: TRecordDraftProps) => {
             attachments: update(current.attachments),
           }))
         }
-        onTemplate={state.insertTemplate}
+        onTemplate={(content) => state.insertHtml(templateParagraphs(content))}
+        onEmailTemplate={state.insertHtml}
         busy={state.busy}
         disabled={state.disabled}
         onDiscard={state.discard}
