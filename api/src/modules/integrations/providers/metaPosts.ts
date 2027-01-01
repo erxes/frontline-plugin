@@ -123,44 +123,98 @@ const get = readsWithCore(
   .output(Post.nullable())
   .handler(({ context: { fromCore } }) => fromCore);
 
-const Created = z.object({ id: z.string(), post_id: z.string().optional() });
+const Created = z.object({ id: z.string().min(1), post_id: z.string().optional() });
 
-/** Publishes a post on a Facebook page: text with a link, or a photo with a caption. */
-const create = writesWithCore(
-  PERMISSIONS.integrationManage,
-  z.object({
+const MAX_POST_IMAGES = 10;
+
+const photosOf = (imageUrl: string | undefined, imageUrls: string[] | undefined) => [
+  ...new Set([...(imageUrl ? [imageUrl] : []), ...(imageUrls ?? [])]),
+];
+
+const CreatePost = z
+  .object({
     accountId: z.string(),
     message: z.string().trim().min(1).max(5000),
     link: z.url().optional(),
     imageUrl: z.url().optional(),
-  }),
-  async (member, input) => {
-    refuseSupport(member);
+    imageUrls: z.array(z.url()).max(MAX_POST_IMAGES).optional(),
+  })
+  .refine(
+    ({ imageUrl, imageUrls }) => photosOf(imageUrl, imageUrls).length <= MAX_POST_IMAGES,
+    `A Facebook post takes at most ${MAX_POST_IMAGES} photos`,
+  )
+  .refine(
+    ({ link, imageUrl, imageUrls }) => !(link && photosOf(imageUrl, imageUrls).length > 0),
+    'A Facebook post takes either a link or photos, not both',
+  );
 
-    const { row, provider, token } = await accountFor(member, input.accountId);
+const publishPhotos = async (pageId: string, token: string, message: string, photos: string[]) => {
+  const [only] = photos;
 
-    if (provider !== 'facebook')
-      throw new ORPCError('BAD_REQUEST', { message: 'Posts are published on Facebook pages' });
-
-    const created = Created.parse(
+  if (photos.length === 1 && only)
+    return Created.parse(
       await askMeta(
-        input.imageUrl
-          ? graph(`${row.externalId}/photos`, token, {
-              method: 'POST',
-              body: { url: input.imageUrl, caption: input.message },
-            })
-          : graph(`${row.externalId}/feed`, token, {
-              method: 'POST',
-              body: { message: input.message, link: input.link },
-            }),
+        graph(`${pageId}/photos`, token, {
+          method: 'POST',
+          body: { url: only, caption: message },
+        }),
       ),
     );
 
-    return { id: created.post_id ?? created.id };
-  },
-)
+  const uploaded = await askMeta(
+    Promise.all(
+      photos.map(async (url) =>
+        Created.parse(
+          await graph(`${pageId}/photos`, token, {
+            method: 'POST',
+            body: { url, published: false },
+          }),
+        ),
+      ),
+    ),
+  );
+
+  return Created.parse(
+    await askMeta(
+      graph(`${pageId}/feed`, token, {
+        method: 'POST',
+        body: {
+          message,
+          attached_media: uploaded.map(({ id }) => ({ media_fbid: id })),
+        },
+      }),
+    ),
+  );
+};
+
+/** Publishes a post on a Facebook page: text with a link, or one or more photos with a caption. */
+const create = writesWithCore(PERMISSIONS.integrationManage, CreatePost, async (member, input) => {
+  refuseSupport(member);
+
+  const { row, provider, token } = await accountFor(member, input.accountId);
+
+  if (provider !== 'facebook')
+    throw new ORPCError('BAD_REQUEST', { message: 'Posts are published on Facebook pages' });
+
+  const photos = photosOf(input.imageUrl, input.imageUrls);
+
+  const created =
+    photos.length > 0
+      ? await publishPhotos(row.externalId, token, input.message, photos)
+      : Created.parse(
+          await askMeta(
+            graph(`${row.externalId}/feed`, token, {
+              method: 'POST',
+              body: { message: input.message, ...(input.link ? { link: input.link } : {}) },
+            }),
+          ),
+        );
+
+  return { id: created.post_id ?? created.id };
+})
   .route({
-    summary: 'Publish a post on a Facebook page: text with a link, or a photo with a caption',
+    summary:
+      'Publish a post on a Facebook page: text with an optional link, or one or more photos (`imageUrl` or up to 10 `imageUrls`) with a caption',
   })
   .output(z.object({ id: z.string() }))
   .handler(({ context: { fromCore } }) => fromCore);

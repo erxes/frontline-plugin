@@ -12,6 +12,17 @@ const Operation = z.object({
   summary: z.string().optional(),
   [READS_EXTENSION]: z.literal(true).optional(),
   [PERMISSIONS_EXTENSION]: z.array(z.string()).optional(),
+  requestBody: z
+    .object({
+      content: z.record(
+        z.string(),
+        z.object({
+          schema: z.object({ properties: z.record(z.string(), z.unknown()) }).partial(),
+        }),
+      ),
+    })
+    .partial()
+    .optional(),
 });
 
 const MemberDoc = z.object({
@@ -95,5 +106,20 @@ describe('the assistant calls the member routes', () => {
 
   it('gives core skills it takes', () => {
     expect(PluginAssistant.safeParse(manifest.assistant).error).toBeUndefined();
+  });
+
+  it('exposes imageUrls on integrations.meta.posts.create for multi-photo posts', async () => {
+    const createPost = await operation('integrations.meta.posts.create');
+
+    expect(createPost?.summary).toMatch(/imageUrls/);
+    expect(createPost?.requestBody?.content?.['application/json']?.schema.properties).toMatchObject(
+      {
+        accountId: { type: 'string' },
+        message: { type: 'string' },
+        link: { type: 'string' },
+        imageUrl: { type: 'string' },
+        imageUrls: { type: 'array' },
+      },
+    );
   });
 });
