@@ -1164,11 +1164,11 @@ Procedures replace the 337 GraphQL types.
 - [x] mutation `reportChartAdd` → `reports.charts.create`, `api/src/modules/reports/charts.ts` `frontline_api/src/modules/reports/graphql/schema/chart.ts:57`
 - [x] mutation `reportChartEdit` → `reports.charts.update`, `api/src/modules/reports/charts.ts` `frontline_api/src/modules/reports/graphql/schema/chart.ts:57`
 - [x] mutation `reportChartRemove` → `reports.charts.remove`, `api/src/modules/reports/charts.ts` `frontline_api/src/modules/reports/graphql/schema/chart.ts:57`
-- [x] query `reportFacebookPages` `frontline_api/src/modules/reports/graphql/schema/facebook.ts:82`. (filed https://github.com/erxes/erxes/issues/10581)
-- [x] query `reportFacebookSummary` `frontline_api/src/modules/reports/graphql/schema/facebook.ts:82`. (filed https://github.com/erxes/erxes/issues/10581)
-- [x] query `reportFacebookActivity` `frontline_api/src/modules/reports/graphql/schema/facebook.ts:82`. (filed https://github.com/erxes/erxes/issues/10581)
+- [x] query `reportFacebookPages` → the Integration field of a card's filter, `useInboxFields` in `ui/src/modules/inbox/InboxFilter.tsx` `frontline_api/src/modules/reports/graphql/schema/facebook.ts:82`
+- [x] query `reportFacebookSummary` → `reports.meta`, the headline numbers of the Facebook and Instagram page, `MetaStats` `frontline_api/src/modules/reports/graphql/schema/facebook.ts:82`
+- [x] query `reportFacebookActivity` → `reports.meta` `days`, the Facebook and Instagram over time card `frontline_api/src/modules/reports/graphql/schema/facebook.ts:82`
 - [x] query `reportFacebookPosts` → `reports.meta` `topPosts`, the Posts with the most comments card, without Meta's reaction and share counts `frontline_api/src/modules/reports/graphql/schema/facebook.ts:82`. (filed https://github.com/erxes/erxes/issues/10581)
-- [x] query `reportFacebookBots` `frontline_api/src/modules/reports/graphql/schema/facebook.ts:82`. (filed https://github.com/erxes/erxes/issues/10581)
+- [x] query `reportFacebookBots` → `reports.meta` `bots`, the Conversations by bot card `frontline_api/src/modules/reports/graphql/schema/facebook.ts:82`
 - [x] mutation `reportFacebookSyncPostStats` `frontline_api/src/modules/reports/graphql/schema/facebook.ts:90`. (filed https://github.com/erxes/erxes/issues/10581)
 - [ ] query `conversationProgressChart` → procedure `conversationProgressCharts.get` (returns `ConversationProgressChart`) `frontline_api/src/modules/reports/graphql/schema/inbox.ts:122`. The conversation detail's customer Progress panel, which the inbox port has not built yet
 - [ ] query `conversationMemberProgress` → procedure `conversationMemberProgress.list` (returns `[ConversationMemberProgress]`) `frontline_api/src/modules/reports/graphql/schema/inbox.ts:122`. The conversation detail's customer Progress panel, which the inbox port has not built yet
