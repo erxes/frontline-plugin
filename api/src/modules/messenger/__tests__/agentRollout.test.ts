@@ -110,6 +110,24 @@ describe('an agent in shadow mode', () => {
     });
   });
 
+  it('tells only the team when its run fails', async () => {
+    const orgId = 'org-shadow-e';
+    const { teammate, token } = await withAgent(orgId, 'shadow');
+    const id = await write(token, 'Do you ship?');
+    const reason = 'The AI provider failed to answer.';
+
+    await agentEvent(orgId, 'ev-e1', 'core.plugin_agent.failed', id, { reason });
+
+    expect(await visitorReads(token, id)).toEqual(['Do you ship?']);
+    expect((await teammate.conversations.messages.list({ conversationId: id })).messages).toEqual([
+      expect.objectContaining({
+        internal: true,
+        content: `The agent gave no answer, so a person needs to reply: ${reason}`,
+      }),
+      expect.objectContaining({ content: 'Do you ship?' }),
+    ]);
+  });
+
   it("clears the draft once a member replies, and drafts the customer's next message", async () => {
     const orgId = 'org-shadow-b';
     const { teammate, token } = await withAgent(orgId, 'shadow');
@@ -185,6 +203,48 @@ describe('an agent in shadow mode', () => {
     await expect(stranger.conversations.sendAgentDraft({ id })).rejects.toMatchObject({
       code: 'NOT_FOUND',
     });
+  });
+});
+
+describe('an agent on autopilot whose run fails', () => {
+  it('tells the customer once, in the messenger’s language, and the team why', async () => {
+    const orgId = 'org-autopilot-fails';
+    const { owner, teammate, token, id: integrationId } = await withAgent(orgId, 'autopilot');
+
+    await owner.integrations.update({ id: integrationId, config: { language: 'mn' } });
+
+    const id = await write(token, 'Өрөө бий юу?');
+    const reason = 'The AI provider rejected the API key: update it in Settings › Integrations.';
+
+    const failed = (event: string) =>
+      agentEvent(orgId, event, 'core.plugin_agent.failed', id, { reason });
+
+    expect((await failed('ev-f1')).status).toBe(204);
+    // Core may deliver an event again, and an answer may still come late.
+    await failed('ev-f1');
+    await finished(orgId, 'ev-f2', id, 'Late answer');
+
+    const told = ['Өрөө бий юу?', 'Манай ажилтан танд энд хариулна.'];
+
+    expect(await visitorReads(token, id)).toEqual(told);
+    // The customer still waits for the person.
+    expect(await teammate.conversations.get({ id })).toMatchObject({
+      operator: 'person',
+      customerRespondedLast: true,
+    });
+
+    // The agent has it again, gets the same message and fails: nobody is told twice.
+    await teammate.conversations.setOperator({ ids: [id], operator: 'bot' });
+    expect(agentGot(id)).toEqual(['Өрөө бий юу?', 'Өрөө бий юу?']);
+    await failed('ev-f3');
+
+    expect((await teammate.conversations.get({ id })).operator).toBe('person');
+    expect(await visitorReads(token, id)).toEqual(told);
+    expect(
+      (await teammate.conversations.messages.list({ conversationId: id })).messages
+        .filter(({ internal }) => internal)
+        .map(({ content }) => content),
+    ).toEqual([`The agent gave no answer, so a person needs to reply: ${reason}`]);
   });
 });
 

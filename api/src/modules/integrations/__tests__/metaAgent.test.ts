@@ -284,7 +284,7 @@ describe('a page’s agent', () => {
     ).toEqual(['The agent handed this conversation to a person: Refunds need a person']);
   });
 
-  it('hands the conversation to a person, without a message, when core refuses, the agent fails or Meta never takes the answer', async () => {
+  it('hands the conversation to a person when core refuses, the agent fails or Meta never takes the answer', async () => {
     let calls = fakeProviders(graphApi);
     const owner = await withAgent('org-fb-agent-b', 'facebook');
 
@@ -300,7 +300,10 @@ describe('a page’s agent', () => {
     await runQueued();
 
     expect(await operatorOf('psid-1')).toBe('person');
-    expect(sentToMeta(calls)).toEqual([]);
+    // The customer isn't left in silence, and never reads why.
+    const told = { text: 'A person from our team will reply to you here.' };
+
+    expect(sentToMeta(calls)).toEqual([told]);
 
     const failing = await conversationWith('org-fb-agent-b', 'psid-2');
 
@@ -308,7 +311,9 @@ describe('a page’s agent', () => {
       ...chatIn('org-fb-agent-b', failing),
       reason: 'The model refused',
     });
+    await runQueued();
     expect(await operatorOf('psid-2')).toBe('person');
+    expect(sentToMeta(calls)).toEqual([told, told]);
 
     // Meta refuses every message to psid-3, on every attempt.
     calls = fakeProviders((call) =>

@@ -190,13 +190,25 @@ describe("a messenger's agent", () => {
     });
   });
 
-  it('hands the conversation to a person when core refuses the message', async () => {
+  it('hands the conversation to a person when core refuses the message, telling the customer', async () => {
     const { teammate, token } = await withAgent('org-id-agent-d');
     const id = await write(token, core.refused);
+    const line = 'A person from our team will reply to you here.';
 
     await expect
       .poll(async () => (await teammate.conversations.get({ id })).operator)
       .toBe('person');
+    expect((await visitorReads(token, id)).map(({ content }) => content)).toEqual([
+      core.refused,
+      line,
+    ]);
+    expect(
+      (await teammate.conversations.messages.list({ conversationId: id })).messages
+        .filter(({ internal }) => internal)
+        .map(({ content }) => content),
+    ).toEqual([
+      'The agent gave no answer, so a person needs to reply: The AI service could not be reached.',
+    ]);
   });
 
   it('hands the conversation to a person once, with a note to the team why, when it hands off', async () => {

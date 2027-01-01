@@ -18,6 +18,7 @@ import { Blocks } from '../agents/blocks.ts';
 import { holdConnection, integrationConnected } from './shownIn.ts';
 import { takeOver } from './assign.ts';
 import { noteDraftHandOff, saveDraft } from './agentDrafts.ts';
+import { refusalOf, tellOfFailure } from './agentFailure.ts';
 import { addBotMessage, handToPerson } from './operator.ts';
 import { agentWorksAt } from './rollout.ts';
 import { signalConversations } from './shared.ts';
@@ -122,7 +123,7 @@ const agentOf = (orgId: string, conversationId: string, customerId: string | nul
     };
   });
 
-/** The agent on autopilot will not answer: a person takes the conversation. */
+/** The agent on autopilot is outside its hours: a person takes the conversation. */
 const handOff = (orgId: string, { agentId, key }: { agentId: string; key: string }) =>
   withOrg(orgId, async (tx) => {
     const conversation = await answeredBy(tx, { agentId, key });
@@ -130,7 +131,26 @@ const handOff = (orgId: string, { agentId, key }: { agentId: string; key: string
     if (conversation?.mode === 'autopilot') await handToPerson(tx, orgId, [conversation]);
   });
 
-/** Why a message never reached its agent, for the log. */
+/**
+ * The agent gave no answer: the team reads why, and on autopilot the customer reads that a person
+ * will reply and a person takes the conversation, unless one took it meanwhile.
+ */
+const gaveNoAnswer = (orgId: string, named: { agentId: string; key: string }, reason: string) =>
+  withOrg(orgId, async (tx) => {
+    const conversation = await conversationOf(tx, named);
+
+    if (conversation?.mode === 'shadow') {
+      await tellOfFailure(tx, orgId, conversation, { reason, toCustomer: false });
+      await signalConversations(tx, orgId, [conversation]);
+    }
+
+    if (conversation?.mode === 'autopilot' && conversation.operator === 'bot') {
+      await tellOfFailure(tx, orgId, conversation, { reason, toCustomer: true });
+      await handToPerson(tx, orgId, [conversation]);
+    }
+  });
+
+/** Why a message never reached its agent, for the log and the team. */
 class NotTheirs extends Error {}
 
 const submit = (
@@ -150,7 +170,8 @@ const submit = (
       ...(customerId && { customerId }),
     });
 
-  if (agent.forAnother) return Promise.reject(new NotTheirs('the agent acts for another customer'));
+  if (agent.forAnother)
+    return Promise.reject(new NotTheirs('It serves another signed-in customer in this chat.'));
 
   return engine.pluginSubmit({
     ...sent,
@@ -165,8 +186,8 @@ const submit = (
  * committed. The conversation id is core's key for it and the message id makes a retry land
  * once. `customerId` goes when the sender is known for sure, such as a visitor the website signed
  * in or a Meta account, so an agent with a portal acts for them, and only for them. The answer
- * comes back as an event (`onAgentEvent`); when core refuses the message, a person takes the
- * conversation.
+ * comes back as an event (`onAgentEvent`); when core refuses the message, the agent gave no
+ * answer.
  */
 export const submitToAgent = async (
   orgId: string,
@@ -209,7 +230,11 @@ export const submitToAgent = async (
       'the agent did not take the message; a person takes the conversation',
     );
 
-    return handOff(orgId, { agentId, key: message.conversationId });
+    return gaveNoAnswer(
+      orgId,
+      { agentId, key: message.conversationId },
+      error instanceof NotTheirs ? error.message : refusalOf(error),
+    );
   });
 };
 
@@ -346,6 +371,6 @@ export const onAgentEvent = async ({ id, type, organizationId, data }: Delivered
       'the agent gave no answer; a person takes the conversation',
     );
 
-    await handOff(organizationId, failed);
+    await gaveNoAnswer(organizationId, failed, failed.reason);
   }
 };

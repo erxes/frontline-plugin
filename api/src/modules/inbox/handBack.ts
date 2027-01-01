@@ -1,6 +1,6 @@
 import { ORPCError } from '@orpc/server';
 import { holdConnection } from './shownIn.ts';
-import { and, desc, eq, inArray, not } from 'drizzle-orm';
+import { and, desc, eq, inArray, not, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { PERMISSIONS } from '#/permissions.ts';
 import type { Tx } from '#/db/client.ts';
@@ -16,18 +16,28 @@ const WAITING_MAX = 20;
 
 /**
  * What the customer wrote since the team or the bot last answered, oldest first, as one text,
- * and the id of the last of it; null when nothing waits.
+ * and the id of the last of it; null when nothing waits. A bot's message that ended no wait,
+ * such as an away message, is no answer.
  */
 const waitingOf = async (tx: Tx, conversationId: string) => {
   const latest = await tx
-    .select({ id: messages.id, content: messages.content, customerId: messages.customerId })
+    .select({
+      id: messages.id,
+      content: messages.content,
+      fromCustomer: sql<boolean>`${messages.customerId} is not null`,
+      answer: sql<boolean>`${messages.customerId} is null
+        and (${messages.userId} is not null or ${messages.waitedSeconds} is not null)`,
+    })
     .from(messages)
     .where(and(eq(messages.conversationId, conversationId), eq(messages.internal, false)))
     .orderBy(desc(messages.createdAt), desc(messages.id))
     .limit(WAITING_MAX);
 
-  const answered = latest.findIndex((message) => message.customerId === null);
-  const waiting = (answered === -1 ? latest : latest.slice(0, answered)).toReversed();
+  const answered = latest.findIndex((message) => message.answer);
+
+  const waiting = (answered === -1 ? latest : latest.slice(0, answered))
+    .filter((message) => message.fromCustomer)
+    .toReversed();
 
   const text = waiting
     .map((message) => message.content.trim())
