@@ -12,6 +12,7 @@ import {
 } from '../../provider.ts';
 import { ProviderRefused } from '../../providerApi.ts';
 import { botText } from '../botText.ts';
+import { splitText } from '../splitText.ts';
 import { graph, Secret, selectedPhone, Settings, validateToken } from './graph.ts';
 import { upload } from './media.ts';
 import { disconnectNumber, restoreSubscription } from './ownership.ts';
@@ -44,29 +45,8 @@ const formatted = (html: string) =>
     },
   }).trim();
 
-/** Slice by Unicode code point, preferring the last whole word that fits. */
-const split = (text: string) => {
-  const chars = Array.from(text);
-  const chunks: string[] = [];
-  let start = 0;
-
-  while (start < chars.length) {
-    let end = Math.min(start + 4096, chars.length);
-
-    if (end < chars.length) {
-      const space = chars.slice(start, end).findLastIndex((c) => /\s/u.test(c));
-
-      if (space >= 0) end = start + space + 1;
-    }
-
-    const chunk = chars.slice(start, end).join('').trim();
-
-    if (chunk) chunks.push(chunk);
-    start = end;
-  }
-
-  return chunks;
-};
+/** The most characters WhatsApp takes in one text message. */
+const TEXT_CHARS = 4096;
 
 const contents = (message: OutboundMessage): Record<string, unknown>[] => {
   const template = message.providerData?.template;
@@ -96,7 +76,7 @@ const contents = (message: OutboundMessage): Record<string, unknown>[] => {
     ];
   const text = message.html && !message.byBot ? formatted(message.html) : botText(message);
 
-  return split(text).map((body) => ({ type: 'text', text: { body } }));
+  return splitText(text, TEXT_CHARS).map((body) => ({ type: 'text', text: { body } }));
 };
 
 const dispatch = async (

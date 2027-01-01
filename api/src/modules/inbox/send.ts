@@ -3,7 +3,13 @@ import { and, eq, not, type SQL, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { SEND_ATTEMPTS } from '#/core.ts';
 import { withOrg } from '#/db/client.ts';
-import { conversations, type DELIVERY_STATUSES, integrations, messages } from '#/db/inbox.ts';
+import {
+  conversations,
+  type DELIVERY_STATUSES,
+  integrations,
+  messages,
+  withoutParts,
+} from '#/db/inbox.ts';
 import { logger } from '#/logger.ts';
 import { AccountRefused, SendRejected, SendUnconfirmed } from '../integrations/provider.ts';
 import { ProviderRefused } from '../integrations/providerApi.ts';
@@ -44,8 +50,8 @@ const outgoingOf = (orgId: string, messageId: string) =>
   });
 
 /**
- * Takes the queued reply for this attempt as `sending`, and returns what its provider stored on
- * it as of the claim, or nothing when another attempt has it or it is overdue, which a member
+ * Takes the queued reply for this attempt as `sending`, and returns its text and what its
+ * provider stored on it as of the claim, or nothing when another attempt has it or it is overdue, which a member
  * already sees as failed. The claim starts the attempt's own `SEND_DEADLINE`, so a slow send
  * never reads as failed, and offers Send again, while it may still go through. An attempt sends
  * from this, not from a read before the claim, which another attempt may have outdated since.
@@ -60,7 +66,11 @@ const claim = (orgId: string, messageId: string) =>
         providerData: sql`${messages.providerData} - 'ackRefused'`,
       })
       .where(and(eq(messages.id, messageId), eq(messages.deliveryStatus, 'queued'), not(overdue)))
-      .returning({ providerData: messages.providerData });
+      .returning({
+        content: messages.content,
+        html: messages.html,
+        providerData: messages.providerData,
+      });
 
     return claimed;
   });
@@ -88,13 +98,6 @@ const settle = (
     if (updated.rowCount) await settled?.(tx, orgId, messageId, error);
     await signalConversations(tx, orgId, [conversation]);
   });
-
-/**
- * The reply's provider data without the parts sent so far, and null when nothing else is left.
- * A sent reply drops them, so the next reply never takes it for the message it answers, and an
- * edited one drops them, so Send again sends the edited text too.
- */
-export const withoutParts = sql`nullif(${messages.providerData} - 'parts', '{}'::jsonb)`;
 
 /** Keeps the provider's ids of the parts of the reply sent so far, for an attempt after this. */
 const recordParts = (orgId: string, messageId: string) => (sent: string[]) =>
@@ -156,11 +159,11 @@ export const sendReply = async (job: PluginJobDelivery) => {
 
   if (!row || !claimed) return;
 
-  const { send, settled } = ADAPTERS.get(row.integration.kind) ?? {};
+  const { send, settled, edit } = ADAPTERS.get(row.integration.kind) ?? {};
 
   if (!send) return settle(job.orgId, messageId, row.conversation, { deliveryStatus: 'sent' });
 
-  const outgoing = { ...row, message: { ...row.message, providerData: claimed.providerData } };
+  const outgoing = { ...row, message: { ...row.message, ...claimed } };
   let externalId: string | null;
 
   try {
@@ -224,7 +227,8 @@ export const sendReply = async (job: PluginJobDelivery) => {
     {
       deliveryStatus: 'sent',
       externalId,
-      providerData: withoutParts,
+      // A reply a member can still change at the provider keeps the ids of its parts.
+      ...(!edit && { providerData: withoutParts }),
     },
     undefined,
     settled,

@@ -20,14 +20,13 @@ import {
 } from '../integrations/providers/metaPrivateReplyResult.ts';
 import { notifyMembers } from '../notify.ts';
 import { orderOf, PageInput } from '../paging.ts';
-import { refuseSentTemplate, ReplyOptions, replyOptions } from './replyOptions.ts';
+import { ReplyOptions, replyOptions } from './replyOptions.ts';
 import { Content, Html, withAgentHtml, writtenText } from './html.ts';
 import { clearDraft } from './agentDrafts.ts';
 import { takeOver } from './assign.ts';
 import { mentionable } from './mentions.ts';
 import { messageColumns, postMessage, queueSend } from './post.ts';
 import { Reaction, reactionsOf } from './reactions.ts';
-import { withoutParts } from './send.ts';
 import {
   conversationById,
   conversationLink,
@@ -229,48 +228,6 @@ const create = writes(PERMISSIONS.inboxView)
     return { ...message, quotedContent: answered?.content ?? null };
   });
 
-/** Changes the text of the caller's own message: plain `content`, or rich text as `html`. */
-const update = writes(PERMISSIONS.inboxView)
-  .route({ summary: 'Edit the text of a message you wrote' })
-  .input(z.object({ id: z.string(), content: Content.default(''), html: Html.optional() }))
-  .output(Message)
-  .handler(async ({ input, context: { tx, member } }) => {
-    const text = writtenText(input);
-
-    if (!text.content) throw new ORPCError('BAD_REQUEST', { message: 'Write a message' });
-
-    const message = await messageFor(tx, member, input.id);
-
-    if (message.userId !== member.userId)
-      throw new ORPCError('FORBIDDEN', { message: 'Only its author can change a message' });
-
-    if (!message.internal) refuseSupport(member);
-
-    await refuseSentTemplate(tx, input.id);
-
-    const [updated] = await tx
-      .update(messages)
-      .set({
-        content: text.content,
-        html: text.html,
-        editedAt: new Date(),
-        providerData: withoutParts,
-      })
-      .where(eq(messages.id, input.id))
-      .returning(messageColumns);
-
-    if (!updated) throw new ORPCError('INTERNAL_SERVER_ERROR');
-
-    const [conversation] = await conversationsFor(tx, member, [message.conversationId]);
-
-    // A note stays in the inbox, so the visitor hears only of a reply.
-    await (conversation && !message.internal
-      ? signalConversations(tx, member.orgId, [conversation])
-      : signalMembers(tx, member.orgId, [message.conversationId]));
-
-    return updated;
-  });
-
 /** Pins a message to the top of its conversation, or unpins it with `pinned: false`. */
 const pin = writes(PERMISSIONS.inboxView)
   .route({ summary: 'Pin a message to the top of its conversation, or unpin it' })
@@ -329,4 +286,4 @@ const retry = writes(PERMISSIONS.inboxView)
     return withAgentHtml(updated);
   });
 
-export const messageProcedures = { list, create, update, pin, retry };
+export const messageProcedures = { list, create, pin, retry };

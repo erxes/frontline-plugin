@@ -51,6 +51,20 @@ export type Adapter = {
     (record: (sent: string[]) => Promise<void>) => Promise<{ externalId: string | null }>
   >;
   /**
+   * Changes a sent reply's text at the provider. Like `send`, it reads in `tx` and returns the
+   * provider's call, which gives the provider's ids of the messages the reply is now. Without it
+   * a member's edit shows in erxes only.
+   */
+  edit?: (
+    tx: Tx,
+    reply: Omit<Outgoing, 'message'> & {
+      externalId: string;
+      providerData: Record<string, unknown> | null;
+      text: string;
+      hasFiles: boolean;
+    },
+  ) => Promise<() => Promise<string[]>>;
+  /**
    * Puts the team's reaction on a message at the provider: `emoji` is the one a member added or
    * took back, `emojis` the team's on the message after it. Like `send`, it reads in `tx` and
    * returns the provider's call. Without it members don't react.
