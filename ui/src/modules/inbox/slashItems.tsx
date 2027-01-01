@@ -1,11 +1,14 @@
 import { memberQueries } from '@erxes/core-contract/client';
 import { IconAt, IconTemplate } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
-import { type Editor, editorText, jsonOf, memberName } from 'erxes-ui';
+import { customerTitle, type Editor, editorText, jsonOf, memberName } from 'erxes-ui';
 import type { ComponentProps } from 'react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
+import { orpc } from '~/orpc.ts';
+import { usePageCustomers } from '~/shared/customers.ts';
 import { templatesQuery } from '~/shared/reference.ts';
+import type { Conversation } from './queries.ts';
 
 type SlashItems = NonNullable<ComponentProps<typeof Editor>['additionalSlashMenuItems']>;
 
@@ -58,21 +61,38 @@ export const useSlashItems = ({ channelId }: { channelId: string }) => {
     }));
 };
 
-/** In a note, the teammates `@` lists; typing a name narrows them and picking one mentions them. */
-export const useMentionItems = (note: boolean) => {
+/**
+ * The people `@` lists: the teammates in a note, and the customers who wrote in a Discord
+ * channel in a reply to it. Typing a name narrows them and picking one mentions them.
+ */
+export const useMentionItems = (note: boolean, { id, kind }: Conversation) => {
+  const reply = !note && kind === 'discord';
   const members = useQuery({ ...memberQueries.team, enabled: note }).data?.data ?? [];
 
-  if (!note) return undefined;
+  const { data } = useQuery({
+    ...orpc.conversations.participants.queryOptions({ input: { id } }),
+    enabled: reply,
+  });
+
+  const customers = usePageCustomers([
+    (data?.participants ?? []).map(({ customerId }) => customerId),
+  ]);
+
+  if (!note && !reply) return undefined;
+
+  const people = note
+    ? members.map((member) => ({ _id: member.id, fullName: memberName(member) }))
+    : [...customers.values()].map((customer) => ({
+        _id: customer.id,
+        fullName: customerTitle(customer),
+      }));
 
   return (editor: ComposerEditor) =>
-    members.map((member) => ({
-      title: memberName(member),
+    people.map((person) => ({
+      title: person.fullName,
       icon: <IconAt size={18} />,
       onItemClick: () => {
-        editor.insertInlineContent([
-          { type: 'mention', props: { _id: member.id, fullName: memberName(member) } },
-          ' ',
-        ]);
+        editor.insertInlineContent([{ type: 'mention', props: person }, ' ']);
       },
     }));
 };

@@ -8,16 +8,16 @@ import { useIsSupport } from '~/shared/support.ts';
 import { LoadPage } from '~/shared/List.tsx';
 import { ReplyWindow } from './PrivateMessage.tsx';
 import { takesNotesOnly } from '~/shared/kinds.tsx';
-import { useConversationCustomer } from './ConversationIdentity.tsx';
 import type { Sending, useSendMessage } from './changes.ts';
 import { focusComposer } from './ComposerEditor.tsx';
 import { isCommentThread, useQuote } from './composerDraft.ts';
 import { CommentActions, CommentComposer } from './CommentComposer.tsx';
 import { CallCard } from './ConversationCall.tsx';
 import { type EmailComposeMode, EmailReplyCard } from './EmailReplyCard.tsx';
-import { Bubble, continues, type QuoteLink, quoteText } from './MessageBubble.tsx';
+import { continues, type QuoteLink, quoteText } from './MessageBubble.tsx';
 import { SendingMessage } from './MessageContent.tsx';
 import { PinnedBar } from './PinnedBar.tsx';
+import { WrittenBubble } from './WrittenBubble.tsx';
 import { useJump, usePrepended, useReader } from './threadScroll.ts';
 
 const FacebookPostPreview = lazy(() =>
@@ -169,7 +169,6 @@ const useQuotes = (
 const MessageRows = ({
   conversation,
   thread,
-  customer,
   shift,
   rows,
   viewport,
@@ -183,7 +182,6 @@ const MessageRows = ({
 }: {
   conversation: Conversation;
   thread: ReturnType<typeof useMessages>;
-  customer: ReturnType<typeof useConversationCustomer>;
   shift: boolean;
   rows: ReturnType<typeof useReader>['rows'];
   viewport: ReturnType<typeof useReader>['viewport'];
@@ -218,10 +216,9 @@ const MessageRows = ({
               toIsoDay(messages[index - 1]?.createdAt ?? new Date(0)) && (
               <DayDivider date={message.createdAt} />
             )}
-            <Bubble
+            <WrittenBubble
+              conversation={conversation}
               message={message}
-              customer={customer}
-              kind={conversation.kind}
               first={
                 !continues(message, messages[index - 1]) ||
                 (isCommentThread(conversation) && Boolean(message.externalId) && !message.internal)
@@ -285,7 +282,6 @@ export const MessageThread = ({ conversation, send, sending }: ThreadProps) => {
   const { t } = useTranslation('frontline');
   const thread = useMessages(conversation.id);
   const { messages } = thread;
-  const customer = useConversationCustomer(conversation);
   const email = useEmailCompose(conversation, send);
   const shift = usePrepended(messages);
   const jumps = useJump(thread);
@@ -328,7 +324,6 @@ export const MessageThread = ({ conversation, send, sending }: ThreadProps) => {
             <MessageRows
               conversation={conversation}
               thread={thread}
-              customer={customer}
               shift={shift}
               rows={rows}
               viewport={viewport}

@@ -85,6 +85,7 @@ export const discord = defineProvider({
 
     return sent.id;
   },
+  mention: (userId) => `<@${userId}>`,
   // Discord keeps several emoji on a message: the bot has one while any member does.
   react: async ({ secret }, { threadId, message, emoji, emojis }) => {
     await rest(

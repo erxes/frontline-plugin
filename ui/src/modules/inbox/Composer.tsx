@@ -308,7 +308,7 @@ export const Composer = ({ conversation, send, comment }: ComposerProps) => {
           key={`${mode}-${version}`}
           note={note}
           initialContent={html}
-          channelId={conversation.channelId}
+          conversation={conversation}
           onChange={(value) => {
             setHtml(value);
 

@@ -148,6 +148,8 @@ interface ProviderSpec<Config, Secret> {
   check: (account: OpenAccount<Config, Secret>) => Promise<string | null>;
   /** Sends a reply and resolves to the provider's id for it. */
   send: (account: OpenAccount<Config, Secret>, message: OutboundMessage) => Promise<string>;
+  /** A customer's mention in a reply's text, for a provider that tells them of it. */
+  mention?: (externalId: string) => string;
   /** Puts the team's reaction on the customer's message at the provider, for one that takes them. */
   react?: (account: OpenAccount<Config, Secret>, reaction: OutboundReaction) => Promise<void>;
   /** Shows the customer that an answer is coming, again every `everyMs` as the provider drops it. */
@@ -202,6 +204,7 @@ export const defineProvider = <Config, Secret>(spec: ProviderSpec<Config, Secret
       account,
       check: () => spec.check(account),
       send: (message: OutboundMessage) => spec.send(account, message),
+      mention: spec.mention,
       react: react ? (reaction: OutboundReaction) => react(account, reaction) : null,
       typing: typing && {
         everyMs: typing.everyMs,

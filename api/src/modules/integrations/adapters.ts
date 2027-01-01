@@ -1,10 +1,11 @@
 import { ORPCError } from '@orpc/server';
-import { and, desc, eq, isNotNull, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import type { Tx } from '#/db/client.ts';
 import { customerLinks, messages } from '#/db/inbox.ts';
 import type { Adapter, Outgoing } from '../inbox/adapters.ts';
+import { mentionsIn, plainText } from '../inbox/html.ts';
 import { afterSend } from './providers/whatsapp/receipts.ts';
 import { markRefused } from './health.ts';
 import type { AccountRow, ProviderName } from './provider.ts';
@@ -161,6 +162,36 @@ const threadOf = async (
   };
 };
 
+/**
+ * A reply's text, each customer it mentions written with the provider's `mention`. One the
+ * provider doesn't know, or any without `mention`, goes by name.
+ */
+const textOf = async (
+  tx: Tx,
+  provider: ProviderName,
+  { content, html }: Outgoing['message'],
+  mention?: (externalId: string) => string,
+) => {
+  const ids = html && mention ? mentionsIn(html) : [];
+
+  if (!html || !mention || ids.length === 0) return content;
+
+  const links = await tx
+    .select({ customerId: customerLinks.customerId, externalId: customerLinks.externalId })
+    .from(customerLinks)
+    .where(and(eq(customerLinks.source, provider), inArray(customerLinks.customerId, ids)))
+    .orderBy(asc(customerLinks.createdAt));
+
+  // A merged customer has several ids there, and the latest stays in the map.
+  const externalIds = new Map(links.map((link) => [link.customerId, link.externalId]));
+
+  return plainText(html, (id) => {
+    const externalId = externalIds.get(id);
+
+    return externalId && mention(externalId);
+  });
+};
+
 /** `call` through `row`; a token the provider refused marks the account broken at once. */
 const through = <T>(row: AccountRow, call: () => Promise<T>) =>
   call().catch(async (error: unknown) => {
@@ -182,6 +213,7 @@ const adapterOf = (provider: ProviderName, label: string): Adapter => ({
     });
 
     const quotedRow = await quotedMessageOf(tx, message.id);
+    const text = await textOf(tx, provider, message, account.mention);
 
     const replyTo =
       provider === 'mail' && quotedRow?.externalId
@@ -197,7 +229,7 @@ const adapterOf = (provider: ProviderName, label: string): Adapter => ({
         account.send({
           threadId,
           messageId: message.id,
-          text: message.content,
+          text,
           byBot: message.userId === null,
           html: message.html,
           attachments: message.attachments,

@@ -63,6 +63,37 @@ const cleanHtml = (html: string, mentioned = new Set<string>()) =>
     },
   });
 
+/** The id a mention's span carries, as html-to-text hands over its attributes. */
+const MentionSpan = z.object({ 'data-_id': z.string() });
+
+/** The ids of the people rich text mentions. */
+export const mentionsIn = (html: string) => {
+  const mentioned = new Set<string>();
+
+  cleanHtml(html, mentioned);
+
+  return [...mentioned];
+};
+
+/** Rich text as plain text. `mention` writes the person with an id; without it they go by name. */
+export const plainText = (html: string, mention?: (id: string) => string | undefined) =>
+  convert(html, {
+    wordwrap: false,
+    selectors: [
+      { selector: 'a', options: { ignoreHref: true } },
+      { selector: 'span[data-_id]', format: MENTION },
+    ],
+    formatters: {
+      [MENTION]: (span, walk, builder) => {
+        const { data } = MentionSpan.safeParse(span.attribs);
+        const written = data && mention?.(data['data-_id']);
+
+        if (written) builder.addInline(written);
+        else walk(span.children, builder);
+      },
+    },
+  }).trim();
+
 /**
  * A member's text as the inbox stores it. Rich text keeps only the editor's formatting, links and
  * mentions, and `content` becomes its plain text; the members it mentions are found in it.
@@ -74,10 +105,7 @@ export const writtenText = ({ content, html }: { content: string; html?: string 
   const mentioned = new Set<string>();
   const clean = cleanHtml(html, mentioned);
 
-  const text = convert(clean, {
-    wordwrap: false,
-    selectors: [{ selector: 'a', options: { ignoreHref: true } }],
-  }).trim();
+  const text = plainText(clean);
 
   if (!Content.safeParse(text).success)
     throw new ORPCError('BAD_REQUEST', { message: 'Write a message under 10,000 characters' });
