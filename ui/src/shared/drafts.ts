@@ -1,7 +1,7 @@
 import { orpc as core } from '@erxes/core-contract/client';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { stored, useConfirm } from 'erxes-ui';
-import { useAtom } from 'jotai';
+import { atom, useAtom, useAtomValue } from 'jotai';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { PLUGIN } from '~/plugin.ts';
@@ -29,10 +29,21 @@ type Saved = z.infer<typeof Saved>;
  * comes back from storage, so one that no longer fits is dropped alone; a kind keeps its 50
  * newest drafts of the past week.
  */
-export const draftsOf = <T>(kind: string, schema: z.ZodType<T>) => ({
-  schema,
-  atom: stored({ key: `${PLUGIN}:drafts:${kind}`, schema: Saved, initial: {}, session: true }),
-});
+export const draftsOf = <T>(kind: string, schema: z.ZodType<T>) => {
+  const all = stored({
+    key: `${PLUGIN}:drafts:${kind}`,
+    schema: Saved,
+    initial: {},
+    session: true,
+  });
+
+  return {
+    schema,
+    atom: all,
+    /** The drafts' keys, newest first, as one text: writing in the newest draft leaves it the same. */
+    keys: atom((get) => Object.keys(get(all)).join('\n')),
+  };
+};
 
 type Drafts<T> = ReturnType<typeof draftsOf<T>>;
 
@@ -78,6 +89,17 @@ export const useDraft = <T>(drafts: Drafts<T>, id: string, initial: NoInfer<T>) 
         Object.fromEntries(Object.entries(current).filter(([other]) => other !== key)),
       ),
   };
+};
+
+/** The ids of the signed-in member's drafts that start with `prefix`, without it, newest first. */
+export const useDraftIds = <T>(drafts: Drafts<T>, prefix: string) => {
+  const member = useSuspenseQuery(core.auth.me.queryOptions()).data.user.id;
+  const start = `${member}:${prefix}`;
+
+  return useAtomValue(drafts.keys)
+    .split('\n')
+    .filter((key) => key.startsWith(start))
+    .map((key) => key.slice(start.length));
 };
 
 /**

@@ -11,7 +11,7 @@ import { useTranslation } from 'react-i18next';
 import { useCopy } from '~/shared/hooks.ts';
 import type { Message } from './queries.ts';
 import { usePinMessage } from './changes.ts';
-import type { EmailComposeMode } from './EmailReplyCard.tsx';
+import type { EmailComposeMode } from './unsentMail.ts';
 import { MessageBody } from './MessageContent.tsx';
 import { Reactions } from './Reactions.tsx';
 

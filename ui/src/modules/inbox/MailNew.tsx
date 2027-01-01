@@ -1,51 +1,15 @@
 import { useMutation } from '@tanstack/react-query';
-import { Editor, editorText, Select, type TRecordDraftProps } from 'erxes-ui';
+import { Editor, Select, type TRecordDraftProps } from 'erxes-ui';
 import { type SubmitEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { z } from 'zod';
 import { orpc } from '~/orpc.ts';
-import { DraftAttachment, draftsOf, useDraft } from '~/shared/drafts.ts';
-import type { Attachment } from '~/shared/Files.tsx';
 import { useInboxChange } from './changes.ts';
 import { useComposerFiles } from './ComposerFiles.tsx';
 import { MailComposeFooter, MailHeaderFields, templateParagraphs } from './MailFields.tsx';
+import { isBlank, useNewMail } from './unsentMail.ts';
 import { useIntegrations } from './queries.ts';
 import { useSlashItems } from './slashItems.tsx';
 import { useSendShortcut } from './useSendShortcut.ts';
-
-/** The new mail being written, kept until it is sent or discarded. */
-const mailDrafts = draftsOf(
-  'mail-v2',
-  z.object({
-    integrationId: z.string(),
-    to: z.array(z.string()),
-    cc: z.array(z.string()),
-    bcc: z.array(z.string()),
-    subject: z.string(),
-    html: z.string(),
-    attachments: z.array(DraftAttachment),
-  }),
-);
-
-type MailDraft = {
-  integrationId: string;
-  to: string[];
-  cc: string[];
-  bcc: string[];
-  subject: string;
-  html: string;
-  attachments: Attachment[];
-};
-
-const NO_MAIL: MailDraft = {
-  integrationId: '',
-  to: [],
-  cc: [],
-  bcc: [],
-  subject: '',
-  html: '',
-  attachments: [],
-};
 
 /** Compact inline mailbox picker rendered in the `From` row of the email composer. */
 const MailboxSelect = ({
@@ -80,7 +44,7 @@ const useNewMailState = (onCreated: (id: string) => void, onCancel: () => void) 
     (integration) => integration.kind === 'mail' && integration.isActive,
   );
 
-  const draft = useDraft(mailDrafts, 'new', NO_MAIL);
+  const draft = useNewMail();
   const mailbox = mailboxes.find((item) => item.id === draft.value.integrationId) ?? mailboxes[0];
   const integrationId = mailbox?.id ?? '';
   const [showCc, setShowCc] = useState(() => draft.value.cc.length > 0);
@@ -111,7 +75,7 @@ const useNewMailState = (onCreated: (id: string) => void, onCancel: () => void) 
     !integrationId ||
     draft.value.to.length === 0 ||
     !draft.value.subject.trim() ||
-    (!editorText(draft.value.html) && draft.value.attachments.length === 0);
+    (isBlank(draft.value.html) && draft.value.attachments.length === 0);
 
   const submit = (event?: SubmitEvent<HTMLFormElement>) => {
     event?.preventDefault();
@@ -132,7 +96,7 @@ const useNewMailState = (onCreated: (id: string) => void, onCancel: () => void) 
   const insertTemplate = (content: string) => {
     draft.save((current) => ({
       ...current,
-      html: (editorText(current.html) ? current.html : '') + templateParagraphs(content),
+      html: (isBlank(current.html) ? '' : current.html) + templateParagraphs(content),
     }));
     setVersion((count) => count + 1);
   };

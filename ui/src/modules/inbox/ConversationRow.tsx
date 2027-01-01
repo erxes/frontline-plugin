@@ -11,6 +11,7 @@ import type { usePrefetch } from '~/shared/prefetch.ts';
 import { useFacebookPost } from './facebookPost.ts';
 import { useAssign } from './changes.ts';
 import { useConversationName, useSource } from './ConversationIdentity.tsx';
+import { useUnsentMail } from './unsentMail.ts';
 import type { Conversation } from './queries.ts';
 import { isIdle, RowTitle } from './ReplyDue.tsx';
 import { RowTags } from './TagDot.tsx';
@@ -158,6 +159,19 @@ const FacebookPostContext = ({ conversation }: { conversation: Conversation }) =
   );
 };
 
+/** Marks a conversation where the member left a mail unsent. */
+const UnsentMark = ({ conversationId }: { conversationId: string }) => {
+  const { t } = useTranslation('frontline');
+
+  return (
+    useUnsentMail(conversationId) && (
+      <span className="shrink-0 text-xs font-medium text-destructive-text">
+        {t('unsent-draft', 'Draft')}
+      </span>
+    )
+  );
+};
+
 const Preview = ({ conversation }: { conversation: Conversation }) => {
   const { t } = useTranslation('frontline');
   const unread = !conversation.isRead;
@@ -166,6 +180,7 @@ const Preview = ({ conversation }: { conversation: Conversation }) => {
 
   return (
     <span className="flex min-h-5 min-w-0 items-center gap-2">
+      {conversation.kind === 'mail' && <UnsentMark conversationId={conversation.id} />}
       {callDirection && callStatus ? (
         <CallPreview direction={callDirection} status={callStatus} />
       ) : (
