@@ -111,12 +111,12 @@ test('a custom overview period uses both calendar clicks', async ({ page }) => {
   const dates = summary.getByRole('button', { name: /Custom/ });
   await dates.click();
   const calendar = page.getByRole('grid');
-  await calendar.getByText('10', { exact: true }).click();
-  await calendar.getByText('13', { exact: true }).click();
+  await calendar.getByRole('button').filter({ hasText: /^10$/ }).click();
+  await calendar.getByRole('button').filter({ hasText: /^13$/ }).click();
   await expect(summary.getByLabel('From time')).toHaveValue('00:00');
   await expect(summary.getByLabel('To time')).toHaveValue('00:00');
   await dates.click();
-  await calendar.getByText('12', { exact: true }).click();
+  await calendar.getByRole('button').filter({ hasText: /^12$/ }).click();
   await page.keyboard.press('Escape');
   await expect(dates).toHaveText(/10.*13/);
   await pick(page, period, 'Last year');
